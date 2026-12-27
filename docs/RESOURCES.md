@@ -6,7 +6,7 @@ Looked up in December 2026. Prices change: check the page behind each link befor
 
 | Need | Choice | Cost | When |
 | --- | --- | --- | --- |
-| Login | ID and password, own system | Free | Now |
+| Login | ID and password, own system. Students: a sign-in code instead, planned | Free | Now, the code with the redesign of phase 1 |
 | Forgot password | School office gives a new one in the panel | Free | Now |
 | Two-step login | Any authenticator app | Free | Now |
 | Push notifications at once | Firebase Cloud Messaging | Free | When you create the account. Until then the phone looks for new messages itself, about every 15 minutes |
@@ -36,14 +36,16 @@ Looked up in December 2026. Prices change: check the page behind each link befor
 | Part | How | State |
 | --- | --- | --- |
 | **Accounts from Excel** | Download the file, fill it in, upload. Every mistake is shown with its row. Nothing is saved until all is right. IDs and first passwords come back as an Excel file | **Done** |
-| **Login** | Student ID; P + student ID for the parent, with another password; staff ID. The first password must be changed | **Done** |
+| **Login** | Student ID; P + student ID for the parent, with another password; staff ID. The first password must be changed. Students will get a sign-in code instead, see [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) | **Done**, student code planned |
 | **Staff roles, blocking, activity log** | One person can be teacher and parent. A block works at once | **Done** |
+| **Permissions, modules by plan, open as another user, parent links** | See [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) | Phase 1, redesign |
 | **App for each school** | One code base. The school's name, icon and colours are put in when the app is built | **Done for Android** |
 | **Attendance** | Teacher marks the class once; works without internet and is sent later; parents of absent children get a push | Phase 4 |
 | **Homework, notices, timetable, calendar, leave** | Photos and PDFs, read receipts | Phase 4 |
 | **Bus** | See 4 | Phase 5 |
 | **Fees** | See 5 | Phase 6 |
-| **Exams** | Marks, grades, report card as PDF in Hindi or English. Parents see nothing before the school publishes | Phase 7 |
+| **Exams** | A gradebook for each class, a report card for each student in Hindi or English, first to print, later as PDF. Parents see nothing before the school publishes | Phase 1, redesign |
+| **Study content** | Your own notes, question banks and tests, as an extra with its own price. Books only with permission, see [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md) | Phase 2 |
 | **Complaints, meetings, chat with limits** | | Phase 7 |
 | **Admission form, transfer certificate, payroll, library, hostel, UDISE+ export** | Usual parts of Indian [school software](https://www.extramarks.com/blogs/schools/school-erp-software-for-indian-schools-complete-guide-2026/). Not in your first brief | Phase 8, you choose |
 

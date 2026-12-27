@@ -1,0 +1,514 @@
+# Phase 1, redesign: the plan
+
+Written on 27/12/2026, checked against the code on `main` of that day. **Nothing here is built yet.** This is a plan to read, correct and approve. Code comes after your yes. The whole plan is in [PLAN.md](PLAN.md), questions for a lawyer are in [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md).
+
+How to read it:
+
+- **Decided** means you said it. See the list below.
+- **Proposal** means it is my suggestion, and you can change it. Everything under "How it works" and "What has to change" that is not in the list of decisions is a proposal.
+- The [open decisions](#open-decisions) are one short list near the end.
+
+## What you decided
+
+| Date | Decision |
+| --- | --- |
+| 27/12/2026 | Students log in with a sign-in code only, about 6 letters and digits, made by us, that nobody can guess. Teachers and support can look it up |
+| 27/12/2026 | Admin, staff and parents keep ID and password. A parent is linked to the student |
+| 27/12/2026 | A staff member, or any user with the permission, can open the system as another user |
+| 27/12/2026 | Permissions are switches, not only fixed roles |
+| 27/12/2026 | The plan of a school switches its modules on and off. Some schools get a feature outside their plan |
+| 27/12/2026 | Each class has its own gradebook, each student their own report card |
+| 27/12/2026 | Linking subjects belongs to phase 2. Study content is an extra with its own price |
+| 27/12/2026 | You asked that people can go to an earlier school year and see it, read only |
+
+The first line replaces the decision of 25/12/2026, "ID and password for everybody", for students only.
+
+## The short version
+
+| # | Change | Today | Biggest missing piece |
+| --- | --- | --- | --- |
+| 1 | [Student code](#1-students-log-in-with-a-code) | Student ID and password | The code, and a guessing limit that fits it |
+| 2 | [Parents linked to students](#2-parents-and-staff-as-today-parents-linked-to-students) | One parent per child, linked by the Excel file | Adding, joining and separating by hand |
+| 3 | [Open as another user](#3-open-as-another-user) | Nothing | All of it |
+| 4 | [Permission switches](#4-permissions-as-switches) | 7 fixed roles in the code | Switches, and "only my classes" for teachers |
+| 5 | [Modules by plan](#5-modules-by-plan) | Empty tables | Which plan has which module, and the check |
+| 6 | [Gradebook per class](#6-a-gradebook-for-each-class) | Empty tables | Subjects per class, screens |
+| 7 | [Report card per student](#7-a-report-card-for-each-student) | Empty tables | A card for the whole year, screens |
+
+One question is asked on every request, in this order. Changes 4 and 5 build it, all others use it:
+
+```mermaid
+flowchart LR
+  A["Is the login valid?"] --> B["Does the school<br/>have this module?<br/>(change 5)"]
+  B --> C["May this person<br/>do this?<br/>(change 4)"]
+  C --> D["Is it their class<br/>or their child?"]
+  D --> E["Is it this year?<br/>Old years: only look"]
+  E --> F["Yes"]
+```
+
+The server asks. The panel and the app only hide what would be refused.
+
+---
+
+## 1. Students log in with a code
+
+**What it does.** Each student gets a random code such as `K7M4XP` and types only that. No ID, no password. The student ID stays on lists and cards, but nobody can log in with it any more.
+
+**How it works**
+
+| Who | What they do |
+| --- | --- |
+| Student | Types the code once in the school's app and stays logged in, as today. Lost it: ask the class teacher or the office |
+| Class teacher | Sees the codes of their own section and can print them as a list or as slips |
+| School office | Sees every code, makes new ones |
+| Parent, other staff | See no codes |
+
+- The code uses 30 signs: capital letters without I, L, O and S, and the digits 2 to 9. Small letters, spaces and hyphens are accepted when typing.
+- It is unique within the school. The app knows its school. A code that was replaced is never given to another child of the school, because an old slip would open the wrong account.
+- It stays the same from year to year. **New code** makes the old one useless and logs out every phone of that student at once.
+- Students have no first password, no "forgot password" and no two-step login.
+
+**What exists today.** Students log in with student ID and password (`auth.rs`). The Excel file has a column "Student password", and saving gives back a sheet with IDs and passwords. The server keeps only a hash of a password, so nobody can look one up.
+
+**What has to change**
+
+- **Data:** a table `student_codes`: student, code, made when and by whom, replaced when. A code must be readable for the office, so it is stored encrypted with `DATA_KEY`, like the secret of the two-step login. A second column holds a keyed hash, to find the student at login. A plain hash is not enough: all 6-sign codes can be tried against it in seconds. `users.password_hash` may be empty for students.
+- **Server:** a login route of its own for codes. The ID and password login refuses students. Routes to look up, print and renew. Password change, password reset and two-step login refuse students. Existing students get their codes by one command, because the key is needed.
+- **Panel:** the code on the student's page behind a "Show" button, "New code", and a list per section to print. The Excel upload no longer asks for a student password. An old file that still has the column is accepted and the column ignored. The sheet that comes back has the code in place of the password.
+- **App:** on the login page, "Student" with one field and "Parent or staff" with two.
+
+**Safety**
+
+1. **The guessing limit must change first.** Today the tight limit is 5 wrong tries *per ID*. With a code there is no ID, so only the limit of 200 wrong tries in 15 minutes per internet address would be left. A program could then find the code of some child of a school with 1,000 students about once in 5 to 6 weeks from one address, faster from several. Proposal: after 100 wrong codes in an hour for one school, or 20 from one address, the login asks for the **student ID too** until the hour is over. Real children can still get in, a guesser starts again from nothing, and the office sees a warning.
+2. The limit must also hold when many tries arrive at the same moment: count first, then check.
+3. Whoever sees a code can log in as that child. So a student login shows little: homework, timetable, notices, own marks. It never shows fees, address, or details of the parents. Today it also shows the live bus and the driver's phone number. Proposal: only parents see those.
+4. Every look-up, print and new code goes into the activity log, never the code itself.
+5. A code never links or opens a parent's login. Classmates see each other's codes.
+
+**Done when**
+
+- A student gets in with the code, and not with ID and password.
+- 1,000 wrong codes sent at the same moment do not pass the limit, and a real student still gets in with code and ID.
+- A class teacher sees the codes of 5-A and is refused for 5-B. Each look-up stands in the log.
+- After "New code", the old code and the old phone are both out.
+
+---
+
+## 2. Parents and staff as today, parents linked to students
+
+**What it does.** Parents and staff keep ID and password. What changes is the link between parent and child: the office can see it, add a second parent, and join or separate families.
+
+**How it works**
+
+| Who | What they do |
+| --- | --- |
+| Parent | Logs in with P + student ID and a password. One login shows all linked children. Father and mother can have a login each |
+| Student | Is linked to one or more parents. Cannot link anybody |
+| School admin | Adds, joins, separates and ends links, with a reason. Chooses the first contact |
+| Teacher or driver whose child studies here | One login for work and child |
+
+- **Second parent:** gets an own login, such as `P1001-2`, or the next free one. P + student ID goes to the first contact.
+- **Join:** the same parent has two logins. The office picks the one that stays. All children go there, the other login is closed.
+- **Separate:** two parents were joined by mistake. The child moves to a login of its own parent, and the old one is logged out at once.
+- **Upload:** before saving, the panel shows every match, such as "Sunita Devi: Asha and Rohan". The office says yes or no to each. Today it happens silently.
+- **The parent asks, the office decides.** Nobody can link themselves to a child.
+
+**What exists today**
+
+- `guardians` and `student_guardians` already allow several parents per child, with relation and first contact.
+- The upload makes one parent per student. Same name and same phone means same parent. Two different people with one name and the office's phone number are joined; one spelling mistake makes two logins.
+- The office can correct a parent's name, phone and relation (`byhand.rs`), but not add, join, separate or end a link.
+- A teacher whose child studies here has one login in the demo data, but no screen can set that up.
+
+**What has to change**
+
+- **Data:** no new table. A link that ends is removed, and the activity log keeps who, when and why. The log has a column `reason` that the code does not fill yet.
+- **Server:** routes to add, join, separate and end links. Two traps: a login is named after the first child, so when that child moves away, `P1001` must move with it, or it would open the other family's login. And the ID of a login closed by joining must be freed, or `P1002` would find the closed one.
+- **Excel:** three optional columns for a second parent: name, relation, phone.
+- **Panel:** "Parents" on the student's page with these actions, and the list of matches in the upload.
+- **App:** nothing new, it already shows several children.
+
+**Safety**
+
+1. A wrong link shows one family another family's child. So every new link names both sides and waits for the admin's yes.
+2. Ending a link works on the very next request.
+3. One parent never sees the other parent's phone, address or login.
+4. When parents live apart, the school decides who is linked. What proof it needs is a question for a lawyer, see [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md), number 11.
+
+**Done when**
+
+- Father and mother of one child both log in, each with their own password.
+- Two families joined by mistake are separated, and each sees only its own child, also with the old ID.
+- A staff member sees their work and their child with one login.
+- Every change of a link stands in the log with its reason.
+
+---
+
+## 3. Open as another user
+
+**What it does.** Somebody in the office sees the system exactly as a parent, student or colleague sees it, to help them: "my child's marks are missing". Without asking for their password or code.
+
+This is the most sensitive part of the redesign, because one person acts under the name of another, with children's data. **You decided that it exists and that it needs a permission. All rules below are proposals.**
+
+**Who may do it, and as whom**
+
+| Who | May open as |
+| --- | --- |
+| School admin | Every student, parent, teacher, driver and accountant of the school |
+| Staff with the permission "open as", given by the school admin to a person by name | Students and parents, and staff with fewer rights than their own |
+| Teacher with the permission | Students of their own section. Not parents, because a parent may have children in other classes |
+| Parents, students | Never. You said "any user with permission". I read that as any staff member, because a parent or student has no work that needs it |
+| You as Super Admin | Not in the first version, see below |
+
+Nobody can open: a school admin, the principal, themselves, a blocked login, or a user of another school. Nobody can open a second person from inside the first.
+
+**Opening never shows more than the opener's own rights.** An office helper without rights for fees sees no fees when opening a parent.
+
+**How it works**
+
+1. On the person's page press "Open as", write a reason, and type your own password again. Whoever has this permission must have two-step login switched on.
+2. A bar stays on top of every page: "You see the school as Asha Kumari (1001). Stop."
+3. It ends after 15 minutes, on Stop, or at once when either login is blocked or the permission is taken away. For longer, start again with a new reason.
+
+**Only looking, nothing else.** The first version changes nothing in the other person's name. Later single actions can be opened one by one. These stay closed forever:
+
+- password, student code, two-step login, language and phone of the other person
+- seeing any student code
+- payments, autopay, refunds
+- consent, and requests to export or delete data
+- answers in complaints and chats, messages sent in their name
+- marking messages as read
+- entering, checking or publishing marks, and leave requests
+- starting a bus or sending its place
+
+**How it is recorded**
+
+- Start, end, reason, device, each page that was opened and each action that was refused.
+- The activity log always names both: "Ravi Sharma (T12), as Asha Kumari (1001)". It never looks as if Asha did it.
+- The person is told by a message in the app: who, when, how long and why. For a student the parents are told.
+- Admin and principal see a list of all openings. The opener cannot change or delete it.
+
+**What exists today.** Nothing. The activity log has one `user_id`, so it cannot say who acted as whom. Super Admin can give a school admin a new password, and that stands only in the Super Admin log, not in the school's.
+
+**What has to change**
+
+- **Data:** a table `open_as_sessions`: who, as whom, reason, start, planned end, real end. In `audit_logs` two new columns: the person who was opened, and the session.
+- **Server:** its own kind of token, as the Super Admin already has, for 15 minutes and without a refresh token. All routes refuse it, except the ones marked as safe to look at. A new route is therefore closed until somebody opens it on purpose. Each request checks both logins again.
+- **App:** needed for parents and students, because their screens exist only in the phone app. Staff log in as themselves, find the person and open. The opened login is never saved on the phone, and the alerts in the background stay those of the staff member.
+- **Panel:** needed for opening as office staff.
+
+**You as the platform owner.** Super Admin is kept fully apart from the schools today, and that is a strong promise to give them. Proposal: leave it so in the first version. When you need it for support, a school admin allows it for some hours, sees it in their own log, and can stop it.
+
+**Done when**
+
+- A test calls every route with an "open as" token. Only the listed ones answer, and none of them changes anything.
+- A staff member with the permission cannot open the admin, the principal, or somebody of another school.
+- Taking the permission away ends a running session on the next request.
+- The log names both people, and the opened person has the message.
+
+---
+
+## 4. Permissions as switches
+
+**What it does.** Today a role decides everything, and the roles stand in the code. In future each right is a switch with a name, such as "enter marks" or "see student codes". A role is a set of switches. The school admin can change the set, and give one person one right more or less.
+
+Two kinds of switches are easy to mix up:
+
+| | Module (change 5) | Permission (change 4) |
+| --- | --- | --- |
+| Question | Does this **school** have the gradebook? | May this **person** enter marks? |
+| Who switches | You, by plan or as an extra | The school admin |
+| Both are needed | A permission for a module that is off does nothing | |
+
+**How it works for each kind of user.** The start values are what people can do today, plus the new parts:
+
+| Permission | School admin | Principal | Accountant | Class teacher | Subject teacher |
+| --- | --- | --- | --- | --- | --- |
+| See students | all | all | all | own section | own sections |
+| Change students, staff, classes | yes | | | | |
+| See parents' phone numbers | all | all | all | own section | |
+| Look up student codes | all | all | | own section | |
+| Make a new student code | all | | | own section | |
+| Link parents | yes | | | | |
+| Open as another user | yes | | | | |
+| Send notifications | all | | | | |
+| See the activity log | yes | yes | | | |
+| See the gradebook | all | all | | own section | own subject |
+| Enter marks | all | | | subjects they teach | own subject |
+| Check and lock marks | all | all | | own section | |
+| Publish report cards | yes | yes | | | |
+| Correct an old year, with a reason | yes | | | | |
+| Change permissions | yes | | | | |
+
+- **Class teacher and subject teacher are not roles.** They come from "who teaches what" in the school set-up, for each year. Change the teacher of 5-A, and the access moves with it.
+- **Own roles:** the school can add a role such as "Receptionist" or "Exam in-charge", copy the switches of another role and change them.
+- **One person:** a right can be given or taken for one person, with an end date if wanted, for example for a substitute teacher.
+- **Parents and students** always see only their own. They have no switches, and no staff right can be given to them.
+- **Drivers** keep what they have: their own trips.
+
+**What exists today**
+
+- Seven roles in `models.rs`. Each route in `lib.rs` belongs to a group of roles. Changing that needs a programmer.
+- Good and kept: roles are read again on each request, a route without rights answers with an error and never with data, and a test lists every route.
+- `teacher_assignments` says who teaches what, per year. Nothing uses it for access yet, so a teacher cannot open any class.
+
+**What has to change**
+
+- **Data:** `access_roles` (the seven, plus the school's own), `access_role_permissions`, `user_access_roles`, and `user_permissions` for one person, with an end date and who gave it. The existing `user_roles` stays and says what a person *is*: teacher, driver, parent, student. It gets one new value, office staff, for a receptionist. The list of permissions itself stands in the code, because each one needs code that checks it.
+- **Server:** each route names a permission in place of roles. One shared function answers "which sections may this person see in this year", and every list uses it. `/me` tells the panel and app what to show.
+- **Panel:** a page "Roles and permissions", in plain words, with "who has this right?" for each switch.
+- **App:** the tiles on the home page follow `/me`, not the role.
+
+**Safety**
+
+1. Nobody can give a right they do not have, and only a school admin can change permissions.
+2. There is always at least one active school admin.
+3. The sensitive rights need two-step login: open as, change permissions, publish report cards, correct an old year. Making it a duty for every school admin is sensible too.
+4. Every change is in the log, before and after. It works on the next request.
+5. When it is switched on, nobody may have more rights than the day before.
+
+**Done when**
+
+- The test list names a permission for each route, and checks each start role against it.
+- After the change, all seven roles can do exactly what they could before.
+- A teacher sees 5-A and is refused 5-B, also with the address typed by hand.
+- A right with an end date is gone on the next day without anybody doing something.
+
+---
+
+## 5. Modules by plan
+
+**What it does.** The app is cut into modules. Your plans say which modules a school gets. You can also give one school a module outside its plan, or take one away.
+
+**How it works**
+
+| Who | What they do |
+| --- | --- |
+| You | Make plans, choose their modules, put a school on a plan, give extras with an end date, such as "buses free for 3 months" |
+| School admin | Sees the plan and what is included. Can hide a module the school does not want. Cannot switch on one it does not have |
+| Everybody else | Sees only what is on. No locked buttons, no advertising to parents |
+
+**Who wins, in this order:**
+
+1. The base is always on.
+2. A switch set for this school, while its date is valid.
+3. The plan of the school.
+4. Otherwise off.
+
+**The modules.** The split between base and extra is a proposal, names and prices are yours:
+
+| Module | Content | Proposal |
+| --- | --- | --- |
+| Base | Students, staff, classes, years, logins, codes, parent links, permissions, activity log | Always on, cannot be switched off |
+| Notices | Notifications, calendar, holidays | Every plan |
+| Attendance | Attendance and leave | Every plan |
+| Learning | Homework, timetable | Every plan |
+| Exams | Gradebook and report cards, always together | Higher plan or extra |
+| Buses | Trips and live map | Higher plan or extra |
+| Fees | Fees, online payment, receipts, autopay | Higher plan or extra |
+| Study | Chapter notes, question banks, tests: your own content | Extra with its own price, phase 2 |
+| Own app | App with the school's own name in the store | Extra |
+
+**Study and books.** You asked for NCERT and CBSE books in the study extra. NCERT wrote in [April 2024](https://studycafe.in/wp-content/uploads/2024/04/NCERT-PRESS-RELEASE.pdf) that it acts against those who publish its textbooks for sale without permission. Proposal: link to the books on NCERT's own site for free, sell only your own content, and put books into the app only with written permission. See [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md), number 12.
+
+**When a module goes off, or a school stops paying**
+
+- Nothing is deleted. Switched on again, everything is there.
+- The office can still look at old data and download it, but add nothing new.
+- Report cards that were already published stay visible for families.
+- An unpaid bill makes the panel read-only after the days of grace. Parents and children never lose access because of it. This is the proposal that already stands in [RESOURCES.md](RESOURCES.md).
+
+**What exists today.** The tables `plans` (price, student limit), `subscriptions` (trial, active, grace, suspended) and `school_features` (on or off per school) are there and empty. No code reads them, so every school has everything. New schools get no subscription.
+
+**What has to change**
+
+- **Data:** a table `plan_features`: plan and module. In `school_features` an end date, a reason, and who set it. Every school, old and new, gets a subscription. To begin with, a plan "Everything", so that nobody loses anything.
+- **Server:** the list of modules in the code. Each route names its module, next to its permission. One function decides, for routes, for background work and for the Excel upload alike.
+- **Super Admin:** pages for plans, for the plan of a school, and for extras. What you change also stands in the school's own log.
+- **Panel and app:** menus and tiles follow `/me`.
+
+**Safety and fairness**
+
+1. The server refuses a module that is off, not only the screen.
+2. A plan that schools already use is not changed. Make a new one, and move schools over. The agreed price of a school does not change with it, as the table already provides.
+3. At the student limit of a plan you and the school get a warning. No child is refused.
+4. If the check itself fails, the answer is an error, never free access.
+
+**Done when**
+
+- For each module, a test school without it is refused on every route of it.
+- "Outside the plan", "taken away", "ends on this day" and "plan changed" each have a test.
+- A module switched off and on again has all its data.
+
+---
+
+## 6. A gradebook for each class
+
+**What it does.** Each class has one gradebook for each school year. All exams, subjects and marks of that class and year are in it.
+
+**How class, section and subject fit together**
+
+```mermaid
+flowchart TD
+  G["Gradebook<br/>Class 5, 2026-27<br/>grade scale, exams, highest marks"] --> A["Page 5-A<br/>class teacher: Ravi"]
+  G --> B["Page 5-B<br/>class teacher: Meena"]
+  A --> M["Sheet Maths<br/>entered by the Maths teacher of 5-A"]
+  A --> H["Sheet Hindi"]
+  B --> M2["Sheet Maths<br/>entered by the Maths teacher of 5-B"]
+```
+
+- **The class** has the rules: subjects, exams, highest and passing marks, how much each exam counts, and the grade scale. So 5-A and 5-B are measured the same way, while Nursery can have only grades.
+- **The section** is a page in it, with its own students and class teacher.
+- **The subject** is a sheet on that page, filled in by its teacher.
+
+**How it works**
+
+| Who | What they do |
+| --- | --- |
+| School admin | Sets up the gradebook of a class, or copies the one of last year or of another class |
+| Subject teacher | Enters marks for their own subject and section, on the panel or from Excel, and hands the sheet in |
+| Class teacher | Sees the whole page of the section, sees what is missing, checks and locks |
+| Principal | Sees all gradebooks, can check and lock too |
+| Parent, student | Never see the gradebook. They see the report card after it is published |
+
+A sheet goes from **open** to **handed in** to **locked**. After that a mark changes only with a reason, and the log keeps the old and the new one.
+
+**What exists today.** Tables only: `exams` (for the whole school), `exam_subjects` (for each class), `marks` (for each student and year), `grade_scales` and `grade_bands`. No code, no screens. It was in phase 7. What the tables cannot do yet:
+
+| Missing | Why it matters |
+| --- | --- |
+| Subjects of a class | Only "who teaches what" hints at them |
+| Subjects of a student | In classes 11 and 12, Maths and Biology students sit in one section |
+| Grade scale for each class | It hangs on the exam, so Nursery and class 10 would share one |
+| Parts of a subject | Such as written 80 and internal 20, or practical |
+| How much an exam counts | Needed for a result of the whole year |
+| Subjects with a grade and no marks | Such as art |
+| "Excused" beside "absent" | A sick child is not a zero |
+
+**What has to change**
+
+- **Data:** `gradebooks` (one per class and year, with scale and rules, and the class name as it was that year), `gradebook_sheets` (section, subject, exam, state), `class_subjects` and `student_subjects`. `exams`, `exam_subjects` and `marks` get the missing columns. No code uses these tables yet, so they are easy to change now.
+- **Server:** marks count only when the subject belongs to the class and to the student. Excel through `import.rs` as always: every row checked, errors with the row number.
+- **Panel:** set up a gradebook, enter marks in a table with the keyboard, what is still missing.
+- **App:** later. Marks are easier on a computer. Teachers with only a phone can use the panel in its browser.
+
+**Special cases**
+
+- **A child changes the section:** the marks go along, they hang on the child's year.
+- **A child changes the class in the middle of the year:** the old marks stay visible, and the office decides whether they count.
+- **A child comes late:** exams before that day are "excused", not zero.
+- **Failing:** the result can suggest "stays in the class", the office decides, as today. A new choice "result awaited" lets the new year start before a compartment exam.
+
+**Earlier years.** When the new year starts, the gradebooks of the old one are closed: everybody with the right can look, nobody can write, and the server refuses too. A mistake found later is corrected by the school admin with a reason.
+
+**Done when**
+
+- 5 and 6 have different subjects and scales, and 5-A and 5-B the same.
+- The Maths teacher of 5-A cannot enter Hindi, and cannot enter 5-B.
+- Two teachers save at the same moment and no mark is lost.
+- A gradebook of an old year refuses every change, except a correction with a reason.
+
+---
+
+## 7. A report card for each student
+
+**What it does.** Each student has a report card for each school year, made from the gradebook, with the terms and the final result. It stays for good, also after the child has moved up.
+
+**From gradebook to report card**
+
+1. All sheets of the section are locked. The panel lists what is missing.
+2. The class teacher adds a remark for each child.
+3. The office looks at a preview and publishes the section or the whole class. The parents get a message.
+4. What is published is a **copy**. A later change in the gradebook, a new class name or a new logo does not alter it.
+5. A mistake: correct it with a reason and publish again. The new card says "corrected on", and the old version is kept for the office.
+
+**How it works**
+
+| Who | What they see |
+| --- | --- |
+| Student | Own published results |
+| Parent | The full report card of each linked child, all years |
+| Class teacher | The cards of their section, before and after publishing |
+| School admin, principal | All, and they publish |
+
+**What is on it.** School, student, class, section, roll number, subjects with marks and grades, total, percent, result, remark, signatures. Rank in class: off at the start. Attendance: when phase 4 is built. Hindi or English. Whether the form is valid is number 8 in [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md).
+
+**What exists today.** `published_results` holds a fixed copy for each exam and student, with a place for a PDF. `report_card_templates` holds the layout. No code. Missing: a card over several exams of a year, and old versions, because there is one row for each exam and publishing again would overwrite it.
+
+**What has to change**
+
+- **Data:** `published_results` becomes `report_cards`: student and year, term or final, version, the fixed copy with all names as printed, remark, who published and when, why corrected.
+- **Server:** the rule of the present plan stays: families read only what is published, never `marks`.
+- **Panel:** preview, publish, correct, print a whole section.
+- **App:** the tile "Results" opens the card, with a choice of the year.
+- **PDF:** the first version is a page that prints well. A PDF for each child needs the background work and the file storage, which are both unfinished (branch `photos-in-s3`). The logo comes from the same branch.
+
+**Safety**
+
+1. Nothing is visible before publishing, not even that something is ready.
+2. Only the child's own login and linked parents see it. A parent who is separated from a child (change 2) loses it at once.
+3. A PDF is given out only after the same check, never through an open link.
+4. When a child leaves, the logins are blocked today. Then the office prints old cards for the family.
+
+**Done when**
+
+- A parent sees the cards of two years, and a renamed class still has its old name on the old one.
+- Changing a mark after publishing changes nothing for the parent until it is published again, and then both versions exist.
+- A parent of another child is refused, also with the address typed by hand.
+
+---
+
+## Earlier years, for all changes
+
+You asked for it, and the gradebook and report card need it, so it belongs in the base.
+
+- A choice of the year on top of the panel, for the office and teachers. Old years carry a clear label, "2025-26, only looking".
+- The server refuses changes in an old year. Today most routes simply take the current year.
+- Teachers see the old years of the sections they taught then. Parents and students see their own results, not whole classes.
+- A class that is renamed changes its name in old years too, today. The gradebook and report card keep their own copy of the name.
+
+## What depends on what, and the order
+
+```mermaid
+flowchart TD
+  S1["Step 1<br/>Permissions, modules,<br/>only my classes (4, 5)"] --> S2["Step 2<br/>Student codes (1)"]
+  S1 --> S3["Step 3<br/>Parent links (2)"]
+  S2 --> S4["Step 4<br/>Open as (3)"]
+  S3 --> S4
+  S1 --> S5["Step 5<br/>Earlier years,<br/>subjects of class and student"]
+  S5 --> S6["Step 6<br/>Gradebook (6)"]
+  S6 --> S7["Step 7<br/>Report card (7)"]
+  P["Photos and files,<br/>background work"] -.->|"PDF and logo only"| S7
+```
+
+| Step | Why here |
+| --- | --- |
+| 1. Permissions and modules | Every route is touched once. Done later, everything built before it is touched twice |
+| 2. Student codes | Class teachers may look up only their own section, which needs step 1. Do it before a real school starts, so that nobody has to change over |
+| 3. Parent links | Also before a real school starts, because it is about children's data |
+| 4. Open as | Needs the permissions, the correct links, and a log with two names. Showing a wrong link through it would make things worse |
+| 5. Years and subjects | From phase 2, brought forward, because the gradebook stands on it |
+| 6. Gradebook | Needs the subjects and "only my classes" |
+| 7. Report card | Made from the gradebook, and shown to the linked parents |
+
+Each step is a pull request of its own, with its tests, that you check. Migrations: the branch `photos-in-s3` already uses number 0004, so whichever is merged second takes the next free one.
+
+**What moves:** marks and report cards were in phase 7 and come forward. Complaints and meetings stay there. Subjects of a class stay in phase 2, as you decided, and that part of phase 2 is built before the gradebook. Plans were open in phase 2 and are now here, without the prices.
+
+**Not in this redesign:** attendance, homework, fees and online payment, study content, one login for a group of schools, invitations by link.
+
+## Open decisions
+
+| # | Question | My recommendation |
+| --- | --- | --- |
+| 1 | Code with 6 signs, or 8? | 6, as you said, together with the rule that the student ID is asked too after many wrong tries. Without that rule, 8 |
+| 2 | Who may look up codes? | The office for all, class teachers for their own section. I read "support" as the school's office, not your own team |
+| 3 | What does a student login not show? | Fees, address, parents' details, the live bus and the driver's phone. These only for parents |
+| 4 | "Open as": only looking, or also acting? | Only looking |
+| 5 | Can only staff get the "open as" permission, and never an admin or principal be opened? | Yes to both |
+| 6 | Is the person told that somebody opened their login? | Yes, always. For students the parents |
+| 7 | May you as Super Admin open a user of a school? | Not in the first version. Later only when the school allows it for some hours |
+| 8 | May schools make their own roles, such as "Receptionist"? | Yes, from the start. Adding it later changes the same tables again |
+| 9 | Which modules are in every plan? | Base, notices, attendance, learning. Sell exams, buses and fees as a higher plan or as extras |
+| 10 | One gradebook for the class with a page for each section, or one for each section? | One for the class, so that all sections are measured the same way |
+| 11 | Who may correct an old year? | Only the school admin, with a reason that goes into the log |

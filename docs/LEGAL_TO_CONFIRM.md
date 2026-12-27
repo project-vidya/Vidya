@@ -13,3 +13,6 @@ I am not a lawyer. These are questions for one, with what I read so far. Nothing
 | 7 | Is GST due on your monthly fee and on extra charges? | Not checked | Accountant |
 | 8 | Are the receipts, transfer certificate and report card valid in this form? | Each board and department has its own | School, HBSE or CBSE |
 | 9 | May PEN, APAAR, SRN and Family ID be stored? | They are optional fields. Aadhaar numbers are never stored | Education department, lawyer |
+| 10 | May school staff open the login of a parent, student or colleague to help them? What must families be told, and how long is the record kept? | Planned with strict limits, see [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md#3-open-as-another-user). The law on this: not looked up | Data protection lawyer |
+| 11 | Who may be linked to a child as a parent, and what proof does the school need when parents live apart or one asks to remove the other? | Not found | Lawyer, school |
+| 12 | May NCERT and CBSE books be part of a paid study extra, or only be linked? | NCERT wrote in [April 2024](https://studycafe.in/wp-content/uploads/2024/04/NCERT-PRESS-RELEASE.pdf) that it acts against those who publish its textbooks for sale without permission. CBSE: not looked up | Lawyer, NCERT, CBSE |
