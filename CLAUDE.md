@@ -1,6 +1,6 @@
 # ProjectVidya
 
-White-label school platform. `apps/api` Rust (Axum, SeaORM, MySQL), `apps/web` React panels, `apps/mobile` Expo app, one build per school, `packages/shared` API types, login client and Hindi/English texts for web and app. Plan and phases: `docs/PLAN.md`. Ask the owner before a new phase, before changing the stack, and before deleting data.
+White-label school platform. `apps/api` Rust (Axum, SeaORM, MySQL), `apps/web` React panels, `apps/mobile` Expo app, one build per school, `packages/shared` API types, login client and Hindi/English texts for web and app. Plan and phases: `docs/PLAN.md`. Next, planned and not built: `docs/PHASE_1_REDESIGN.md`; what it marks as a proposal or open decision needs the owner's yes before code. Ask the owner before a new phase, before changing the stack, and before deleting data.
 
 ## Commands
 - `npm run dev`: MySQL 3310, API 8900, web 5173. `npm test`: every check. Run it before saying a phase is done.
@@ -69,4 +69,4 @@ A wrong plan is not a weak model: if the report says the plan does not fit, plan
 - Test on the owner's phone, not an emulator. Build and test only `demo-sunrise`: the other schools differ only in name, icon, code and app ID. Build another one only when the owner needs it, or when `app.config.ts` or the school folders changed.
 
 ## Login
-ID and password, no OTP. Student: student ID. Parent: P + student ID. Staff: staff ID. First password must be changed. Forgotten: the school office gives a new one.
+ID and password, no OTP. Student: student ID. Parent: P + student ID. Staff: staff ID. First password must be changed. Forgotten: the school office gives a new one. The owner decided on 27/12/2026 that students get a random sign-in code instead of ID and password. Not built yet: `docs/PHASE_1_REDESIGN.md`.

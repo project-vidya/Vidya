@@ -2,7 +2,7 @@
 
 White-label school management for India: one server, many schools, each school with its own app name and colours. Rust server, React web panels, React Native apps, MySQL.
 
-Now ready: Phase 1 (server, panels), the first part of Phase 2 (school set-up), the base of the mobile app, notifications and the live school bus. What comes next is in [docs/PLAN.md](docs/PLAN.md). Services, costs and accounts you need are in [docs/RESOURCES.md](docs/RESOURCES.md).
+Now ready: Phase 1 (server, panels), the first part of Phase 2 (school set-up), the base of the mobile app, notifications and the live school bus. What comes next is in [docs/PLAN.md](docs/PLAN.md), first the 7 changes in [docs/PHASE_1_REDESIGN.md](docs/PHASE_1_REDESIGN.md), which are planned and not built. Services, costs and accounts you need are in [docs/RESOURCES.md](docs/RESOURCES.md).
 
 ## Run it
 

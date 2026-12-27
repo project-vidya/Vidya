@@ -1,6 +1,6 @@
 # ProjectVidya: plan
 
-Status: **Phases 1 and 3 are done.** You asked for the mobile app before the school set-up. Phase 2 is next. The full schema is in [0001_init.sql](../apps/api/migrations/0001_init.sql). Services and costs: [RESOURCES.md](RESOURCES.md).
+Status: **Phases 1 and 3 are done**, and the first part of phase 2. You asked for the mobile app before the school set-up. On 27/12/2026 you asked for 7 changes to phase 1. They are planned in [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) and **not built yet**: they come next, after your approval. The full schema is in [0001_init.sql](../apps/api/migrations/0001_init.sql). Services and costs: [RESOURCES.md](RESOURCES.md).
 
 ## 1. Architecture
 
@@ -41,11 +41,11 @@ File paths start with `schools/<school_id>/` and jobs carry their school. Super 
 
 ### Login
 
-ID and password, no OTP, so no cost for each login. You chose this on 25/12/2026.
+ID and password, no OTP, so no cost for each login. You chose this on 25/12/2026. On 27/12/2026 you changed it for students: they will log in with a random sign-in code only. This part describes what is built today; the new way is in [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md#1-students-log-in-with-a-code).
 
 | Who | ID |
 | --- | --- |
-| Student | Student ID |
+| Student | Student ID. Planned: a sign-in code instead, no ID and no password |
 | Parent | P + student ID, with a different password. One login for all children in the school |
 | Teacher, driver, admin, principal, accountant | Staff ID. An authenticator code can be switched on |
 | Super Admin | Email, password, authenticator code always |
@@ -111,9 +111,11 @@ Tables added to your list, and why:
 | `fee_mandates`, `settlements` | Autopay, and what reached the school's bank |
 | `app_builds`, `jobs` | App details in Super Admin, and background work |
 
+The redesign adds tables for student codes, permissions, modules of a plan, "open as", gradebooks and report cards. They are listed with each change in [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) and are not in the 79.
+
 Two rules to know:
 
-- **Results stay hidden by design.** Parents and students read only `published_results`, never `marks`.
+- **Results stay hidden by design.** Parents and students read only `published_results`, never `marks`. The redesign turns that table into `report_cards` and keeps the rule.
 - **A deletion request removes personal details, not payments.** Name, photo, phone and IDs are cleared. Payment rows stay, because you asked that payments are never deleted. How long to keep what goes into `LEGAL_TO_CONFIRM.md`.
 
 ## 3. Folders
@@ -124,7 +126,7 @@ apps/web/        React: src/admin, src/super, src/common, src/components/ui (sha
 apps/mobile/     Expo app: src/app (screens), src/ui.tsx, schools/ (one folder per school)
 packages/shared/ API types, login client, Hindi and English texts
 scripts/         dev.sh, test.sh, types.sh, mysql.sh
-docs/            PLAN, RESOURCES, LEGAL_TO_CONFIRM
+docs/            PLAN, PHASE_1_REDESIGN, RESOURCES, LEGAL_TO_CONFIRM
 ```
 
 ## 4. Phases
@@ -134,13 +136,14 @@ I stop after each one and wait for your approval.
 | Phase | Content |
 | --- | --- |
 | **1. Base (done)** | Server, separate schools, login, roles, Excel upload, school panel, Super Admin panel, Hindi and English |
-| **2. School set-up (first part done)** | Done: school years, classes, sections, subjects, which teacher teaches what, adding and changing one student or staff member by hand, students who leave or come back, moving to the next class. Left: school logo, colours and photos (where should the files be stored?), plans (your prices) |
+| **1. Redesign (planned, waits for your approval)** | Student login with a code, parents linked to students, open as another user, permissions as switches, modules by plan, a gradebook for each class, a report card for each student, looking at earlier years. In 7 steps, see [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) |
+| **2. School set-up (first part done)** | Done: school years, classes, sections, subjects, which teacher teaches what, adding and changing one student or staff member by hand, students who leave or come back, moving to the next class. Left: school logo, colours and photos (started on the branch `photos-in-s3`, not finished), subjects of each class and student (built before the gradebook of the redesign), study content as an extra with its own price, the prices of your plans |
 | **3. Mobile app (done, Android)** | React Native app with each school's name, icon and colour; login, first password, forgot password; home screens for parent, student, teacher, driver and office; Hindi and English |
 | **Notifications (done early, you asked for it)** | The admin sends to everyone, students, parents, teachers, or chosen IDs, typed or from Excel; bell and phone alert in the app; how many have seen it |
 | **4. Every day** | Attendance also without internet, homework, notices, timetable, calendar, leave, instant push with Firebase |
 | **5. Buses (live place done early, you asked for it)** | Done: driver starts and stops, set hours, map for the office, parents and students. Left: stops with times, "bus is near" alert, a reminder for the driver at the start time |
 | **6. Money** | Fees, online payment, autopay, settlement, receipts, your monthly fee from schools |
-| **7. Exams and support** | Marks, report cards, complaints, meetings |
+| **7. Support** | Complaints, meetings. Marks and report cards moved to the redesign of phase 1 on 27/12/2026 |
 | **8. More, you choose** | Admission form, transfer certificate, payroll, library, UDISE+ export |
 | **9. Launch** | Server, backups, security check, load test, store upload |
 
@@ -152,6 +155,8 @@ I stop after each one and wait for your approval.
 | Redis | Left out. Can be added when several servers are needed |
 | Docker | File is written, `npm run dev` works without it |
 | Demo schools | ABC black, XYZ dark green |
-| Login | ID and password for everybody |
+| Login, 25/12/2026 | ID and password for everybody. Still so for parents and staff |
+| Login of students, 27/12/2026 | A sign-in code only, about 6 letters and digits, random, which teachers and support can look up. Replaces the line above for students. Not built yet |
+| Changes to phase 1, 27/12/2026 | The 7 in [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md), with the decisions that are still open |
 
 Still needed from you before the first store upload: the start of the app IDs, such as `in.yourbrand.abcschool`. It cannot be changed after the first upload to a store. Each app shows only its school's name.
