@@ -1,7 +1,6 @@
 //! The platform owner: schools and their first admin.
 
 use crate::{
-    App,
     auth::SuperAuth,
     crypto,
     db::{Page, SchoolId},
@@ -11,7 +10,7 @@ use crate::{
 };
 use axum::{
     Json,
-    extract::{Path, Query, State},
+    extract::{Path, Query},
 };
 use chrono::{Datelike, NaiveDate, TimeDelta, Utc};
 use sea_orm::{sea_query::Condition, *};
@@ -134,8 +133,9 @@ pub async fn create_school(a: SuperAuth, Json(b): Json<NewSchool>) -> Res<Json<S
     if !["HBSE", "CBSE", "OTHER"].contains(&b.board.as_str()) {
         return Err(bad("board_wrong"));
     }
-    let password = crypto::FirstPassword::random().text;
-    let hash = crypto::hash(password.clone()).await?;
+    // Not `hash`, which waits in line behind logins that wait for the connection held here
+    let password = crypto::FirstPassword::random();
+    let hash = crypto::hash_all(vec![password.clone()]).await?.concat();
 
     let id =
         a.db.insert(schools::ActiveModel {
@@ -199,7 +199,7 @@ pub async fn create_school(a: SuperAuth, Json(b): Json<NewSchool>) -> Res<Json<S
             user_id,
             name: admin_name.into(),
             login_id: admin_login,
-            password,
+            password: password.text,
         },
     }))
 }
@@ -215,12 +215,8 @@ pub struct AdminRow {
 /// Admins of one school
 #[utoipa::path(get, path = "/super/schools/{id}/admins", tag = "super admin", params(("id" = u64, Path)),
     responses((status = 200, body = Vec<AdminRow>)))]
-pub async fn list_admins(
-    State(app): State<App>,
-    _a: SuperAuth,
-    Path(id): Path<u64>,
-) -> Res<Json<Vec<AdminRow>>> {
-    let db = app.db.school(SchoolId::trusted(id)).await?;
+pub async fn list_admins(a: SuperAuth, Path(id): Path<u64>) -> Res<Json<Vec<AdminRow>>> {
+    let db = a.db.into_school(SchoolId::trusted(id));
     let ids = user_roles::Entity::find().filter(user_roles::Column::Role.eq(Role::SchoolAdmin));
     let ids = db.all(ids).await?.into_iter().map(|r| r.user_id);
     let admins = users::Entity::find()
@@ -240,20 +236,12 @@ pub async fn list_admins(
     params(("id" = u64, Path), ("user_id" = u64, Path)),
     responses((status = 200, body = NewPassword), (status = 404, body = ApiError)))]
 pub async fn reset_admin(
-    State(app): State<App>,
     a: SuperAuth,
     Path((id, user_id)): Path<(u64, u64)>,
 ) -> Res<Json<NewPassword>> {
-    let db = app.db.school(SchoolId::trusted(id)).await?;
-    if !crate::auth::roles_of(&db, user_id)
+    // The log needs a real school. A refusal below undoes it, as it is one transaction
+    a.db.one(schools::Entity::find_by_id(id))
         .await?
-        .contains(&Role::SchoolAdmin)
-    {
-        return Err(NOT_FOUND);
-    }
-    let new = new_passwords(&db, &[user_id])
-        .await?
-        .pop()
         .ok_or(NOT_FOUND)?;
     a.db.audit(
         &a.actor,
@@ -264,8 +252,18 @@ pub async fn reset_admin(
         None,
     )
     .await?;
+    let db = a.db.into_school(SchoolId::trusted(id));
+    if !crate::auth::roles_of(&db, user_id)
+        .await?
+        .contains(&Role::SchoolAdmin)
+    {
+        return Err(NOT_FOUND);
+    }
+    let new = new_passwords(&db, &[user_id])
+        .await?
+        .pop()
+        .ok_or(NOT_FOUND)?;
     db.commit().await?;
-    a.db.commit().await?;
     Ok(Json(new))
 }
 

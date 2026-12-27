@@ -238,7 +238,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Is the server up */
+        /** Is the server up. Does not ask the database: a slow one must not get the server restarted. */
         get: operations["health"];
         put?: never;
         post?: never;
@@ -530,6 +530,23 @@ export interface paths {
         };
         /** People waiting for a new password */
         get: operations["list_requests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Can the server answer: it reaches its database */
+        get: operations["ready"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2219,12 +2236,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
         };
     };
     check_recipients: {
@@ -2677,6 +2688,29 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Page_RequestRow"];
                 };
+            };
+        };
+    };
+    ready: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

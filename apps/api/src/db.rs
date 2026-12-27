@@ -45,9 +45,9 @@ pub type SchoolDb = Scoped<SchoolId>;
 pub type PlatformDb = Scoped<Platform>;
 
 impl Db {
-    pub async fn connect(url: &str) -> Result<Self, DbErr> {
+    pub async fn connect(url: &str, connections: u32) -> Result<Self, DbErr> {
         let mut o = ConnectOptions::new(url);
-        o.max_connections(20)
+        o.max_connections(connections)
             .acquire_timeout(Duration::from_secs(5))
             .sqlx_logging(false);
         Ok(Self(Database::connect(o).await?))
@@ -61,9 +61,15 @@ impl Db {
 
     /// Read committed: MySQL's default also locks the gaps between rows, and then a hundred people
     /// logging in at eight in the morning block each other.
+    ///
+    /// On a task of its own, which goes on when the caller hangs up: stopped halfway, the open
+    /// transaction would stay in the pool and break that connection for everybody after.
     async fn begin(&self) -> Result<DatabaseTransaction, DbErr> {
+        let db = self.0.clone();
         let level = Some(IsolationLevel::ReadCommitted);
-        self.0.begin_with_config(level, None).await
+        tokio::spawn(async move { db.begin_with_config(level, None).await })
+            .await
+            .map_err(|e| DbErr::Custom(e.to_string()))?
     }
 
     pub async fn healthy(&self) -> bool {
@@ -212,6 +218,13 @@ pub struct Actor {
 impl SchoolDb {
     pub fn school_id(&self) -> u64 {
         self.scope.0
+    }
+
+    /// The school's own row, through this transaction: a request never takes a second connection.
+    pub async fn school(&self) -> Result<Option<schools::Model>, DbErr> {
+        schools::Entity::find_by_id(self.scope.0)
+            .one(&self.tx)
+            .await
     }
 
     /// Never pass a password, a token or a full ID number in `before` or `after`.
