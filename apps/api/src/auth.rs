@@ -23,7 +23,7 @@ use sea_orm::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use utoipa::ToSchema;
 
 const ACCESS_MINUTES: i64 = 15;
@@ -77,13 +77,15 @@ impl FromRequestParts<App> for Ip {
         // The last address is the one our own proxy added. Earlier ones can be made up by the caller.
         let proxied = parts
             .headers
-            .get("x-forwarded-for")
+            .get_all("x-forwarded-for")
+            .iter()
+            .next_back()
             .filter(|_| app.trust_proxy)
             .and_then(|h| h.to_str().ok()?.rsplit(',').next()?.trim().parse().ok());
         let direct = ConnectInfo::<SocketAddr>::from_request_parts(parts, app)
             .await
             .map(|c| c.0.ip());
-        let ip: std::net::IpAddr = proxied.map_or(direct, Ok).map_err(internal)?;
+        let ip: IpAddr = proxied.map_or(direct, Ok).map_err(internal)?;
         Ok(Ip(ip.to_string()))
     }
 }
@@ -101,6 +103,54 @@ pub struct Auth {
     pub user: users::Model,
     pub roles: Vec<Role>,
     pub actor: Actor,
+    /// The roles of the route, to check again after `away`.
+    allowed: &'static [Role],
+}
+
+/// The user and roles as they are now: a removed role or a blocked user stops at once.
+async fn signed_in(
+    db: &SchoolDb,
+    id: u64,
+    epoch: u32,
+    allowed: &[Role],
+) -> Res<(users::Model, Vec<Role>)> {
+    let user = db
+        .one(users::Entity::find_by_id(id))
+        .await?
+        .filter(|u| u.is_active && u.session_epoch == epoch)
+        .ok_or(SIGNED_OUT)?;
+    let roles = roles_of(db, user.id).await?;
+    if !roles.iter().any(|r| allowed.contains(r)) {
+        return Err(FORBIDDEN);
+    }
+    Ok((user, roles))
+}
+
+impl Auth {
+    /// Gives the database connection back while something slow runs, because there are only a few.
+    /// Nothing may be written before: it would be undone. The user is checked again afterwards.
+    pub async fn away<T>(self, app: &App, work: impl Future<Output = Res<T>>) -> Res<(Auth, T)> {
+        let Auth {
+            db,
+            user,
+            actor,
+            allowed,
+            ..
+        } = self;
+        let school = SchoolId::trusted(db.school_id());
+        drop(db);
+        let done = work.await?;
+        let db = app.db.school(school).await?;
+        let (user, roles) = signed_in(&db, user.id, user.session_epoch, allowed).await?;
+        let auth = Auth {
+            db,
+            user,
+            roles,
+            actor,
+            allowed,
+        };
+        Ok((auth, done))
+    }
 }
 
 impl FromRequestParts<App> for Auth {
@@ -108,20 +158,12 @@ impl FromRequestParts<App> for Auth {
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Res<Self> {
         let c = claims(app, parts, "school")?;
         let Ip(ip) = Ip::from_request_parts(parts, app).await?;
-        let db = app.db.school(SchoolId::trusted(c.school)).await?;
-        // Read again on every request, so a removed role or a blocked user stops at once
-        let user = db
-            .one(users::Entity::find_by_id(c.sub))
-            .await?
-            .filter(|u| u.is_active && u.session_epoch == c.epoch)
-            .ok_or(SIGNED_OUT)?;
-        let roles = roles_of(&db, user.id).await?;
         let Extension(Allowed(allowed)) = Extension::from_request_parts(parts, app)
             .await
             .map_err(|_| internal("route without roles"))?;
-        if !roles.iter().any(|r| allowed.contains(r)) {
-            return Err(FORBIDDEN);
-        }
+        let db = app.db.school(SchoolId::trusted(c.school)).await?;
+        // Read again on every request
+        let (user, roles) = signed_in(&db, c.sub, c.epoch, allowed).await?;
         if user.must_change_password && parts.extensions.get::<BeforePasswordChange>().is_none() {
             return Err(err(
                 axum::http::StatusCode::FORBIDDEN,
@@ -134,6 +176,7 @@ impl FromRequestParts<App> for Auth {
             user,
             roles,
             actor,
+            allowed,
         })
     }
 }
@@ -168,15 +211,74 @@ pub async fn roles_of(db: &SchoolDb, user_id: u64) -> Res<Vec<Role>> {
 
 // ── Guessing limits ─────────────────────────────────────────────────────────
 
-/// Wrong tries in 15 minutes. One ID from one address is held tightest. One ID from everywhere is
-/// looser, so a child cannot lock another child out by typing their ID a few times. The address
-/// limit is high because a whole school may share one connection.
+/// Wrong tries in 15 minutes. One ID from one address is held tightest: a child who types another
+/// child's ID can still use up these 5 there, also for its owner on the same Wi-Fi. One ID from
+/// everywhere is looser, and does not hold back an address its owner logged in from in the last 30
+/// days, so strangers cannot lock them out. The address limit is high because a whole school may
+/// share one connection.
 const TRIES_ID_AND_IP: u64 = 5;
 const TRIES_ID: u64 = 50;
 const TRIES_IP: u64 = 200;
 
-async fn may_try(db: &PlatformDb, school: Option<u64>, login: &str, ip: &str) -> Res<()> {
+/// What tries are counted by. One IPv6 line has billions of addresses, all with the same first half.
+fn network(ip: &str) -> String {
+    match ip.parse::<IpAddr>().map(|a| a.to_canonical()) {
+        Ok(IpAddr::V6(a)) => Ipv6Addr::from_bits(a.to_bits() & (u128::MAX << 64)).to_string(),
+        Ok(a) => a.to_string(),
+        Err(_) => ip.into(),
+    }
+}
+
+/// Whether this user logged in from here in the last 30 days. `from` is a `network`: a phone keeps
+/// that, but often changes the rest of its address.
+async fn logged_in_from(db: PlatformDb, school: Option<u64>, user: u64, from: &str) -> Res<bool> {
+    #[derive(FromQueryResult)]
+    struct Login {
+        ip: Option<String>,
+    }
+    let since = Utc::now() - TimeDelta::days(30);
+    let logins = match school {
+        Some(s) => {
+            use audit_logs::{Column as C, Entity as E};
+            let q = E::find()
+                .filter(C::Entity.eq("user"))
+                .filter(C::EntityId.eq(user))
+                .filter(C::Action.eq("login"))
+                .filter(C::CreatedAt.gt(since))
+                .select_only()
+                .column(C::Ip)
+                .distinct();
+            let db = db.into_school(SchoolId::trusted(s));
+            db.rows::<_, Login>(q).await?
+        }
+        None => {
+            use super_audit_logs::{Column as C, Entity as E};
+            let q = E::find()
+                .filter(C::SuperAdminId.eq(user))
+                .filter(C::Action.eq("login"))
+                .filter(C::CreatedAt.gt(since))
+                .select_only()
+                .column(C::Ip)
+                .distinct();
+            db.rows::<_, Login>(q).await?
+        }
+    };
+    let mut logins = logins.into_iter().filter_map(|l| l.ip);
+    Ok(logins.any(|ip| network(&ip) == from))
+}
+
+/// `user` is the one the ID belongs to, when there is one. Opens its own connection, so the caller
+/// must not hold one.
+async fn may_try(
+    app: &App,
+    school: Option<u64>,
+    user: Option<u64>,
+    login: &str,
+    ip: &str,
+) -> Res<()> {
     use login_attempts::{Column as C, Entity as E};
+    let db = app.db.platform().await?;
+    let from = network(ip);
     let recent = E::find().filter(C::CreatedAt.gt(Utc::now() - TimeDelta::minutes(15)));
     let of_id = recent
         .clone()
@@ -185,11 +287,16 @@ async fn may_try(db: &PlatformDb, school: Option<u64>, login: &str, ip: &str) ->
             Some(s) => C::SchoolId.eq(s),
             None => C::SchoolId.is_null(),
         });
-    if db.count(of_id.clone().filter(C::Ip.eq(ip))).await? >= TRIES_ID_AND_IP
-        || db.count(of_id).await? >= TRIES_ID
-        || db.count(recent.filter(C::Ip.eq(ip))).await? >= TRIES_IP
+    if db.count(of_id.clone().filter(C::Ip.eq(&from))).await? >= TRIES_ID_AND_IP
+        || db.count(recent.filter(C::Ip.eq(&from))).await? >= TRIES_IP
     {
         return Err(TOO_MANY);
+    }
+    if db.count(of_id).await? >= TRIES_ID {
+        match user {
+            Some(id) if logged_in_from(db, school, id, &from).await? => {}
+            _ => return Err(TOO_MANY),
+        }
     }
     Ok(())
 }
@@ -199,7 +306,7 @@ async fn note_try(app: &App, school: Option<u64>, login: &str, ip: &str) -> Res<
     db.insert(login_attempts::ActiveModel {
         school_id: Set(school),
         login_id: Set(login.into()),
-        ip: Set(ip.into()),
+        ip: Set(network(ip)),
         created_at: Set(Utc::now()),
         ..Default::default()
     })
@@ -212,7 +319,7 @@ async fn forget_tries(db: &PlatformDb, school: Option<u64>, login: &str, ip: &st
     use login_attempts::{Column as C, Entity as E};
     let mine = Condition::all()
         .add(C::LoginId.eq(login))
-        .add(C::Ip.eq(ip))
+        .add(C::Ip.eq(network(ip)))
         .add(match school {
             Some(s) => C::SchoolId.eq(s),
             None => C::SchoolId.is_null(),
@@ -482,10 +589,9 @@ pub async fn login(
     sane(&[code, login_id, &b.password])?;
     let school = app.db.school_by_code(code).await?;
     let school_id = school.as_ref().map(|s| s.id);
-    let limits = app.db.platform().await?;
-    may_try(&limits, school_id, login_id, &ip).await?;
-    drop(limits);
 
+    // Kept to the end, so a wrong try is noted before the next one in line is checked
+    let turn = crypto::turn().await?;
     let user = match &school {
         Some(s) => {
             let db = app.db.school(SchoolId::trusted(s.id)).await?;
@@ -493,13 +599,15 @@ pub async fn login(
         }
         None => None,
     };
-    let right = crypto::verify(b.password, user.as_ref().map(|u| u.password_hash.clone())).await?;
+    let known = user.as_ref().map(|u| u.id);
+    may_try(&app, school_id, known, login_id, &ip).await?;
+    let hash = user.as_ref().map(|u| u.password_hash.clone());
+    let (right, _turn) = crypto::verify(turn, b.password, hash).await?;
     let (Some(school), Some(user), true) = (school, user, right) else {
         note_try(&app, school_id, login_id, &ip).await?;
         return Err(BAD_LOGIN);
     };
 
-    let db = app.db.school(SchoolId::trusted(school.id)).await?;
     let mut step = None;
     if user.totp_enabled {
         let Some(code) = b.code.filter(|c| !c.is_empty()) else {
@@ -517,6 +625,7 @@ pub async fn login(
             return Err(err(axum::http::StatusCode::UNAUTHORIZED, "bad_code"));
         }
     }
+    let db = app.db.school(SchoolId::trusted(school.id)).await?;
     let mut change = users::Entity::update_many()
         .col_expr(users::Column::LastLoginAt, Expr::value(Utc::now()))
         .filter(users::Column::Id.eq(user.id));
@@ -652,8 +761,10 @@ pub async fn forgot(
     // Its own name in the list of tries, so asking does not use up the password tries
     let name = format!("forgot {login_id}");
     let school_id = school.as_ref().map(|s| s.id);
-    may_try(&app.db.platform().await?, school_id, &name, &ip).await?;
-    note_try(&app, school_id, &name, &ip).await?;
+    // Its own address too: many of these from a school must not stop its logins
+    let from = format!("forgot {}", network(&ip));
+    may_try(&app, school_id, None, &name, &from).await?;
+    note_try(&app, school_id, &name, &from).await?;
     if let Some(s) = school {
         let db = app.db.school(SchoolId::trusted(s.id)).await?;
         if let Some(u) = find_login(&db, login_id).await?.filter(|u| u.is_active) {
@@ -710,15 +821,8 @@ pub struct MyStudent {
     pub roll_no: Option<u16>,
 }
 
-async fn brand(app: &App, db: &SchoolDb) -> Res<Brand> {
-    let id = db.school_id();
-    let school = app
-        .db
-        .platform()
-        .await?
-        .one(schools::Entity::find_by_id(id))
-        .await?
-        .ok_or(NOT_FOUND)?;
+async fn brand(db: &SchoolDb) -> Res<Brand> {
+    let school = db.school().await?.ok_or(NOT_FOUND)?;
     let look = db.one(school_branding::Entity::find()).await?;
     Ok(Brand {
         code: school.code,
@@ -740,7 +844,7 @@ pub async fn branding(
 ) -> Res<Json<Brand>> {
     let school = app.db.school_by_code(code.trim()).await?.ok_or(NOT_FOUND)?;
     let db = app.db.school(SchoolId::trusted(school.id)).await?;
-    Ok(Json(brand(&app, &db).await?))
+    Ok(Json(brand(&db).await?))
 }
 
 /// Picks a parent's children, or the student themself.
@@ -758,11 +862,11 @@ pub async fn my_students(a: &Auth) -> Res<sea_query::SimpleExpr> {
 
 /// Who am I
 #[utoipa::path(get, path = "/me", tag = "my account", responses((status = 200, body = Me)))]
-pub async fn me(State(app): State<App>, a: Auth) -> Res<Json<Me>> {
+pub async fn me(a: Auth) -> Res<Json<Me>> {
     let mine = my_students(&a).await?;
     let q = crate::people::with_class(&a.db, students::Entity::find().filter(mine)).await?;
     Ok(Json(Me {
-        school: brand(&app, &a.db).await?,
+        school: brand(&a.db).await?,
         students: a.db.rows(q).await?,
         id: a.user.id,
         name: a.user.name,
@@ -818,19 +922,24 @@ pub async fn change_password(
     h: HeaderMap,
     Json(b): Json<ChangePassword>,
 ) -> Res<Response> {
-    may_try(
-        &app.db.platform().await?,
-        Some(a.db.school_id()),
-        &a.user.login_id,
-        &a.actor.ip,
-    )
-    .await?;
-    if !crypto::verify(b.old_password.clone(), Some(a.user.password_hash.clone())).await? {
-        note_try(&app, Some(a.db.school_id()), &a.user.login_id, &a.actor.ip).await?;
-        return Err(bad("old_password_wrong"));
-    }
-    check_new_password(&b.new_password, &b.old_password, &a.user.login_id)?;
-    let hash = crypto::hash(b.new_password).await?;
+    let (school, id) = (a.db.school_id(), a.user.id);
+    let (login_id, ip) = (a.user.login_id.clone(), a.actor.ip.clone());
+    let old_hash = a.user.password_hash.clone();
+    let work = async {
+        let turn = crypto::turn().await?;
+        may_try(&app, Some(school), Some(id), &login_id, &ip).await?;
+        let old = b.old_password.clone();
+        let (right, turn) = crypto::verify(turn, old, Some(old_hash)).await?;
+        if !right {
+            note_try(&app, Some(school), &login_id, &ip).await?;
+            return Err(bad("old_password_wrong"));
+        }
+        // `hash` takes a turn of its own
+        drop(turn);
+        check_new_password(&b.new_password, &b.old_password, &login_id)?;
+        crypto::hash(b.new_password).await
+    };
+    let (a, hash) = a.away(&app, work).await?;
     a.db.update(
         users::Entity::update_many()
             .col_expr(users::Column::PasswordHash, Expr::value(hash))
@@ -887,7 +996,7 @@ pub async fn two_step_setup(State(app): State<App>, a: Auth) -> Res<Json<CodeSet
             .filter(users::Column::Id.eq(a.user.id)),
     )
     .await?;
-    let school = brand(&app, &a.db).await?;
+    let school = brand(&a.db).await?;
     a.db.commit().await?;
     let t = crypto::totp(secret, &a.user.login_id, &school.name)?;
     Ok(Json(code_setup(&t)?))
@@ -911,23 +1020,21 @@ pub async fn two_step(
     if a.user.totp_secret_enc.is_none() {
         return Err(bad("two_step_not_started"));
     }
-    may_try(
-        &app.db.platform().await?,
-        Some(a.db.school_id()),
-        &a.user.login_id,
-        &a.actor.ip,
-    )
-    .await?;
-    let t = open_totp(
-        &app,
-        a.user.totp_secret_enc.as_deref(),
-        &a.user.login_id,
-        "x",
-    )?;
-    let Some(step) = crypto::check_code(&t, &b.code, a.user.totp_last_step) else {
-        note_try(&app, Some(a.db.school_id()), &a.user.login_id, &a.actor.ip).await?;
-        return Err(bad("bad_code"));
+    let (school, id) = (a.db.school_id(), a.user.id);
+    let (login_id, ip) = (a.user.login_id.clone(), a.actor.ip.clone());
+    let (sealed, last) = (a.user.totp_secret_enc.clone(), a.user.totp_last_step);
+    let work = async {
+        // One after the other, so a wrong code is noted before the next one is checked
+        let _turn = crypto::turn().await?;
+        may_try(&app, Some(school), Some(id), &login_id, &ip).await?;
+        let t = open_totp(&app, sealed.as_deref(), &login_id, "x")?;
+        let Some(step) = crypto::check_code(&t, &b.code, last) else {
+            note_try(&app, Some(school), &login_id, &ip).await?;
+            return Err(bad("bad_code"));
+        };
+        Ok(step)
     };
+    let (a, step) = a.away(&app, work).await?;
     a.db.update(
         users::Entity::update_many()
             .col_expr(users::Column::TotpEnabled, Expr::value(b.enabled))
@@ -963,11 +1070,14 @@ pub async fn super_login(
 ) -> Res<Response> {
     let email = b.email.trim();
     sane(&[email, &b.password])?;
+    let turn = crypto::turn().await?;
     let db = app.db.platform().await?;
-    may_try(&db, None, email, &ip).await?;
     let q = super_admins::Entity::find().filter(super_admins::Column::Email.eq(email));
     let admin = db.one(q).await?.filter(|a| a.is_active);
-    let right = crypto::verify(b.password, admin.as_ref().map(|a| a.password_hash.clone())).await?;
+    drop(db);
+    may_try(&app, None, admin.as_ref().map(|a| a.id), email, &ip).await?;
+    let hash = admin.as_ref().map(|a| a.password_hash.clone());
+    let (right, _turn) = crypto::verify(turn, b.password, hash).await?;
     let (Some(admin), true) = (admin, right) else {
         note_try(&app, None, email, &ip).await?;
         return Err(BAD_LOGIN);
@@ -980,6 +1090,7 @@ pub async fn super_login(
         }
         let secret = crypto::new_totp_secret();
         let sealed = crypto::encrypt(&app.data_key, &secret);
+        let db = app.db.platform().await?;
         db.update(update().col_expr(super_admins::Column::TotpSecretEnc, Expr::value(sealed)))
             .await?;
         db.commit().await?;
@@ -997,6 +1108,7 @@ pub async fn super_login(
         note_try(&app, None, email, &ip).await?;
         return Err(err(axum::http::StatusCode::UNAUTHORIZED, "bad_code"));
     };
+    let db = app.db.platform().await?;
     db.update(
         update()
             .col_expr(super_admins::Column::TotpEnabled, Expr::value(true))
@@ -1092,6 +1204,19 @@ mod tests {
         }
         assert!(check_new_password("mango tree 7", "old-one-1", "P1001").is_ok());
         assert!(check_new_password("मेरा स्कूल", "old-one-1", "P1001").is_ok());
+    }
+
+    #[test]
+    fn tries_are_counted_by_network() {
+        assert_eq!(network("203.0.113.7"), "203.0.113.7");
+        assert_eq!(network("::ffff:203.0.113.7"), "203.0.113.7");
+        assert_eq!(
+            network("2001:db8:1:2:aaaa:bbbb:cccc:dddd"),
+            "2001:db8:1:2::"
+        );
+        assert_eq!(network("2001:db8:1:2::1"), network("2001:db8:1:2:ffff::"));
+        assert_ne!(network("2001:db8:1:2::1"), network("2001:db8:1:3::1"));
+        assert_eq!(network("forgot 203.0.113.7"), "forgot 203.0.113.7");
     }
 
     #[test]

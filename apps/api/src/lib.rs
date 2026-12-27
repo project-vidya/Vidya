@@ -5,6 +5,7 @@ pub mod crypto;
 pub mod db;
 pub mod error;
 pub mod import;
+mod limits;
 pub mod models;
 pub mod notify;
 pub mod people;
@@ -17,6 +18,7 @@ use axum::{
     Extension, Router,
     extract::DefaultBodyLimit,
     http::{HeaderName, HeaderValue, header},
+    middleware::from_fn,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use models::Role::{self, *};
@@ -38,6 +40,8 @@ pub struct Settings {
 }
 pub type App = Arc<Settings>;
 
+const CONNECTIONS: u32 = 20;
+
 impl Settings {
     /// Refuses to start on a missing or weak setting instead of running unsafely.
     pub async fn from_env() -> Result<Self, String> {
@@ -57,7 +61,7 @@ impl Settings {
             .ok()
             .and_then(|k| k.try_into().ok())
             .ok_or("DATA_KEY must be 32 bytes in base64: openssl rand -base64 32")?;
-        let db = db::Db::connect(&get("DATABASE_URL")?)
+        let db = db::Db::connect(&get("DATABASE_URL")?, CONNECTIONS)
             .await
             .map_err(|e| format!("database: {e}"))?;
         Ok(Self {
@@ -140,9 +144,13 @@ fn api() -> OpenApiRouter<App> {
         .routes(routes!(import::student_template))
         .routes(routes!(import::staff_template))
         .routes(routes!(import::list_template))
+        .layer(Extension(Allowed(ADMIN)));
+    // Routes that take a file have their own limits, which look at `Allowed` too
+    let files = OpenApiRouter::new()
         .routes(routes!(import::check_recipients).layer(DefaultBodyLimit::max(import::MAX_FILE)))
         .routes(routes!(import::import_students).layer(DefaultBodyLimit::max(import::MAX_FILE)))
         .routes(routes!(import::import_staff).layer(DefaultBodyLimit::max(import::MAX_FILE)))
+        .layer(from_fn(limits::files))
         .layer(Extension(Allowed(ADMIN)));
     let driver = OpenApiRouter::new()
         .routes(routes!(bus::start))
@@ -152,6 +160,7 @@ fn api() -> OpenApiRouter<App> {
     // Before login
     let open = OpenApiRouter::new()
         .routes(routes!(people::health))
+        .routes(routes!(people::ready))
         .routes(routes!(auth::branding))
         .routes(routes!(auth::login))
         .routes(routes!(auth::refresh))
@@ -173,7 +182,9 @@ fn api() -> OpenApiRouter<App> {
         .merge(admin)
         .merge(driver)
         .merge(open)
-        .merge(owner);
+        .merge(owner)
+        .layer(from_fn(limits::small))
+        .merge(files);
     OpenApiRouter::new().nest("/api/v1", v1)
 }
 
@@ -208,5 +219,7 @@ pub fn router(app: App) -> Router {
         .layer(set(header::X_FRAME_OPTIONS, "DENY"))
         .layer(set(header::REFERRER_POLICY, "no-referrer"))
         .layer(set(header::CACHE_CONTROL, "no-store"))
+        // For `limits::files`, which has no other way to the settings
+        .layer(Extension(app.clone()))
         .with_state(app)
 }

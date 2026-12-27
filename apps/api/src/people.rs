@@ -20,7 +20,7 @@ use sea_orm::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Duration};
 use utoipa::{IntoParams, ToSchema};
 
 pub async fn current_year(db: &SchoolDb) -> Res<academic_years::Model> {
@@ -713,11 +713,17 @@ pub async fn list_audit(a: Auth, Query(q): Query<AuditQuery>) -> Res<Json<Vec<Au
     Ok(Json(a.db.rows(s).await?))
 }
 
-/// Is the server up
-#[utoipa::path(get, path = "/health", tag = "login", security(()), responses((status = 200), (status = 503)))]
-pub async fn health(State(app): State<App>) -> StatusCode {
-    match app.db.healthy().await {
-        true => StatusCode::OK,
-        false => StatusCode::SERVICE_UNAVAILABLE,
+/// Is the server up. Does not ask the database: a slow one must not get the server restarted.
+#[utoipa::path(get, path = "/health", tag = "login", security(()), responses((status = 200)))]
+pub async fn health() -> StatusCode {
+    StatusCode::OK
+}
+
+/// Can the server answer: it reaches its database
+#[utoipa::path(get, path = "/ready", tag = "login", security(()), responses((status = 200), (status = 503)))]
+pub async fn ready(State(app): State<App>) -> StatusCode {
+    match tokio::time::timeout(Duration::from_secs(2), app.db.healthy()).await {
+        Ok(true) => StatusCode::OK,
+        _ => StatusCode::SERVICE_UNAVAILABLE,
     }
 }

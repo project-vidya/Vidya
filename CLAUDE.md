@@ -36,8 +36,10 @@ A wrong plan is not a weak model: if the report says the plan does not fit, plan
 
 ## Rules for the server
 - Handlers get school data only through `Auth.db` (`SchoolDb`), which adds `school_id` to everything. Never take a school from a body, query or header.
+- Never open a second connection or wait for something slow while `Auth.db` is open: use `a.away(...)`.
 - A new table: `school_id`, primary key `(school_id, id)`, links as `(school_id, x_id)`, its model through `table!` in `models.rs`. Migrations are plain SQL in `apps/api/migrations`; never edit one that has run in production.
 - A new route: put it in the right role group in `lib.rs` and add it to `RIGHTS` in `tests/api.rs`, or the test fails.
+- A route that takes a file goes into the group `files` in `lib.rs`, which has its own limits.
 - Errors are codes. Each code needs a text in `packages/shared/src/en.json` and `hi.json`; a test checks it.
 - Never log passwords, tokens, codes or ID numbers. Never store Aadhaar numbers.
 - Excel files go through `import.rs`: a column list, a template to download, every row checked, errors with the Excel row number.

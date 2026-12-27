@@ -8,18 +8,32 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, net::SocketAddr, sync::Arc};
+use std::{collections::BTreeMap, future::IntoFuture, net::SocketAddr, sync::Arc, time::Duration};
 use tower::ServiceExt;
 use vidya_api::{
     Settings,
+    db::Db,
     import::{list_file, student_file},
     openapi, router, seed,
 };
 
-/// One client address, so the guessing limits of one test do not reach another.
+/// One client address, so the guessing limits of one test do not reach another. It has ONE database
+/// connection, so every test fails when a request takes a second one while holding the first.
 async fn app(ip: u8) -> Router {
+    app_with(ip, 1, false).await
+}
+
+/// With the connections of a real server, for many requests at once.
+async fn busy_app(ip: u8) -> Router {
+    app_with(ip, 20, false).await
+}
+
+async fn app_with(ip: u8, connections: u32, trust_proxy: bool) -> Router {
     tracing_subscriber::fmt().with_test_writer().try_init().ok();
-    let s = Settings::from_env().await.expect("run this with npm test");
+    let mut s = Settings::from_env().await.expect("run this with npm test");
+    let url = std::env::var("DATABASE_URL").unwrap();
+    s.db = Db::connect(&url, connections).await.unwrap();
+    s.trust_proxy = trust_proxy;
     router(Arc::new(s)).layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, ip], 1))))
 }
 
@@ -177,6 +191,7 @@ async fn every_role_can_log_in_at_both_schools() {
 /// the roles: Admin, pRincipal, aCcountant, Teacher, Driver, Parent, Student.
 const RIGHTS: &[(&str, &str)] = &[
     ("GET /health", "open"),
+    ("GET /ready", "open"),
     ("GET /schools/{code}/branding", "open"),
     ("POST /auth/login", "open"),
     ("POST /auth/refresh", "open"),
@@ -1266,6 +1281,11 @@ async fn super_admin_adds_a_school() {
     )
     .await;
     assert_eq!(a.body["code"], "already_exists");
+    // It holds a database connection, so it must not wait for logins that wait for one too
+    let mut turns = vec![];
+    for _ in 0..vidya_api::crypto::turns() {
+        turns.push(vidya_api::crypto::turn().await.ok().unwrap());
+    }
     let a = send(
         &app,
         "POST",
@@ -1274,6 +1294,7 @@ async fn super_admin_adds_a_school() {
         school("new01", "new-school"),
     )
     .await;
+    drop(turns);
     assert_eq!(a.status, 200, "{}", a.body);
     let (id, admin) = (&a.body["id"], &a.body["admin"]);
     let first = try_login(&app, "NEW01", "OFFICE", admin["password"].as_str().unwrap()).await;
@@ -1312,7 +1333,7 @@ async fn super_admin_adds_a_school() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_whole_school_logs_in_at_once() {
-    let app = app(12).await;
+    let app = busy_app(12).await;
     let mut work = tokio::task::JoinSet::new();
     for i in 0..120u8 {
         let app = app.clone();
@@ -1327,6 +1348,203 @@ async fn a_whole_school_logs_in_at_once() {
     while let Some(s) = work.join_next().await {
         assert_eq!(s.unwrap(), 200);
     }
+}
+
+// ── Under load and attack ───────────────────────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread")]
+async fn many_requests_at_once_are_all_answered() {
+    let app = busy_app(30).await;
+    let t = login(&app, "ABC01", "1001").await;
+    let mut work = tokio::task::JoinSet::new();
+    for _ in 0..60 {
+        for (path, token) in [("/me", t.clone()), ("/schools/ABC01/branding", "".into())] {
+            let app = app.clone();
+            work.spawn(async move { send(&app, "GET", path, &token, None).await.status });
+        }
+    }
+    while let Some(s) = work.join_next().await {
+        assert_eq!(s.unwrap(), 200);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_body_that_does_not_arrive_holds_no_connection() {
+    use std::io::{Read, Write};
+    let app = app(31).await;
+    let t = login(&app, "ABC01", "1001").await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(axum::serve(listener, app.clone()).into_future());
+    let mut slow = std::net::TcpStream::connect(address).unwrap();
+    write!(
+        slow,
+        "POST /api/v1/auth/change-password HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {t}\r\n\
+         Content-Type: application/json\r\nContent-Length: 100\r\n\r\n{{\"old_password\""
+    )
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    get(&app, "/me", &t).await;
+
+    // Who may not send a file is told so before it is taken in, and cannot fill the few places
+    let mut file = std::net::TcpStream::connect(address).unwrap();
+    file.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    write!(
+        file,
+        "POST /api/v1/imports/students HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {t}\r\n\
+         Content-Type: multipart/form-data; boundary=x\r\nContent-Length: 4000000\r\n\r\n--x"
+    )
+    .unwrap();
+    let mut start = [0; 12];
+    file.read_exact(&mut start).unwrap();
+    assert_eq!(&start, b"HTTP/1.1 403");
+    server.abort();
+}
+
+/// Phones on a weak network do this all day.
+#[tokio::test(flavor = "multi_thread")]
+async fn callers_who_hang_up_leave_the_connection_usable() {
+    let app = app(36).await;
+    let t = login(&app, "ABC01", "1001").await;
+    for i in 0..100 {
+        let call = send(&app, "GET", "/me/notifications", &t, None);
+        let hung_up = Duration::from_micros(i * 60);
+        tokio::time::timeout(hung_up, call).await.ok();
+        get(&app, "/me/notifications", &t).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_burst_of_guesses_is_checked_only_a_few_times() {
+    let app = busy_app(32).await;
+    let mut work = tokio::task::JoinSet::new();
+    for _ in 0..80 {
+        let app = app.clone();
+        work.spawn(async move {
+            let b = json!({ "school_code": "ABC01", "login_id": "BURST1", "password": "wrong" });
+            let r = Request::post("/api/v1/auth/login")
+                .header("content-type", "application/json")
+                .body(Body::from(b.to_string()))
+                .unwrap();
+            let r = app.oneshot(r).await.unwrap();
+            let wait = r.headers().get("retry-after").cloned();
+            (r.status(), wait)
+        });
+    }
+    let mut checked = 0;
+    while let Some(s) = work.join_next().await {
+        match s.unwrap() {
+            (StatusCode::UNAUTHORIZED, _) => checked += 1,
+            (status, wait) => {
+                assert_eq!(status, 429);
+                assert_eq!(wait.unwrap(), "900");
+            }
+        }
+    }
+    let most = 5 + vidya_api::crypto::turns();
+    assert!((5..=most).contains(&checked), "{checked} passwords checked");
+}
+
+#[tokio::test]
+async fn strangers_cannot_lock_a_login_out_at_home() {
+    use chrono::Utc;
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
+    use vidya_api::models::login_attempts as tries;
+    let app = app_with(33, 1, true).await;
+    let from = async |ip: &str| {
+        let b = json!({ "school_code": "XYZ01", "login_id": "1003", "password": seed::PASSWORD });
+        let r = Request::post("/api/v1/auth/login")
+            .header("content-type", "application/json")
+            // The first line is the caller's own invention, the last one is from our proxy
+            .header("x-forwarded-for", "2001:db8:1:2::a")
+            .header("x-forwarded-for", format!("192.0.2.200, {ip}"))
+            .body(b.to_string().into())
+            .unwrap();
+        raw(&app, r).await.status
+    };
+    assert_eq!(from("2001:db8:1:2::a").await, 200);
+
+    // Fifty wrong tries from other addresses
+    let db = Settings::from_env().await.unwrap().db;
+    let school = db.school_by_code("XYZ01").await.unwrap().unwrap().id;
+    let p = db.platform().await.unwrap();
+    for i in 0..50 {
+        p.insert(tries::ActiveModel {
+            school_id: Set(Some(school)),
+            login_id: Set("1003".into()),
+            ip: Set(format!("192.0.2.{i}")),
+            created_at: Set(Utc::now()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    }
+    p.commit().await.unwrap();
+
+    assert_eq!(from("2001:db8:9:9::a").await, 429);
+    // At home the phone has a new address by now, in the same network
+    assert_eq!(from("2001:db8:1:2:7::b").await, 200);
+
+    let p = db.platform().await.unwrap();
+    let made = tries::Entity::delete_many()
+        .filter(tries::Column::SchoolId.eq(school))
+        .filter(tries::Column::LoginId.eq("1003"));
+    p.delete(made).await.unwrap();
+    p.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn forgotten_passwords_do_not_stop_logins_from_that_address() {
+    let app = app(35).await;
+    for i in 0..201 {
+        let b = json!({ "school_code": "ABC01", "login_id": format!("NOBODY{i}") });
+        let a = send(&app, "POST", "/auth/forgot", "", Some(b)).await;
+        assert_eq!(a.status, if i < 200 { 204 } else { 429 });
+    }
+    login(&app, "ABC01", "1001").await;
+}
+
+/// The real program, told to stop while a request is still on its way.
+#[test]
+fn a_stop_signal_lets_running_requests_finish() {
+    use std::{
+        io::{Read, Write},
+        net::{TcpListener, TcpStream},
+        process::Command,
+        thread::sleep,
+    };
+    let free = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = free.local_addr().unwrap();
+    drop(free);
+    let mut server = Command::new(env!("CARGO_BIN_EXE_vidya-api"))
+        .env("BIND", address.to_string())
+        .spawn()
+        .unwrap();
+    let mut request = None;
+    for _ in 0..100 {
+        sleep(Duration::from_millis(100));
+        request = TcpStream::connect(address).ok();
+        if request.is_some() {
+            break;
+        }
+    }
+    let mut request = request.expect("the server started");
+    write!(
+        request,
+        "POST /api/v1/auth/logout HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\
+         Content-Type: application/json\r\nContent-Length: 2\r\n\r\n{{"
+    )
+    .unwrap();
+    sleep(Duration::from_millis(500));
+    let term = Command::new("kill").arg(server.id().to_string()).status();
+    assert!(term.unwrap().success());
+    sleep(Duration::from_millis(500));
+    write!(request, "}}").ok();
+    let mut answer = String::new();
+    request.read_to_string(&mut answer).ok();
+    let stopped = server.wait().unwrap();
+    assert!(answer.starts_with("HTTP/1.1 204"), "{answer:?}");
+    assert_eq!(stopped.code(), Some(0));
 }
 
 // ── School set-up ───────────────────────────────────────────────────────────

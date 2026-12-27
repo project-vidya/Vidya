@@ -4,6 +4,7 @@
 //! any row is wrong. Saving returns a sheet with every new ID and first password, once.
 
 use crate::{
+    App,
     auth::{Auth, find_login},
     byhand::{lonely_parents, set_logins},
     crypto::{self, FirstPassword},
@@ -16,25 +17,32 @@ use crate::{
 };
 use axum::{
     Json,
-    extract::{Multipart, Query},
+    extract::{Multipart, Query, State},
     http::header,
     response::IntoResponse,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
-use calamine::{Data, DataType, Reader, Xlsx};
+use calamine::{Data, DataRef, DataType, Reader, Xlsx, XlsxError as ReadError};
 use chrono::NaiveDate;
 use rust_xlsxwriter::{Color, Format, Workbook, XlsxError};
 use sea_orm::*;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
-    collections::{HashMap, HashSet},
-    io::Cursor,
+    collections::{BTreeMap, HashMap, HashSet},
+    io::{Cursor, Read},
 };
+use tokio::sync::Semaphore;
 use utoipa::{IntoParams, ToSchema};
 
 pub const MAX_FILE: usize = 5 * 1024 * 1024;
 const MAX_ROWS: usize = 5000;
+/// All parts of an Excel file together, unpacked.
+const MAX_UNPACKED: u64 = 30 * 1024 * 1024;
+/// Every five letters of it can become a format that takes a hundred times as much memory.
+const MAX_STYLES: u64 = 2 * 1024 * 1024;
+/// Letters kept of a cell, well above the longest field, so a longer one is still `too_long`.
+const MAX_CELL: usize = 1000;
 const XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 pub(crate) struct Column {
@@ -159,45 +167,109 @@ pub(crate) struct Sheet {
     pub(crate) columns: Vec<&'static Column>,
 }
 
+/// A small file can unpack to gigabytes, and the sizes written in it can say anything, so the real
+/// bytes are counted before it is read.
+fn unpacks_small(file: &[u8]) -> Res<()> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(file)).map_err(|_| bad("not_excel"))?;
+    let mut left = MAX_UNPACKED;
+    for i in 0..zip.len() {
+        let part = zip.by_index(i).map_err(|_| bad("not_excel"))?;
+        let styles = part
+            .name_raw()
+            .to_ascii_lowercase()
+            .ends_with(b"styles.xml");
+        let most = std::cmp::min(left, if styles { MAX_STYLES } else { MAX_UNPACKED });
+        let size = std::io::copy(&mut part.take(most + 1), &mut std::io::sink())
+            .map_err(|_| bad("not_excel"))?;
+        if size > most {
+            return Err(bad("file_too_big"));
+        }
+        left -= size;
+    }
+    Ok(())
+}
+
+/// `text` of a cell, cut while it is still borrowed: one long text can stand in every cell.
+fn cell_text(d: &DataRef) -> String {
+    let d = match d {
+        DataRef::SharedString(s) => {
+            let end = s.char_indices().nth(MAX_CELL).map_or(s.len(), |(i, _)| i);
+            Data::String(s[..end].into())
+        }
+        d => d.clone().into(),
+    };
+    text(&d)
+}
+
+fn has_required(at: &BTreeMap<u32, &Column>, known: &[Column]) -> Res<()> {
+    let mut required = known.iter().filter(|c| c.required);
+    match required.all(|c| at.values().any(|d| d.key == c.key)) {
+        true => Ok(()),
+        false => Err(bad("columns_missing")),
+    }
+}
+
+/// The first sheet. Read cell by cell: a grid up to the furthest cell, as calamine builds it, can
+/// take gigabytes for a file of a few bytes.
 fn read(file: Vec<u8>, known: &'static [Column]) -> Res<Sheet> {
+    unpacks_small(&file)?;
     let mut book = Xlsx::new(Cursor::new(file)).map_err(|_| bad("not_excel"))?;
-    let sheet = book
-        .worksheet_range_at(0)
-        .and_then(Result::ok)
+    let name = book
+        .sheet_names()
+        .first()
+        .cloned()
         .ok_or(bad("not_excel"))?;
-    let first = sheet.start().map_or(0, |s| s.0 as usize) + 1;
-    let mut lines = sheet.rows();
-    let head = lines.next().ok_or(bad("empty_file"))?;
-    let at: Vec<Option<&'static Column>> = head
-        .iter()
-        .map(|h| {
-            let h = plain(&text(h));
-            known.iter().find(|c| plain(c.title) == h)
-        })
-        .collect();
-    let columns: Vec<_> = at.iter().flatten().copied().collect();
-    if known
-        .iter()
-        .any(|c| c.required && !columns.iter().any(|d| d.key == c.key))
-    {
-        return Err(bad("columns_missing"));
+    let mut cells = match book.worksheet_cells_reader(&name) {
+        Ok(cells) => cells,
+        Err(ReadError::NotAWorksheet(_)) => return Err(bad("empty_file")),
+        Err(_) => return Err(bad("not_excel")),
+    };
+    // The titles are in the first row that has a cell
+    let titles: HashMap<String, &'static Column> =
+        known.iter().map(|c| (plain(c.title), c)).collect();
+    let mut head = None;
+    let mut at: BTreeMap<u32, &'static Column> = BTreeMap::new();
+    let mut rows: BTreeMap<u32, HashMap<&'static str, String>> = BTreeMap::new();
+    let mut below = false;
+    while let Some(cell) = cells.next_cell().map_err(|_| bad("not_excel"))? {
+        if matches!(cell.get_value(), DataRef::Empty) {
+            continue;
+        }
+        let (row, column) = cell.get_position();
+        let top = *head.get_or_insert(row);
+        if row < top || (below && row == top) {
+            return Err(bad("not_excel"));
+        }
+        if row == top {
+            if let Some(c) = titles.get(&plain(&cell_text(cell.get_value()))) {
+                at.insert(column, c);
+            }
+            continue;
+        }
+        if !below {
+            has_required(&at, known)?;
+            below = true;
+        }
+        let Some(c) = at.get(&column) else { continue };
+        let t = cell_text(cell.get_value());
+        if !t.is_empty() {
+            rows.entry(row).or_default().insert(c.key, t);
+            if rows.len() > MAX_ROWS {
+                return Err(bad("too_many_rows"));
+            }
+        }
     }
-    let rows: Vec<_> = lines
-        .enumerate()
-        .map(|(i, line)| {
-            let cells = at.iter().zip(line).filter_map(|(c, d)| {
-                let t = text(d);
-                (!t.is_empty()).then_some(((*c)?.key, t))
-            });
-            (first + 1 + i, cells.collect::<HashMap<_, _>>())
-        })
-        .filter(|(_, cells)| !cells.is_empty())
-        .collect();
-    match rows.len() {
-        0 => Err(bad("empty_file")),
-        n if n > MAX_ROWS => Err(bad("too_many_rows")),
-        _ => Ok(Sheet { rows, columns }),
+    if head.is_none() {
+        return Err(bad("empty_file"));
     }
+    has_required(&at, known)?;
+    if rows.is_empty() {
+        return Err(bad("empty_file"));
+    }
+    Ok(Sheet {
+        rows: rows.into_iter().map(|(i, c)| (i as usize + 1, c)).collect(),
+        columns: at.into_values().collect(),
+    })
 }
 
 /// Letters, digits and - / _ . in capitals, so P1001 and p1001 are one login.
@@ -345,6 +417,28 @@ async fn file_of(mut form: Multipart) -> Res<Vec<u8>> {
         }
     }
     Err(bad("no_file"))
+}
+
+/// The uploaded sheet. Read without a database connection, off the threads that answer requests, and
+/// one file at a time: each takes much memory and a core.
+async fn sheet_of(
+    a: Auth,
+    app: &App,
+    form: Multipart,
+    known: &'static [Column],
+) -> Res<(Auth, Sheet)> {
+    let file = file_of(form).await?;
+    let work = async {
+        static ONE: Semaphore = Semaphore::const_new(1);
+        let turn = ONE.acquire().await.map_err(internal)?;
+        // The turn goes with the thread, which goes on when the caller hangs up
+        let reading = tokio::task::spawn_blocking(move || {
+            let _turn = turn;
+            read(file, known)
+        });
+        reading.await.map_err(internal)?
+    };
+    a.away(app, work).await
 }
 
 fn result(sheet: &Sheet, mut errors: Vec<RowError>) -> ImportResult {
@@ -848,11 +942,12 @@ pub(crate) async fn save_students(
     request_body(content = ImportForm, content_type = "multipart/form-data"),
     responses((status = 200, body = ImportResult), (status = 422, body = ApiError)))]
 pub async fn import_students(
+    State(app): State<App>,
     a: Auth,
     Query(q): Query<ImportQuery>,
     form: Multipart,
 ) -> Res<Json<ImportResult>> {
-    let sheet = read(file_of(form).await?, STUDENT_COLUMNS)?;
+    let (a, sheet) = sheet_of(a, &app, form, STUDENT_COLUMNS).await?;
     let db = &a.db;
     // Saving holds the year, so that no new one starts between the checks and the rows
     let year = match q.save {
@@ -1034,11 +1129,12 @@ pub(crate) async fn save_staff(
     request_body(content = ImportForm, content_type = "multipart/form-data"),
     responses((status = 200, body = ImportResult), (status = 422, body = ApiError)))]
 pub async fn import_staff(
+    State(app): State<App>,
     a: Auth,
     Query(q): Query<ImportQuery>,
     form: Multipart,
 ) -> Res<Json<ImportResult>> {
-    let sheet = read(file_of(form).await?, STAFF_COLUMNS)?;
+    let (a, sheet) = sheet_of(a, &app, form, STAFF_COLUMNS).await?;
     let db = &a.db;
     let (new, errors) = check_staff_against_school(db, &sheet).await?;
     let mut out = result(&sheet, errors);
@@ -1080,8 +1176,12 @@ pub struct Recipients {
 #[utoipa::path(post, path = "/imports/recipients", tag = "excel",
     request_body(content = ImportForm, content_type = "multipart/form-data"),
     responses((status = 200, body = Recipients), (status = 422, body = ApiError)))]
-pub async fn check_recipients(a: Auth, form: Multipart) -> Res<Json<Recipients>> {
-    let sheet = read(file_of(form).await?, LIST_COLUMNS)?;
+pub async fn check_recipients(
+    State(app): State<App>,
+    a: Auth,
+    form: Multipart,
+) -> Res<Json<Recipients>> {
+    let (a, sheet) = sheet_of(a, &app, form, LIST_COLUMNS).await?;
     if sheet.rows.len() > IDS_MAX {
         return Err(bad("too_many_rows"));
     }
@@ -1231,6 +1331,93 @@ mod tests {
             [Role::Teacher, Role::Driver]
         );
         assert!(staff_roles("Parent").is_none());
+    }
+
+    /// A file that write_sheet cannot make: cells anywhere, of any kind.
+    fn file_with(write: impl FnOnce(&mut rust_xlsxwriter::Worksheet)) -> Vec<u8> {
+        let mut book = Workbook::new();
+        let sheet = book.add_worksheet();
+        for (c, title) in ["ID", "Name"].iter().enumerate() {
+            sheet.write_string(0, c as u16, *title).unwrap();
+        }
+        write(sheet);
+        book.save_to_buffer().unwrap()
+    }
+
+    fn refusal(file: Vec<u8>) -> &'static str {
+        read(file, LIST_COLUMNS).err().unwrap().code
+    }
+
+    #[test]
+    fn a_file_that_unpacks_huge_is_refused() {
+        use std::io::Write;
+        for (part, megabytes) in [("xl/worksheets/sheet1.xml", 31), ("XL/Styles.xml", 3)] {
+            let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+            let deflated = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            zip.start_file(part, deflated).unwrap();
+            for _ in 0..megabytes {
+                zip.write_all(&[0; 1024 * 1024]).unwrap();
+            }
+            let file = zip.finish().unwrap().into_inner();
+            assert!(file.len() < 100_000);
+            assert_eq!(refusal(file), "file_too_big", "{part}");
+        }
+    }
+
+    #[test]
+    fn only_the_cells_that_are_there_are_read() {
+        // A grid up to this cell would have 17 billion places
+        let far = file_with(|s| {
+            s.write_string(1, 0, "1").unwrap();
+            s.write_string(1_048_575, 16_383, "x").unwrap();
+        });
+        let sheet = read(far, LIST_COLUMNS).unwrap();
+        assert_eq!(sheet.rows.len(), 1);
+        assert_eq!(sheet.rows[0].0, 2);
+
+        let many = file_with(|s| {
+            for r in 1..=MAX_ROWS as u32 + 1 {
+                s.write_number(r, 0, r).unwrap();
+            }
+        });
+        assert_eq!(refusal(many), "too_many_rows");
+
+        let long = "क".repeat(30_000);
+        let long = file_with(|s| {
+            s.write_string(1, 0, "1").unwrap();
+            s.write_string(1, 1, &long).unwrap();
+            s.write_string(2, 1, &long).unwrap();
+        });
+        let sheet = read(long, LIST_COLUMNS).unwrap();
+        assert_eq!(sheet.rows.len(), 2);
+        assert_eq!(sheet.rows[1].1["name"].chars().count(), MAX_CELL);
+    }
+
+    #[test]
+    fn numbers_dates_and_gaps_are_read_as_before() {
+        let file = file_with(|s| {
+            let date = Format::new().set_num_format("dd/mm/yyyy");
+            s.write_number(3, 0, 1001).unwrap();
+            let day = rust_xlsxwriter::ExcelDateTime::from_ymd(2015, 8, 14).unwrap();
+            s.write_datetime_with_format(3, 1, &day, &date).unwrap();
+            // An empty row, a column nobody knows, and a row with nothing else
+            s.write_string(5, 0, " T1 ").unwrap();
+            s.write_string(5, 2, "ignored").unwrap();
+            s.write_string(6, 2, "ignored").unwrap();
+        });
+        let sheet = read(file, LIST_COLUMNS).unwrap();
+        let cell = |i: usize, key: &str| sheet.rows[i].1.get(key).map(String::as_str);
+        assert_eq!(sheet.rows.len(), 2);
+        assert_eq!((sheet.rows[0].0, sheet.rows[1].0), (4, 6));
+        assert_eq!(cell(0, "id"), Some("1001"));
+        assert_eq!(cell(0, "name"), Some("14/08/2015"));
+        assert_eq!((cell(1, "id"), cell(1, "name")), (Some("T1"), None));
+        assert_eq!(refusal(file_with(|_| {})), "empty_file");
+        let no_id = |s: &mut rust_xlsxwriter::Worksheet| {
+            s.write_string(0, 0, "Name").unwrap();
+        };
+        assert_eq!(refusal(file_with(no_id)), "columns_missing");
     }
 
     #[test]
