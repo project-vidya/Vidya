@@ -1,0 +1,199 @@
+//! Tables the code uses so far, matching `migrations/`. A table is added here in the phase that
+//! needs it. Columns that MySQL works out itself are left out.
+
+use crate::db::{Platform, SchoolId, Table};
+use sea_orm::{entity::prelude::*, sea_query::Condition};
+
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Role {
+    SchoolAdmin,
+    Principal,
+    Accountant,
+    Teacher,
+    Driver,
+    Parent,
+    Student,
+}
+pub const STAFF: &[Role] = &[
+    Role::SchoolAdmin,
+    Role::Principal,
+    Role::Accountant,
+    Role::Teacher,
+    Role::Driver,
+];
+
+macro_rules! table {
+    ($scope:ident $name:ident $sql:literal { $($(#[$a:meta])* $f:ident: $t:ty),* $(,)? }) => {
+        pub mod $name {
+            use super::*;
+            #[derive(Clone, Debug, PartialEq, DeriveEntityModel)]
+            #[sea_orm(table_name = $sql)]
+            pub struct Model { $($(#[$a])* pub $f: $t),* }
+            #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]
+            pub enum Relation {}
+            impl ActiveModelBehavior for ActiveModel {}
+            table!(@$scope);
+        }
+    };
+    (@school) => {
+        impl Table<SchoolId> for Entity {
+            fn limit(s: &SchoolId) -> Condition {
+                Condition::all().add(Column::SchoolId.eq(s.get()))
+            }
+            fn stamp(row: &mut ActiveModel, s: &SchoolId) {
+                row.school_id = sea_orm::ActiveValue::Set(s.get());
+            }
+        }
+    };
+    (@platform) => {
+        impl Table<Platform> for Entity {
+            fn limit(_: &Platform) -> Condition { Condition::all() }
+            fn stamp(_: &mut ActiveModel, _: &Platform) {}
+        }
+    };
+}
+
+table!(platform schools "schools" {
+    #[sea_orm(primary_key)] id: u64,
+    code: String, slug: String, name: String, name_hi: Option<String>, board: String,
+    address: Option<String>, district: Option<String>, status: String,
+});
+table!(platform super_admins "super_admins" {
+    #[sea_orm(primary_key)] id: u64,
+    email: String, name: String, password_hash: String,
+    totp_secret_enc: Option<Vec<u8>>, totp_enabled: bool, totp_last_step: Option<u64>,
+    session_epoch: u32, is_active: bool,
+});
+table!(platform super_refresh_tokens "super_refresh_tokens" {
+    #[sea_orm(primary_key)] id: u64,
+    super_admin_id: u64, family: String, token_hash: String, expires_at: DateTimeUtc,
+    used_at: Option<DateTimeUtc>, revoked_at: Option<DateTimeUtc>,
+});
+table!(platform super_audit_logs "super_audit_logs" {
+    #[sea_orm(primary_key)] id: u64,
+    super_admin_id: Option<u64>, about_school_id: Option<u64>, action: String, entity: String,
+    entity_id: Option<u64>, after_data: Option<Json>, ip: Option<String>, created_at: DateTimeUtc,
+});
+table!(platform login_attempts "login_attempts" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: Option<u64>, login_id: String, ip: String, created_at: DateTimeUtc,
+});
+table!(school school_branding "school_branding" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    app_name: String, primary_color: String, secondary_color: String,
+    phone: Option<String>, email: Option<String>,
+});
+table!(school users "users" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, name: String, login_id: String, password_hash: String,
+    must_change_password: bool, session_epoch: u32, phone: Option<String>, email: Option<String>,
+    totp_secret_enc: Option<Vec<u8>>, totp_enabled: bool, totp_last_step: Option<u64>,
+    is_active: bool, last_login_at: Option<DateTimeUtc>,
+});
+table!(school user_roles "user_roles" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] user_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] role: Role,
+});
+table!(school refresh_tokens "refresh_tokens" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, user_id: u64, family: String, token_hash: String, device: Option<String>,
+    expires_at: DateTimeUtc, used_at: Option<DateTimeUtc>, revoked_at: Option<DateTimeUtc>,
+});
+table!(school password_requests "password_requests" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, user_id: u64, created_at: DateTimeUtc,
+    done_at: Option<DateTimeUtc>, done_by: Option<u64>,
+});
+table!(school audit_logs "audit_logs" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, user_id: Option<u64>, action: String, entity: String, entity_id: Option<u64>,
+    before_data: Option<Json>, after_data: Option<Json>, ip: Option<String>, created_at: DateTimeUtc,
+});
+table!(school academic_years "academic_years" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, name: String, starts_on: Date, ends_on: Date, is_current: bool,
+});
+table!(school classes "classes" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, name: String, sort_order: i16, is_active: bool,
+});
+table!(school sections "sections" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, class_id: u64, name: String, is_active: bool,
+});
+table!(school students "students" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, user_id: Option<u64>, admission_no: String, name: String,
+    name_hi: Option<String>, date_of_birth: Option<Date>, gender: Option<String>,
+    blood_group: Option<String>, address: Option<String>, srn: Option<String>,
+    ppp_family_id: Option<String>, pen: Option<String>, apaar_id: Option<String>, status: String,
+});
+table!(school student_enrollments "student_enrollments" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, student_id: u64, academic_year_id: u64, class_id: u64, section_id: u64,
+    roll_no: Option<u16>,
+});
+table!(school guardians "guardians" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, user_id: Option<u64>, name: String, phone: Option<String>,
+});
+table!(school student_guardians "student_guardians" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] student_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] guardian_id: u64,
+    relation: String, is_primary: bool,
+});
+table!(school teachers "teachers" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, user_id: u64, employee_no: String, qualification: Option<String>,
+    joined_on: Option<Date>,
+});
+table!(school notifications "notifications" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, kind: String, title: String, body: String, audience: String,
+    role: Option<Role>, status: String, created_by: Option<u64>, created_at: DateTimeUtc,
+});
+table!(school notification_deliveries "notification_deliveries" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, notification_id: u64, user_id: u64, channel: String, status: String,
+    read_at: Option<DateTimeUtc>,
+});
+table!(school buses "buses" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, name: String, registration_no: String,
+});
+table!(school bus_trips "bus_trips" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, bus_id: u64, driver_user_id: u64, name: String, direction: String,
+    weekdays: u8, track_from: Time, track_to: Time, is_active: bool,
+});
+table!(school bus_students "bus_students" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] student_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] trip_id: u64,
+});
+table!(school bus_runs "bus_runs" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, trip_id: u64, on_date: Date, driver_user_id: u64, started_at: DateTimeUtc,
+    ended_at: Option<DateTimeUtc>, last_lat: Option<f64>, last_lng: Option<f64>,
+    last_at: Option<DateTimeUtc>,
+});

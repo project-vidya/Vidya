@@ -1,0 +1,30 @@
+{
+  "name": "vidya",
+  "private": true,
+  "workspaces": [
+    "apps/web",
+    "apps/mobile",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "bash scripts/dev.sh",
+    "dev:fresh": "bash scripts/dev.sh --fresh",
+    "test": "bash scripts/test.sh",
+    "types": "bash scripts/types.sh",
+    "app": "bash scripts/app.sh",
+    "new-app": "node scripts/new-app.mjs"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.13.0"
+  },
+  "overrides": {
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "registries": {
+    "@react-bits": "https://reactbits.dev/r/{name}.json"
+  }
+}

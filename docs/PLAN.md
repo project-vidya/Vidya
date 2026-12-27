@@ -1,0 +1,157 @@
+# ProjectVidya: plan
+
+Status: **Phases 1 and 3 are done.** You asked for the mobile app before the school set-up. Phase 2 is next. The full schema is in [0001_init.sql](../apps/api/migrations/0001_init.sql). Services and costs: [RESOURCES.md](RESOURCES.md).
+
+## 1. Architecture
+
+```mermaid
+flowchart LR
+  M["School apps<br/>one per school + common app<br/>Expo, React Native"] --> A
+  W["Web panels<br/>/admin and /super<br/>React, Vite"] --> A
+  A["Rust API /api/v1<br/>Axum"] --> DB[("MySQL 8<br/>data + job queue")]
+  A --> S["Private files<br/>S3 / MinIO"]
+  J["Job worker<br/>same Rust program"] --> DB
+  J --> S
+  J --> P["Push, SMS, WhatsApp"]
+  A --> R["Razorpay<br/>each school's own account"]
+```
+
+### Your stack, with Rust as the backend
+
+Rust replaces NestJS. The parts of the brief that only work with Node need a Rust equivalent. Everything not listed stays as you wrote it.
+
+| Brief | Becomes | Why |
+| --- | --- | --- |
+| NestJS | Axum 0.8 | Same as ProjectSafar |
+| Prisma + migrations | SeaORM 2, migrations in plain SQL | An ORM, so almost no raw SQL, and one place to add the school filter |
+| BullMQ + Redis | `jobs` table in MySQL | BullMQ is Node only. Built when the first job is needed |
+| Swagger from NestJS | `utoipa` + Swagger UI | Written from the Rust types |
+| Shared Zod schemas used by the server | Server checks in Rust. TypeScript types are generated from Swagger into `packages/shared`, next to the Zod form schemas | App, web and server cannot drift apart: a changed field fails the type check |
+| PDF | Typst with Noto Sans Devanagari | Joins Hindi letters correctly, no browser on the server |
+| Excel | `calamine` reads, `rust_xlsxwriter` writes | |
+
+### Keeping schools apart: four layers
+
+1. **Token.** The school comes only from the verified token. No request type has a `school_id` field.
+2. **Code.** A request handler never gets the plain database connection. It gets `SchoolDb`, made only from a verified token (or from a job's own school), and that adds `school_id` to every read, change, insert and delete. A handler without it does not compile.
+3. **Database.** Links between school tables use `(school_id, id)`. MySQL itself refuses an ABC student in an XYZ class, even if the code has a mistake.
+4. **Tests.** Every endpoint is listed in one test that calls it as an ABC user with XYZ ids. A new endpoint missing from that list fails the test.
+
+File paths start with `schools/<school_id>/` and jobs carry their school. Super Admin has its own tables, token type, login and routes. A school token is refused there, and the other way round.
+
+### Login
+
+ID and password, no OTP, so no cost for each login. You chose this on 25/12/2026.
+
+| Who | ID |
+| --- | --- |
+| Student | Student ID |
+| Parent | P + student ID, with a different password. One login for all children in the school |
+| Teacher, driver, admin, principal, accountant | Staff ID. An authenticator code can be switched on |
+| Super Admin | Email, password, authenticator code always |
+
+The school's app knows its school. On the web the school code is typed once. Passwords come from the Excel file or are made at random, and must be changed at the first login. Forgotten: the person asks in the app, the office checks who it is and gives a new one. Five wrong tries from one place stop that ID there for 15 minutes.
+
+Access token 15 minutes, refresh token 30 days and changed on every use. If an old refresh token is used again, that login is closed on the spot.
+
+### Look
+
+White background, black text, saffron `#CC4A00` with white text on it, light mode only. This is the saffron ProjectSafar uses now. White on it has a contrast of 4.6, above the 4.5 needed for easy reading. No pale tints. Both web panels always look like this. The phone app is different, as you decided on 25/12/2026: white page, black glass buttons, and a living sky that follows the clock on top; the school's own colour is only in the icon and the start picture, and the app is not built with a colour on which white is hard to read.
+
+## 2. Database
+
+79 tables. An earlier version with 70 was loaded into a real MySQL 8.0.46 and given 15 wrong rows, such as an XYZ student in an ABC class, a double-tapped payment, a payment reversed twice and one teacher in two rooms. MySQL refused all 15. The bus and autopay tables came later and get the same test in their phases.
+
+```mermaid
+erDiagram
+  schools ||--o{ users : has
+  schools ||--|| subscriptions : "pays platform"
+  subscriptions }o--|| plans : on
+  users ||--o{ user_roles : has
+  users ||--o| teachers : "may be"
+  users ||--o{ guardians : "may be"
+  users ||--o| students : "may be"
+  students ||--o{ student_guardians : ""
+  guardians ||--o{ student_guardians : ""
+  students ||--o{ student_enrollments : "one per year"
+  academic_years ||--o{ student_enrollments : ""
+  classes ||--o{ sections : ""
+  sections ||--o{ student_enrollments : ""
+  teachers ||--o{ teacher_assignments : ""
+  sections ||--o{ teacher_assignments : ""
+  student_enrollments ||--o{ attendance : ""
+  student_enrollments ||--o{ student_fees : owes
+  fee_structures ||--o{ student_fees : ""
+  payments ||--o{ payment_allocations : ""
+  student_fees ||--o{ payment_allocations : ""
+  payments ||--o| receipts : ""
+  exams ||--o{ exam_subjects : ""
+  exam_subjects ||--o{ marks : ""
+  student_enrollments ||--o{ marks : ""
+  exams ||--o{ published_results : ""
+  notifications ||--o{ notification_deliveries : ""
+```
+
+Tables added to your list, and why:
+
+| Added | Why |
+| --- | --- |
+| `super_refresh_tokens`, `super_audit_logs` | Super Admin stays fully apart from schools |
+| `school_settings` | Fee cap, quiet hours, alert delay: changeable without new code |
+| `attendance_syncs` | A late retry from an offline phone cannot undo a correction |
+| `student_optional_fees` | Who takes transport, and at what price |
+| `payment_orders`, `payment_order_items`, `payment_webhook_events`, `platform_webhook_events` | An online attempt becomes a payment only after the signature is checked, and once only |
+| `number_sequences` | Receipt numbers when two payments happen together |
+| `timetable_periods`, `grade_scales`, `grade_bands`, `report_card_templates` | Needed by timetable, grades and editable report cards |
+| `homework_files`, `homework_submission_files` | Several photos on one homework |
+| `message_templates` | SMS and WhatsApp accept only approved texts |
+| `data_requests` | Families asking for export, correction or deletion |
+| `login_attempts`, `password_requests` | Slowing down guessing, and the office's list of forgotten passwords |
+| `buses`, `bus_trips`, `bus_stops`, `bus_students`, `bus_runs`, `bus_locations` | Bus tracking with the driver's phone and set hours |
+| `fee_mandates`, `settlements` | Autopay, and what reached the school's bank |
+| `app_builds`, `jobs` | App details in Super Admin, and background work |
+
+Two rules to know:
+
+- **Results stay hidden by design.** Parents and students read only `published_results`, never `marks`.
+- **A deletion request removes personal details, not payments.** Name, photo, phone and IDs are cleared. Payment rows stay, because you asked that payments are never deleted. How long to keep what goes into `LEGAL_TO_CONFIRM.md`.
+
+## 3. Folders
+
+```
+apps/api/        Rust server: migrations/, src/ (one file per feature), tests/api.rs
+apps/web/        React: src/admin, src/super, src/common, src/components/ui (shadcn)
+apps/mobile/     Expo app: src/app (screens), src/ui.tsx, schools/ (one folder per school)
+packages/shared/ API types, login client, Hindi and English texts
+scripts/         dev.sh, test.sh, types.sh, mysql.sh
+docs/            PLAN, RESOURCES, LEGAL_TO_CONFIRM
+```
+
+## 4. Phases
+
+I stop after each one and wait for your approval.
+
+| Phase | Content |
+| --- | --- |
+| **1. Base (done)** | Server, separate schools, login, roles, Excel upload, school panel, Super Admin panel, Hindi and English |
+| **2. School set-up** | School logo and colours, plans; classes, subjects, which teacher teaches what; adding and editing one student or staff member by hand; photos; moving to the next class |
+| **3. Mobile app (done, Android)** | React Native app with each school's name, icon and colour; login, first password, forgot password; home screens for parent, student, teacher, driver and office; Hindi and English |
+| **Notifications (done early, you asked for it)** | The admin sends to everyone, students, parents, teachers, or chosen IDs, typed or from Excel; bell and phone alert in the app; how many have seen it |
+| **4. Every day** | Attendance also without internet, homework, notices, timetable, calendar, leave, instant push with Firebase |
+| **5. Buses (live place done early, you asked for it)** | Done: driver starts and stops, set hours, map for the office, parents and students. Left: stops with times, "bus is near" alert, a reminder for the driver at the start time |
+| **6. Money** | Fees, online payment, autopay, settlement, receipts, your monthly fee from schools |
+| **7. Exams and support** | Marks, report cards, complaints, meetings |
+| **8. More, you choose** | Admission form, transfer certificate, payroll, library, UDISE+ export |
+| **9. Launch** | Server, backups, security check, load test, store upload |
+
+## 5. Decided
+
+| Question | Decision |
+| --- | --- |
+| Server | Rust with Axum and SeaORM |
+| Redis | Left out. Can be added when several servers are needed |
+| Docker | File is written, `npm run dev` works without it |
+| Demo schools | ABC black, XYZ dark green |
+| Login | ID and password for everybody |
+
+Still needed from you before the first store upload: the start of the app IDs, such as `in.yourbrand.abcschool`. It cannot be changed after the first upload to a store. Each app shows only its school's name.

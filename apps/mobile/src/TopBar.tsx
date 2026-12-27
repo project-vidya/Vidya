@@ -1,0 +1,101 @@
+import icon from "@school/icon.png";
+import { localName, number } from "@vidya/shared";
+import { useQuery } from "@tanstack/react-query";
+import { router, usePathname, type Href } from "expo-router";
+import type { LucideIcon } from "lucide-react-native";
+import Bell from "lucide-react-native/icons/bell";
+import Bus from "lucide-react-native/icons/bus";
+import ChevronLeft from "lucide-react-native/icons/chevron-left";
+import House from "lucide-react-native/icons/house";
+import KeyRound from "lucide-react-native/icons/key-round";
+import MenuIcon from "lucide-react-native/icons/menu";
+import Send from "lucide-react-native/icons/send";
+import UserRound from "lucide-react-native/icons/user-round";
+import X from "lucide-react-native/icons/x";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Image, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import Animated, { SlideInLeft } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { loadInbox } from "./alerts";
+import type { Me } from "./api";
+import { c } from "./colors";
+import { useMe } from "./session";
+import { IconButton, T, black } from "./ui";
+
+/** All pages of the side menu. A new part of the app gets its line here when it is built. No roles: for everyone. */
+const pages = [
+  ["/", House, "home.tab"],
+  ["/notifications", Bell, "nav.notifications"],
+  ["/bus", Bus, "home.bus", "DRIVER", "PARENT", "STUDENT"],
+  ["/send", Send, "notify.write", "SCHOOL_ADMIN"],
+  ["/account", UserRound, "nav.account"],
+  ["/password", KeyRound, "account.password"],
+] satisfies [Href, LucideIcon, string, ...Me["roles"]][];
+
+/** The top line of every page: back and the menu on the left, messages and the own account on the right. */
+export function TopBar({ look }: { look?: "black" }) {
+  const { t } = useTranslation();
+  const me = useMe();
+  const path = usePathname();
+  const insets = useSafeAreaInsets();
+  const [open, setOpen] = useState(false);
+  const { data: inbox } = useQuery({ queryKey: ["inbox"], queryFn: loadInbox, refetchInterval: 30_000 });
+  const close = () => setOpen(false);
+  // Back always leads to the first page, however many pages were opened from the menu
+  const go = (to: Href) => {
+    close();
+    if (to === path) return;
+    if (to === "/") router.dismissTo("/");
+    else if (path === "/") router.push(to);
+    else router.replace(to);
+  };
+  return (
+    <>
+      {/* An iPhone has no key for this */}
+      {path !== "/" && <IconButton look={look} icon={ChevronLeft} label={t("app.back")} onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />}
+      <IconButton look={look} icon={MenuIcon} label={t("app.menu")} onPress={() => setOpen(true)} />
+      <View style={s.fill} />
+      <IconButton look={look} icon={Bell} label={t("nav.notifications")} count={inbox?.unseen} onPress={() => go("/notifications")} />
+      <IconButton look={look} icon={UserRound} label={t("nav.account")} onPress={() => go("/account")} />
+      <Modal visible={open} transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={close}>
+        <View style={s.shade}>
+          <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel={t("app.close")} onPress={close} />
+          <Animated.View entering={SlideInLeft.duration(280)} style={s.menu} accessibilityViewIsModal>
+            <View style={[s.head, { paddingTop: insets.top + 16 }]}>
+              <View style={s.line}>
+                <Image source={icon} style={s.icon} accessibilityIgnoresInvertColors />
+                <IconButton icon={X} label={t("app.close")} onPress={close} />
+              </View>
+              <T kind="heading" color={c.white} accessibilityRole="header">{localName(me.school)}</T>
+            </View>
+            <ScrollView contentContainerStyle={[s.list, { paddingBottom: insets.bottom + 20 }]}>
+              {pages.filter(([, , , ...roles]) => !roles.length || roles.some((r) => me.roles.includes(r))).map(([to, Icon, text]) => {
+                const on = to === path;
+                const color = on ? c.white : c.ink;
+                return (
+                  <Pressable key={to} accessibilityRole="menuitem" accessibilityState={{ selected: on }} onPress={() => go(to)} style={[s.item, on && black]}>
+                    <Icon size={22} color={color} />
+                    <T kind="strong" color={color} style={s.fill}>{t(text)}</T>
+                    {to === "/notifications" && !!inbox?.unseen && <T kind="strong" color={color}>{number(inbox.unseen)}</T>}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </Animated.View>
+        </View>
+      </Modal>
+    </>
+  );
+}
+
+const s = StyleSheet.create({
+  fill: { flex: 1 },
+  shade: { flex: 1, backgroundColor: "rgba(0,0,0,0.6)" },
+  menu: { width: "84%", maxWidth: 340, height: "100%", overflow: "hidden", backgroundColor: c.page, borderTopRightRadius: 38, borderBottomRightRadius: 38, borderCurve: "continuous" },
+  head: { gap: 14, paddingHorizontal: 20, paddingBottom: 20, backgroundColor: c.ink },
+  line: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" },
+  icon: { width: 72, height: 72, borderRadius: 20 },
+  list: { gap: 6, padding: 12, paddingTop: 16 },
+  item: { borderWidth: 1, borderColor: "transparent", minHeight: 58, borderRadius: 29, borderCurve: "continuous", paddingHorizontal: 18, paddingVertical: 10, flexDirection: "row", alignItems: "center", gap: 16 },
+});

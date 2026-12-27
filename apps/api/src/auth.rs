@@ -1,0 +1,1107 @@
+//! Who is asking, what they may do, and how they sign in.
+//!
+//! Login is an ID and a password. Students use their student ID, parents P + student ID, staff
+//! their staff ID. The first password comes from the school and must be changed at first login.
+
+use crate::{
+    App, crypto,
+    db::{Actor, PlatformDb, SchoolDb, SchoolId},
+    error::*,
+    models::*,
+};
+use axum::{
+    Extension, Json,
+    extract::{ConnectInfo, FromRequestParts, State},
+    http::{HeaderMap, HeaderValue, header, request::Parts},
+    response::{IntoResponse, Response},
+};
+use chrono::{TimeDelta, Utc};
+use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation};
+use sea_orm::{
+    sea_query::{Condition, Expr},
+    *,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::net::SocketAddr;
+use utoipa::ToSchema;
+
+const ACCESS_MINUTES: i64 = 15;
+const REFRESH_DAYS: i64 = 30;
+const PASSWORD_MIN: usize = 8;
+
+// ── Tokens ──────────────────────────────────────────────────────────────────
+
+#[derive(Serialize, Deserialize)]
+struct Claims {
+    /// "school" or "super": one is never accepted as the other.
+    aud: String,
+    sub: u64,
+    school: u64,
+    epoch: u32,
+    exp: i64,
+}
+
+fn sign(app: &App, aud: &str, sub: u64, school: u64, epoch: u32) -> Res<String> {
+    let claims = Claims {
+        aud: aud.into(),
+        sub,
+        school,
+        epoch,
+        exp: (Utc::now() + TimeDelta::minutes(ACCESS_MINUTES)).timestamp(),
+    };
+    let key = EncodingKey::from_secret(app.jwt_secret.as_bytes()).map_err(internal)?;
+    jsonwebtoken::encode(&Header::default(), &claims, &key).map_err(internal)
+}
+
+fn claims(app: &App, parts: &Parts, aud: &str) -> Res<Claims> {
+    let token = parts
+        .headers
+        .get(header::AUTHORIZATION)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|h| h.strip_prefix("Bearer "))
+        .ok_or(SIGNED_OUT)?;
+    let mut rules = Validation::new(Algorithm::HS256);
+    rules.set_audience(&[aud]);
+    rules.leeway = 5;
+    let key = DecodingKey::from_secret(app.jwt_secret.as_bytes()).map_err(internal)?;
+    Ok(jsonwebtoken::decode::<Claims>(token, &key, &rules)
+        .map_err(|_| SIGNED_OUT)?
+        .claims)
+}
+
+pub struct Ip(pub String);
+impl FromRequestParts<App> for Ip {
+    type Rejection = ApiError;
+    async fn from_request_parts(parts: &mut Parts, app: &App) -> Res<Self> {
+        // The last address is the one our own proxy added. Earlier ones can be made up by the caller.
+        let proxied = parts
+            .headers
+            .get("x-forwarded-for")
+            .filter(|_| app.trust_proxy)
+            .and_then(|h| h.to_str().ok()?.rsplit(',').next()?.trim().parse().ok());
+        let direct = ConnectInfo::<SocketAddr>::from_request_parts(parts, app)
+            .await
+            .map(|c| c.0.ip());
+        let ip: std::net::IpAddr = proxied.map_or(direct, Ok).map_err(internal)?;
+        Ok(Ip(ip.to_string()))
+    }
+}
+
+/// The roles a route was given in `lib.rs`. `Auth` refuses a route that was given none.
+#[derive(Clone, Copy)]
+pub struct Allowed(pub &'static [Role]);
+/// Marks the few routes open to someone who still has to replace the first password.
+#[derive(Clone, Copy)]
+pub struct BeforePasswordChange;
+
+/// A signed-in user of one school, with the database limited to that school.
+pub struct Auth {
+    pub db: SchoolDb,
+    pub user: users::Model,
+    pub roles: Vec<Role>,
+    pub actor: Actor,
+}
+
+impl FromRequestParts<App> for Auth {
+    type Rejection = ApiError;
+    async fn from_request_parts(parts: &mut Parts, app: &App) -> Res<Self> {
+        let c = claims(app, parts, "school")?;
+        let Ip(ip) = Ip::from_request_parts(parts, app).await?;
+        let db = app.db.school(SchoolId::trusted(c.school)).await?;
+        // Read again on every request, so a removed role or a blocked user stops at once
+        let user = db
+            .one(users::Entity::find_by_id(c.sub))
+            .await?
+            .filter(|u| u.is_active && u.session_epoch == c.epoch)
+            .ok_or(SIGNED_OUT)?;
+        let roles = roles_of(&db, user.id).await?;
+        let Extension(Allowed(allowed)) = Extension::from_request_parts(parts, app)
+            .await
+            .map_err(|_| internal("route without roles"))?;
+        if !roles.iter().any(|r| allowed.contains(r)) {
+            return Err(FORBIDDEN);
+        }
+        if user.must_change_password && parts.extensions.get::<BeforePasswordChange>().is_none() {
+            return Err(err(
+                axum::http::StatusCode::FORBIDDEN,
+                "change_password_first",
+            ));
+        }
+        let actor = Actor { id: user.id, ip };
+        Ok(Auth {
+            db,
+            user,
+            roles,
+            actor,
+        })
+    }
+}
+
+/// The platform owner. A separate table, login and token kind.
+pub struct SuperAuth {
+    pub db: PlatformDb,
+    pub admin: super_admins::Model,
+    pub actor: Actor,
+}
+
+impl FromRequestParts<App> for SuperAuth {
+    type Rejection = ApiError;
+    async fn from_request_parts(parts: &mut Parts, app: &App) -> Res<Self> {
+        let c = claims(app, parts, "super")?;
+        let Ip(ip) = Ip::from_request_parts(parts, app).await?;
+        let db = app.db.platform().await?;
+        let admin = db
+            .one(super_admins::Entity::find_by_id(c.sub))
+            .await?
+            .filter(|a| a.is_active && a.totp_enabled && a.session_epoch == c.epoch)
+            .ok_or(SIGNED_OUT)?;
+        let actor = Actor { id: admin.id, ip };
+        Ok(SuperAuth { db, admin, actor })
+    }
+}
+
+pub async fn roles_of(db: &SchoolDb, user_id: u64) -> Res<Vec<Role>> {
+    let q = user_roles::Entity::find().filter(user_roles::Column::UserId.eq(user_id));
+    Ok(db.all(q).await?.into_iter().map(|r| r.role).collect())
+}
+
+// ── Guessing limits ─────────────────────────────────────────────────────────
+
+/// Wrong tries in 15 minutes. One ID from one address is held tightest. One ID from everywhere is
+/// looser, so a child cannot lock another child out by typing their ID a few times. The address
+/// limit is high because a whole school may share one connection.
+const TRIES_ID_AND_IP: u64 = 5;
+const TRIES_ID: u64 = 50;
+const TRIES_IP: u64 = 200;
+
+async fn may_try(db: &PlatformDb, school: Option<u64>, login: &str, ip: &str) -> Res<()> {
+    use login_attempts::{Column as C, Entity as E};
+    let recent = E::find().filter(C::CreatedAt.gt(Utc::now() - TimeDelta::minutes(15)));
+    let of_id = recent
+        .clone()
+        .filter(C::LoginId.eq(login))
+        .filter(match school {
+            Some(s) => C::SchoolId.eq(s),
+            None => C::SchoolId.is_null(),
+        });
+    if db.count(of_id.clone().filter(C::Ip.eq(ip))).await? >= TRIES_ID_AND_IP
+        || db.count(of_id).await? >= TRIES_ID
+        || db.count(recent.filter(C::Ip.eq(ip))).await? >= TRIES_IP
+    {
+        return Err(TOO_MANY);
+    }
+    Ok(())
+}
+
+async fn note_try(app: &App, school: Option<u64>, login: &str, ip: &str) -> Res<()> {
+    let db = app.db.platform().await?;
+    db.insert(login_attempts::ActiveModel {
+        school_id: Set(school),
+        login_id: Set(login.into()),
+        ip: Set(ip.into()),
+        created_at: Set(Utc::now()),
+        ..Default::default()
+    })
+    .await?;
+    Ok(db.commit().await?)
+}
+
+/// Reads first and deletes by ID: a delete that searches would lock rows of other people logging in.
+async fn forget_tries(db: &PlatformDb, school: Option<u64>, login: &str, ip: &str) -> Res<()> {
+    use login_attempts::{Column as C, Entity as E};
+    let mine = Condition::all()
+        .add(C::LoginId.eq(login))
+        .add(C::Ip.eq(ip))
+        .add(match school {
+            Some(s) => C::SchoolId.eq(s),
+            None => C::SchoolId.is_null(),
+        });
+    // Rows of days ago have no use. Taking a few along keeps the table small without a timer.
+    let gone = E::find()
+        .filter(
+            Condition::any()
+                .add(mine)
+                .add(C::CreatedAt.lt(Utc::now() - TimeDelta::days(1))),
+        )
+        .limit(100);
+    let gone: Vec<u64> = db.all(gone).await?.into_iter().map(|t| t.id).collect();
+    if !gone.is_empty() {
+        db.delete(E::delete_many().filter(C::Id.is_in(gone)))
+            .await?;
+    }
+    Ok(())
+}
+
+// ── Sessions ────────────────────────────────────────────────────────────────
+
+#[derive(Serialize, ToSchema)]
+pub struct Session {
+    pub access_token: String,
+    /// Missing in a browser, which gets it as a cookie that scripts cannot read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refresh_token: Option<String>,
+    pub must_change_password: bool,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum LoginResult {
+    Ok(Session),
+    /// Password is right, now send the six digits from the authenticator app as `code`.
+    CodeNeeded,
+    /// Super admin, first time: scan this, then log in again with `code`.
+    SetUpCode(CodeSetup),
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct CodeSetup {
+    pub secret: String,
+    /// PNG picture, base64.
+    pub qr_png: String,
+}
+
+const SCHOOL_COOKIE: &str = "vidya_session";
+const SUPER_COOKIE: &str = "vidya_super";
+
+fn is_web(h: &HeaderMap) -> bool {
+    h.get("x-client").is_some_and(|v| v == "web")
+}
+
+/// A custom header is needed to use the cookie, and other websites cannot send one.
+fn sent_token(h: &HeaderMap, cookie: &str, body: Option<String>) -> Option<String> {
+    if !is_web(h) {
+        return body;
+    }
+    h.get(header::COOKIE)?
+        .to_str()
+        .ok()?
+        .split(';')
+        .find_map(|c| c.trim().strip_prefix(cookie)?.strip_prefix('='))
+        .map(String::from)
+}
+
+fn cookie_header(app: &App, name: &str, value: &str, days: i64) -> Res<HeaderValue> {
+    let secure = if app.production { "; Secure" } else { "" };
+    let path = if name == SUPER_COOKIE {
+        "/api/v1/super/auth"
+    } else {
+        "/api/v1/auth"
+    };
+    HeaderValue::from_str(&format!(
+        "{name}={value}; Path={path}; HttpOnly; SameSite=Strict; Max-Age={}{secure}",
+        days * 86400
+    ))
+    .map_err(internal)
+}
+
+fn reply(app: &App, h: &HeaderMap, cookie: &str, mut s: Session, login: bool) -> Res<Response> {
+    let set = match is_web(h) {
+        true => s.refresh_token.take(),
+        false => None,
+    };
+    let mut r = match login {
+        true => Json(LoginResult::Ok(s)).into_response(),
+        false => Json(s).into_response(),
+    };
+    if let Some(token) = set {
+        let v = cookie_header(app, cookie, &token, REFRESH_DAYS)?;
+        r.headers_mut().insert(header::SET_COOKIE, v);
+    }
+    Ok(r)
+}
+
+enum Verdict {
+    Good,
+    /// Used before: either a thief or its owner has a copy, so this login ends.
+    Stolen,
+    Dead,
+}
+
+fn judge(
+    used: Option<chrono::DateTime<Utc>>,
+    revoked: Option<chrono::DateTime<Utc>>,
+    expires: chrono::DateTime<Utc>,
+) -> Verdict {
+    let now = Utc::now();
+    if revoked.is_some() || expires < now {
+        return Verdict::Dead;
+    }
+    match used {
+        // Two browser tabs, or a phone that lost the answer on a weak network
+        Some(t) if now - t > TimeDelta::seconds(20) => Verdict::Stolen,
+        _ => Verdict::Good,
+    }
+}
+
+/// The school in front lets the server open the right school before it can look the token up. A made
+/// up number finds nothing, because the secret part has to match a row of that same school.
+fn split_token(token: &str) -> Option<(SchoolId, String)> {
+    let (school, secret) = token.split_once('.')?;
+    Some((
+        SchoolId::trusted(school.parse().ok()?),
+        crypto::sha256(secret),
+    ))
+}
+
+async fn open_session(
+    app: &App,
+    db: &SchoolDb,
+    user: &users::Model,
+    family: Option<String>,
+    device: Option<String>,
+) -> Res<Session> {
+    let secret = crypto::random_token();
+    db.insert(refresh_tokens::ActiveModel {
+        user_id: Set(user.id),
+        family: Set(family.unwrap_or_else(|| uuid::Uuid::new_v4().to_string())),
+        token_hash: Set(crypto::sha256(&secret)),
+        device: Set(device),
+        expires_at: Set(Utc::now() + TimeDelta::days(REFRESH_DAYS)),
+        ..Default::default()
+    })
+    .await?;
+    Ok(Session {
+        access_token: sign(app, "school", user.id, db.school_id(), user.session_epoch)?,
+        refresh_token: Some(format!("{}.{secret}", db.school_id())),
+        must_change_password: user.must_change_password,
+    })
+}
+
+async fn open_super_session(
+    app: &App,
+    db: &PlatformDb,
+    a: &super_admins::Model,
+    family: Option<String>,
+) -> Res<Session> {
+    let secret = crypto::random_token();
+    db.insert(super_refresh_tokens::ActiveModel {
+        super_admin_id: Set(a.id),
+        family: Set(family.unwrap_or_else(|| uuid::Uuid::new_v4().to_string())),
+        token_hash: Set(crypto::sha256(&secret)),
+        expires_at: Set(Utc::now() + TimeDelta::hours(12)),
+        ..Default::default()
+    })
+    .await?;
+    Ok(Session {
+        access_token: sign(app, "super", a.id, 0, a.session_epoch)?,
+        refresh_token: Some(secret),
+        must_change_password: false,
+    })
+}
+
+/// Ends every login of these users, on every device, at once.
+pub async fn sign_out_everywhere(db: &SchoolDb, user_ids: &[u64]) -> Res<()> {
+    let ids = user_ids.iter().copied();
+    db.update(
+        users::Entity::update_many()
+            .col_expr(
+                users::Column::SessionEpoch,
+                Expr::col(users::Column::SessionEpoch).add(1),
+            )
+            .filter(users::Column::Id.is_in(ids.clone())),
+    )
+    .await?;
+    db.update(
+        refresh_tokens::Entity::update_many()
+            .col_expr(refresh_tokens::Column::RevokedAt, Expr::value(Utc::now()))
+            .filter(refresh_tokens::Column::UserId.is_in(ids))
+            .filter(refresh_tokens::Column::RevokedAt.is_null()),
+    )
+    .await?;
+    Ok(())
+}
+
+// ── School login ────────────────────────────────────────────────────────────
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Login {
+    #[schema(example = "ABC01")]
+    school_code: String,
+    /// Student ID, P + student ID, or staff ID.
+    #[schema(example = "P1001")]
+    login_id: String,
+    password: String,
+    /// Six digits, only when the user has switched on two-step login.
+    code: Option<String>,
+}
+
+/// Longer input can only be an attack, and would be hashed at our cost.
+fn sane(parts: &[&str]) -> Res<()> {
+    match parts.iter().all(|p| !p.is_empty() && p.len() <= 128) {
+        true => Ok(()),
+        false => Err(BAD_LOGIN),
+    }
+}
+
+/// Finds the login. A parent with several children has one account, named after the first child, and
+/// may also type P + the ID of any other child.
+pub async fn find_login(db: &SchoolDb, login_id: &str) -> Res<Option<users::Model>> {
+    // IDs are in English letters, and MySQL fails when they are compared with Hindi
+    if !login_id.is_ascii() {
+        return Ok(None);
+    }
+    let by_id = users::Entity::find().filter(users::Column::LoginId.eq(login_id));
+    if let Some(u) = db.one(by_id).await? {
+        return Ok(Some(u));
+    }
+    let Some(student_id) = login_id.strip_prefix(['P', 'p']) else {
+        return Ok(None);
+    };
+    let q = students::Entity::find().filter(students::Column::AdmissionNo.eq(student_id));
+    let Some(student) = db.one(q).await? else {
+        return Ok(None);
+    };
+    let q = student_guardians::Entity::find()
+        .filter(student_guardians::Column::StudentId.eq(student.id))
+        .filter(student_guardians::Column::IsPrimary.eq(true));
+    let Some(link) = db.one(q).await? else {
+        return Ok(None);
+    };
+    let guardian = db
+        .one(guardians::Entity::find_by_id(link.guardian_id))
+        .await?;
+    match guardian.and_then(|g| g.user_id) {
+        Some(id) => Ok(db.one(users::Entity::find_by_id(id)).await?),
+        None => Ok(None),
+    }
+}
+
+/// Log in to a school
+#[utoipa::path(post, path = "/auth/login", tag = "login", security(()),
+    params(("x-client" = Option<String>, Header, description = "`web` gets the refresh token as a cookie")),
+    responses((status = 200, body = LoginResult), (status = 401, body = ApiError), (status = 429, body = ApiError)))]
+pub async fn login(
+    State(app): State<App>,
+    Ip(ip): Ip,
+    h: HeaderMap,
+    Json(b): Json<Login>,
+) -> Res<Response> {
+    let (code, login_id) = (b.school_code.trim(), b.login_id.trim());
+    sane(&[code, login_id, &b.password])?;
+    let school = app.db.school_by_code(code).await?;
+    let school_id = school.as_ref().map(|s| s.id);
+    let limits = app.db.platform().await?;
+    may_try(&limits, school_id, login_id, &ip).await?;
+    drop(limits);
+
+    let user = match &school {
+        Some(s) => {
+            let db = app.db.school(SchoolId::trusted(s.id)).await?;
+            find_login(&db, login_id).await?.filter(|u| u.is_active)
+        }
+        None => None,
+    };
+    let right = crypto::verify(b.password, user.as_ref().map(|u| u.password_hash.clone())).await?;
+    let (Some(school), Some(user), true) = (school, user, right) else {
+        note_try(&app, school_id, login_id, &ip).await?;
+        return Err(BAD_LOGIN);
+    };
+
+    let db = app.db.school(SchoolId::trusted(school.id)).await?;
+    let mut step = None;
+    if user.totp_enabled {
+        let Some(code) = b.code.filter(|c| !c.is_empty()) else {
+            return Ok(Json(LoginResult::CodeNeeded).into_response());
+        };
+        let totp = open_totp(
+            &app,
+            user.totp_secret_enc.as_deref(),
+            &user.login_id,
+            &school.name,
+        )?;
+        step = crypto::check_code(&totp, &code, user.totp_last_step);
+        if step.is_none() {
+            note_try(&app, school_id, login_id, &ip).await?;
+            return Err(err(axum::http::StatusCode::UNAUTHORIZED, "bad_code"));
+        }
+    }
+    let mut change = users::Entity::update_many()
+        .col_expr(users::Column::LastLoginAt, Expr::value(Utc::now()))
+        .filter(users::Column::Id.eq(user.id));
+    if let Some(step) = step {
+        change = change.col_expr(users::Column::TotpLastStep, Expr::value(step));
+    }
+    db.update(change).await?;
+    let device = h
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.chars().take(120).collect());
+    let session = open_session(&app, &db, &user, None, device).await?;
+    let actor = Actor { id: user.id, ip };
+    db.audit(&actor, "login", "user", Some(user.id), None, None)
+        .await?;
+    db.commit().await?;
+    let limits = app.db.platform().await?;
+    forget_tries(&limits, Some(school.id), login_id, &actor.ip).await?;
+    limits.commit().await?;
+    reply(&app, &h, SCHOOL_COOKIE, session, true)
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Refresh {
+    /// Leave out in a browser, where it is a cookie.
+    refresh_token: Option<String>,
+}
+
+/// Get a new access token. The refresh token changes too.
+#[utoipa::path(post, path = "/auth/refresh", tag = "login", security(()),
+    responses((status = 200, body = Session), (status = 401, body = ApiError)))]
+pub async fn refresh(
+    State(app): State<App>,
+    h: HeaderMap,
+    Json(b): Json<Refresh>,
+) -> Res<Response> {
+    use refresh_tokens::{Column as C, Entity as E};
+    let token = sent_token(&h, SCHOOL_COOKIE, b.refresh_token).ok_or(SIGNED_OUT)?;
+    let (school, hash) = split_token(&token).ok_or(SIGNED_OUT)?;
+    let db = app.db.school(school).await?;
+    let q = E::find().filter(C::TokenHash.eq(hash)).lock_exclusive();
+    let row = db.one(q).await?.ok_or(SIGNED_OUT)?;
+    match judge(row.used_at, row.revoked_at, row.expires_at) {
+        Verdict::Dead => return Err(SIGNED_OUT),
+        Verdict::Stolen => {
+            db.update(
+                E::update_many()
+                    .col_expr(C::RevokedAt, Expr::value(Utc::now()))
+                    .filter(C::Family.eq(row.family)),
+            )
+            .await?;
+            db.commit().await?;
+            return Err(SIGNED_OUT);
+        }
+        Verdict::Good => {}
+    }
+    let user = db
+        .one(users::Entity::find_by_id(row.user_id))
+        .await?
+        .filter(|u| u.is_active)
+        .ok_or(SIGNED_OUT)?;
+    if row.used_at.is_none() {
+        db.update(
+            E::update_many()
+                .col_expr(C::UsedAt, Expr::value(Utc::now()))
+                .filter(C::Id.eq(row.id)),
+        )
+        .await?;
+    }
+    let session = open_session(&app, &db, &user, Some(row.family), row.device).await?;
+    db.commit().await?;
+    reply(&app, &h, SCHOOL_COOKIE, session, false)
+}
+
+/// Log out on this device
+#[utoipa::path(post, path = "/auth/logout", tag = "login", security(()), responses((status = 204)))]
+pub async fn logout(State(app): State<App>, h: HeaderMap, Json(b): Json<Refresh>) -> Res<Response> {
+    use refresh_tokens::{Column as C, Entity as E};
+    if let Some((school, hash)) =
+        sent_token(&h, SCHOOL_COOKIE, b.refresh_token).and_then(|t| split_token(&t))
+    {
+        let db = app.db.school(school).await?;
+        if let Some(row) = db.one(E::find().filter(C::TokenHash.eq(hash))).await? {
+            db.update(
+                E::update_many()
+                    .col_expr(C::RevokedAt, Expr::value(Utc::now()))
+                    .filter(C::Family.eq(row.family)),
+            )
+            .await?;
+            db.commit().await?;
+        }
+    }
+    cleared(&app, SCHOOL_COOKIE)
+}
+
+fn cleared(app: &App, cookie: &str) -> Res<Response> {
+    let mut r = axum::http::StatusCode::NO_CONTENT.into_response();
+    r.headers_mut()
+        .insert(header::SET_COOKIE, cookie_header(app, cookie, "", 0)?);
+    Ok(r)
+}
+
+/// Log out on every device
+#[utoipa::path(post, path = "/auth/logout-all", tag = "login", responses((status = 204)))]
+pub async fn logout_all(State(app): State<App>, a: Auth) -> Res<Response> {
+    sign_out_everywhere(&a.db, &[a.user.id]).await?;
+    a.db.audit(&a.actor, "logout_all", "user", Some(a.user.id), None, None)
+        .await?;
+    a.db.commit().await?;
+    cleared(&app, SCHOOL_COOKIE)
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Forgot {
+    school_code: String,
+    login_id: String,
+}
+
+/// Ask the school office for a new password
+///
+/// Free: no SMS. The answer is the same whether or not the ID exists.
+#[utoipa::path(post, path = "/auth/forgot", tag = "login", security(()), responses((status = 204), (status = 429, body = ApiError)))]
+pub async fn forgot(
+    State(app): State<App>,
+    Ip(ip): Ip,
+    Json(b): Json<Forgot>,
+) -> Res<axum::http::StatusCode> {
+    let (code, login_id) = (b.school_code.trim(), b.login_id.trim());
+    sane(&[code, login_id])?;
+    let school = app.db.school_by_code(code).await?;
+    // Its own name in the list of tries, so asking does not use up the password tries
+    let name = format!("forgot {login_id}");
+    let school_id = school.as_ref().map(|s| s.id);
+    may_try(&app.db.platform().await?, school_id, &name, &ip).await?;
+    note_try(&app, school_id, &name, &ip).await?;
+    if let Some(s) = school {
+        let db = app.db.school(SchoolId::trusted(s.id)).await?;
+        if let Some(u) = find_login(&db, login_id).await?.filter(|u| u.is_active) {
+            let added = db
+                .insert(password_requests::ActiveModel {
+                    user_id: Set(u.id),
+                    created_at: Set(Utc::now()),
+                    ..Default::default()
+                })
+                .await;
+            match added {
+                Ok(_) => db.commit().await?,
+                // Already asked and still waiting
+                Err(e) if matches!(e.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
+// ── My own account ──────────────────────────────────────────────────────────
+
+#[derive(Serialize, ToSchema)]
+pub struct Me {
+    pub id: u64,
+    pub name: String,
+    pub login_id: String,
+    pub roles: Vec<Role>,
+    pub must_change_password: bool,
+    pub two_step: bool,
+    pub school: Brand,
+    /// A parent's children, or the student themself.
+    pub students: Vec<MyStudent>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct Brand {
+    pub code: String,
+    pub name: String,
+    pub name_hi: Option<String>,
+    pub primary_color: String,
+    pub phone: Option<String>,
+}
+
+#[derive(Serialize, FromQueryResult, ToSchema)]
+pub struct MyStudent {
+    pub id: u64,
+    pub student_id: String,
+    pub name: String,
+    pub name_hi: Option<String>,
+    pub class_name: Option<String>,
+    pub section_name: Option<String>,
+    pub roll_no: Option<u16>,
+}
+
+async fn brand(app: &App, db: &SchoolDb) -> Res<Brand> {
+    let id = db.school_id();
+    let school = app
+        .db
+        .platform()
+        .await?
+        .one(schools::Entity::find_by_id(id))
+        .await?
+        .ok_or(NOT_FOUND)?;
+    let look = db.one(school_branding::Entity::find()).await?;
+    Ok(Brand {
+        code: school.code,
+        name: school.name,
+        name_hi: school.name_hi,
+        primary_color: look
+            .as_ref()
+            .map_or("#CC4A00".into(), |l| l.primary_color.clone()),
+        phone: look.and_then(|l| l.phone),
+    })
+}
+
+/// Name and colours of a school, before login
+#[utoipa::path(get, path = "/schools/{code}/branding", tag = "login", security(()),
+    params(("code" = String, Path)), responses((status = 200, body = Brand), (status = 404, body = ApiError)))]
+pub async fn branding(
+    State(app): State<App>,
+    axum::extract::Path(code): axum::extract::Path<String>,
+) -> Res<Json<Brand>> {
+    let school = app.db.school_by_code(code.trim()).await?.ok_or(NOT_FOUND)?;
+    let db = app.db.school(SchoolId::trusted(school.id)).await?;
+    Ok(Json(brand(&app, &db).await?))
+}
+
+/// Picks a parent's children, or the student themself.
+pub async fn my_students(a: &Auth) -> Res<sea_query::SimpleExpr> {
+    if a.roles.contains(&Role::Student) {
+        return Ok(students::Column::UserId.eq(a.user.id));
+    }
+    let g = guardians::Entity::find().filter(guardians::Column::UserId.eq(a.user.id));
+    let g: Vec<u64> = a.db.all(g).await?.into_iter().map(|g| g.id).collect();
+    let l =
+        student_guardians::Entity::find().filter(student_guardians::Column::GuardianId.is_in(g));
+    let ids = a.db.all(l).await?.into_iter().map(|l| l.student_id);
+    Ok(students::Column::Id.is_in(ids))
+}
+
+/// Who am I
+#[utoipa::path(get, path = "/me", tag = "my account", responses((status = 200, body = Me)))]
+pub async fn me(State(app): State<App>, a: Auth) -> Res<Json<Me>> {
+    let mine = my_students(&a).await?;
+    let q = crate::people::with_class(&a.db, students::Entity::find().filter(mine)).await?;
+    Ok(Json(Me {
+        school: brand(&app, &a.db).await?,
+        students: a.db.rows(q).await?,
+        id: a.user.id,
+        name: a.user.name,
+        login_id: a.user.login_id,
+        roles: a.roles,
+        must_change_password: a.user.must_change_password,
+        two_step: a.user.totp_enabled,
+    }))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ChangePassword {
+    old_password: String,
+    /// At least 8 letters or digits, and not the login ID.
+    new_password: String,
+}
+
+fn check_new_password(new: &str, old: &str, login_id: &str) -> Res<()> {
+    if new.chars().count() < PASSWORD_MIN {
+        return Err(bad("password_short"));
+    }
+    if new.len() > 128 {
+        return Err(bad("password_long"));
+    }
+    if new == old {
+        return Err(bad("password_same"));
+    }
+    let l = new.to_lowercase();
+    if l.contains(&login_id.to_lowercase()) || l.chars().all(|c| l.starts_with(c)) {
+        return Err(bad("password_easy"));
+    }
+    if [
+        "12345678",
+        "123456789",
+        "1234567890",
+        "password",
+        "password1",
+    ]
+    .contains(&l.as_str())
+    {
+        return Err(bad("password_easy"));
+    }
+    Ok(())
+}
+
+/// Set my own password. Every other device is logged out.
+#[utoipa::path(post, path = "/auth/change-password", tag = "my account",
+    responses((status = 200, body = Session), (status = 422, body = ApiError)))]
+pub async fn change_password(
+    State(app): State<App>,
+    a: Auth,
+    h: HeaderMap,
+    Json(b): Json<ChangePassword>,
+) -> Res<Response> {
+    may_try(
+        &app.db.platform().await?,
+        Some(a.db.school_id()),
+        &a.user.login_id,
+        &a.actor.ip,
+    )
+    .await?;
+    if !crypto::verify(b.old_password.clone(), Some(a.user.password_hash.clone())).await? {
+        note_try(&app, Some(a.db.school_id()), &a.user.login_id, &a.actor.ip).await?;
+        return Err(bad("old_password_wrong"));
+    }
+    check_new_password(&b.new_password, &b.old_password, &a.user.login_id)?;
+    let hash = crypto::hash(b.new_password).await?;
+    a.db.update(
+        users::Entity::update_many()
+            .col_expr(users::Column::PasswordHash, Expr::value(hash))
+            .col_expr(users::Column::MustChangePassword, Expr::value(false))
+            .filter(users::Column::Id.eq(a.user.id)),
+    )
+    .await?;
+    sign_out_everywhere(&a.db, &[a.user.id]).await?;
+    let user =
+        a.db.one(users::Entity::find_by_id(a.user.id))
+            .await?
+            .ok_or(SIGNED_OUT)?;
+    let session = open_session(&app, &a.db, &user, None, None).await?;
+    a.db.audit(
+        &a.actor,
+        "password_changed",
+        "user",
+        Some(user.id),
+        None,
+        None,
+    )
+    .await?;
+    a.db.commit().await?;
+    reply(&app, &h, SCHOOL_COOKIE, session, false)
+}
+
+fn open_totp(app: &App, sealed: Option<&[u8]>, who: &str, issuer: &str) -> Res<totp_rs::Totp> {
+    let secret = sealed
+        .and_then(|s| crypto::decrypt(&app.data_key, s))
+        .ok_or_else(|| internal("two-step secret does not open: was DATA_KEY changed?"))?;
+    crypto::totp(secret, who, issuer)
+}
+
+fn code_setup(t: &totp_rs::Totp) -> Res<CodeSetup> {
+    Ok(CodeSetup {
+        secret: t.secret().to_base32(),
+        qr_png: t.to_qr_base64().map_err(internal)?,
+    })
+}
+
+/// Start two-step login: returns a picture to scan
+#[utoipa::path(post, path = "/me/two-step/setup", tag = "my account", responses((status = 200, body = CodeSetup)))]
+pub async fn two_step_setup(State(app): State<App>, a: Auth) -> Res<Json<CodeSetup>> {
+    if a.user.totp_enabled {
+        return Err(bad("two_step_already_on"));
+    }
+    let secret = crypto::new_totp_secret();
+    a.db.update(
+        users::Entity::update_many()
+            .col_expr(
+                users::Column::TotpSecretEnc,
+                Expr::value(crypto::encrypt(&app.data_key, &secret)),
+            )
+            .filter(users::Column::Id.eq(a.user.id)),
+    )
+    .await?;
+    let school = brand(&app, &a.db).await?;
+    a.db.commit().await?;
+    let t = crypto::totp(secret, &a.user.login_id, &school.name)?;
+    Ok(Json(code_setup(&t)?))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TwoStep {
+    enabled: bool,
+    /// The six digits now shown in the authenticator app, to switch on as well as off.
+    code: String,
+}
+
+/// Switch two-step login on or off
+#[utoipa::path(put, path = "/me/two-step", tag = "my account", responses((status = 204), (status = 422, body = ApiError)))]
+pub async fn two_step(
+    State(app): State<App>,
+    a: Auth,
+    Json(b): Json<TwoStep>,
+) -> Res<axum::http::StatusCode> {
+    if a.user.totp_secret_enc.is_none() {
+        return Err(bad("two_step_not_started"));
+    }
+    may_try(
+        &app.db.platform().await?,
+        Some(a.db.school_id()),
+        &a.user.login_id,
+        &a.actor.ip,
+    )
+    .await?;
+    let t = open_totp(
+        &app,
+        a.user.totp_secret_enc.as_deref(),
+        &a.user.login_id,
+        "x",
+    )?;
+    let Some(step) = crypto::check_code(&t, &b.code, a.user.totp_last_step) else {
+        note_try(&app, Some(a.db.school_id()), &a.user.login_id, &a.actor.ip).await?;
+        return Err(bad("bad_code"));
+    };
+    a.db.update(
+        users::Entity::update_many()
+            .col_expr(users::Column::TotpEnabled, Expr::value(b.enabled))
+            .col_expr(users::Column::TotpLastStep, Expr::value(step))
+            .filter(users::Column::Id.eq(a.user.id)),
+    )
+    .await?;
+    let after = Some(json!({ "enabled": b.enabled }));
+    a.db.audit(&a.actor, "two_step", "user", Some(a.user.id), None, after)
+        .await?;
+    a.db.commit().await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
+// ── Super admin login ───────────────────────────────────────────────────────
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SuperLogin {
+    email: String,
+    password: String,
+    code: Option<String>,
+}
+
+/// Log in as the platform owner. The authenticator code is always needed.
+#[utoipa::path(post, path = "/super/auth/login", tag = "super admin", security(()),
+    responses((status = 200, body = LoginResult), (status = 401, body = ApiError)))]
+pub async fn super_login(
+    State(app): State<App>,
+    Ip(ip): Ip,
+    h: HeaderMap,
+    Json(b): Json<SuperLogin>,
+) -> Res<Response> {
+    let email = b.email.trim();
+    sane(&[email, &b.password])?;
+    let db = app.db.platform().await?;
+    may_try(&db, None, email, &ip).await?;
+    let q = super_admins::Entity::find().filter(super_admins::Column::Email.eq(email));
+    let admin = db.one(q).await?.filter(|a| a.is_active);
+    let right = crypto::verify(b.password, admin.as_ref().map(|a| a.password_hash.clone())).await?;
+    let (Some(admin), true) = (admin, right) else {
+        note_try(&app, None, email, &ip).await?;
+        return Err(BAD_LOGIN);
+    };
+    let update =
+        || super_admins::Entity::update_many().filter(super_admins::Column::Id.eq(admin.id));
+    let Some(code) = b.code.filter(|c| !c.is_empty()) else {
+        if admin.totp_enabled {
+            return Ok(Json(LoginResult::CodeNeeded).into_response());
+        }
+        let secret = crypto::new_totp_secret();
+        let sealed = crypto::encrypt(&app.data_key, &secret);
+        db.update(update().col_expr(super_admins::Column::TotpSecretEnc, Expr::value(sealed)))
+            .await?;
+        db.commit().await?;
+        let t = crypto::totp(secret, email, "Vidya Super Admin")?;
+        return Ok(Json(LoginResult::SetUpCode(code_setup(&t)?)).into_response());
+    };
+    let step = match admin.totp_secret_enc.as_deref() {
+        Some(s) => {
+            let t = open_totp(&app, Some(s), email, "x")?;
+            crypto::check_code(&t, &code, admin.totp_last_step)
+        }
+        None => None,
+    };
+    let Some(step) = step else {
+        note_try(&app, None, email, &ip).await?;
+        return Err(err(axum::http::StatusCode::UNAUTHORIZED, "bad_code"));
+    };
+    db.update(
+        update()
+            .col_expr(super_admins::Column::TotpEnabled, Expr::value(true))
+            .col_expr(super_admins::Column::TotpLastStep, Expr::value(step)),
+    )
+    .await?;
+    let session = open_super_session(&app, &db, &admin, None).await?;
+    forget_tries(&db, None, email, &ip).await?;
+    let actor = Actor { id: admin.id, ip };
+    db.audit(&actor, "login", "super_admin", Some(admin.id), None, None)
+        .await?;
+    db.commit().await?;
+    reply(&app, &h, SUPER_COOKIE, session, true)
+}
+
+/// Get a new access token as the platform owner
+#[utoipa::path(post, path = "/super/auth/refresh", tag = "super admin", security(()),
+    responses((status = 200, body = Session), (status = 401, body = ApiError)))]
+pub async fn super_refresh(
+    State(app): State<App>,
+    h: HeaderMap,
+    Json(b): Json<Refresh>,
+) -> Res<Response> {
+    use super_refresh_tokens::{Column as C, Entity as E};
+    let token = sent_token(&h, SUPER_COOKIE, b.refresh_token).ok_or(SIGNED_OUT)?;
+    let db = app.db.platform().await?;
+    let q = E::find().filter(C::TokenHash.eq(crypto::sha256(&token)));
+    let row = db.one(q.lock_exclusive()).await?.ok_or(SIGNED_OUT)?;
+    match judge(row.used_at, row.revoked_at, row.expires_at) {
+        Verdict::Dead => return Err(SIGNED_OUT),
+        Verdict::Stolen => {
+            revoke_super(&db, C::Family.eq(row.family)).await?;
+            db.commit().await?;
+            return Err(SIGNED_OUT);
+        }
+        Verdict::Good => {}
+    }
+    let admin = db
+        .one(super_admins::Entity::find_by_id(row.super_admin_id))
+        .await?
+        .filter(|a| a.is_active)
+        .ok_or(SIGNED_OUT)?;
+    if row.used_at.is_none() {
+        db.update(
+            E::update_many()
+                .col_expr(C::UsedAt, Expr::value(Utc::now()))
+                .filter(C::Id.eq(row.id)),
+        )
+        .await?;
+    }
+    let session = open_super_session(&app, &db, &admin, Some(row.family)).await?;
+    db.commit().await?;
+    reply(&app, &h, SUPER_COOKIE, session, false)
+}
+
+async fn revoke_super(db: &PlatformDb, which: impl sea_query::IntoCondition) -> Res<()> {
+    use super_refresh_tokens::{Column as C, Entity as E};
+    db.update(
+        E::update_many()
+            .col_expr(C::RevokedAt, Expr::value(Utc::now()))
+            .filter(which),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Log out as the platform owner, on every device
+#[utoipa::path(post, path = "/super/auth/logout", tag = "super admin", responses((status = 204)))]
+pub async fn super_logout(State(app): State<App>, a: SuperAuth) -> Res<Response> {
+    a.db.update(
+        super_admins::Entity::update_many()
+            .col_expr(
+                super_admins::Column::SessionEpoch,
+                Expr::col(super_admins::Column::SessionEpoch).add(1),
+            )
+            .filter(super_admins::Column::Id.eq(a.admin.id)),
+    )
+    .await?;
+    let mine = super_refresh_tokens::Column::SuperAdminId.eq(a.admin.id);
+    revoke_super(&a.db, mine).await?;
+    a.db.commit().await?;
+    cleared(&app, SUPER_COOKIE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn easy_passwords_are_refused() {
+        for p in ["short", "11111111", "p1001p1001", "12345678", "old-one-1"] {
+            assert!(check_new_password(p, "old-one-1", "P1001").is_err(), "{p}");
+        }
+        assert!(check_new_password("mango tree 7", "old-one-1", "P1001").is_ok());
+        assert!(check_new_password("मेरा स्कूल", "old-one-1", "P1001").is_ok());
+    }
+
+    #[test]
+    fn an_old_refresh_token_ends_the_login() {
+        let now = Utc::now();
+        let (soon, ago) = (now + TimeDelta::days(1), now - TimeDelta::minutes(1));
+        assert!(matches!(judge(None, None, soon), Verdict::Good));
+        assert!(matches!(judge(Some(now), None, soon), Verdict::Good));
+        assert!(matches!(judge(Some(ago), None, soon), Verdict::Stolen));
+        assert!(matches!(judge(Some(ago), Some(ago), soon), Verdict::Dead));
+        assert!(matches!(judge(None, None, ago), Verdict::Dead));
+    }
+}

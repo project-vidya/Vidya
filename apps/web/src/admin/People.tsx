@@ -1,0 +1,321 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Ban, Bell, Check, KeyRound } from "lucide-react";
+import { useCallback, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { useNavigate, useSearchParams } from "react-router";
+import { toast } from "sonner";
+import { get, school, type Schema } from "@/api";
+import { DataTable, Heading, PAGE_SIZE, Pager, SearchBox, type Columns } from "@/common/DataTable";
+import { NewPasswords } from "@/common/NewPasswords";
+import { Empty, FormError, Load } from "@/common/states";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { when } from "@/i18n";
+import { can, useMe } from "./session";
+
+type Student = Schema["StudentRow"];
+type Staff = Schema["StaffRow"];
+type Role = Schema["Role"];
+const STAFF: Role[] = ["SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT", "TEACHER", "DRIVER"];
+
+const give = (ids: number[]) => () => get(school.POST("/api/v1/users/reset-passwords", { body: { user_ids: ids } }));
+
+function LoginState({ active, used }: { active: boolean; used: boolean }) {
+  const { t } = useTranslation();
+  if (!active) return <Badge variant="destructive">{t("people.blocked")}</Badge>;
+  return used ? <Badge variant="success">{t("people.active")}</Badge> : <Badge variant="outline">{t("people.firstPassword")}</Badge>;
+}
+
+/** Page, search and filters live in the address, so Back and a shared link work. */
+function useFilters() {
+  const [params, setParams] = useSearchParams();
+  const set = useCallback(
+    (change: Record<string, string>) =>
+      setParams((old) => {
+        const next = new URLSearchParams(old);
+        if (Object.entries(change).every(([k, v]) => (old.get(k) ?? "") === v)) return old;
+        if (!("page" in change)) next.delete("page");
+        for (const [k, v] of Object.entries(change)) if (v) next.set(k, v); else next.delete(k);
+        return next;
+      }, { replace: true }),
+    [setParams],
+  );
+  const onSearch = useCallback((search: string) => set({ search }), [set]);
+  return { params, set, onSearch, page: Number(params.get("page")) || 1 };
+}
+
+export function StudentsPage() {
+  const { t } = useTranslation();
+  const admin = can(useMe(), "SCHOOL_ADMIN");
+  const client = useQueryClient();
+  const go = useNavigate();
+  const { params, set, onSearch, page } = useFilters();
+  const [picked, setPicked] = useState<Map<number, Student>>(new Map());
+  const [open, setOpen] = useState<number | null>(null);
+  const num = (k: string) => Number(params.get(k)) || undefined;
+  const query = { page, size: PAGE_SIZE, search: params.get("search") ?? undefined, class_id: num("class"), section_id: num("section") };
+
+  const classes = useQuery({ queryKey: ["admin", "classes"], queryFn: () => get(school.GET("/api/v1/classes")) });
+  const q = useQuery({
+    queryKey: ["admin", "students", query],
+    queryFn: () => get(school.GET("/api/v1/students", { params: { query } })),
+    placeholderData: keepPreviousData,
+  });
+  const reload = () => client.invalidateQueries({ queryKey: ["admin"], predicate: (x) => x.queryKey[1] !== "me" });
+  const rows = q.data?.rows ?? [];
+  const toggle = (list: Student[], on: boolean) =>
+    setPicked((old) => {
+      const next = new Map(old);
+      for (const s of list) if (on) next.set(s.id, s); else next.delete(s.id);
+      return next;
+    });
+  const allPicked = rows.length > 0 && rows.every((r) => picked.has(r.id));
+
+  const columns: Columns<Student> = [
+    {
+      id: "name",
+      header: t("people.name"),
+      cell: ({ row: { original: s } }) => (
+        <button className="min-h-10 text-left" onClick={() => setOpen(s.id)} aria-label={t("people.open", { name: s.name })}>
+          <span className="block font-semibold hover:text-primary">{s.name}</span>
+          {s.name_hi && <span className="block text-sm text-muted-foreground">{s.name_hi}</span>}
+        </button>
+      ),
+    },
+    { id: "id", header: t("people.studentId"), cell: ({ row }) => <span className="tabular-nums">{row.original.student_id}</span> },
+    { id: "class", header: t("people.class"), cell: ({ row: { original: s } }) => (s.class_name ? `${s.class_name}-${s.section_name}` : "") },
+    { id: "roll", header: t("people.roll"), cell: ({ row }) => row.original.roll_no ?? "" },
+    {
+      id: "parent",
+      header: t("people.parent"),
+      cell: ({ row }) => row.original.parents.map((p) => (
+        <span key={p.user_id ?? p.name} className="block">
+          {p.name} {p.phone && <span className="text-muted-foreground tabular-nums">{p.phone}</span>}
+        </span>
+      )),
+    },
+    { id: "login", header: t("people.login"), cell: ({ row: { original: s } }) => <LoginState active={s.is_active} used={s.has_logged_in} /> },
+  ];
+  if (admin) {
+    columns.unshift({
+      id: "pick",
+      header: () => <Checkbox checked={allPicked} onCheckedChange={(on) => toggle(rows, on)} aria-label={t("people.selectAll")} />,
+      cell: ({ row: { original: s } }) => (
+        <Checkbox checked={picked.has(s.id)} onCheckedChange={(on) => toggle([s], on)} aria-label={t("people.select", { name: s.name })} />
+      ),
+    });
+  }
+  const chosen = [...picked.values()];
+  const studentLogins = chosen.flatMap((s) => s.user_id ?? []);
+  const parentLogins = [...new Set(chosen.flatMap((s) => s.parents.flatMap((p) => p.user_id ?? [])))];
+  const sections = classes.data?.find((c) => c.id === query.class_id)?.sections ?? [];
+  const done = () => { setPicked(new Map()); void reload(); };
+  const shown = rows.find((r) => r.id === open);
+
+  return (
+    <>
+      <Heading title={t("nav.students")} />
+      <div className="flex flex-wrap gap-3">
+        <SearchBox label={t("people.searchStudents")} first={params.get("search")} onSearch={onSearch} />
+        <NativeSelect aria-label={t("people.class")} value={params.get("class") ?? ""} onChange={(e) => set({ class: e.target.value, section: "" })}>
+          <NativeSelectOption value="">{t("people.allClasses")}</NativeSelectOption>
+          {classes.data?.map((c) => <NativeSelectOption key={c.id} value={c.id}>{t("people.class")} {c.name}</NativeSelectOption>)}
+        </NativeSelect>
+        <NativeSelect aria-label={t("people.section")} value={params.get("section") ?? ""} disabled={!sections.length} onChange={(e) => set({ section: e.target.value })}>
+          <NativeSelectOption value="">{t("people.allSections")}</NativeSelectOption>
+          {sections.map((s) => <NativeSelectOption key={s.id} value={s.id}>{s.name}</NativeSelectOption>)}
+        </NativeSelect>
+      </div>
+      {chosen.length > 0 && (
+        <div className="sticky top-16 z-10 flex flex-wrap items-center gap-3 rounded-xl bg-black p-3 pl-5 text-white md:top-3">
+          <b className="flex-1">{t("people.selected", { n: chosen.length })}</b>
+          <Button onClick={() => void go("/admin/notifications", { state: chosen.map((s) => s.student_id).join(", ") })}><Bell aria-hidden /> {t("notify.toPicked")}</Button>
+          <NewPasswords count={studentLogins.length} give={give(studentLogins)} onDone={done}>
+            {(start) => <Button onClick={start}><KeyRound aria-hidden /> {t("people.newForStudents")}</Button>}
+          </NewPasswords>
+          {parentLogins.length > 0 && (
+            <NewPasswords count={parentLogins.length} give={give(parentLogins)} onDone={done}>
+              {(start) => <Button onClick={start}><KeyRound aria-hidden /> {t("people.newForParents")}</Button>}
+            </NewPasswords>
+          )}
+          <Button variant="outline" onClick={() => setPicked(new Map())}>{t("people.clear")}</Button>
+        </div>
+      )}
+      <Load q={q}>
+        {(d) =>
+          d.rows.length ? (
+            <>
+              <DataTable columns={columns} rows={d.rows} id={(s) => s.id} stale={q.isPlaceholderData} />
+              <Pager page={page} total={d.total} onPage={(p) => set({ page: String(p) })} />
+            </>
+          ) : (
+            <div className="rounded-xl border"><Empty title={t("people.none")} text={t("people.noneText")} /></div>
+          )
+        }
+      </Load>
+      <Dialog open={!!shown} onOpenChange={(o) => !o && setOpen(null)}>
+        <DialogContent>
+          {shown && (
+            <>
+              <DialogHeader>
+                <DialogTitle>{shown.name}</DialogTitle>
+                <DialogDescription>
+                  {t("people.class")} {shown.class_name}-{shown.section_name}, {t("people.roll")} {shown.roll_no ?? "-"}
+                </DialogDescription>
+              </DialogHeader>
+              <LoginCard
+                title={t("people.student")} name={shown.name} loginId={shown.student_id} userId={shown.user_id}
+                active={shown.is_active} used={shown.has_logged_in} canEdit={admin} onDone={reload}
+              />
+              {shown.parents.map((p) => (
+                <LoginCard
+                  key={p.user_id ?? p.name} title={t(`relation.${p.relation}`)} name={p.name} loginId={p.login_id} phone={p.phone}
+                  userId={p.user_id} active={p.is_active} used={p.has_logged_in} canEdit={admin} onDone={reload}
+                />
+              ))}
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function LoginCard({ title, name, loginId, phone, userId, active, used, canEdit, onDone, children }: {
+  title: string; name: string; loginId?: string | null; phone?: string | null; userId?: number | null;
+  active: boolean; used: boolean; canEdit: boolean; onDone: () => void; children?: ReactNode;
+}) {
+  const { t } = useTranslation();
+  const block = useMutation({
+    mutationFn: (is_active: boolean) =>
+      get(school.PUT("/api/v1/users/{user_id}/active", { params: { path: { user_id: userId! } }, body: { is_active } })),
+    onSuccess: (_, on) => { toast.success(on ? t("people.allowedNow") : t("people.blockedNow")); onDone(); },
+  });
+  return (
+    <section className="grid gap-3 rounded-xl border p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm text-muted-foreground">{title}</p>
+          <p className="font-semibold">{name}</p>
+          {phone && <a href={`tel:+91${phone}`} className="tabular-nums underline underline-offset-4">{phone}</a>}
+        </div>
+        <LoginState active={active} used={used} />
+      </div>
+      {loginId && <p>{t("people.loginId")}: <b className="tabular-nums">{loginId}</b></p>}
+      {children}
+      <FormError error={block.error} />
+      {canEdit && userId && (
+        <div className="flex flex-wrap gap-2">
+          <NewPasswords count={1} give={give([userId])} onDone={onDone}>
+            {(start) => <Button onClick={start}><KeyRound aria-hidden /> {t("people.newPassword")}</Button>}
+          </NewPasswords>
+          <Button variant="outline" disabled={block.isPending} onClick={() => block.mutate(!active)}>
+            {active ? <Ban aria-hidden /> : <Check aria-hidden />} {active ? t("people.block") : t("people.allow")}
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function StaffPage() {
+  const { t } = useTranslation();
+  const me = useMe();
+  const client = useQueryClient();
+  const { params, set, onSearch, page } = useFilters();
+  const [open, setOpen] = useState<number | null>(null);
+  const role = STAFF.find((r) => r === params.get("role"));
+  const query = { page, size: PAGE_SIZE, search: params.get("search") ?? undefined, role };
+  const q = useQuery({
+    queryKey: ["admin", "staff", query],
+    queryFn: () => get(school.GET("/api/v1/staff", { params: { query } })),
+    placeholderData: keepPreviousData,
+  });
+  const reload = () => client.invalidateQueries({ queryKey: ["admin"], predicate: (x) => x.queryKey[1] !== "me" });
+  const columns: Columns<Staff> = [
+    {
+      id: "name",
+      header: t("people.name"),
+      cell: ({ row: { original: s } }) => (
+        <button className="min-h-10 text-left font-semibold hover:text-primary" onClick={() => setOpen(s.user_id)} aria-label={t("people.open", { name: s.name })}>
+          {s.name}
+        </button>
+      ),
+    },
+    { id: "id", header: t("people.staffId"), cell: ({ row }) => row.original.login_id },
+    { id: "roles", header: t("people.role"), cell: ({ row }) => row.original.roles.map((r) => t(`role.${r}`)).join(", ") },
+    { id: "phone", header: t("people.phone"), cell: ({ row }) => <span className="tabular-nums">{row.original.phone}</span> },
+    { id: "last", header: t("people.lastLogin"), cell: ({ row: { original: s } }) => (s.last_login_at ? when(s.last_login_at) : t("people.never")) },
+    { id: "login", header: t("people.login"), cell: ({ row: { original: s } }) => <LoginState active={s.is_active} used={s.has_logged_in} /> },
+  ];
+  const shown = q.data?.rows.find((r) => r.user_id === open);
+  return (
+    <>
+      <Heading title={t("nav.staff")} />
+      <div className="flex flex-wrap gap-3">
+        <SearchBox label={t("people.searchStaff")} first={params.get("search")} onSearch={onSearch} />
+        <NativeSelect aria-label={t("people.role")} value={role ?? ""} onChange={(e) => set({ role: e.target.value })}>
+          <NativeSelectOption value="">{t("people.allRoles")}</NativeSelectOption>
+          {STAFF.map((r) => <NativeSelectOption key={r} value={r}>{t(`role.${r}`)}</NativeSelectOption>)}
+        </NativeSelect>
+      </div>
+      <Load q={q}>
+        {(d) =>
+          d.rows.length ? (
+            <>
+              <DataTable columns={columns} rows={d.rows} id={(s) => s.user_id} stale={q.isPlaceholderData} />
+              <Pager page={page} total={d.total} onPage={(p) => set({ page: String(p) })} />
+            </>
+          ) : (
+            <div className="rounded-xl border"><Empty title={t("people.none")} text={t("people.noneText")} /></div>
+          )
+        }
+      </Load>
+      <Dialog open={!!shown} onOpenChange={(o) => !o && setOpen(null)}>
+        <DialogContent>
+          {shown && (
+            <>
+              <DialogHeader>
+                <DialogTitle>{shown.name}</DialogTitle>
+                <DialogDescription>{shown.email ?? shown.roles.map((r) => t(`role.${r}`)).join(", ")}</DialogDescription>
+              </DialogHeader>
+              <LoginCard
+                title={shown.roles.map((r) => t(`role.${r}`)).join(", ")} name={shown.name} loginId={shown.login_id} phone={shown.phone}
+                userId={shown.user_id} active={shown.is_active} used={shown.has_logged_in}
+                canEdit={can(me, "SCHOOL_ADMIN") && shown.user_id !== me.id} onDone={reload}
+              />
+              {can(me, "SCHOOL_ADMIN") && <Roles key={shown.user_id} staff={shown} onDone={reload} />}
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+function Roles({ staff, onDone }: { staff: Staff; onDone: () => void }) {
+  const { t } = useTranslation();
+  const [roles, setRoles] = useState(staff.roles.filter((r) => STAFF.includes(r)));
+  const m = useMutation({
+    mutationFn: () => get(school.PUT("/api/v1/staff/{user_id}/roles", { params: { path: { user_id: staff.user_id } }, body: { roles } })),
+    onSuccess: () => { toast.success(t("people.rolesSaved")); onDone(); },
+  });
+  return (
+    <fieldset className="grid gap-1 rounded-xl border p-4">
+      <legend className="px-1 font-semibold">{t("people.roles")}</legend>
+      {STAFF.map((r) => (
+        <label key={r} className="flex min-h-11 cursor-pointer items-center gap-3">
+          <Checkbox checked={roles.includes(r)} onCheckedChange={(on) => setRoles(on ? [...roles, r] : roles.filter((x) => x !== r))} />
+          {t(`role.${r}`)}
+        </label>
+      ))}
+      <FormError error={m.error} />
+      <Button variant="outline" className="mt-2 w-fit" disabled={m.isPending || !roles.length} onClick={() => m.mutate()}>
+        {t("people.saveRoles")}
+      </Button>
+    </fieldset>
+  );
+}

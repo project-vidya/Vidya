@@ -1,0 +1,79 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/noto-sans-devanagari";
+
+/* Light only: white, black and solid saffron with white text on it. No pale tints. */
+:root {
+  color-scheme: light;
+  --radius: 0.75rem;
+  --background: #ffffff;
+  --foreground: #0b0d10;
+  --card: #ffffff;
+  --card-foreground: #0b0d10;
+  --popover: #ffffff;
+  --popover-foreground: #0b0d10;
+  --primary: #cc4a00;
+  --primary-foreground: #ffffff;
+  /* Boxes and quiet buttons, dark enough to stand out on white */
+  --secondary: #e8ecf1;
+  --secondary-foreground: #0b0d10;
+  --muted: #e8ecf1;
+  --muted-foreground: #4b5563;
+  --accent: #e8ecf1;
+  --accent-foreground: #0b0d10;
+  --destructive: #b82435;
+  --success: #08704e;
+  --border: #c3cbd5;
+  --input: #8a94a0;
+  --ring: #cc4a00;
+}
+
+@theme inline {
+  --font-sans: "Geist Variable", "Noto Sans Devanagari Variable", sans-serif;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+}
+
+@layer base {
+  * { @apply border-border; }
+  body { @apply bg-background text-foreground font-sans text-[15px] antialiased; }
+  button, [role="button"], select, label[for] { @apply cursor-pointer; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-ring; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
+
+/* Printing a password list prints only the list, over as many pages as it needs */
+@media print {
+  body:has([data-print]) :is(#root, [data-slot="dialog-overlay"], [data-noprint]) { display: none !important; }
+  body:has([data-print]) * { visibility: hidden; }
+  body [data-print], body [data-print] * { visibility: visible; }
+  body [data-print] { position: absolute; inset: 0 0 auto 0; translate: none; max-width: none; max-height: none; overflow: visible; box-shadow: none; }
+  body [data-print] ul { max-height: none; overflow: visible; }
+  body [data-print] li { break-inside: avoid; }
+}

@@ -1,0 +1,50 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { createContext, useContext, useEffect, type ReactNode } from "react";
+import { get, logins, school, type Schema } from "@/api";
+import { Problem, Spinner } from "@/common/states";
+import { ChangePassword } from "./ChangePassword";
+import { LoginPage } from "./Login";
+
+export type Me = Schema["Me"];
+type Role = Schema["Role"];
+const Context = createContext<Me | null>(null);
+
+export function useMe(): Me {
+  const me = useContext(Context);
+  if (!me) throw new Error("useMe outside of a login");
+  return me;
+}
+export const can = (me: Me, ...roles: Role[]) => me.roles.some((r) => roles.includes(r));
+
+/** Shows the login page, the first password page, or the panel. */
+export function SchoolSession({ children }: { children: ReactNode }) {
+  const client = useQueryClient();
+  const q = useQuery({
+    queryKey: ["admin", "me"],
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async () => {
+      if (!logins.admin.token && !(await logins.admin.refresh())) return null;
+      return get(school.GET("/api/v1/me"));
+    },
+  });
+  useEffect(() => {
+    // Nothing of the last user stays in memory for the next one
+    logins.admin.onEnd = () => {
+      client.removeQueries({ queryKey: ["admin"], predicate: (x) => x.queryKey[1] !== "me" });
+      client.setQueryData(["admin", "me"], null);
+    };
+  }, [client]);
+
+  if (q.data === undefined) {
+    return q.isError ? <Problem error={q.error} retry={() => void q.refetch()} /> : <Spinner />;
+  }
+  if (q.data === null) return <LoginPage onLogin={() => void q.refetch()} />;
+  if (q.data.must_change_password) return <ChangePassword onSaved={() => void q.refetch()} me={q.data} />;
+  return <Context value={q.data}>{children}</Context>;
+}
+
+export async function logout() {
+  await school.POST("/api/v1/auth/logout", { body: {} });
+  await logins.admin.end();
+}

@@ -1,0 +1,88 @@
+import { useMutation } from "@tanstack/react-query";
+import { Copy, KeyRound, Printer } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
+import type { Schema } from "@/api";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { FormError } from "./states";
+
+type NewPassword = Schema["NewPassword"];
+
+/** Asks first, then shows the new passwords once. */
+export function NewPasswords({ count, give, onDone, children }: {
+  count: number;
+  give: () => Promise<NewPassword[]>;
+  onDone: () => void;
+  children: (start: () => void) => ReactNode;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const m = useMutation({ mutationFn: give });
+  const list = m.data;
+  const close = () => {
+    setOpen(false);
+    if (list) onDone();
+    m.reset();
+  };
+  const copy = async () => {
+    await navigator.clipboard.writeText(list!.map((p) => `${p.name}\t${p.login_id}\t${p.password}`).join("\n"));
+    toast.success(t("app.copied"));
+  };
+  return (
+    <>
+      {children(() => setOpen(true))}
+      {/* A click beside the box must not lose passwords that are shown only once */}
+      <Dialog open={open} onOpenChange={(o) => !o && close()} disablePointerDismissal={!!list}>
+        <DialogContent data-print={list ? "" : undefined} showCloseButton={!list}>
+          {list ? (
+            <PasswordList list={list} onCopy={copy} onClose={close} />
+          ) : (
+            <>
+              <DialogHeader>
+                <DialogTitle>{t("people.confirmNew", { n: count })}</DialogTitle>
+                <DialogDescription>{t("people.confirmNewText")}</DialogDescription>
+              </DialogHeader>
+              <FormError error={m.error} />
+              <DialogFooter>
+                <Button variant="outline" onClick={close}>{t("app.cancel")}</Button>
+                <Button disabled={m.isPending} onClick={() => m.mutate()}>
+                  <KeyRound aria-hidden /> {m.isPending ? t("app.loading") : t("people.newPassword")}
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+export function PasswordList({ list, onCopy, onClose }: { list: NewPassword[]; onCopy: () => void; onClose: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{t("people.newTitle")}</DialogTitle>
+        <DialogDescription>{t("people.newText")}</DialogDescription>
+      </DialogHeader>
+      <ul className="grid max-h-[50dvh] gap-2 overflow-y-auto print:max-h-none">
+        {list.map((p) => (
+          <li key={p.user_id} className="flex flex-wrap items-center justify-between gap-x-4 rounded-lg border bg-secondary px-4 py-3">
+            <span>
+              <b className="block">{p.name}</b>
+              <span className="text-muted-foreground">{p.login_id}</span>
+            </span>
+            <code className="text-xl font-bold tracking-wider">{p.password}</code>
+          </li>
+        ))}
+      </ul>
+      <DialogFooter data-noprint>
+        <Button variant="outline" onClick={onCopy}><Copy aria-hidden /> {t("app.copy")}</Button>
+        <Button variant="outline" onClick={() => window.print()}><Printer aria-hidden /> {t("app.print")}</Button>
+        <Button onClick={onClose}>{t("app.done")}</Button>
+      </DialogFooter>
+    </>
+  );
+}

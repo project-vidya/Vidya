@@ -1,0 +1,109 @@
+# ProjectVidya
+
+White-label school management for India: one server, many schools, each school with its own app name and colours. Rust server, React web panels, React Native apps, MySQL.
+
+Now ready: Phase 1 (server, panels), the base of the mobile app, notifications and the live school bus. What comes next is in [docs/PLAN.md](docs/PLAN.md). Services, costs and accounts you need are in [docs/RESOURCES.md](docs/RESOURCES.md).
+
+## Run it
+
+Needs Linux (or Windows with WSL), Node 22, Rust and MySQL 8 (`mysqld`) on the computer. The Android app also needs JDK 17 and the Android SDK, in `~/Android/Sdk` or where `ANDROID_HOME` points.
+
+```bash
+git clone https://github.com/project-vidya/projectvidya.git
+cd projectvidya
+npm run dev
+```
+
+| Page | Address |
+| --- | --- |
+| School panel | http://localhost:5173/admin |
+| Super Admin | http://localhost:5173/super |
+| All API routes, to try out | http://localhost:8900/api/docs |
+
+Ctrl+C stops everything. `npm run dev:fresh` deletes the local data and loads the demo schools again. The data is in `.data/`, the secrets are made on the first start in `.env`. Neither goes into git.
+
+## The app on your Android phone
+
+1. On the phone: Developer options, Wireless debugging on. The first time: "Pair device with pairing code", then `adb pair PHONE_IP:PORT` on the computer.
+2. `adb connect PHONE_IP:PORT`, with the address shown under Wireless debugging.
+3. `npm run dev` in one terminal.
+4. In another terminal:
+
+```bash
+npm run app -- demo-abc
+```
+
+This builds the app of ABC School, puts it on the phone and opens it. `demo-xyz` builds the app of XYZ School; both can be on the phone together. The first build takes several minutes. The phone reaches this computer through the debugging connection, so after connecting it again, run this once more or `adb reverse tcp:8900 tcp:8900`.
+
+**An app for another school** (white label):
+
+1. In the Super Admin panel press "Add school". Write down the school code and the first password of its admin.
+2. Get the school's logo as a PNG with a see-through background, and choose a dark colour. White must be readable on it.
+3. Make its app folder, with the short name that stands under the icon, at most 30 letters:
+
+```bash
+npm run new-app -- sunrise SUN01 ~/logo.png "#7A1F2B" in.sunrise.app "Sunrise School"
+```
+
+This takes the names from the server, draws the icon, and stops when something is wrong. Look at the two pictures in `apps/mobile/schools/sunrise`. The app ID can never change after the first upload to a store.
+
+4. Build it with `npm run app -- sunrise`. Nothing else in the code changes.
+
+**Send a notification:** log in as school admin, on the panel or in the app, open Notifications, choose everyone, students, parents, teachers or only some IDs. On the panel the IDs can come from Excel: download the empty file, fill it, upload it. Wrong rows are shown and nothing is sent. The app shows new messages within 30 seconds while it is open, and about every 15 minutes in the background. On some phones (Realme, Oppo, Xiaomi) a fully closed app gets them only when "Auto launch" is on for it.
+
+**See a bus live:**
+
+1. On the panel, as school admin: Buses, "Add a bus trip". Choose the driver, the days and hours, and write the student IDs.
+2. In the app, log in as the driver, open "Start trip", press Start and allow location "While using the app". A message stays on the phone as long as it sends its place, every 10 seconds, also with the screen off.
+3. The school sees the bus on the panel under Buses. Parents and students of that trip see it in the app under School bus. After Stop, or when the hours are over, nobody sees it any more. Old places are not kept.
+
+**Google Maps in the app** (until then the app shows the free map of OpenFreeMap):
+
+1. In the [Google Cloud console](https://console.cloud.google.com/) make a project. Google asks for a payment card there.
+2. Enable "Maps SDK for Android", then make an API key under "Keys & Credentials".
+3. Restrict the key: only "Maps SDK for Android", and only your Android apps. For each app give the app ID (`appId` in its `school.json`) and the SHA-1 of its signature. This shows the SHA-1:
+
+```bash
+~/Android/Sdk/build-tools/*/apksigner verify --print-certs .data/apps/demo-sunrise.apk
+```
+
+4. Write the key in `.env` behind `GOOGLE_MAPS_KEY=` and build the app again. Do not send the key in a chat. The app of the Play Store gets another signature: add its SHA-1 too.
+
+iPhone: the code is ready for it, but it was never built or tested. That needs a Mac or Expo's build service, and an Apple developer account.
+
+## Working together
+
+1. Read [CLAUDE.md](CLAUDE.md) first: the rules for server, panels and app, and the look the owner chose. The phases are in [docs/PLAN.md](docs/PLAN.md).
+2. Never work on `main`. Make a branch, for example `git switch -c attendance`.
+3. Run `npm test` before you push. It must end with "All checks passed."
+4. Open a pull request. One other person looks at it before it is merged.
+
+Every developer gets their own `.env` and their own local data on the first `npm run dev`. Never put `.env`, API keys, signing keys or real student data into git.
+
+## Demo logins
+
+Only on your computer: in production the server refuses to load them. Password for all of them: `Demo-School-1`
+
+| School code | ID | Who |
+| --- | --- | --- |
+| `ABC01` or `XYZ01` | `ADMIN1` | School admin |
+| | `PRIN1` | Principal |
+| | `ACC1` | Accountant |
+| | `T1` | Teacher, also a parent |
+| | `D1` | Bus driver |
+| | `P1001` | Parent of two children. `P1002` opens the same login |
+| | `1001`, `1002`, `1003` | Students |
+
+Super Admin: `owner@example.com`. The first login shows a picture to scan with an authenticator app such as Google Authenticator.
+
+## Commands
+
+| Command | Does |
+| --- | --- |
+| `npm test` | Every check: format, lint, types, builds, tests on an empty MySQL |
+| `npm run app -- SCHOOL` | Builds a school's Android app and installs it. `--build-only` only makes the file in `.data/apps` |
+| `npm run new-app -- ...` | Makes the app folder of a new school, see above |
+| `npm run types` | Writes the TypeScript types again after a change in the API |
+| `cargo run -- super-admin EMAIL "NAME"` in `apps/api`, with `DATABASE_URL` set | Adds a real Super Admin and shows the password once |
+
+Docker instead of the installed MySQL: `docker compose up -d`, then the two lines in `.env`. **Not tested yet**, Docker is not installed here.

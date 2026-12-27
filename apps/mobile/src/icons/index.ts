@@ -1,0 +1,40 @@
+import attendance from "./attendance.webp";
+import bus from "./bus.webp";
+import calendar from "./calendar.webp";
+import call from "./call.webp";
+import complaints from "./complaints.webp";
+import fees from "./fees.webp";
+import homework from "./homework.webp";
+import leave from "./leave.webp";
+import meetings from "./meetings.webp";
+import notices from "./notices.webp";
+import parents from "./parents.webp";
+import password from "./password.webp";
+import results from "./results.webp";
+import send from "./send.webp";
+import staff from "./staff.webp";
+import students from "./students.webp";
+import teachers from "./teachers.webp";
+import timetable from "./timetable.webp";
+
+/** Pictures for the cards on the home screen. Our own drawings: `art/icons` has them as SVG, these are 132 px wide. */
+export const icons = {
+  attendance,
+  bus,
+  calendar,
+  call,
+  complaints,
+  fees,
+  homework,
+  leave,
+  meetings,
+  notices,
+  parents,
+  password,
+  results,
+  send,
+  staff,
+  students,
+  teachers,
+  timetable,
+};

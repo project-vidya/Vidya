@@ -1,0 +1,69 @@
+# ProjectVidya
+
+White-label school platform. `apps/api` Rust (Axum, SeaORM, MySQL), `apps/web` React panels, `apps/mobile` Expo app, one build per school, `packages/shared` API types, login client and Hindi/English texts for web and app. Plan and phases: `docs/PLAN.md`. Ask the owner before a new phase, before changing the stack, and before deleting data.
+
+## Commands
+- `npm run dev`: MySQL 3310, API 8900, web 5173. `npm test`: every check. Run it before saying a phase is done.
+- After changing a route or a response type: `npm run types`.
+
+## Agents
+The owner wants this by default for every task, without being asked: the strong model plans and checks, the cheapest model that can do a piece does it. This part is for the main session. An agent reading this does its own piece and starts no others.
+
+- The main session (Opus) leads: understands the task, plans, splits it, writes the briefs, decides. It does not drive the phone, sweep through files or read long logs itself.
+- A question, or a small edit where the file is already known: do it directly. Handing it over costs more than doing it.
+
+| Work | Agent | Model, effort |
+|---|---|---|
+| Phone: install, open, tap, screenshot, log | `phone` | Haiku, low |
+| Find code (instead of `Explore`), run `npm test`, read logs, spelled-out edits | `helper` | Haiku, medium |
+| Write code from the plan, with its test | `builder` | Sonnet, medium |
+| Decide and build a look: screen, motion, drawing | `designer` | Opus, high |
+| Review, audit, find the cause of a hard bug | `reviewer` | Opus, high |
+
+- Start `builder` with `effort: "high"` for login, `crypto.rs`, `SchoolDb`, rights, migrations, import and anything with money.
+- A brief has: the goal, the files with lines, what is decided, what "done" means, which check to run. The agent knows nothing of this conversation.
+- Agents at the same time only when they share no files. Only one uses the phone.
+- `reviewer` once, after the pieces are together, for every change to the server, login, rights, data or the bus, and for anything big. Not for texts, colours or one-line changes. Real findings go back to `builder`.
+- Look at the diff or the test result before telling the owner it is done. An agent's report is not proof.
+
+When a piece fails (its check still fails, or `reviewer` finds the same problem again), start it again one step higher, with the exact error and what was tried. Never the same step twice:
+1. `helper` or `phone`: `model: "sonnet"`. If the phone is not connected or locked, ask the owner instead.
+2. `builder`: `effort: "xhigh"`, then `model: "opus"` with `effort: "high"`.
+3. `designer` or `reviewer`: `effort: "xhigh"`.
+4. Still failing: stop and tell the owner what is known. The only bigger model is `fable`. It needs paid usage credits, which were off on 27/12/2026, so use it only when the owner says yes.
+
+A wrong plan is not a weak model: if the report says the plan does not fit, plan again first.
+
+## Rules for the server
+- Handlers get school data only through `Auth.db` (`SchoolDb`), which adds `school_id` to everything. Never take a school from a body, query or header.
+- A new table: `school_id`, primary key `(school_id, id)`, links as `(school_id, x_id)`, its model through `table!` in `models.rs`. Migrations are plain SQL in `apps/api/migrations`; never edit one that has run in production.
+- A new route: put it in the right role group in `lib.rs` and add it to `RIGHTS` in `tests/api.rs`, or the test fails.
+- Errors are codes. Each code needs a text in `packages/shared/src/en.json` and `hi.json`; a test checks it.
+- Never log passwords, tokens, codes or ID numbers. Never store Aadhaar numbers.
+- Excel files go through `import.rs`: a column list, a template to download, every row checked, errors with the Excel row number.
+- ID, code and phone columns are `ascii`. MySQL fails when they are compared with Hindi text, so check `is_ascii()` first, as `find_login` does.
+- Lists have pages, 100 rows at most. Filters and orders on big tables need an index.
+- Random first passwords get a light hash on purpose (`FirstPassword` in `crypto.rs`). Typed ones always get the full one.
+
+## Rules for the web
+- The panels keep their own look: white, black, solid saffron `#CC4A00` with white text. Light only, no pale tints.
+- Every screen: loading, empty, error, offline. All texts from `packages/shared/src/en.json` and `hi.json`.
+- Reuse `src/common` (DataTable, Field, Load, Empty, NewPasswords). `src/components/ui` is shadcn.
+- Dates DD/MM/YYYY in Asia/Kolkata, stored in UTC. Numbers and ₹ in `en-IN`.
+
+## Rules for the app
+- What differs between schools is only in `apps/mobile/schools/<slug>/`, imported as `@school/...`. `SCHOOL` picks it at build time. `npm run new-app` makes the folder, `app.config.ts` checks it. Never write a school's name, code or colour into the code.
+- Parts are in `src/ui.tsx`, screens in `src/app`. Colours come from `c`, never written into a screen. Every page has `src/TopBar.tsx`: back (not on home), side menu, messages, own account. The owner does not want a bar at the bottom, and no school name in the top line: it stands in the side menu. A new page gets a line in `pages` there.
+- Look, chosen by the owner: white page, black glass buttons (`black`), round corners, Poppins, no other colour except the drawings below. Only the icon and splash use the school's colour. On top is a living sky that follows the clock (`src/sky-shader.ts`): from 6 am to 6 pm one plain sky blue, a small sun with single rays that grow and shrink, clouds like icons going both ways; space at night. It must stay cheap: `opaque`, 20 pictures a second. Look at it on the phone: its chip gets `exp(-max(...))` wrong.
+- Home, in the owner's order: `src/Thought.tsx` (one good thought a day, running left to right, no heading; texts in `thoughts` of both language files, same length), then the tiles in `parts` of `src/app/index.tsx`, most important first. Give a tile its `to` when its page is built; until then it says "Soon". The thought stands in a black glass pill and scrolls with the page.
+- `Screen` in `src/ui.tsx`: greeting and name (Amita) stand in the sky only on home (`hello`). Every other page opens with the white page right under the buttons and its `title` inside. Scrolling up covers the whole top, buttons too; scrolling back shows them again.
+- Login: only User ID and Password in a small glass drawer that rises with the keyboard.
+- The cards on the home screen have small realistic drawings, our own (`src/icons`, 44 dp). The owner wants them small, professional and not from the internet. A new one: an SVG in `art/icons` in the same light and shadow, saved as a 132 px webp.
+- Bus: `src/trip.ts` sends the driver's place every 10 seconds, only between Start and Stop, with a message on the phone all the time. It asks only for location "while using the app"; never ask for the background permission. The server (`bus.rs`) keeps only the last place and forgets it on Stop. The page is one full map (`src/BusMap.tsx`) with a black bar for bus, driver and phone number: Google Maps when `GOOGLE_MAPS_KEY` was there at build time, else MapLibre with OpenFreeMap, whose name must stay visible. The Google one was never seen with a real key.
+- Notifications: `src/alerts.ts` shows new messages on the phone. It is loaded in `index.ts` before the screens, because the phone also starts only that part while the app is closed. Some phones (Realme) do not start a closed app unless the person allows "Auto launch". Messages at once need Firebase, not built yet.
+- Import icons one by one (`lucide-react-native/icons/phone`): the main import puts all of them into the app.
+- Expo decides the versions of native libraries. Reanimated, Worklets and Gesture Handler are listed only because npm would otherwise take newer ones that do not build. React is pinned in the root `overrides`: two copies crash the app.
+- Test on the owner's phone, not an emulator. Build and test only `demo-sunrise`: the other schools differ only in name, icon, code and app ID. Build another one only when the owner needs it, or when `app.config.ts` or the school folders changed.
+
+## Login
+ID and password, no OTP. Student: student ID. Parent: P + student ID. Staff: staff ID. First password must be changed. Forgotten: the school office gives a new one.

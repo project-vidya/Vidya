@@ -1,0 +1,705 @@
+//! Students, staff, their logins, and the lists in the admin panel.
+
+use crate::{
+    App,
+    auth::{Auth, MyStudent, roles_of, sign_out_everywhere},
+    crypto,
+    db::{Page, SchoolDb},
+    error::*,
+    models::*,
+};
+use axum::{
+    Json,
+    extract::{Path, Query, State},
+    http::StatusCode,
+};
+use chrono::Utc;
+use sea_orm::{
+    sea_query::{Condition, Expr, IntoCondition},
+    *,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::collections::HashMap;
+use utoipa::{IntoParams, ToSchema};
+
+pub async fn current_year(db: &SchoolDb) -> Res<academic_years::Model> {
+    let q = academic_years::Entity::find().filter(academic_years::Column::IsCurrent.eq(true));
+    db.one(q).await?.ok_or(bad("no_current_year"))
+}
+
+/// Adds this year's class, section and roll number. Every join carries `school_id`.
+pub async fn with_class(
+    db: &SchoolDb,
+    q: Select<students::Entity>,
+) -> Res<Select<students::Entity>> {
+    use {
+        classes::Column as Cl, sections::Column as Se, student_enrollments::Column as En,
+        students::Column as St,
+    };
+    let year = current_year(db).await?.id;
+    let enrolled: RelationDef = students::Entity::belongs_to(student_enrollments::Entity)
+        .from((St::SchoolId, St::Id))
+        .to((En::SchoolId, En::StudentId))
+        .into();
+    let class: RelationDef = student_enrollments::Entity::belongs_to(classes::Entity)
+        .from((En::SchoolId, En::ClassId))
+        .to((Cl::SchoolId, Cl::Id))
+        .into();
+    let section: RelationDef = student_enrollments::Entity::belongs_to(sections::Entity)
+        .from((En::SchoolId, En::SectionId))
+        .to((Se::SchoolId, Se::Id))
+        .into();
+    Ok(q.join(
+        JoinType::LeftJoin,
+        enrolled.on_condition(move |_, _| En::AcademicYearId.eq(year).into_condition()),
+    )
+    .join(JoinType::LeftJoin, class)
+    .join(JoinType::LeftJoin, section)
+    .select_only()
+    .columns([St::Id, St::Name, St::NameHi])
+    .column_as(St::AdmissionNo, "student_id")
+    .column_as(Cl::Name, "class_name")
+    .column_as(Se::Name, "section_name")
+    .column(En::RollNo)
+    .order_by_asc(Cl::SortOrder)
+    .order_by_asc(Se::Name)
+    .order_by_asc(En::RollNo)
+    .order_by_asc(St::Id))
+}
+
+/// IDs and phones are in English letters, and MySQL fails when they are compared with Hindi.
+fn also(column: impl ColumnTrait, text: &str) -> Option<sea_query::SimpleExpr> {
+    text.is_ascii().then(|| column.like(contains(text)))
+}
+
+/// `%` and `_` typed by a person are ordinary characters.
+fn contains(text: &str) -> sea_query::LikeExpr {
+    let safe = text
+        .replace('!', "!!")
+        .replace('%', "!%")
+        .replace('_', "!_");
+    sea_query::LikeExpr::new(format!("%{safe}%")).escape('!')
+}
+
+fn search_text(s: Option<String>) -> Option<String> {
+    s.map(|s| s.trim().chars().take(60).collect::<String>())
+        .filter(|s| !s.is_empty())
+}
+
+// ── Students ────────────────────────────────────────────────────────────────
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct StudentQuery {
+    /// From 1.
+    page: Option<u64>,
+    /// Up to 100, normally 25.
+    size: Option<u64>,
+    /// Part of a name, or of a student ID.
+    search: Option<String>,
+    class_id: Option<u64>,
+    section_id: Option<u64>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct StudentRow {
+    #[serde(flatten)]
+    pub student: MyStudent,
+    pub user_id: Option<u64>,
+    pub is_active: bool,
+    /// False until the first password has been replaced.
+    pub has_logged_in: bool,
+    pub parents: Vec<ParentRow>,
+}
+
+#[derive(Clone, Serialize, ToSchema)]
+pub struct ParentRow {
+    pub name: String,
+    pub phone: Option<String>,
+    pub relation: String,
+    pub user_id: Option<u64>,
+    pub login_id: Option<String>,
+    pub is_active: bool,
+    pub has_logged_in: bool,
+}
+
+/// Students, with class and parents
+#[utoipa::path(get, path = "/students", tag = "people", params(StudentQuery),
+    responses((status = 200, body = Page<StudentRow>)))]
+pub async fn list_students(a: Auth, Query(q): Query<StudentQuery>) -> Res<Json<Page<StudentRow>>> {
+    let mut s = students::Entity::find().filter(students::Column::Status.eq("ACTIVE"));
+    if let Some(text) = search_text(q.search) {
+        s = s.filter(
+            Condition::any()
+                .add(students::Column::Name.like(contains(&text)))
+                .add(students::Column::NameHi.like(contains(&text)))
+                .add_option(also(students::Column::AdmissionNo, &text)),
+        );
+    }
+    if let Some(id) = q.class_id {
+        s = s.filter(student_enrollments::Column::ClassId.eq(id));
+    }
+    if let Some(id) = q.section_id {
+        s = s.filter(student_enrollments::Column::SectionId.eq(id));
+    }
+    let s = with_class(&a.db, s).await?;
+    let page: Page<MyStudent> =
+        a.db.page(s, q.page.unwrap_or(1), q.size.unwrap_or(25))
+            .await?;
+
+    let ids: Vec<u64> = page.rows.iter().map(|r| r.id).collect();
+    let links = student_guardians::Entity::find()
+        .filter(student_guardians::Column::StudentId.is_in(ids.clone()));
+    let links = a.db.all(links).await?;
+    let people = guardians::Entity::find()
+        .filter(guardians::Column::Id.is_in(links.iter().map(|l| l.guardian_id)));
+    let people = by_id(a.db.all(people).await?, |g| g.id);
+    let own = students::Entity::find().filter(students::Column::Id.is_in(ids));
+    let own = by_id(a.db.all(own).await?, |s| s.id);
+    let logins = own
+        .values()
+        .filter_map(|s| s.user_id)
+        .chain(people.values().filter_map(|g| g.user_id));
+    let logins = users::Entity::find().filter(users::Column::Id.is_in(logins));
+    let logins = by_id(a.db.all(logins).await?, |u| u.id);
+
+    let rows = page.rows.into_iter().map(|student| {
+        let user = own.get(&student.id).and_then(|s| logins.get(&s.user_id?));
+        let parents = links
+            .iter()
+            .filter(|l| l.student_id == student.id)
+            .filter_map(|l| {
+                let g = people.get(&l.guardian_id)?;
+                let u = g.user_id.and_then(|id| logins.get(&id));
+                Some(ParentRow {
+                    name: g.name.clone(),
+                    phone: g.phone.clone(),
+                    relation: l.relation.clone(),
+                    user_id: g.user_id,
+                    login_id: u.map(|u| u.login_id.clone()),
+                    is_active: u.is_some_and(|u| u.is_active),
+                    has_logged_in: u.is_some_and(|u| !u.must_change_password),
+                })
+            })
+            .collect();
+        StudentRow {
+            user_id: user.map(|u| u.id),
+            is_active: user.is_some_and(|u| u.is_active),
+            has_logged_in: user.is_some_and(|u| !u.must_change_password),
+            student,
+            parents,
+        }
+    });
+    Ok(Json(Page {
+        rows: rows.collect(),
+        total: page.total,
+    }))
+}
+
+fn by_id<T>(rows: Vec<T>, id: impl Fn(&T) -> u64) -> HashMap<u64, T> {
+    rows.into_iter().map(|r| (id(&r), r)).collect()
+}
+
+// ── Staff ───────────────────────────────────────────────────────────────────
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct StaffQuery {
+    page: Option<u64>,
+    size: Option<u64>,
+    search: Option<String>,
+    #[param(inline)]
+    role: Option<Role>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct StaffRow {
+    pub user_id: u64,
+    pub login_id: String,
+    pub name: String,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    pub roles: Vec<Role>,
+    pub is_active: bool,
+    pub has_logged_in: bool,
+    pub last_login_at: Option<chrono::DateTime<Utc>>,
+}
+
+#[derive(FromQueryResult)]
+struct StaffPart {
+    id: u64,
+    login_id: String,
+    name: String,
+    phone: Option<String>,
+    email: Option<String>,
+    is_active: bool,
+    must_change_password: bool,
+    last_login_at: Option<chrono::DateTime<Utc>>,
+}
+
+/// Teachers, office staff and drivers
+#[utoipa::path(get, path = "/staff", tag = "people", params(StaffQuery),
+    responses((status = 200, body = Page<StaffRow>)))]
+pub async fn list_staff(a: Auth, Query(q): Query<StaffQuery>) -> Res<Json<Page<StaffRow>>> {
+    use users::Column as U;
+    let wanted = match q.role {
+        Some(r) => vec![r],
+        None => STAFF.to_vec(),
+    };
+    if wanted.iter().any(|r| !STAFF.contains(r)) {
+        return Err(bad("not_a_staff_role"));
+    }
+    let holders = user_roles::Entity::find()
+        .filter(user_roles::Column::Role.is_in(wanted))
+        .filter(user_roles::Column::SchoolId.eq(a.db.school_id()))
+        .select_only()
+        .column(user_roles::Column::UserId);
+    let mut s = users::Entity::find().filter(U::Id.in_subquery(holders.into_query()));
+    if let Some(text) = search_text(q.search) {
+        s = s.filter(
+            Condition::any()
+                .add(U::Name.like(contains(&text)))
+                .add_option(also(U::LoginId, &text))
+                .add_option(also(U::Phone, &text)),
+        );
+    }
+    let s = s.order_by_asc(U::Name).order_by_asc(U::Id);
+    let page: Page<StaffPart> =
+        a.db.page(s, q.page.unwrap_or(1), q.size.unwrap_or(25))
+            .await?;
+    let ids = page.rows.iter().map(|r| r.id);
+    let roles = user_roles::Entity::find().filter(user_roles::Column::UserId.is_in(ids));
+    let roles = a.db.all(roles).await?;
+    let rows = page.rows.into_iter().map(|u| StaffRow {
+        roles: roles
+            .iter()
+            .filter(|r| r.user_id == u.id)
+            .map(|r| r.role)
+            .collect(),
+        user_id: u.id,
+        login_id: u.login_id,
+        name: u.name,
+        phone: u.phone,
+        email: u.email,
+        is_active: u.is_active,
+        has_logged_in: !u.must_change_password,
+        last_login_at: u.last_login_at,
+    });
+    Ok(Json(Page {
+        rows: rows.collect(),
+        total: page.total,
+    }))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetRoles {
+    roles: Vec<Role>,
+}
+
+/// Change what a staff member may do
+#[utoipa::path(put, path = "/staff/{user_id}/roles", tag = "people", params(("user_id" = u64, Path)),
+    responses((status = 204), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
+pub async fn set_roles(
+    a: Auth,
+    Path(user_id): Path<u64>,
+    Json(b): Json<SetRoles>,
+) -> Res<StatusCode> {
+    let mut new = b.roles;
+    new.sort_by_key(|r| *r as u8);
+    new.dedup();
+    if new.is_empty() || new.iter().any(|r| !STAFF.contains(r)) {
+        return Err(bad("not_a_staff_role"));
+    }
+    if user_id == a.user.id && !new.contains(&Role::SchoolAdmin) {
+        return Err(bad("not_yourself"));
+    }
+    let user =
+        a.db.one(users::Entity::find_by_id(user_id))
+            .await?
+            .ok_or(NOT_FOUND)?;
+    let old = roles_of(&a.db, user_id).await?;
+    // Only between staff roles: a parent or student does not become staff from here
+    if !old.iter().any(|r| STAFF.contains(r)) {
+        return Err(NOT_FOUND);
+    }
+    let staff_only = user_roles::Entity::delete_many()
+        .filter(user_roles::Column::UserId.eq(user_id))
+        .filter(user_roles::Column::Role.is_in(STAFF.iter().copied()));
+    a.db.delete(staff_only).await?;
+    let rows = new.iter().map(|r| user_roles::ActiveModel {
+        user_id: Set(user_id),
+        role: Set(*r),
+        ..Default::default()
+    });
+    a.db.insert_many(rows.collect()).await?;
+    let is_teacher = teachers::Entity::find().filter(teachers::Column::UserId.eq(user_id));
+    if new.contains(&Role::Teacher) && a.db.one(is_teacher).await?.is_none() {
+        a.db.insert(teachers::ActiveModel {
+            user_id: Set(user_id),
+            employee_no: Set(user.login_id),
+            ..Default::default()
+        })
+        .await?;
+    }
+    let (before, after) = (json!({ "roles": old }), json!({ "roles": new }));
+    a.db.audit(
+        &a.actor,
+        "roles_changed",
+        "user",
+        Some(user_id),
+        Some(before),
+        Some(after),
+    )
+    .await?;
+    a.db.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ── Logins ──────────────────────────────────────────────────────────────────
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetActive {
+    is_active: bool,
+}
+
+/// Block or allow a login
+#[utoipa::path(put, path = "/users/{user_id}/active", tag = "people", params(("user_id" = u64, Path)),
+    responses((status = 204), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
+pub async fn set_active(
+    a: Auth,
+    Path(user_id): Path<u64>,
+    Json(b): Json<SetActive>,
+) -> Res<StatusCode> {
+    if user_id == a.user.id {
+        return Err(bad("not_yourself"));
+    }
+    let user =
+        a.db.one(users::Entity::find_by_id(user_id))
+            .await?
+            .ok_or(NOT_FOUND)?;
+    a.db.update(
+        users::Entity::update_many()
+            .col_expr(users::Column::IsActive, Expr::value(b.is_active))
+            .filter(users::Column::Id.eq(user_id)),
+    )
+    .await?;
+    sign_out_everywhere(&a.db, &[user_id]).await?;
+    let (before, after) = (
+        json!({ "is_active": user.is_active }),
+        json!({ "is_active": b.is_active }),
+    );
+    a.db.audit(
+        &a.actor,
+        "login_blocked_or_allowed",
+        "user",
+        Some(user_id),
+        Some(before),
+        Some(after),
+    )
+    .await?;
+    a.db.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ResetPasswords {
+    /// Up to 200 at a time.
+    user_ids: Vec<u64>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct NewPassword {
+    pub user_id: u64,
+    pub name: String,
+    pub login_id: String,
+    /// Shown this once. The server keeps only a hash.
+    pub password: String,
+}
+
+/// Give new first passwords. Also switches off two-step login, for a lost phone.
+pub async fn new_passwords(db: &SchoolDb, ids: &[u64]) -> Res<Vec<NewPassword>> {
+    let found = users::Entity::find().filter(users::Column::Id.is_in(ids.iter().copied()));
+    let found = db.all(found).await?;
+    let mut distinct = ids.to_vec();
+    distinct.sort_unstable();
+    distinct.dedup();
+    if found.is_empty() || found.len() != distinct.len() {
+        return Err(NOT_FOUND);
+    }
+    let passwords: Vec<_> = found
+        .iter()
+        .map(|_| crypto::FirstPassword::random())
+        .collect();
+    let hashes = crypto::hash_all(passwords.clone()).await?;
+    for (user, hash) in found.iter().zip(hashes) {
+        db.update(
+            users::Entity::update_many()
+                .col_expr(users::Column::PasswordHash, Expr::value(hash))
+                .col_expr(users::Column::MustChangePassword, Expr::value(true))
+                .col_expr(users::Column::TotpEnabled, Expr::value(false))
+                .filter(users::Column::Id.eq(user.id)),
+        )
+        .await?;
+    }
+    sign_out_everywhere(db, &distinct).await?;
+    Ok(found
+        .into_iter()
+        .zip(passwords)
+        .map(|(u, password)| NewPassword {
+            user_id: u.id,
+            name: u.name,
+            login_id: u.login_id,
+            password: password.text,
+        })
+        .collect())
+}
+
+/// Give new first passwords
+#[utoipa::path(post, path = "/users/reset-passwords", tag = "people",
+    responses((status = 200, body = Vec<NewPassword>), (status = 404, body = ApiError)))]
+pub async fn reset_passwords(
+    a: Auth,
+    Json(b): Json<ResetPasswords>,
+) -> Res<Json<Vec<NewPassword>>> {
+    if b.user_ids.len() > 200 {
+        return Err(bad("too_many_rows"));
+    }
+    if b.user_ids.contains(&a.user.id) {
+        return Err(bad("not_yourself"));
+    }
+    let new = new_passwords(&a.db, &b.user_ids).await?;
+    let ids = b.user_ids.iter().copied();
+    a.db.update(
+        password_requests::Entity::update_many()
+            .col_expr(password_requests::Column::DoneAt, Expr::value(Utc::now()))
+            .col_expr(password_requests::Column::DoneBy, Expr::value(a.user.id))
+            .filter(password_requests::Column::UserId.is_in(ids))
+            .filter(password_requests::Column::DoneAt.is_null()),
+    )
+    .await?;
+    for u in &new {
+        a.db.audit(
+            &a.actor,
+            "password_reset",
+            "user",
+            Some(u.user_id),
+            None,
+            None,
+        )
+        .await?;
+    }
+    a.db.commit().await?;
+    Ok(Json(new))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct PageQuery {
+    pub page: Option<u64>,
+    pub size: Option<u64>,
+}
+
+#[derive(Serialize, FromQueryResult, ToSchema)]
+pub struct RequestRow {
+    pub id: u64,
+    pub user_id: u64,
+    pub name: String,
+    pub login_id: String,
+    pub phone: Option<String>,
+    pub created_at: chrono::DateTime<Utc>,
+}
+
+/// People waiting for a new password
+#[utoipa::path(get, path = "/password-requests", tag = "people", params(PageQuery),
+    responses((status = 200, body = Page<RequestRow>)))]
+pub async fn list_requests(a: Auth, Query(q): Query<PageQuery>) -> Res<Json<Page<RequestRow>>> {
+    use {password_requests::Column as P, users::Column as U};
+    let user: RelationDef = password_requests::Entity::belongs_to(users::Entity)
+        .from((P::SchoolId, P::UserId))
+        .to((U::SchoolId, U::Id))
+        .into();
+    let s = password_requests::Entity::find()
+        .filter(P::DoneAt.is_null())
+        .join(JoinType::InnerJoin, user)
+        .select_only()
+        .columns([P::Id, P::UserId, P::CreatedAt])
+        .columns([U::Name, U::LoginId, U::Phone])
+        .order_by_asc(P::Id);
+    Ok(Json(
+        a.db.page(s, q.page.unwrap_or(1), q.size.unwrap_or(25))
+            .await?,
+    ))
+}
+
+// ── Classes and dashboard ───────────────────────────────────────────────────
+
+#[derive(Serialize, ToSchema)]
+pub struct ClassRow {
+    pub id: u64,
+    pub name: String,
+    pub sections: Vec<SectionRow>,
+}
+#[derive(Serialize, ToSchema)]
+pub struct SectionRow {
+    pub id: u64,
+    pub name: String,
+    pub students: u64,
+}
+
+async fn classes_of(db: &SchoolDb) -> Res<Vec<ClassRow>> {
+    #[derive(FromQueryResult)]
+    struct Count {
+        section_id: u64,
+        n: i64,
+    }
+    use student_enrollments::Column as En;
+    let year = current_year(db).await?.id;
+    let counts = student_enrollments::Entity::find()
+        .filter(En::AcademicYearId.eq(year))
+        .select_only()
+        .column(En::SectionId)
+        .column_as(En::Id.count(), "n")
+        .group_by(En::SectionId);
+    let counts: HashMap<u64, u64> = db
+        .rows::<_, Count>(counts)
+        .await?
+        .into_iter()
+        .map(|c| (c.section_id, c.n as u64))
+        .collect();
+    let sections = db
+        .all(sections::Entity::find().order_by_asc(sections::Column::Name))
+        .await?;
+    let classes = classes::Entity::find()
+        .order_by_asc(classes::Column::SortOrder)
+        .order_by_asc(classes::Column::Id);
+    Ok(db
+        .all(classes)
+        .await?
+        .into_iter()
+        .map(|c| ClassRow {
+            sections: sections
+                .iter()
+                .filter(|s| s.class_id == c.id)
+                .map(|s| SectionRow {
+                    id: s.id,
+                    name: s.name.clone(),
+                    students: counts.get(&s.id).copied().unwrap_or(0),
+                })
+                .collect(),
+            id: c.id,
+            name: c.name,
+        })
+        .collect())
+}
+
+/// Classes and sections, with the number of students this year
+#[utoipa::path(get, path = "/classes", tag = "people", responses((status = 200, body = Vec<ClassRow>)))]
+pub async fn list_classes(a: Auth) -> Res<Json<Vec<ClassRow>>> {
+    Ok(Json(classes_of(&a.db).await?))
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct Dashboard {
+    pub year: String,
+    pub students: u64,
+    pub teachers: u64,
+    pub staff: u64,
+    pub parents: u64,
+    /// Logins still on their first password.
+    pub never_logged_in: u64,
+    pub password_requests: u64,
+    pub classes: Vec<ClassRow>,
+}
+
+/// Numbers for the first page
+#[utoipa::path(get, path = "/dashboard", tag = "people", responses((status = 200, body = Dashboard)))]
+pub async fn dashboard(a: Auth) -> Res<Json<Dashboard>> {
+    let db = &a.db;
+    let role = |r: Role| user_roles::Entity::find().filter(user_roles::Column::Role.eq(r));
+    let office = STAFF.iter().copied().filter(|r| *r != Role::Teacher);
+    let office = user_roles::Entity::find()
+        .filter(user_roles::Column::Role.is_in(office))
+        .select_only()
+        .column(user_roles::Column::UserId)
+        .distinct();
+    let active = students::Entity::find().filter(students::Column::Status.eq("ACTIVE"));
+    let fresh = users::Entity::find()
+        .filter(users::Column::MustChangePassword.eq(true))
+        .filter(users::Column::IsActive.eq(true));
+    let waiting =
+        password_requests::Entity::find().filter(password_requests::Column::DoneAt.is_null());
+    Ok(Json(Dashboard {
+        year: current_year(db).await?.name,
+        students: db.count(active).await?,
+        teachers: db.count(role(Role::Teacher)).await?,
+        staff: db.count(office).await?,
+        parents: db.count(role(Role::Parent)).await?,
+        never_logged_in: db.count(fresh).await?,
+        password_requests: db.count(waiting).await?,
+        classes: classes_of(db).await?,
+    }))
+}
+
+// ── Audit log ───────────────────────────────────────────────────────────────
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct AuditQuery {
+    /// Show entries older than this ID. Stays fast however long the log is.
+    before_id: Option<u64>,
+}
+
+#[derive(Serialize, FromQueryResult, ToSchema)]
+pub struct AuditRow {
+    pub id: u64,
+    pub who: Option<String>,
+    pub who_login: Option<String>,
+    pub action: String,
+    pub entity: String,
+    pub entity_id: Option<u64>,
+    #[schema(value_type = Option<Object>)]
+    pub before_data: Option<Json_>,
+    #[schema(value_type = Option<Object>)]
+    pub after_data: Option<Json_>,
+    pub ip: Option<String>,
+    pub created_at: chrono::DateTime<Utc>,
+}
+type Json_ = serde_json::Value;
+
+/// Who changed what, newest first, 50 at a time
+#[utoipa::path(get, path = "/audit-logs", tag = "people", params(AuditQuery),
+    responses((status = 200, body = Vec<AuditRow>)))]
+pub async fn list_audit(a: Auth, Query(q): Query<AuditQuery>) -> Res<Json<Vec<AuditRow>>> {
+    use {audit_logs::Column as L, users::Column as U};
+    let user: RelationDef = audit_logs::Entity::belongs_to(users::Entity)
+        .from((L::SchoolId, L::UserId))
+        .to((U::SchoolId, U::Id))
+        .into();
+    let mut s = audit_logs::Entity::find()
+        .join(JoinType::LeftJoin, user)
+        .column_as(U::Name, "who")
+        .column_as(U::LoginId, "who_login")
+        .order_by_desc(L::Id)
+        .limit(50);
+    if let Some(id) = q.before_id {
+        s = s.filter(L::Id.lt(id));
+    }
+    Ok(Json(a.db.rows(s).await?))
+}
+
+/// Is the server up
+#[utoipa::path(get, path = "/health", tag = "login", security(()), responses((status = 200), (status = 503)))]
+pub async fn health(State(app): State<App>) -> StatusCode {
+    match app.db.healthy().await {
+        true => StatusCode::OK,
+        false => StatusCode::SERVICE_UNAVAILABLE,
+    }
+}

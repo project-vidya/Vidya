@@ -1,0 +1,285 @@
+//! Messages from the school office to people in the app.
+
+use crate::{
+    auth::{Auth, find_login},
+    db::Page,
+    error::*,
+    models::*,
+    people::PageQuery,
+};
+use axum::{Json, extract::Query, http::StatusCode};
+use chrono::Utc;
+use notification_deliveries::Column as D;
+use notifications::Column as N;
+use sea_orm::{sea_query::Expr, *};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::collections::{BTreeSet, HashMap};
+use utoipa::{IntoParams, ToSchema};
+
+pub const IDS_MAX: usize = 500;
+
+#[derive(Deserialize, ToSchema)]
+#[serde(tag = "to", rename_all = "SCREAMING_SNAKE_CASE", deny_unknown_fields)]
+pub enum Audience {
+    /// Every login of the school that is not blocked
+    School,
+    /// Everybody with this role
+    Role { role: Role },
+    /// Student IDs, staff IDs, or P + student ID for a parent. Up to 500.
+    People { login_ids: Vec<String> },
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewNotification {
+    /// Up to 150 letters
+    title: String,
+    /// Up to 1000 letters
+    body: String,
+    audience: Audience,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct SendResult {
+    /// How many people got it. 0 when `unknown` is not empty.
+    pub people: u64,
+    /// IDs that this school does not have. Then nothing was sent to anybody.
+    pub unknown: Vec<String>,
+}
+
+fn text(s: &str, max: usize) -> Res<String> {
+    let s = s.trim();
+    match s.chars().count() {
+        0 => Err(bad("empty_message")),
+        n if n > max => Err(bad("message_too_long")),
+        _ => Ok(s.into()),
+    }
+}
+
+/// Send a notification
+#[utoipa::path(post, path = "/notifications", tag = "notifications",
+    responses((status = 200, body = SendResult), (status = 422, body = ApiError)))]
+pub async fn send(a: Auth, Json(b): Json<NewNotification>) -> Res<Json<SendResult>> {
+    let (title, body) = (text(&b.title, 150)?, text(&b.body, 1000)?);
+    let active = users::Entity::find().filter(users::Column::IsActive.eq(true));
+    let (to, role, people): (_, _, BTreeSet<u64>) = match b.audience {
+        Audience::School => {
+            let all = a.db.all(active).await?;
+            ("SCHOOL", None, all.into_iter().map(|u| u.id).collect())
+        }
+        Audience::Role { role } => {
+            let holders = user_roles::Entity::find()
+                .filter(user_roles::Column::Role.eq(role))
+                .filter(user_roles::Column::SchoolId.eq(a.db.school_id()))
+                .select_only()
+                .column(user_roles::Column::UserId);
+            let q = active.filter(users::Column::Id.in_subquery(holders.into_query()));
+            let all = a.db.all(q).await?;
+            ("ROLE", Some(role), all.into_iter().map(|u| u.id).collect())
+        }
+        Audience::People { login_ids } => {
+            if login_ids.len() > IDS_MAX {
+                return Err(bad("too_many_rows"));
+            }
+            let (mut found, mut unknown) = (BTreeSet::new(), vec![]);
+            for id in login_ids.iter().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+                match find_login(&a.db, id).await? {
+                    Some(u) => _ = found.insert(u.id),
+                    None => unknown.push(id.to_string()),
+                }
+            }
+            if !unknown.is_empty() {
+                return Ok(Json(SendResult { people: 0, unknown }));
+            }
+            ("PEOPLE", None, found)
+        }
+    };
+    if people.is_empty() {
+        return Err(bad("nobody_to_send"));
+    }
+    let id =
+        a.db.insert(notifications::ActiveModel {
+            kind: Set("manual".into()),
+            title: Set(title.clone()),
+            body: Set(body),
+            audience: Set(to.into()),
+            role: Set(role),
+            status: Set("SENT".into()),
+            created_by: Set(Some(a.user.id)),
+            ..Default::default()
+        })
+        .await?;
+    let count = people.len() as u64;
+    let rows = people
+        .into_iter()
+        .map(|user| notification_deliveries::ActiveModel {
+            notification_id: Set(id),
+            user_id: Set(user),
+            channel: Set("IN_APP".into()),
+            status: Set("SENT".into()),
+            ..Default::default()
+        });
+    a.db.insert_many(rows.collect()).await?;
+    let after = json!({ "to": to, "role": role, "people": count, "title": title });
+    a.db.audit(
+        &a.actor,
+        "notification_sent",
+        "notification",
+        Some(id),
+        None,
+        Some(after),
+    )
+    .await?;
+    a.db.commit().await?;
+    Ok(Json(SendResult {
+        people: count,
+        unknown: vec![],
+    }))
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct SentRow {
+    pub id: u64,
+    pub title: String,
+    pub body: String,
+    /// SCHOOL, ROLE or PEOPLE
+    pub audience: String,
+    pub role: Option<Role>,
+    pub people: u64,
+    pub seen: u64,
+    pub created_at: chrono::DateTime<Utc>,
+}
+
+#[derive(FromQueryResult)]
+struct SentPart {
+    id: u64,
+    title: String,
+    body: String,
+    audience: String,
+    role: Option<Role>,
+    created_at: chrono::DateTime<Utc>,
+}
+
+/// What the office sent, newest first, and how many have seen it
+#[utoipa::path(get, path = "/notifications", tag = "notifications", params(PageQuery),
+    responses((status = 200, body = Page<SentRow>)))]
+pub async fn list_sent(a: Auth, Query(q): Query<PageQuery>) -> Res<Json<Page<SentRow>>> {
+    #[derive(FromQueryResult)]
+    struct Count {
+        notification_id: u64,
+        people: i64,
+        seen: i64,
+    }
+    let s = notifications::Entity::find()
+        .filter(N::Kind.eq("manual"))
+        .order_by_desc(N::Id);
+    let page: Page<SentPart> =
+        a.db.page(s, q.page.unwrap_or(1), q.size.unwrap_or(25))
+            .await?;
+    let counts = notification_deliveries::Entity::find()
+        .filter(D::NotificationId.is_in(page.rows.iter().map(|r| r.id)))
+        .filter(D::Channel.eq("IN_APP"))
+        .select_only()
+        .column(D::NotificationId)
+        .column_as(D::Id.count(), "people")
+        .column_as(D::ReadAt.count(), "seen")
+        .group_by(D::NotificationId);
+    let counts: HashMap<u64, Count> =
+        a.db.rows::<_, Count>(counts)
+            .await?
+            .into_iter()
+            .map(|c| (c.notification_id, c))
+            .collect();
+    let rows = page.rows.into_iter().map(|r| {
+        let (people, seen) = counts
+            .get(&r.id)
+            .map_or((0, 0), |c| (c.people as u64, c.seen as u64));
+        SentRow {
+            people,
+            seen,
+            id: r.id,
+            title: r.title,
+            body: r.body,
+            audience: r.audience,
+            role: r.role,
+            created_at: r.created_at,
+        }
+    });
+    Ok(Json(Page {
+        rows: rows.collect(),
+        total: page.total,
+    }))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct InboxQuery {
+    /// Show messages older than this ID.
+    before_id: Option<u64>,
+}
+
+#[derive(Serialize, FromQueryResult, ToSchema)]
+pub struct InboxRow {
+    pub id: u64,
+    pub title: String,
+    pub body: String,
+    pub created_at: chrono::DateTime<Utc>,
+    pub read_at: Option<chrono::DateTime<Utc>>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct Inbox {
+    pub rows: Vec<InboxRow>,
+    pub unseen: u64,
+}
+
+/// My notifications, newest first, 30 at a time
+#[utoipa::path(get, path = "/me/notifications", tag = "notifications", params(InboxQuery),
+    responses((status = 200, body = Inbox)))]
+pub async fn inbox(a: Auth, Query(q): Query<InboxQuery>) -> Res<Json<Inbox>> {
+    let message: RelationDef = notification_deliveries::Entity::belongs_to(notifications::Entity)
+        .from((D::SchoolId, D::NotificationId))
+        .to((N::SchoolId, N::Id))
+        .into();
+    let mine = notification_deliveries::Entity::find()
+        .filter(D::UserId.eq(a.user.id))
+        .filter(D::Channel.eq("IN_APP"));
+    let unseen = a.db.count(mine.clone().filter(D::ReadAt.is_null())).await?;
+    let mut s = mine
+        .join(JoinType::InnerJoin, message)
+        .select_only()
+        .columns([D::Id, D::ReadAt])
+        .columns([N::Title, N::Body, N::CreatedAt])
+        .order_by_desc(D::Id)
+        .limit(30);
+    if let Some(id) = q.before_id {
+        s = s.filter(D::Id.lt(id));
+    }
+    let rows = a.db.rows(s).await?;
+    Ok(Json(Inbox { rows, unseen }))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Seen {
+    /// The newest one on the screen. Everything of mine up to it counts as seen.
+    up_to_id: u64,
+}
+
+/// Mark my notifications as seen
+#[utoipa::path(put, path = "/me/notifications/seen", tag = "notifications", responses((status = 204)))]
+pub async fn seen(a: Auth, Json(b): Json<Seen>) -> Res<StatusCode> {
+    a.db.update(
+        notification_deliveries::Entity::update_many()
+            .col_expr(D::ReadAt, Expr::value(Utc::now()))
+            .filter(D::UserId.eq(a.user.id))
+            .filter(D::Channel.eq("IN_APP"))
+            .filter(D::ReadAt.is_null())
+            .filter(D::Id.lte(b.up_to_id)),
+    )
+    .await?;
+    a.db.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}

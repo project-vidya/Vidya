@@ -1,0 +1,190 @@
+//! Two demo schools, so mixed-up data or branding is easy to see. Refused in production.
+
+use crate::{
+    crypto,
+    db::{Db, SchoolId},
+    error::Res,
+    models::*,
+    superadmin::{today_in_india, year_of},
+};
+use sea_orm::*;
+
+/// Demo password of every seeded login, also in the README.
+pub const PASSWORD: &str = "Demo-School-1";
+pub const SUPER_EMAIL: &str = "owner@example.com";
+
+pub async fn run(db: &Db) -> Res<()> {
+    if db.school_by_code("ABC01").await?.is_some() {
+        tracing::info!("demo data is already there");
+        return Ok(());
+    }
+    let hash = crypto::hash(PASSWORD.into()).await?;
+    let p = db.platform().await?;
+    p.insert(super_admins::ActiveModel {
+        email: Set(SUPER_EMAIL.into()),
+        name: Set("Platform Owner".into()),
+        password_hash: Set(hash.clone()),
+        is_active: Set(true),
+        ..Default::default()
+    })
+    .await?;
+    let mut ids = vec![];
+    for (code, slug, name, name_hi, board, district) in [
+        (
+            "ABC01",
+            "demo-abc",
+            "ABC Public School",
+            "एबीसी पब्लिक स्कूल",
+            "HBSE",
+            "Hisar",
+        ),
+        (
+            "XYZ01",
+            "demo-xyz",
+            "XYZ Senior Secondary School",
+            "एक्सवाईज़ेड सीनियर सेकेंडरी स्कूल",
+            "CBSE",
+            "Rohtak",
+        ),
+    ] {
+        ids.push(
+            p.insert(schools::ActiveModel {
+                code: Set(code.into()),
+                slug: Set(slug.into()),
+                name: Set(name.into()),
+                name_hi: Set(Some(name_hi.into())),
+                board: Set(board.into()),
+                district: Set(Some(district.into())),
+                status: Set("ACTIVE".into()),
+                ..Default::default()
+            })
+            .await?,
+        );
+    }
+    p.commit().await?;
+    school(db, ids[0], "ABC", "#0A0C11", &hash).await?;
+    school(db, ids[1], "XYZ", "#08704E", &hash).await
+}
+
+async fn school(db: &Db, id: u64, tag: &str, color: &str, hash: &str) -> Res<()> {
+    let db = db.school(SchoolId::trusted(id)).await?;
+    db.insert(school_branding::ActiveModel {
+        app_name: Set(format!("{tag} School")),
+        primary_color: Set(color.into()),
+        secondary_color: Set("#000000".into()),
+        phone: Set(Some("01662-000000".into())),
+        ..Default::default()
+    })
+    .await?;
+    let (name, starts_on, ends_on) = year_of(today_in_india()).expect("a valid date");
+    let year = db
+        .insert(academic_years::ActiveModel {
+            name: Set(name),
+            starts_on: Set(starts_on),
+            ends_on: Set(ends_on),
+            is_current: Set(true),
+            ..Default::default()
+        })
+        .await?;
+
+    let user = async |login: &str, name: &str, roles: &[Role]| -> Res<u64> {
+        let id = db
+            .insert(users::ActiveModel {
+                login_id: Set(login.into()),
+                name: Set(format!("{name} ({tag})")),
+                phone: Set(Some("01662-000000".into())),
+                password_hash: Set(hash.into()),
+                must_change_password: Set(false),
+                is_active: Set(true),
+                ..Default::default()
+            })
+            .await?;
+        for r in roles {
+            db.insert(user_roles::ActiveModel {
+                user_id: Set(id),
+                role: Set(*r),
+                ..Default::default()
+            })
+            .await?;
+        }
+        Ok(id)
+    };
+    user("ADMIN1", "Office Admin", &[Role::SchoolAdmin]).await?;
+    user("PRIN1", "Principal", &[Role::Principal]).await?;
+    user("ACC1", "Accountant", &[Role::Accountant]).await?;
+    user("D1", "Driver", &[Role::Driver]).await?;
+    // A teacher whose own child studies here: one login, both roles
+    let teacher = user("T1", "Kavita Rani", &[Role::Teacher, Role::Parent]).await?;
+    db.insert(teachers::ActiveModel {
+        user_id: Set(teacher),
+        employee_no: Set("T1".into()),
+        qualification: Set(Some("M.A., B.Ed.".into())),
+        ..Default::default()
+    })
+    .await?;
+
+    let class = db
+        .insert(classes::ActiveModel {
+            name: Set("5".into()),
+            sort_order: Set(5),
+            is_active: Set(true),
+            ..Default::default()
+        })
+        .await?;
+    let section = db
+        .insert(sections::ActiveModel {
+            class_id: Set(class),
+            name: Set("A".into()),
+            is_active: Set(true),
+            ..Default::default()
+        })
+        .await?;
+    let guardian = async |user: u64, name: &str, phone: &str| {
+        db.insert(guardians::ActiveModel {
+            user_id: Set(Some(user)),
+            name: Set(format!("{name} ({tag})")),
+            phone: Set(Some(phone.into())),
+            ..Default::default()
+        })
+        .await
+    };
+    // The same phone in both schools on purpose: they must stay two different people
+    let parent = user("P1001", "Sunita Devi", &[Role::Parent]).await?;
+    let parent = guardian(parent, "Sunita Devi", "9000000001").await?;
+    let kavita = guardian(teacher, "Kavita Rani", "9000000002").await?;
+    for (no, name, name_hi, who) in [
+        ("1001", "Asha Kumari", "आशा कुमारी", parent),
+        ("1002", "Aman Kumar", "अमन कुमार", parent),
+        ("1003", "Riya", "रिया", kavita),
+    ] {
+        let login = user(no, name, &[Role::Student]).await?;
+        let student = db
+            .insert(students::ActiveModel {
+                user_id: Set(Some(login)),
+                admission_no: Set(no.into()),
+                name: Set(format!("{name} ({tag})")),
+                name_hi: Set(Some(name_hi.into())),
+                status: Set("ACTIVE".into()),
+                ..Default::default()
+            })
+            .await?;
+        db.insert(student_enrollments::ActiveModel {
+            student_id: Set(student),
+            academic_year_id: Set(year),
+            class_id: Set(class),
+            section_id: Set(section),
+            roll_no: Set(no.parse::<u16>().ok().map(|n| n - 1000)),
+            ..Default::default()
+        })
+        .await?;
+        db.insert(student_guardians::ActiveModel {
+            student_id: Set(student),
+            guardian_id: Set(who),
+            relation: Set("MOTHER".into()),
+            is_primary: Set(true),
+            ..Default::default()
+        })
+        .await?;
+    }
+    Ok(db.commit().await?)
+}

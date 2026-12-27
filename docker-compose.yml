@@ -1,0 +1,19 @@
+# For local use only. `npm run dev` does not need it: see USE_DATABASE_URL in .env.example.
+# MinIO is added in the phase that stores the first file.
+services:
+  mysql:
+    image: mysql:8.4
+    command: --character-set-server=utf8mb4
+    environment:
+      MYSQL_DATABASE: vidya
+      MYSQL_USER: vidya
+      MYSQL_PASSWORD: vidya-local
+      MYSQL_RANDOM_ROOT_PASSWORD: "1"
+    ports: ["127.0.0.1:3312:3306"]
+    volumes: ["mysql:/var/lib/mysql"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-uvidya", "-pvidya-local"]
+      interval: 5s
+      retries: 20
+volumes:
+  mysql:

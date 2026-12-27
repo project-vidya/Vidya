@@ -1,0 +1,46 @@
+import { get } from "@vidya/shared";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { createContext, use, useEffect, type ReactNode } from "react";
+import { forgetAlerts } from "./alerts";
+import { api, login, stored, type Me } from "./api";
+import { endTrip, stopSending } from "./trip";
+import { Loading, Problem } from "./ui";
+
+/** `null`: nobody is logged in. */
+const Session = createContext<Me | null>(null);
+export const useSession = () => use(Session);
+export function useMe(): Me {
+  const me = useSession();
+  if (!me) throw new Error("useMe outside of a login");
+  return me;
+}
+
+export function SessionProvider({ children }: { children: ReactNode }) {
+  const client = useQueryClient();
+  const q = useQuery({
+    queryKey: ["me"],
+    queryFn: async () => {
+      if (!login.token && !(await login.refresh())) return null;
+      return get(api.GET("/api/v1/me"));
+    },
+  });
+  useEffect(() => {
+    login.onEnd = () => {
+      // Nothing of the last person stays in memory for the next one
+      client.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
+      client.setQueryData(["me"], null);
+      void forgetAlerts();
+      void stopSending();
+    };
+  }, [client]);
+  if (q.data !== undefined) return <Session value={q.data}>{children}</Session>;
+  return q.isError ? <Problem error={q.error} retry={() => void q.refetch()} /> : <Loading />;
+}
+
+export async function logout() {
+  await endTrip().catch(() => undefined);
+  const refresh_token = await stored.load();
+  // Without internet the phone still forgets the login
+  await api.POST("/api/v1/auth/logout", { body: { refresh_token } }).catch(() => undefined);
+  await login.end();
+}

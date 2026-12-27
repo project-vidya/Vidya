@@ -1,0 +1,80 @@
+import { useQuery } from "@tanstack/react-query";
+import { Bus, FileSpreadsheet, GraduationCap, KeyRound, UserRoundCheck, UsersRound, type LucideIcon } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
+import { get, school } from "@/api";
+import { Heading } from "@/common/DataTable";
+import { Empty, Load } from "@/common/states";
+import { buttonVariants } from "@/components/ui/button";
+import { number, localName } from "@/i18n";
+import { can, useMe } from "./session";
+
+function Tile({ icon: Icon, label, value, to }: { icon: LucideIcon; label: string; value: number; to?: string }) {
+  const inside = (
+    <>
+      <Icon className="size-6 text-primary" aria-hidden />
+      <p className="mt-3 text-3xl font-bold tabular-nums">{number(value)}</p>
+      <p className="text-muted-foreground">{label}</p>
+    </>
+  );
+  const box = "block rounded-xl border p-4 md:p-5";
+  return to ? <Link to={to} className={`${box} transition-colors hover:border-primary`}>{inside}</Link> : <div className={box}>{inside}</div>;
+}
+
+export function DashboardPage() {
+  const { t } = useTranslation();
+  const me = useMe();
+  const admin = can(me, "SCHOOL_ADMIN");
+  const q = useQuery({ queryKey: ["admin", "dashboard"], queryFn: () => get(school.GET("/api/v1/dashboard")) });
+  return (
+    <Load q={q}>
+      {(d) => (
+        <>
+          <Heading title={localName(me.school)} text={t("dashboard.year", { year: d.year })} />
+          <section className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+            <Tile icon={GraduationCap} label={t("dashboard.students")} value={d.students} to="/admin/students" />
+            <Tile icon={UsersRound} label={t("dashboard.parents")} value={d.parents} />
+            <Tile icon={UserRoundCheck} label={t("dashboard.teachers")} value={d.teachers} to="/admin/staff?role=TEACHER" />
+            <Tile icon={Bus} label={t("dashboard.office")} value={d.staff} to="/admin/staff" />
+            <Tile icon={KeyRound} label={t("dashboard.neverLoggedIn")} value={d.never_logged_in} />
+            <Tile icon={KeyRound} label={t("dashboard.requests")} value={d.password_requests} to={admin ? "/admin/requests" : undefined} />
+          </section>
+          {d.classes.length === 0 ? (
+            <div className="rounded-xl border">
+              <Empty title={t("dashboard.empty")} text={admin ? t("dashboard.emptyText") : undefined}>
+                {admin && (
+                  <Link to="/admin/import" className={buttonVariants({ size: "lg", className: "mt-3" })}>
+                    <FileSpreadsheet aria-hidden /> {t("dashboard.start")}
+                  </Link>
+                )}
+              </Empty>
+            </div>
+          ) : (
+            <section className="grid gap-3">
+              <h2 className="text-xl font-bold">{t("dashboard.classes")}</h2>
+              <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {d.classes.map((c) => (
+                  <li key={c.id} className="rounded-xl border p-4">
+                    <p className="text-lg font-bold">{t("people.class")} {c.name}</p>
+                    <ul className="mt-2 flex flex-wrap gap-2">
+                      {c.sections.map((s) => (
+                        <li key={s.id}>
+                          <Link
+                            to={`/admin/students?class=${c.id}&section=${s.id}`}
+                            className="inline-flex min-h-10 items-center gap-2 rounded-lg border bg-secondary px-3 hover:border-primary"
+                          >
+                            {t("dashboard.section", { name: s.name })} <b className="tabular-nums">{number(s.students)}</b>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
+      )}
+    </Load>
+  );
+}
