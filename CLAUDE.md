@@ -41,6 +41,9 @@ A wrong plan is not a weak model: if the report says the plan does not fit, plan
 - Errors are codes. Each code needs a text in `packages/shared/src/en.json` and `hi.json`; a test checks it.
 - Never log passwords, tokens, codes or ID numbers. Never store Aadhaar numbers.
 - Excel files go through `import.rs`: a column list, a template to download, every row checked, errors with the Excel row number.
+- One person typed by hand (`byhand.rs`) goes through the same checks as an Excel row; put a new rule into `import.rs` only. Class names are compared with `class_key`: "Class 5" is "5".
+- Whatever writes into the current year takes `locked_year` first, or it lands in the old year while a new one is started.
+- The activity log says which field changed, never phone, address, email, birth date or government IDs.
 - ID, code and phone columns are `ascii`. MySQL fails when they are compared with Hindi text, so check `is_ascii()` first, as `find_login` does.
 - Lists have pages, 100 rows at most. Filters and orders on big tables need an index.
 - Random first passwords get a light hash on purpose (`FirstPassword` in `crypto.rs`). Typed ones always get the full one.

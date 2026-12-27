@@ -1,11 +1,13 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, Bell, Check, KeyRound } from "lucide-react";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { Ban, Bell, Check, KeyRound, Pencil, Plus, UserCheck, UserMinus } from "lucide-react";
 import { useCallback, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { get, school, type Schema } from "@/api";
+import { AskDialog, type Ask } from "@/common/AskDialog";
 import { DataTable, Heading, PAGE_SIZE, Pager, SearchBox, type Columns } from "@/common/DataTable";
+import { SelectField } from "@/common/fields";
 import { NewPasswords } from "@/common/NewPasswords";
 import { Empty, FormError, Load } from "@/common/states";
 import { Badge } from "@/components/ui/badge";
@@ -14,12 +16,11 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { when } from "@/i18n";
-import { can, useMe } from "./session";
+import { AddDialog, EditStaff, EditStudent, STAFF, StaffForm, StudentForm } from "./PersonForm";
+import { can, useMe, useReload } from "./session";
 
 type Student = Schema["StudentRow"];
 type Staff = Schema["StaffRow"];
-type Role = Schema["Role"];
-const STAFF: Role[] = ["SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT", "TEACHER", "DRIVER"];
 
 const give = (ids: number[]) => () => get(school.POST("/api/v1/users/reset-passwords", { body: { user_ids: ids } }));
 
@@ -50,13 +51,17 @@ function useFilters() {
 export function StudentsPage() {
   const { t } = useTranslation();
   const admin = can(useMe(), "SCHOOL_ADMIN");
-  const client = useQueryClient();
+  const reload = useReload();
   const go = useNavigate();
   const { params, set, onSearch, page } = useFilters();
   const [picked, setPicked] = useState<Map<number, Student>>(new Map());
   const [open, setOpen] = useState<number | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [ask, setAsk] = useState<Ask | null>(null);
   const num = (k: string) => Number(params.get(k)) || undefined;
-  const query = { page, size: PAGE_SIZE, search: params.get("search") ?? undefined, class_id: num("class"), section_id: num("section") };
+  const left = params.get("left") === "1" || undefined;
+  const query = { page, size: PAGE_SIZE, search: params.get("search") ?? undefined, class_id: num("class"), section_id: num("section"), left };
 
   const classes = useQuery({ queryKey: ["admin", "classes"], queryFn: () => get(school.GET("/api/v1/classes")) });
   const q = useQuery({
@@ -64,7 +69,6 @@ export function StudentsPage() {
     queryFn: () => get(school.GET("/api/v1/students", { params: { query } })),
     placeholderData: keepPreviousData,
   });
-  const reload = () => client.invalidateQueries({ queryKey: ["admin"], predicate: (x) => x.queryKey[1] !== "me" });
   const rows = q.data?.rows ?? [];
   const toggle = (list: Student[], on: boolean) =>
     setPicked((old) => {
@@ -114,10 +118,27 @@ export function StudentsPage() {
   const sections = classes.data?.find((c) => c.id === query.class_id)?.sections ?? [];
   const done = () => { setPicked(new Map()); void reload(); };
   const shown = rows.find((r) => r.id === open);
+  const close = () => { setOpen(null); setEditing(false); };
+  const setStatus = (s: Student, status: Schema["StudentStatus"]) => setAsk({
+    title: t(status === "LEFT" ? "people.leftAsk" : "people.backAsk", { name: s.name }),
+    text: t(status === "LEFT" ? "people.leftText" : "people.backText"),
+    yes: t(status === "LEFT" ? "people.hasLeft" : "people.hasReturned"),
+    danger: status === "LEFT",
+    said: t(status === "LEFT" ? "people.leftDone" : "people.backDone", { name: s.name }),
+    // Gone before this year began: then there is no class to come back to
+    fields: status === "ACTIVE" && !s.class_name && (
+      <SelectField label={t("people.class")} name="section" required defaultValue="">
+        <NativeSelectOption value="">{t("people.choose")}</NativeSelectOption>
+        {classes.data?.flatMap((c) => c.sections.map((x) => <NativeSelectOption key={x.id} value={x.id}>{c.name}-{x.name}</NativeSelectOption>))}
+      </SelectField>
+    ),
+    run: (f) => get(school.PUT("/api/v1/students/{id}/status", { params: { path: { id: s.id } }, body: { status, section_id: Number(f.get("section")) || undefined } })),
+    done: () => { close(); toggle([s], false); void reload(); },
+  });
 
   return (
     <>
-      <Heading title={t("nav.students")} />
+      <Heading title={t("nav.students")}>{admin && <Button className="h-11" onClick={() => setAdding(true)}><Plus aria-hidden /> {t("people.addStudent")}</Button>}</Heading>
       <div className="flex flex-wrap gap-3">
         <SearchBox label={t("people.searchStudents")} first={params.get("search")} onSearch={onSearch} />
         <NativeSelect aria-label={t("people.class")} value={params.get("class") ?? ""} onChange={(e) => set({ class: e.target.value, section: "" })}>
@@ -127,6 +148,10 @@ export function StudentsPage() {
         <NativeSelect aria-label={t("people.section")} value={params.get("section") ?? ""} disabled={!sections.length} onChange={(e) => set({ section: e.target.value })}>
           <NativeSelectOption value="">{t("people.allSections")}</NativeSelectOption>
           {sections.map((s) => <NativeSelectOption key={s.id} value={s.id}>{s.name}</NativeSelectOption>)}
+        </NativeSelect>
+        <NativeSelect aria-label={t("people.which")} value={left ? "1" : ""} onChange={(e) => { setPicked(new Map()); set({ left: e.target.value }); }}>
+          <NativeSelectOption value="">{t("people.present")}</NativeSelectOption>
+          <NativeSelectOption value="1">{t("people.gone")}</NativeSelectOption>
         </NativeSelect>
       </div>
       {chosen.length > 0 && (
@@ -156,14 +181,27 @@ export function StudentsPage() {
           )
         }
       </Load>
-      <Dialog open={!!shown} onOpenChange={(o) => !o && setOpen(null)}>
+      <AddDialog open={adding} title={t("people.addStudent")} onClose={() => setAdding(false)}>
+        {(saved) => <StudentForm onCancel={() => setAdding(false)} onSaved={saved} />}
+      </AddDialog>
+      <Dialog open={!!shown} onOpenChange={(o) => !o && close()} disablePointerDismissal={editing}>
         <DialogContent>
-          {shown && (
+          {shown && (editing ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>{shown.name}</DialogTitle>
+                <DialogDescription>{t("people.studentId")}: {shown.student_id}</DialogDescription>
+              </DialogHeader>
+              <EditStudent id={shown.id} onCancel={() => setEditing(false)} onSaved={() => setEditing(false)} />
+            </>
+          ) : (
             <>
               <DialogHeader>
                 <DialogTitle>{shown.name}</DialogTitle>
                 <DialogDescription>
-                  {t("people.class")} {shown.class_name}-{shown.section_name}, {t("people.roll")} {shown.roll_no ?? "-"}
+                  {shown.class_name
+                    ? <>{t("people.class")} {shown.class_name}-{shown.section_name}, {t("people.roll")} {shown.roll_no ?? "-"}</>
+                    : <>{t("people.studentId")}: {shown.student_id}</>}
                 </DialogDescription>
               </DialogHeader>
               <LoginCard
@@ -176,8 +214,17 @@ export function StudentsPage() {
                   userId={p.user_id} active={p.is_active} used={p.has_logged_in} canEdit={admin} onDone={reload}
                 />
               ))}
+              {admin && (
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" className="h-11" onClick={() => setEditing(true)}><Pencil aria-hidden /> {t("app.change")}</Button>
+                  <Button variant="outline" className="h-11" onClick={() => setStatus(shown, left ? "ACTIVE" : "LEFT")}>
+                    {left ? <UserCheck aria-hidden /> : <UserMinus aria-hidden />} {t(left ? "people.hasReturned" : "people.hasLeft")}
+                  </Button>
+                </div>
+              )}
+              <AskDialog ask={ask} onClose={() => setAsk(null)} />
             </>
-          )}
+          ))}
         </DialogContent>
       </Dialog>
     </>
@@ -224,9 +271,12 @@ function LoginCard({ title, name, loginId, phone, userId, active, used, canEdit,
 export function StaffPage() {
   const { t } = useTranslation();
   const me = useMe();
-  const client = useQueryClient();
+  const admin = can(me, "SCHOOL_ADMIN");
+  const reload = useReload();
   const { params, set, onSearch, page } = useFilters();
   const [open, setOpen] = useState<number | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [adding, setAdding] = useState(false);
   const role = STAFF.find((r) => r === params.get("role"));
   const query = { page, size: PAGE_SIZE, search: params.get("search") ?? undefined, role };
   const q = useQuery({
@@ -234,7 +284,6 @@ export function StaffPage() {
     queryFn: () => get(school.GET("/api/v1/staff", { params: { query } })),
     placeholderData: keepPreviousData,
   });
-  const reload = () => client.invalidateQueries({ queryKey: ["admin"], predicate: (x) => x.queryKey[1] !== "me" });
   const columns: Columns<Staff> = [
     {
       id: "name",
@@ -252,9 +301,10 @@ export function StaffPage() {
     { id: "login", header: t("people.login"), cell: ({ row: { original: s } }) => <LoginState active={s.is_active} used={s.has_logged_in} /> },
   ];
   const shown = q.data?.rows.find((r) => r.user_id === open);
+  const close = () => { setOpen(null); setEditing(false); };
   return (
     <>
-      <Heading title={t("nav.staff")} />
+      <Heading title={t("nav.staff")}>{admin && <Button className="h-11" onClick={() => setAdding(true)}><Plus aria-hidden /> {t("people.addStaff")}</Button>}</Heading>
       <div className="flex flex-wrap gap-3">
         <SearchBox label={t("people.searchStaff")} first={params.get("search")} onSearch={onSearch} />
         <NativeSelect aria-label={t("people.role")} value={role ?? ""} onChange={(e) => set({ role: e.target.value })}>
@@ -274,9 +324,20 @@ export function StaffPage() {
           )
         }
       </Load>
-      <Dialog open={!!shown} onOpenChange={(o) => !o && setOpen(null)}>
+      <AddDialog open={adding} title={t("people.addStaff")} onClose={() => setAdding(false)}>
+        {(saved) => <StaffForm onCancel={() => setAdding(false)} onSaved={saved} />}
+      </AddDialog>
+      <Dialog open={!!shown} onOpenChange={(o) => !o && close()} disablePointerDismissal={editing}>
         <DialogContent>
-          {shown && (
+          {shown && (editing ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>{shown.name}</DialogTitle>
+                <DialogDescription>{t("people.staffId")}: {shown.login_id}</DialogDescription>
+              </DialogHeader>
+              <EditStaff userId={shown.user_id} onCancel={() => setEditing(false)} onSaved={() => setEditing(false)} />
+            </>
+          ) : (
             <>
               <DialogHeader>
                 <DialogTitle>{shown.name}</DialogTitle>
@@ -285,11 +346,12 @@ export function StaffPage() {
               <LoginCard
                 title={shown.roles.map((r) => t(`role.${r}`)).join(", ")} name={shown.name} loginId={shown.login_id} phone={shown.phone}
                 userId={shown.user_id} active={shown.is_active} used={shown.has_logged_in}
-                canEdit={can(me, "SCHOOL_ADMIN") && shown.user_id !== me.id} onDone={reload}
+                canEdit={admin && shown.user_id !== me.id} onDone={reload}
               />
-              {can(me, "SCHOOL_ADMIN") && <Roles key={shown.user_id} staff={shown} onDone={reload} />}
+              {admin && <Button variant="outline" className="h-11 w-fit" onClick={() => setEditing(true)}><Pencil aria-hidden /> {t("app.change")}</Button>}
+              {admin && <Roles key={shown.user_id} staff={shown} onDone={reload} />}
             </>
-          )}
+          ))}
         </DialogContent>
       </Dialog>
     </>

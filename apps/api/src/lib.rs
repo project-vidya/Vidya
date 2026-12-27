@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod bus;
+pub mod byhand;
 pub mod crypto;
 pub mod db;
 pub mod error;
@@ -8,6 +9,7 @@ pub mod models;
 pub mod notify;
 pub mod people;
 pub mod seed;
+pub mod setup;
 pub mod superadmin;
 
 use auth::{Allowed, BeforePasswordChange};
@@ -102,6 +104,12 @@ fn api() -> OpenApiRouter<App> {
         .routes(routes!(people::list_students))
         .routes(routes!(people::list_staff))
         .routes(routes!(bus::list_trips))
+        .routes(routes!(setup::list_years))
+        .routes(routes!(setup::list_subjects))
+        .routes(routes!(setup::section_teachers))
+        .routes(routes!(setup::move_up_plan))
+        .routes(routes!(byhand::get_student))
+        .routes(routes!(byhand::get_staff))
         .layer(Extension(Allowed(OFFICE)));
     let heads = OpenApiRouter::new()
         .routes(routes!(people::list_audit))
@@ -114,6 +122,21 @@ fn api() -> OpenApiRouter<App> {
         .routes(routes!(notify::list_sent, notify::send))
         .routes(routes!(bus::add_trip))
         .routes(routes!(bus::change_trip))
+        .routes(routes!(setup::add_year))
+        .routes(routes!(setup::start_year))
+        .routes(routes!(setup::add_class))
+        .routes(routes!(setup::rename_class, setup::delete_class))
+        .routes(routes!(setup::add_section))
+        .routes(routes!(setup::rename_section, setup::delete_section))
+        .routes(routes!(setup::add_subject))
+        .routes(routes!(setup::change_subject, setup::delete_subject))
+        .routes(routes!(setup::set_section_teachers))
+        .routes(routes!(setup::move_up))
+        .routes(routes!(byhand::add_student))
+        .routes(routes!(byhand::change_student))
+        .routes(routes!(byhand::set_status))
+        .routes(routes!(byhand::add_staff))
+        .routes(routes!(byhand::change_staff))
         .routes(routes!(import::student_template))
         .routes(routes!(import::staff_template))
         .routes(routes!(import::list_template))

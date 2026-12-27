@@ -111,6 +111,7 @@ async fn load(db: &SchoolDb, which: Condition, only: Option<&[u64]>) -> Res<Vec<
     let mut q = bus_students::Entity::find()
         .filter(B::TripId.is_in(ids))
         .join(JoinType::InnerJoin, student)
+        .filter(S::Status.eq("ACTIVE"))
         .select_only()
         .column(B::TripId)
         .column_as(S::AdmissionNo, "student_id")
@@ -168,7 +169,10 @@ pub async fn my_trips(a: Auth) -> Res<Json<Vec<BusTrip>>> {
         None,
     )
     .await?;
-    let children = students::Entity::find().filter(my_students(&a).await?);
+    // A child who has left is on no bus
+    let children = students::Entity::find()
+        .filter(my_students(&a).await?)
+        .filter(students::Column::Status.eq("ACTIVE"));
     let children: Vec<u64> =
         a.db.all(children)
             .await?

@@ -140,17 +140,22 @@ table!(school sections "sections" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, class_id: u64, name: String, is_active: bool,
 });
+table!(school subjects "subjects" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, name: String, name_hi: Option<String>, code: Option<String>,
+});
 table!(school students "students" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, user_id: Option<u64>, admission_no: String, name: String,
     name_hi: Option<String>, date_of_birth: Option<Date>, gender: Option<String>,
     blood_group: Option<String>, address: Option<String>, srn: Option<String>,
     ppp_family_id: Option<String>, pen: Option<String>, apaar_id: Option<String>, status: String,
+    admitted_on: Option<Date>, left_on: Option<Date>,
 });
 table!(school student_enrollments "student_enrollments" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, student_id: u64, academic_year_id: u64, class_id: u64, section_id: u64,
-    roll_no: Option<u16>,
+    roll_no: Option<u16>, outcome: String,
 });
 table!(school guardians "guardians" {
     #[sea_orm(primary_key)] id: u64,
@@ -166,6 +171,11 @@ table!(school teachers "teachers" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, user_id: u64, employee_no: String, qualification: Option<String>,
     joined_on: Option<Date>,
+});
+table!(school teacher_assignments "teacher_assignments" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, academic_year_id: u64, teacher_id: u64, section_id: u64,
+    subject_id: Option<u64>,
 });
 table!(school notifications "notifications" {
     #[sea_orm(primary_key)] id: u64,

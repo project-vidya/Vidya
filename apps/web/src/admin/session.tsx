@@ -16,6 +16,12 @@ export function useMe(): Me {
 }
 export const can = (me: Me, ...roles: Role[]) => me.roles.some((r) => roles.includes(r));
 
+/** Everything of the school is read again, but not who is logged in. */
+export function useReload() {
+  const client = useQueryClient();
+  return () => client.invalidateQueries({ queryKey: ["admin"], predicate: (x) => x.queryKey[1] !== "me" });
+}
+
 /** Shows the login page, the first password page, or the panel. */
 export function SchoolSession({ children }: { children: ReactNode }) {
   const client = useQueryClient();

@@ -26,10 +26,6 @@ export function NewPasswords({ count, give, onDone, children }: {
     if (list) onDone();
     m.reset();
   };
-  const copy = async () => {
-    await navigator.clipboard.writeText(list!.map((p) => `${p.name}\t${p.login_id}\t${p.password}`).join("\n"));
-    toast.success(t("app.copied"));
-  };
   return (
     <>
       {children(() => setOpen(true))}
@@ -37,7 +33,7 @@ export function NewPasswords({ count, give, onDone, children }: {
       <Dialog open={open} onOpenChange={(o) => !o && close()} disablePointerDismissal={!!list}>
         <DialogContent data-print={list ? "" : undefined} showCloseButton={!list}>
           {list ? (
-            <PasswordList list={list} onCopy={copy} onClose={close} />
+            <Passwords list={list} onClose={close} />
           ) : (
             <>
               <DialogHeader>
@@ -57,6 +53,16 @@ export function NewPasswords({ count, give, onDone, children }: {
       </Dialog>
     </>
   );
+}
+
+/** New passwords with Copy and Print. The DialogContent around it needs `data-print`. */
+export function Passwords({ list, onClose }: { list: NewPassword[]; onClose: () => void }) {
+  const { t } = useTranslation();
+  const copy = async () => {
+    await navigator.clipboard.writeText(list.map((p) => `${p.name}\t${p.login_id}\t${p.password}`).join("\n"));
+    toast.success(t("app.copied"));
+  };
+  return <PasswordList list={list} onCopy={copy} onClose={onClose} />;
 }
 
 export function PasswordList({ list, onCopy, onClose }: { list: NewPassword[]; onCopy: () => void; onClose: () => void }) {

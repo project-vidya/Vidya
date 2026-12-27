@@ -57,3 +57,17 @@ export const weekdays = () => Array.from({ length: 7 }, (_, i) => ({
   // 1 January 2024 was a Monday
   name: new Intl.DateTimeFormat(i18n.language, { weekday: "short", timeZone: "UTC" }).format(Date.UTC(2024, 0, 1 + i)),
 }));
+
+/**
+ * What a school would usually do with a section at the end of the year: the same section of the next
+ * class, else its first one; the last class passes out. Only fills the form, nothing is saved by it.
+ * `classes` in the order of the school, lowest first.
+ */
+export function moveUpSuggestion(classes: Schema["ClassRow"][], sectionId: number): { outcome: Schema["Outcome"]; section_id: number | null } {
+  const at = classes.findIndex((c) => c.sections.some((s) => s.id === sectionId));
+  const name = classes[at]?.sections.find((s) => s.id === sectionId)?.name;
+  if (at >= 0 && at === classes.length - 1) return { outcome: "PASSED_OUT", section_id: null };
+  const next = at < 0 ? [] : classes[at + 1]!.sections;
+  const to = next.find((s) => s.name === name) ?? next[0];
+  return to ? { outcome: "PROMOTED", section_id: to.id } : { outcome: "STUDYING", section_id: null };
+}

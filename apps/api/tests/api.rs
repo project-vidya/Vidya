@@ -224,6 +224,30 @@ const RIGHTS: &[(&str, &str)] = &[
     ("POST /me/bus-trips/{id}/start", "D"),
     ("POST /me/bus-trips/{id}/stop", "D"),
     ("POST /me/bus-trips/{id}/place", "D"),
+    ("GET /years", "ARC"),
+    ("POST /years", "A"),
+    ("POST /years/{id}/start", "A"),
+    ("POST /classes", "A"),
+    ("PUT /classes/{id}", "A"),
+    ("DELETE /classes/{id}", "A"),
+    ("POST /classes/{id}/sections", "A"),
+    ("PUT /sections/{id}", "A"),
+    ("DELETE /sections/{id}", "A"),
+    ("GET /subjects", "ARC"),
+    ("POST /subjects", "A"),
+    ("PUT /subjects/{id}", "A"),
+    ("DELETE /subjects/{id}", "A"),
+    ("GET /sections/{id}/teachers", "ARC"),
+    ("PUT /sections/{id}/teachers", "A"),
+    ("GET /sections/{id}/move-up", "ARC"),
+    ("PUT /sections/{id}/move-up", "A"),
+    ("POST /students", "A"),
+    ("GET /students/{id}", "ARC"),
+    ("PUT /students/{id}", "A"),
+    ("PUT /students/{id}/status", "A"),
+    ("POST /staff", "A"),
+    ("GET /staff/{user_id}", "ARC"),
+    ("PUT /staff/{user_id}", "A"),
 ];
 
 #[tokio::test]
@@ -409,6 +433,115 @@ async fn abc_cannot_reach_xyz() {
     // The same password and ID open only the school whose code was typed
     let a = try_login(&app, "NOSUCH", "ADMIN1", seed::PASSWORD).await;
     assert_eq!(a.body["code"], "bad_login");
+
+    // School set-up and typing by hand: the other school's IDs do not exist here
+    let subject = ok(
+        &app,
+        "POST",
+        "/subjects",
+        &xyz,
+        json!({ "name": "Punjabi (XYZ)" }),
+    )
+    .await;
+    let subject = subject["id"].clone();
+    let x_year = get(&app, "/years", &xyz).await[0]["id"].clone();
+    let x_id = x_student["id"].clone();
+    let guardian = get(&app, &format!("/students/{x_id}"), &xyz).await["parents"][0].clone();
+    let teacher = get(&app, "/staff?search=T1", &xyz).await["rows"][0]["user_id"].clone();
+    let before = [
+        get(&app, "/classes", &xyz).await,
+        get(&app, "/subjects", &xyz).await,
+        get(&app, &format!("/students/{x_id}"), &xyz).await,
+        get(&app, &format!("/staff/{staff}"), &xyz).await,
+        get(&app, &format!("/sections/{section}/teachers"), &xyz).await,
+    ];
+    // ABC needs a next year before anybody can be moved up
+    send(&app, "POST", "/years", &abc, None).await;
+    let own_section = get(&app, "/classes", &abc).await[0]["sections"][0]["id"].clone();
+    let own_student = get(&app, "/students?search=1001", &abc).await["rows"][0]["id"].clone();
+    let change = json!({ "name": "Taken", "class": "5" });
+    let nobody = json!({ "class_teacher": null, "subjects": [] });
+    let moves = |id: &Value| json!({ "students": [{ "id": id, "outcome": "LEFT" }] });
+    for (method, path, body) in [
+        ("POST", format!("/years/{x_year}/start"), json!({})),
+        ("PUT", format!("/classes/{class}"), json!({ "name": "9" })),
+        ("DELETE", format!("/classes/{class}"), json!({})),
+        (
+            "POST",
+            format!("/classes/{class}/sections"),
+            json!({ "name": "Z" }),
+        ),
+        (
+            "PUT",
+            format!("/sections/{section}"),
+            json!({ "name": "Z" }),
+        ),
+        ("DELETE", format!("/sections/{section}"), json!({})),
+        (
+            "PUT",
+            format!("/subjects/{subject}"),
+            json!({ "name": "Taken" }),
+        ),
+        ("DELETE", format!("/subjects/{subject}"), json!({})),
+        ("GET", format!("/sections/{section}/teachers"), json!({})),
+        ("PUT", format!("/sections/{section}/teachers"), nobody),
+        (
+            "PUT",
+            format!("/sections/{own_section}/teachers"),
+            json!({ "class_teacher": null, "subjects": [{ "subject_id": subject, "user_id": 0 }] }),
+        ),
+        ("GET", format!("/sections/{section}/move-up"), json!({})),
+        ("PUT", format!("/sections/{section}/move-up"), moves(&x_id)),
+        (
+            "PUT",
+            format!("/sections/{own_section}/move-up"),
+            moves(&x_id),
+        ),
+        (
+            "PUT",
+            format!("/sections/{own_section}/move-up"),
+            json!({ "students": [{ "id": own_student, "outcome": "REPEATED", "section_id": section }] }),
+        ),
+        ("GET", format!("/students/{x_id}"), json!({})),
+        ("PUT", format!("/students/{x_id}"), change.clone()),
+        (
+            "PUT",
+            format!("/students/{x_id}/status"),
+            json!({ "status": "LEFT" }),
+        ),
+        (
+            "PUT",
+            format!("/students/{own_student}"),
+            json!({ "name": "Asha", "class": "5", "parents": [{ "guardian_id": guardian["guardian_id"], "name": "Taken" }] }),
+        ),
+        ("GET", format!("/staff/{staff}"), json!({})),
+        ("PUT", format!("/staff/{staff}"), json!({ "name": "Taken" })),
+    ] {
+        let body = (method != "GET").then_some(body);
+        let a = send(&app, method, &path, &abc, body).await;
+        // A teacher of another school is no teacher here
+        let refused = a.status == 404 || a.body["code"] == "not_a_teacher";
+        assert!(refused, "{method} {path}: {} {}", a.status, a.body);
+    }
+    let body = json!({ "class_teacher": teacher, "subjects": [] });
+    let path = format!("/sections/{own_section}/teachers");
+    let a = send(&app, "PUT", &path, &abc, Some(body)).await;
+    assert_eq!(a.body["code"], "not_a_teacher");
+    let after = [
+        get(&app, "/classes", &xyz).await,
+        get(&app, "/subjects", &xyz).await,
+        get(&app, &format!("/students/{x_id}"), &xyz).await,
+        get(&app, &format!("/staff/{staff}"), &xyz).await,
+        get(&app, &format!("/sections/{section}/teachers"), &xyz).await,
+    ];
+    assert_eq!(before, after);
+    assert!(
+        !get(&app, "/subjects", &abc)
+            .await
+            .to_string()
+            .contains("XYZ")
+    );
+    login(&app, "XYZ01", "1001").await;
 }
 
 /// The rule in `db.rs` is only as good as the places that may name a school.
@@ -1194,4 +1327,855 @@ async fn a_whole_school_logs_in_at_once() {
     while let Some(s) = work.join_next().await {
         assert_eq!(s.unwrap(), 200);
     }
+}
+
+// ── School set-up ───────────────────────────────────────────────────────────
+
+/// A call that must work: 200, or 204 with no answer.
+async fn ok(app: &Router, method: &str, path: &str, token: &str, body: Value) -> Value {
+    let a = send(app, method, path, token, Some(body)).await;
+    assert!(
+        a.status.is_success(),
+        "{method} {path}: {} {}",
+        a.status,
+        a.body
+    );
+    a.body
+}
+
+/// A call that must be refused with this code.
+async fn refused(app: &Router, method: &str, path: &str, token: &str, body: Value, code: &str) {
+    let a = send(app, method, path, token, Some(body)).await;
+    assert_eq!(
+        a.body["code"], code,
+        "{method} {path}: {} {}",
+        a.status, a.body
+    );
+}
+
+/// A way into one school's data, past the API.
+async fn school_db(code: &str) -> vidya_api::db::SchoolDb {
+    let db = Settings::from_env().await.unwrap().db;
+    let school = db.school_by_code(code).await.unwrap().unwrap();
+    db.school(vidya_api::db::SchoolId::trusted(school.id))
+        .await
+        .unwrap()
+}
+
+/// Gives or takes the TEACHER role, also for a parent, which the panel cannot do.
+async fn teacher_role(school: &str, user: &Value, has: bool) {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
+    use vidya_api::models::{Role, user_roles as ur};
+    let db = school_db(school).await;
+    let user = user.as_u64().unwrap();
+    if has {
+        db.insert(ur::ActiveModel {
+            user_id: Set(user),
+            role: Set(Role::Teacher),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    } else {
+        let q = ur::Entity::delete_many()
+            .filter(ur::Column::UserId.eq(user))
+            .filter(ur::Column::Role.eq(Role::Teacher));
+        db.delete(q).await.unwrap();
+    }
+    db.commit().await.unwrap();
+}
+
+/// Sends the request while another admin is starting the next year, which goes through first.
+async fn during_year_change(
+    school: &str,
+    from: u64,
+    to: u64,
+    call: impl std::future::Future<Output = Answer>,
+) -> Answer {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, sea_query::Expr};
+    use vidya_api::models::academic_years as y;
+    let make = async |id: u64, current: bool, db: &vidya_api::db::SchoolDb| {
+        let q = y::Entity::update_many()
+            .col_expr(y::Column::IsCurrent, Expr::value(current))
+            .filter(y::Column::Id.eq(id));
+        assert_eq!(db.update(q).await.unwrap(), 1);
+    };
+    let db = school_db(school).await;
+    make(from, false, &db).await;
+    make(to, true, &db).await;
+    let (answer, _) = tokio::join!(call, async {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        db.commit().await.unwrap();
+    });
+    let db = school_db(school).await;
+    make(to, false, &db).await;
+    make(from, true, &db).await;
+    db.commit().await.unwrap();
+    answer
+}
+
+#[tokio::test]
+async fn nothing_is_saved_into_a_year_that_is_being_closed() {
+    let app = app(20).await;
+    let t = new_school(&app, "LOCK1").await;
+    let class = json!({ "name": "5", "sections": ["A"] });
+    ok(&app, "POST", "/classes", &t, class).await;
+    let section = get(&app, "/classes", &t).await[0]["sections"][0]["id"].clone();
+    let next = ok(&app, "POST", "/years", &t, json!({})).await["id"]
+        .as_u64()
+        .unwrap();
+    let old = get(&app, "/years", &t).await[0]["id"].as_u64().unwrap();
+
+    let b = json!({ "id": "1", "name": "Meena", "class": "5", "parent": "Geeta" });
+    let call = send(&app, "POST", "/students", &t, Some(b));
+    let a = during_year_change("LOCK1", old, next, call).await;
+    assert_eq!(a.body["code"], "year_order", "by hand: {}", a.body);
+
+    let file = students(&[["2", "Mohan", "5", "A", "", "Geeta", "", ""]]);
+    let call = upload(&app, "/imports/students?save=true", &t, &file);
+    let a = during_year_change("LOCK1", old, next, call).await;
+    assert_eq!(a.body["code"], "year_order", "Excel: {}", a.body);
+
+    let path = format!("/sections/{section}/teachers");
+    let b = json!({ "class_teacher": null, "subjects": [] });
+    let call = send(&app, "PUT", &path, &t, Some(b));
+    let a = during_year_change("LOCK1", old, next, call).await;
+    assert_eq!(a.body["code"], "year_order", "teachers: {}", a.body);
+    assert_eq!(get(&app, "/students", &t).await["total"], 0);
+
+    // A link to a row that is not there is a fault of the server, not "in use"
+    use sea_orm::Set;
+    use vidya_api::{error::ApiError, models::sections};
+    let db = school_db("LOCK1").await;
+    let orphan = db
+        .insert(sections::ActiveModel {
+            class_id: Set(0),
+            name: Set("Q".into()),
+            is_active: Set(true),
+            ..Default::default()
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(ApiError::from(orphan).code, "server_error");
+}
+
+/// An empty school of its own, so that changing its year disturbs no other test. Its admin's token.
+async fn new_school(app: &Router, code: &str) -> String {
+    use sea_orm::Set;
+    use vidya_api::{db::SchoolId, models::*, superadmin};
+    let db = Settings::from_env().await.unwrap().db;
+    let p = db.platform().await.unwrap();
+    let id = p
+        .insert(schools::ActiveModel {
+            code: Set(code.into()),
+            slug: Set(code.to_lowercase()),
+            name: Set(code.into()),
+            board: Set("HBSE".into()),
+            status: Set("ACTIVE".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    p.commit().await.unwrap();
+    let db = db.school(SchoolId::trusted(id)).await.unwrap();
+    db.insert(school_branding::ActiveModel {
+        app_name: Set(code.into()),
+        primary_color: Set("#CC4A00".into()),
+        secondary_color: Set("#000000".into()),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    let (name, starts_on, ends_on) = superadmin::year_of(superadmin::today_in_india()).unwrap();
+    db.insert(academic_years::ActiveModel {
+        name: Set(name),
+        starts_on: Set(starts_on),
+        ends_on: Set(ends_on),
+        is_current: Set(true),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    let user = db
+        .insert(users::ActiveModel {
+            name: Set("Office".into()),
+            login_id: Set("ADMIN1".into()),
+            password_hash: Set(vidya_api::crypto::hash(seed::PASSWORD.into())
+                .await
+                .unwrap()),
+            must_change_password: Set(false),
+            is_active: Set(true),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    db.insert(user_roles::ActiveModel {
+        user_id: Set(user),
+        role: Set(Role::SchoolAdmin),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    db.commit().await.unwrap();
+    login(app, code, "ADMIN1").await
+}
+
+/// A student typed by hand, with the parent's phone. Returns the answer.
+async fn add_student(
+    app: &Router,
+    token: &str,
+    id: &str,
+    class: &str,
+    parent: (&str, &str),
+) -> Value {
+    let b = json!({ "id": id, "name": format!("Child {id}"), "class": class,
+        "parent": parent.0, "phone": parent.1 });
+    ok(app, "POST", "/students", token, b).await
+}
+
+/// Database ID of a student, by the student ID.
+async fn student_id(app: &Router, token: &str, id: &str) -> u64 {
+    let list = get(app, &format!("/students?search={id}"), token).await;
+    let rows = list["rows"].as_array().unwrap();
+    let row = rows.iter().find(|r| r["student_id"] == id).unwrap();
+    row["id"].as_u64().unwrap()
+}
+
+/// Logs in with a first password that was just handed out.
+async fn first_login(app: &Router, school: &str, login: &Value) -> StatusCode {
+    let (id, password) = (&login["login_id"], &login["password"]);
+    let a = try_login(
+        app,
+        school,
+        id.as_str().unwrap(),
+        password.as_str().unwrap(),
+    )
+    .await;
+    a.status
+}
+
+#[tokio::test]
+async fn a_school_is_set_up() {
+    let app = app(17).await;
+    let t = new_school(&app, "SET01").await;
+
+    let class = json!({ "name": " Class 5 ", "sections": ["a", "B"] });
+    let class = ok(&app, "POST", "/classes", &t, class).await["id"].clone();
+    let twice = json!({ "name": "class-5", "sections": [] });
+    refused(&app, "POST", "/classes", &t, twice, "already_exists").await;
+    let empty = json!({ "name": " - ", "sections": [] });
+    refused(&app, "POST", "/classes", &t, empty, "name_wrong").await;
+    let path = format!("/classes/{class}");
+    ok(&app, "PUT", &path, &t, json!({ "name": "5" })).await;
+
+    let sections = format!("{path}/sections");
+    let c = ok(&app, "POST", &sections, &t, json!({ "name": "c" })).await["id"].clone();
+    let again = json!({ "name": "C" });
+    refused(&app, "POST", &sections, &t, again, "already_exists").await;
+    let c = format!("/sections/{c}");
+    let taken = json!({ "name": "a" });
+    refused(&app, "PUT", &c, &t, taken, "already_exists").await;
+    ok(&app, "PUT", &c, &t, json!({ "name": "d" })).await;
+    let list = get(&app, "/classes", &t).await;
+    assert_eq!(list[0]["name"], "5");
+    let names: Vec<_> = list[0]["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| &s["name"])
+        .collect();
+    assert_eq!(names, ["A", "B", "D"]);
+    ok(&app, "DELETE", &c, &t, json!({})).await;
+    refused(&app, "DELETE", &path, &t, json!({}), "in_use").await;
+    let first = list[0]["sections"][0]["id"].clone();
+
+    let maths = json!({ "name": "Maths", "name_hi": "गणित", "code": "M1" });
+    let maths = ok(&app, "POST", "/subjects", &t, maths).await["id"].clone();
+    let twice = json!({ "name": "maths" });
+    refused(&app, "POST", "/subjects", &t, twice, "already_exists").await;
+    let spare = ok(&app, "POST", "/subjects", &t, json!({ "name": "Art" })).await["id"].clone();
+    let long = json!({ "name": "Art", "code": "x".repeat(21) });
+    refused(
+        &app,
+        "PUT",
+        &format!("/subjects/{spare}"),
+        &t,
+        long,
+        "too_long",
+    )
+    .await;
+    ok(
+        &app,
+        "PUT",
+        &format!("/subjects/{spare}"),
+        &t,
+        json!({ "name": "Drawing" }),
+    )
+    .await;
+    let names = get(&app, "/subjects", &t).await;
+    assert_eq!(
+        (&names[0]["name"], &names[1]["name_hi"]),
+        (&json!("Drawing"), &json!("गणित"))
+    );
+    ok(&app, "DELETE", &format!("/subjects/{spare}"), &t, json!({})).await;
+
+    // Staff by hand
+    let teacher = json!({ "id": "t1", "name": "Ravi", "role": "Teacher", "phone": "9222222222",
+        "qualification": "B.Ed." });
+    let teacher = ok(&app, "POST", "/staff", &t, teacher).await;
+    assert_eq!(first_login(&app, "SET01", &teacher["logins"][0]).await, 200);
+    let user = teacher["logins"][0]["user_id"].clone();
+    let driver = json!({ "id": "D1", "name": "Sonu", "role": "Driver" });
+    let driver = ok(&app, "POST", "/staff", &t, driver).await["logins"][0]["user_id"].clone();
+    let b = json!({ "id": "D2", "name": "Bus man", "role": "Driver",
+        "qualification": "ITI", "joined": "01/04/2024" });
+    let a = ok(&app, "POST", "/staff", &t, b).await;
+    assert_eq!(
+        a["errors"],
+        json!([{ "field": "qualification", "code": "teachers_only" },
+            { "field": "joined", "code": "teachers_only" }])
+    );
+    assert_eq!(get(&app, "/staff?search=D2", &t).await["total"], 0);
+    let b = json!({ "name": "Sonu", "joined": "01/04/2024" });
+    let a = ok(&app, "PUT", &format!("/staff/{driver}"), &t, b).await;
+    assert_eq!(
+        a["errors"],
+        json!([{ "field": "joined", "code": "teachers_only" }])
+    );
+    let wrong = json!({ "id": "T1", "name": "Again", "role": "Cook" });
+    let a = ok(&app, "POST", "/staff", &t, wrong).await;
+    assert_eq!(
+        a["errors"],
+        json!([{ "field": "role", "code": "not_understood" }, { "field": "id", "code": "already_exists" }])
+    );
+    assert_eq!(a["logins"], json!([]));
+
+    let path = format!("/staff/{user}");
+    let b = json!({ "name": "Ravi Sharma", "phone": "123" });
+    let a = ok(&app, "PUT", &path, &t, b).await;
+    assert_eq!(
+        a["errors"],
+        json!([{ "field": "phone", "code": "not_understood" }])
+    );
+    let b = json!({ "name": "Ravi Sharma", "phone": "9333333333", "joined": "01/04/2024",
+        "email": "ravi@example.com" });
+    assert_eq!(ok(&app, "PUT", &path, &t, b).await["errors"], json!([]));
+    let s = get(&app, &path, &t).await;
+    assert_eq!(
+        (
+            &s["name"],
+            &s["login_id"],
+            &s["joined_on"],
+            &s["qualification"],
+            &s["roles"]
+        ),
+        (
+            &json!("Ravi Sharma"),
+            &json!("T1"),
+            &json!("2024-04-01"),
+            &Value::Null,
+            &json!(["TEACHER"])
+        )
+    );
+
+    // Who teaches what
+    let path = format!("/sections/{first}/teachers");
+    let lesson = json!({ "subject_id": maths, "user_id": user });
+    let b = json!({ "class_teacher": driver, "subjects": [] });
+    refused(&app, "PUT", &path, &t, b, "not_a_teacher").await;
+    let b = json!({ "class_teacher": null, "subjects": [lesson, lesson] });
+    refused(&app, "PUT", &path, &t, b, "already_exists").await;
+    let b = json!({ "class_teacher": user, "subjects": [lesson] });
+    ok(&app, "PUT", &path, &t, b.clone()).await;
+    ok(&app, "PUT", &path, &t, b).await;
+    assert_eq!(
+        get(&app, &path, &t).await,
+        json!({ "class_teacher": { "user_id": user, "name": "Ravi Sharma" },
+            "subjects": [{ "subject_id": maths, "subject": "Maths", "user_id": user, "teacher": "Ravi Sharma" }] })
+    );
+    let subject = format!("/subjects/{maths}");
+    refused(&app, "DELETE", &subject, &t, json!({}), "in_use").await;
+    refused(
+        &app,
+        "DELETE",
+        &format!("/sections/{first}"),
+        &t,
+        json!({}),
+        "in_use",
+    )
+    .await;
+
+    // Written down, without phone numbers
+    let log = get(&app, "/audit-logs", &t).await.to_string();
+    assert!(log.contains("staff_changed") && log.contains("teachers_set"));
+    assert!(!log.contains("9333333333") && !log.contains("9222222222"));
+    assert!(log.contains("\"email\"") && !log.contains("ravi@example.com"));
+}
+
+#[tokio::test]
+async fn a_student_typed_by_hand() {
+    let app = app(18).await;
+    let t = new_school(&app, "HAND1").await;
+    let class = json!({ "name": "5", "sections": ["A"] });
+    ok(&app, "POST", "/classes", &t, class).await;
+
+    let b = json!({ "id": "1", "name": "Meena", "class": "5", "roll": "1", "dob": "14/08/2015",
+        "parent": "Geeta", "relation": "Mother", "phone": "9111111111", "srn": "SRN-777" });
+    let a = ok(&app, "POST", "/students", &t, b.clone()).await;
+    assert_eq!(a["errors"], json!([]));
+    let (child, mother) = (a["logins"][0].clone(), a["logins"][1].clone());
+    assert_eq!(
+        (&child["login_id"], &mother["login_id"]),
+        (&json!("1"), &json!("P1"))
+    );
+    assert_eq!(first_login(&app, "HAND1", &child).await, 200);
+    assert_eq!(first_login(&app, "HAND1", &mother).await, 200);
+
+    // The same checks as the Excel file, and no new class by the way
+    let errors = async |change: Value| {
+        let mut wrong = b.clone();
+        wrong["id"] = json!("9");
+        wrong["srn"] = Value::Null;
+        wrong["roll"] = Value::Null;
+        for (k, v) in change.as_object().unwrap() {
+            wrong[k] = v.clone();
+        }
+        ok(&app, "POST", "/students", &t, wrong).await["errors"].clone()
+    };
+    let one = |field: &str, code: &str| json!([{ "field": field, "code": code }]);
+    assert_eq!(
+        errors(json!({ "dob": "31/02/2015" })).await,
+        one("dob", "not_understood")
+    );
+    assert_eq!(
+        errors(json!({ "class": "9" })).await,
+        one("class", "not_found")
+    );
+    assert_eq!(
+        errors(json!({ "section": "Z" })).await,
+        one("section", "not_found")
+    );
+    assert_eq!(
+        errors(json!({ "roll": "1" })).await,
+        one("roll", "already_exists")
+    );
+    assert_eq!(
+        errors(json!({ "srn": "srn-777" })).await,
+        one("srn", "already_exists")
+    );
+    assert_eq!(
+        errors(json!({ "id": "1" })).await,
+        one("id", "already_exists")
+    );
+    assert_eq!(errors(json!({ "name": " " })).await, one("name", "empty"));
+    assert_eq!(get(&app, "/students", &t).await["total"], 1);
+    assert_eq!(get(&app, "/classes", &t).await.as_array().unwrap().len(), 1);
+
+    // A sister: the same parent, no second parent login
+    let a = add_student(&app, &t, "2", "5", ("geeta ", "+91 91111 11111")).await;
+    assert_eq!(a["logins"].as_array().unwrap().len(), 1, "{a}");
+
+    // Changing
+    let id = student_id(&app, &t, "1").await;
+    let path = format!("/students/{id}");
+    let s = get(&app, &path, &t).await;
+    assert_eq!(
+        (
+            &s["student_id"],
+            &s["dob"],
+            &s["class_name"],
+            &s["section_name"],
+            &s["roll_no"]
+        ),
+        (
+            &json!("1"),
+            &json!("2015-08-14"),
+            &json!("5"),
+            &json!("A"),
+            &json!(1)
+        )
+    );
+    let guardian = s["parents"][0]["guardian_id"].clone();
+    // What was read goes back as it is, with a new name and phone
+    let mut change = json!({ "name": "Meena Kumari", "class": "5", "section": "A", "roll": "1",
+        "dob": s["dob"], "srn": "SRN-777",
+        "parents": [{ "guardian_id": guardian, "name": "Geeta Devi", "phone": "9444444444", "relation": "MOTHER" }] });
+    assert_eq!(
+        ok(&app, "PUT", &path, &t, change.clone()).await["errors"],
+        json!([])
+    );
+    let row = get(&app, "/students?search=Meena", &t).await["rows"][0].clone();
+    assert_eq!(row["parents"][0]["name"], "Geeta Devi");
+    assert_eq!(row["parents"][0]["phone"], "9444444444");
+    let me = try_login(&app, "HAND1", "1", child["password"].as_str().unwrap()).await;
+    let me = get(&app, "/me", me.body["access_token"].as_str().unwrap()).await;
+    assert_eq!(me["name"], "Meena Kumari");
+    let sister = student_id(&app, &t, "2").await;
+    let b2 = json!({ "name": "Child 2", "class": "5", "section": "A", "roll": "1" });
+    let a = ok(&app, "PUT", &format!("/students/{sister}"), &t, b2).await;
+    assert_eq!(a["errors"], one("roll", "already_exists"));
+    // No section is not the default section
+    let b3 = json!({ "name": "Child 2", "class": "5", "roll": "1" });
+    let a = ok(&app, "PUT", &format!("/students/{sister}"), &t, b3).await;
+    assert_eq!(a["errors"], one("section", "empty"));
+    // An error of a parent says which one
+    change["parents"][0]["phone"] = json!("12");
+    assert_eq!(
+        ok(&app, "PUT", &path, &t, change.clone()).await["errors"],
+        json!([{ "field": "phone", "code": "not_understood", "parent": guardian }])
+    );
+    change["parents"][0]["phone"] = json!("9444444444");
+    // Personal details are named in the log, never shown
+    change["dob"] = json!("03/03/2016");
+    change["address"] = json!("Gali Number Seven");
+    change["blood"] = json!("AB+");
+    assert_eq!(
+        ok(&app, "PUT", &path, &t, change.clone()).await["errors"],
+        json!([])
+    );
+    let log = get(&app, "/audit-logs", &t).await.to_string();
+    assert!(log.contains("\"address\"") && log.contains("\"dob\""));
+    for secret in ["2016-03-03", "2015-08-14", "Gali Number Seven", "AB+"] {
+        assert!(!log.contains(secret), "{secret} is in the log");
+    }
+    let doc = serde_json::to_value(openapi()).unwrap();
+    assert!(doc["components"]["schemas"]["StudentChange"]["properties"]["parents"].is_object());
+    change["parents"][0]["guardian_id"] = json!(0);
+    assert_eq!(
+        send(&app, "PUT", &path, &t, Some(change.clone()))
+            .await
+            .status,
+        404
+    );
+    change["id"] = json!("7");
+    assert_eq!(
+        send(&app, "PUT", &path, &t, Some(change.clone()))
+            .await
+            .status,
+        422,
+        "the ID never changes"
+    );
+
+    // Leaving: the parent stays while one child does
+    let status = async |id: u64, to: &str| {
+        let path = format!("/students/{id}/status");
+        ok(&app, "PUT", &path, &t, json!({ "status": to })).await
+    };
+    let token = try_login(&app, "HAND1", "1", child["password"].as_str().unwrap()).await;
+    let token = token.body["access_token"].as_str().unwrap().to_string();
+    status(id, "LEFT").await;
+    status(id, "LEFT").await;
+    assert_eq!(send(&app, "GET", "/me", &token, None).await.status, 401);
+    assert_eq!(first_login(&app, "HAND1", &child).await, 401);
+    assert_eq!(first_login(&app, "HAND1", &mother).await, 200);
+    let s = get(&app, &path, &t).await;
+    assert_eq!(s["status"], "LEFT");
+    assert!(s["left_on"].is_string());
+    status(sister, "LEFT").await;
+    assert_eq!(first_login(&app, "HAND1", &mother).await, 401);
+    assert_eq!(get(&app, "/students", &t).await["total"], 0);
+    assert_eq!(get(&app, "/students?left=true", &t).await["total"], 2);
+    assert_eq!(
+        get(&app, "/classes", &t).await[0]["sections"][0]["students"],
+        0
+    );
+    status(id, "ACTIVE").await;
+    assert_eq!(first_login(&app, "HAND1", &child).await, 200);
+    assert_eq!(first_login(&app, "HAND1", &mother).await, 200);
+    assert_eq!(get(&app, &path, &t).await["left_on"], Value::Null);
+
+    // Coming back opens no login that was blocked for another reason
+    let block = format!("/users/{}/active", mother["user_id"]);
+    let allow = json!({ "is_active": true });
+    ok(&app, "PUT", &block, &t, json!({ "is_active": false })).await;
+    status(sister, "ACTIVE").await;
+    assert_eq!(
+        first_login(&app, "HAND1", &mother).await,
+        401,
+        "another child was here"
+    );
+    ok(&app, "PUT", &block, &t, allow.clone()).await;
+    status(sister, "LEFT").await;
+    teacher_role("HAND1", &mother["user_id"], true).await;
+    ok(&app, "PUT", &block, &t, json!({ "is_active": false })).await;
+    status(id, "LEFT").await;
+    status(id, "ACTIVE").await;
+    assert_eq!(
+        first_login(&app, "HAND1", &mother).await,
+        401,
+        "she works here"
+    );
+    ok(&app, "PUT", &block, &t, allow).await;
+
+    // Changed as staff or as a parent, it is the same person
+    let staff = format!("/staff/{}", mother["user_id"]);
+    let b = json!({ "name": "Geeta Rani", "phone": "9555555555" });
+    assert_eq!(ok(&app, "PUT", &staff, &t, b).await["errors"], json!([]));
+    let parent = get(&app, &path, &t).await["parents"][0].clone();
+    assert_eq!(
+        (&parent["name"], &parent["phone"]),
+        (&json!("Geeta Rani"), &json!("9555555555"))
+    );
+    change["parents"][0]["guardian_id"] = guardian;
+    change.as_object_mut().unwrap().remove("id");
+    assert_eq!(
+        ok(&app, "PUT", &path, &t, change).await["errors"],
+        json!([])
+    );
+    let s = get(&app, &staff, &t).await;
+    assert_eq!(
+        (&s["name"], &s["phone"]),
+        (&json!("Geeta Devi"), &json!("9444444444"))
+    );
+
+    // A new child of a parent whose login was stopped opens it again. Not a teacher any more
+    teacher_role("HAND1", &mother["user_id"], false).await;
+    status(id, "LEFT").await;
+    add_student(&app, &t, "3", "5", ("Geeta Devi", "9444444444")).await;
+    assert_eq!(first_login(&app, "HAND1", &mother).await, 200);
+    let log = get(&app, "/audit-logs", &t).await.to_string();
+    assert!(log.contains("student_left") && log.contains("student_changed"));
+    for secret in [
+        "9444444444",
+        "9111111111",
+        "SRN-777",
+        child["password"].as_str().unwrap(),
+    ] {
+        assert!(!log.contains(secret), "{secret} is in the log");
+    }
+}
+
+#[tokio::test]
+async fn the_school_moves_to_the_next_year() {
+    let app = app(19).await;
+    let t = new_school(&app, "YEAR1").await;
+    for class in ["5", "6"] {
+        let b = json!({ "name": class, "sections": ["A"] });
+        ok(&app, "POST", "/classes", &t, b).await;
+    }
+    let classes = get(&app, "/classes", &t).await;
+    let five = classes[0]["sections"][0]["id"].clone();
+    let six = classes[1]["sections"][0]["id"].clone();
+    let b = json!({ "id": "T1", "name": "Ravi", "role": "Teacher" });
+    let teacher = ok(&app, "POST", "/staff", &t, b).await["logins"][0]["user_id"].clone();
+    // T2's login will be blocked and T3 will stop teaching before the new year starts
+    let mut gone = vec![];
+    for (id, subject) in [("T2", "Maths"), ("T3", "Hindi")] {
+        let b = json!({ "id": id, "name": id, "role": "Teacher" });
+        let user = ok(&app, "POST", "/staff", &t, b).await["logins"][0]["user_id"].clone();
+        let subject = ok(&app, "POST", "/subjects", &t, json!({ "name": subject })).await;
+        gone.push(json!({ "subject_id": subject["id"], "user_id": user }));
+    }
+    let path = format!("/sections/{five}/teachers");
+    let b = json!({ "class_teacher": teacher, "subjects": gone });
+    ok(&app, "PUT", &path, &t, b).await;
+    let url = format!("/users/{}/active", gone[0]["user_id"]);
+    ok(&app, "PUT", &url, &t, json!({ "is_active": false })).await;
+    let url = format!("/staff/{}/roles", gone[1]["user_id"]);
+    ok(&app, "PUT", &url, &t, json!({ "roles": ["DRIVER"] })).await;
+
+    // 1 to 4 are in class 5, 5 and 6 in class 6
+    let mut logins = vec![];
+    for n in 1..=6 {
+        let (id, class) = (n.to_string(), if n < 5 { "5" } else { "6" });
+        let phone = format!("900000000{n}");
+        let a = add_student(&app, &t, &id, class, (&format!("Parent {n}"), &phone)).await;
+        logins.push(a["logins"].clone());
+    }
+    let mut ids = vec![];
+    for n in 1..=6 {
+        ids.push(student_id(&app, &t, &n.to_string()).await);
+    }
+    let years = get(&app, "/years", &t).await;
+    assert_eq!(
+        (&years[0]["students"], &years[0]["not_moved"]),
+        (&json!(6), &json!(6))
+    );
+    let old = years[0]["id"].clone();
+
+    let up5 = format!("/sections/{five}/move-up");
+    let up6 = format!("/sections/{six}/move-up");
+    let one = |n: usize, outcome: &str, to: Option<&Value>| json!({ "students": [{ "id": ids[n - 1], "outcome": outcome, "section_id": to }] });
+    refused(&app, "PUT", &up5, &t, one(1, "LEFT", None), "no_next_year").await;
+    let next = ok(&app, "POST", "/years", &t, json!({})).await["id"].clone();
+    refused(&app, "POST", "/years", &t, json!({}), "next_year_exists").await;
+    for (n, outcome, to) in [
+        (1, "PROMOTED", Some(&five)),
+        (1, "PROMOTED", None),
+        (1, "REPEATED", Some(&six)),
+        (1, "PASSED_OUT", Some(&six)),
+        (1, "STUDYING", Some(&five)),
+    ] {
+        refused(&app, "PUT", &up5, &t, one(n, outcome, to), "move_up_wrong").await;
+    }
+    let twice = json!({ "students": [
+        { "id": ids[0], "outcome": "LEFT", "section_id": null },
+        { "id": ids[0], "outcome": "LEFT", "section_id": null },
+    ] });
+    refused(&app, "PUT", &up5, &t, twice, "move_up_wrong").await;
+    // A student of another section
+    let a = send(&app, "PUT", &up5, &t, Some(one(5, "LEFT", None))).await;
+    assert_eq!(a.status, 404);
+    let start = format!("/years/{next}/start");
+    refused(&app, "POST", &start, &t, json!({}), "students_not_moved").await;
+
+    let plan = json!({ "students": [
+        { "id": ids[0], "outcome": "PROMOTED", "section_id": six },
+        { "id": ids[1], "outcome": "REPEATED", "section_id": five },
+        { "id": ids[2], "outcome": "LEFT", "section_id": null },
+        { "id": ids[3], "outcome": "PROMOTED", "section_id": six },
+    ] });
+    ok(&app, "PUT", &up5, &t, plan.clone()).await;
+    ok(&app, "PUT", &up5, &t, plan).await;
+    let outcomes = async |path: &str| {
+        let a = get(&app, path, &t).await;
+        let rows = a["students"].as_array().unwrap();
+        rows.iter()
+            .map(|r| {
+                (
+                    r["outcome"].as_str().unwrap().to_string(),
+                    r["to_class"].clone(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let to = |outcome: &str, class: Option<&str>| (outcome.to_string(), json!(class));
+    assert_eq!(
+        outcomes(&up5).await,
+        [
+            to("PROMOTED", Some("6")),
+            to("REPEATED", Some("5")),
+            to("LEFT", None),
+            to("PROMOTED", Some("6"))
+        ]
+    );
+    assert_eq!(
+        get(&app, "/students", &t).await["total"],
+        6,
+        "nothing has changed yet"
+    );
+    ok(&app, "PUT", &up5, &t, one(4, "STUDYING", None)).await;
+    assert_eq!(outcomes(&up5).await[3], to("STUDYING", None));
+
+    // A plan made for the old class is taken back when the class is changed by hand
+    ok(&app, "PUT", &up5, &t, one(4, "PROMOTED", Some(&six))).await;
+    let b = json!({ "name": "Child 4", "class": "6", "section": "A" });
+    let a = ok(&app, "PUT", &format!("/students/{}", ids[3]), &t, b).await;
+    assert_eq!(a["errors"], json!([]));
+    let b = json!({ "students": [
+        { "id": ids[4], "outcome": "PASSED_OUT", "section_id": null },
+        { "id": ids[5], "outcome": "REPEATED", "section_id": six },
+    ] });
+    ok(&app, "PUT", &up6, &t, b).await;
+    refused(&app, "POST", &start, &t, json!({}), "students_not_moved").await;
+    assert_eq!(outcomes(&up6).await[0], to("STUDYING", None), "student 4");
+    ok(&app, "PUT", &up6, &t, one(4, "REPEATED", Some(&six))).await;
+
+    // A student without a class this year has not been moved either
+    {
+        use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+        use vidya_api::models::student_enrollments as en;
+        let db = school_db("YEAR1").await;
+        let q = en::Entity::delete_many()
+            .filter(en::Column::StudentId.eq(ids[5]))
+            .filter(en::Column::AcademicYearId.eq(old.as_u64().unwrap()));
+        assert_eq!(db.delete(q).await.unwrap(), 1);
+        db.commit().await.unwrap();
+    }
+    assert_eq!(get(&app, "/years", &t).await[0]["not_moved"], 1);
+    refused(&app, "POST", &start, &t, json!({}), "students_not_moved").await;
+    let b = json!({ "name": "Child 6", "class": "6", "section": "A" });
+    let a = ok(&app, "PUT", &format!("/students/{}", ids[5]), &t, b).await;
+    assert_eq!(a["errors"], json!([]));
+    ok(&app, "PUT", &up6, &t, one(6, "REPEATED", Some(&six))).await;
+
+    let first = format!("/years/{old}/start");
+    refused(&app, "POST", &first, &t, json!({}), "year_order").await;
+    ok(&app, "POST", &start, &t, json!({})).await;
+    refused(&app, "POST", &start, &t, json!({}), "year_order").await;
+
+    let years = get(&app, "/years", &t).await;
+    assert_eq!(
+        (&years[0]["is_current"], &years[0]["students"]),
+        (&json!(false), &json!(6))
+    );
+    assert_eq!(
+        (
+            &years[1]["is_current"],
+            &years[1]["students"],
+            &years[1]["not_moved"]
+        ),
+        (&json!(true), &json!(4), &json!(4))
+    );
+    let list = get(&app, "/students", &t).await;
+    let now: Vec<_> = list["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["student_id"].as_str().unwrap(),
+                r["class_name"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(now, [("2", "5"), ("1", "6"), ("4", "6"), ("6", "6")]);
+    assert_eq!(get(&app, "/students?left=true", &t).await["total"], 2);
+    for (n, status) in [(3, "LEFT"), (5, "ALUMNI")] {
+        let s = get(&app, &format!("/students/{}", ids[n - 1]), &t).await;
+        assert_eq!(s["status"], status);
+        assert!(s["left_on"].is_string());
+        for login in logins[n - 1].as_array().unwrap() {
+            assert_eq!(first_login(&app, "YEAR1", login).await, 401, "{n}");
+        }
+    }
+    for login in logins[0].as_array().unwrap() {
+        assert_eq!(first_login(&app, "YEAR1", login).await, 200);
+    }
+    let now = get(&app, &path, &t).await;
+    assert_eq!(now["class_teacher"]["name"], "Ravi");
+    assert_eq!(now["subjects"], json!([]), "they do not teach any more");
+
+    // Passed out is not "left", and an edit puts nobody who has gone into a class
+    let alumni = format!("/students/{}", ids[4]);
+    let gone = json!({ "status": "LEFT" });
+    refused(
+        &app,
+        "PUT",
+        &format!("{alumni}/status"),
+        &t,
+        gone,
+        "already_gone",
+    )
+    .await;
+    let b = json!({ "name": "Child 5", "class": "6", "section": "A" });
+    assert_eq!(ok(&app, "PUT", &alumni, &t, b).await["errors"], json!([]));
+    assert_eq!(get(&app, &alumni, &t).await["class_id"], Value::Null);
+
+    // Coming back in a later year needs a class
+    let three = format!("/students/{}", ids[2]);
+    let status = format!("{three}/status");
+    let back = |section: Value| json!({ "status": "ACTIVE", "section_id": section });
+    refused(&app, "PUT", &status, &t, back(Value::Null), "class_needed").await;
+    refused(&app, "PUT", &status, &t, back(json!(0)), "not_found").await;
+    assert_eq!(get(&app, &three, &t).await["status"], "LEFT");
+    ok(&app, "PUT", &status, &t, back(six.clone())).await;
+    // With a class already, the section is not looked at
+    ok(&app, "PUT", &status, &t, json!({ "status": "LEFT" })).await;
+    ok(&app, "PUT", &status, &t, back(five.clone())).await;
+    let s = get(&app, &three, &t).await;
+    assert_eq!(
+        (
+            &s["status"],
+            &s["class_name"],
+            &s["section_id"],
+            &s["roll_no"]
+        ),
+        (&json!("ACTIVE"), &json!("6"), &six, &Value::Null)
+    );
+    let a = get(&app, &up5, &t).await;
+    assert_eq!(
+        (&a["next_year"], &a["students"][0]["outcome"]),
+        (&Value::Null, &json!("STUDYING"))
+    );
 }

@@ -1,0 +1,246 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
+import { get, school, type Schema } from "@/api";
+import { Field, FieldError, SelectField } from "@/common/fields";
+import { Passwords } from "@/common/NewPasswords";
+import { FormError, Load } from "@/common/states";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { NativeSelectOption } from "@/components/ui/native-select";
+import { useReload } from "./session";
+
+type NewPassword = Schema["NewPassword"];
+type Saved = (logins: NewPassword[]) => void;
+
+export const STAFF: Schema["Role"][] = ["SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT", "TEACHER", "DRIVER"];
+
+/** The box for a new person: the form, and after saving the first passwords, shown once. */
+export function AddDialog({ open, title, text, onClose, children }: {
+  open: boolean; title: string; text?: string; onClose: () => void; children: (saved: Saved) => ReactNode;
+}) {
+  const [list, setList] = useState<NewPassword[]>();
+  const close = () => { setList(undefined); onClose(); };
+  return (
+    // Passwords that arrive after the box was closed still show. A click beside it loses nothing.
+    <Dialog open={open || !!list} onOpenChange={(o) => !o && close()} disablePointerDismissal>
+      <DialogContent data-print={list ? "" : undefined} showCloseButton={!list}>
+        {list ? (
+          <Passwords list={list} onClose={close} />
+        ) : (
+          <>
+            <DialogHeader>
+              <DialogTitle>{title}</DialogTitle>
+              {text && <DialogDescription>{text}</DialogDescription>}
+            </DialogHeader>
+            {children((logins) => (logins.length ? setList(logins) : close()))}
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Saving a person. The server answers with what is wrong field by field; the first one gets the focus. */
+function useSave<B>(send: (body: B) => Promise<Schema["Saved"]>, onSaved: Saved) {
+  const { t } = useTranslation();
+  const reload = useReload();
+  const form = useRef<HTMLFormElement>(null);
+  const m = useMutation({
+    mutationFn: send,
+    onSuccess: (r) => {
+      if (r.errors.length) return;
+      toast.success(t("app.saved"));
+      void reload();
+      onSaved(r.logins);
+    },
+  });
+  useEffect(() => { form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); }, [m.data]);
+  const wrong = (field: string, parent?: number) => {
+    const e = m.data?.errors.find((x) => x.field === field && (x.parent ?? undefined) === parent);
+    return e && t(`error.${e.code}`);
+  };
+  return { m, form, wrong };
+}
+
+function Footer({ m, onCancel, disabled }: { m: { error: unknown; isPending: boolean; data?: Schema["Saved"] }; onCancel: () => void; disabled?: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {!!m.data?.errors.length && <p role="alert" className="font-semibold text-destructive">{t("people.notSaved")}</p>}
+      <FormError error={m.error} />
+      <DialogFooter>
+        <Button type="button" variant="outline" className="h-11" onClick={onCancel}>{t("app.cancel")}</Button>
+        <Button type="submit" className="h-11" disabled={m.isPending || disabled}>{m.isPending ? t("app.loading") : t("app.save")}</Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+const text = (e: SyntheticEvent<HTMLFormElement>) => {
+  e.preventDefault();
+  const f = new FormData(e.currentTarget);
+  return (k: string) => (f.get(k) as string | null) ?? "";
+};
+
+export const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+
+function Relation({ name, value, error }: { name: string; value?: string; error?: string }) {
+  const { t } = useTranslation();
+  return (
+    <SelectField label={t("people.relation")} name={name} defaultValue={value ?? ""} error={error}>
+      <NativeSelectOption value="">{t("people.choose")}</NativeSelectOption>
+      {["MOTHER", "FATHER", "GUARDIAN"].map((r) => <NativeSelectOption key={r} value={r}>{t(`relation.${r}`)}</NativeSelectOption>)}
+    </SelectField>
+  );
+}
+
+export function EditStudent({ id, onCancel, onSaved }: { id: number; onCancel: () => void; onSaved: Saved }) {
+  // Never from memory: the form would write old values back
+  const q = useQuery({ queryKey: ["admin", "student", id], gcTime: 0, queryFn: () => get(school.GET("/api/v1/students/{id}", { params: { path: { id } } })) });
+  return <Load q={q}>{(s) => <StudentForm student={s} onCancel={onCancel} onSaved={onSaved} />}</Load>;
+}
+
+/** Without `student`: a new one, with the parent. */
+export function StudentForm({ student, onCancel, onSaved }: { student?: Schema["StudentDetail"]; onCancel: () => void; onSaved: Saved }) {
+  const { t } = useTranslation();
+  const classes = useQuery({ queryKey: ["admin", "classes"], queryFn: () => get(school.GET("/api/v1/classes")) });
+  const [cls, setCls] = useState(student?.class_name ?? "");
+  const { m, form, wrong } = useSave(
+    (body: Schema["StudentForm"] | Schema["StudentChange"]) => get(student
+      ? school.PUT("/api/v1/students/{id}", { params: { path: { id: student.id } }, body: body as Schema["StudentChange"] })
+      : school.POST("/api/v1/students", { body })),
+    onSaved,
+  );
+  // Somebody who has gone and has no class this year needs none
+  const needsClass = !student || student.status === "ACTIVE" || !!student.class_name;
+  const submit = (e: SyntheticEvent<HTMLFormElement>) => {
+    const s = text(e);
+    const own = {
+      name: s("name"), name_hi: s("name_hi"), class: s("class"), section: s("section"), roll: s("roll"), dob: s("dob"),
+      gender: s("gender"), blood: s("blood"), address: s("address"), srn: s("srn"), ppp: s("ppp"), pen: s("pen"), apaar: s("apaar"),
+    };
+    m.mutate(student
+      ? { ...own, parents: student.parents.map(({ guardian_id: g }) => ({ guardian_id: g, name: s(`parent-${g}`), phone: s(`phone-${g}`), relation: s(`relation-${g}`) })) }
+      : { ...own, id: s("id"), parent: s("parent"), relation: s("relation"), phone: s("phone") });
+  };
+  const must = (key: string) => `${t(key)} *`;
+  return (
+    <Load q={classes}>
+      {(all) => {
+        const open = all.filter((c) => c.sections.length);
+        const sections = open.find((c) => c.name === cls)?.sections ?? [];
+        if (!open.length && needsClass) return <p className="font-semibold">{t("people.noClass")}</p>;
+        return (
+          <form ref={form} onSubmit={submit} className="grid gap-4">
+            <p className="text-sm text-muted-foreground">{t("people.mustFill")}</p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {!student && <Field label={must("people.studentId")} help={t("people.idHelp")} name="id" maxLength={30} autoCapitalize="characters" required error={wrong("id")} />}
+              <Field label={must("people.name")} name="name" defaultValue={student?.name} maxLength={100} required error={wrong("name")} />
+              <Field label={t("people.nameHi")} name="name_hi" lang="hi" defaultValue={student?.name_hi ?? ""} maxLength={100} error={wrong("name_hi")} />
+              <SelectField label={needsClass ? must("people.class") : t("people.class")} name="class" value={cls} onChange={(e) => setCls(e.target.value)} required={needsClass} error={wrong("class")}>
+                <NativeSelectOption value="">{t("people.choose")}</NativeSelectOption>
+                {open.map((c) => <NativeSelectOption key={c.id} value={c.name}>{c.name}</NativeSelectOption>)}
+              </SelectField>
+              <SelectField key={cls} label={t("people.section")} name="section" defaultValue={cls === student?.class_name ? (student?.section_name ?? "") : sections[0]?.name} disabled={!sections.length} error={wrong("section")}>
+                {sections.map((s) => <NativeSelectOption key={s.id} value={s.name}>{s.name}</NativeSelectOption>)}
+              </SelectField>
+              <Field label={t("people.roll")} name="roll" inputMode="numeric" defaultValue={student?.roll_no ?? ""} maxLength={5} error={wrong("roll")} />
+              <Field label={t("people.dob")} name="dob" type="date" min="1930-01-01" max={today()} defaultValue={student?.dob ?? ""} error={wrong("dob")} />
+              <SelectField label={t("people.gender")} name="gender" defaultValue={student?.gender ?? ""} error={wrong("gender")}>
+                <NativeSelectOption value="">{t("people.choose")}</NativeSelectOption>
+                {["FEMALE", "MALE", "OTHER"].map((g) => <NativeSelectOption key={g} value={g}>{t(`gender.${g}`)}</NativeSelectOption>)}
+              </SelectField>
+              <Field label={t("people.blood")} name="blood" defaultValue={student?.blood ?? ""} maxLength={5} error={wrong("blood")} />
+            </div>
+            <Field label={t("people.address")} name="address" defaultValue={student?.address ?? ""} maxLength={300} error={wrong("address")} />
+            {student ? (
+              student.parents.map((p) => (
+                <fieldset key={p.guardian_id} className="min-w-0 rounded-xl border p-4">
+                  <legend className="px-1 font-semibold">{t("people.parent")}: {p.name}</legend>
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label={must("people.parentName")} name={`parent-${p.guardian_id}`} defaultValue={p.name} maxLength={100} required error={wrong("parent", p.guardian_id)} />
+                    <Relation name={`relation-${p.guardian_id}`} value={p.relation} error={wrong("relation", p.guardian_id)} />
+                    <Field label={t("people.phone")} help={t("people.phoneHelp")} name={`phone-${p.guardian_id}`} type="tel" defaultValue={p.phone ?? ""} maxLength={16} error={wrong("phone", p.guardian_id)} />
+                  </div>
+                </fieldset>
+              ))
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label={must("people.parentName")} name="parent" maxLength={100} required error={wrong("parent")} />
+                <Relation name="relation" error={wrong("relation")} />
+                <Field label={t("people.phone")} help={t("people.phoneHelp")} name="phone" type="tel" maxLength={16} error={wrong("phone")} />
+              </div>
+            )}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label={t("people.srn")} name="srn" defaultValue={student?.srn ?? ""} maxLength={30} error={wrong("srn")} />
+              <Field label={t("people.ppp")} name="ppp" defaultValue={student?.ppp ?? ""} maxLength={20} error={wrong("ppp")} />
+              <Field label={t("people.pen")} name="pen" defaultValue={student?.pen ?? ""} maxLength={20} error={wrong("pen")} />
+              <Field label={t("people.apaar")} name="apaar" defaultValue={student?.apaar ?? ""} maxLength={20} error={wrong("apaar")} />
+            </div>
+            <Footer m={m} onCancel={onCancel} />
+          </form>
+        );
+      }}
+    </Load>
+  );
+}
+
+export function EditStaff({ userId, onCancel, onSaved }: { userId: number; onCancel: () => void; onSaved: Saved }) {
+  const q = useQuery({ queryKey: ["admin", "staff-member", userId], gcTime: 0, queryFn: () => get(school.GET("/api/v1/staff/{user_id}", { params: { path: { user_id: userId } } })) });
+  return <Load q={q}>{(s) => <StaffForm staff={s} onCancel={onCancel} onSaved={onSaved} />}</Load>;
+}
+
+/** Without `staff`: a new one. Roles of existing staff have their own box. */
+export function StaffForm({ staff, onCancel, onSaved }: { staff?: Schema["StaffDetail"]; onCancel: () => void; onSaved: Saved }) {
+  const { t } = useTranslation();
+  const id = useId();
+  const [roles, setRoles] = useState<Schema["Role"][]>(staff?.roles ?? []);
+  const { m, form, wrong } = useSave(
+    (body: Schema["StaffForm"]) => get(staff
+      ? school.PUT("/api/v1/staff/{user_id}", { params: { path: { user_id: staff.user_id } }, body })
+      : school.POST("/api/v1/staff", { body })),
+    onSaved,
+  );
+  const teaches = roles.includes("TEACHER");
+  const submit = (e: SyntheticEvent<HTMLFormElement>) => {
+    const s = text(e);
+    const own = { name: s("name"), phone: s("phone"), email: s("email"), qualification: s("qualification"), joined: s("joined") };
+    m.mutate(staff ? own : { ...own, id: s("id"), role: roles.join(",") });
+  };
+  const must = (key: string) => `${t(key)} *`;
+  return (
+    <form ref={form} onSubmit={submit} className="grid gap-4">
+      <p className="text-sm text-muted-foreground">{t("people.mustFill")}</p>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {!staff && <Field label={must("people.staffId")} help={t("people.idHelp")} name="id" maxLength={30} autoCapitalize="characters" required error={wrong("id")} />}
+        <Field label={must("people.name")} name="name" defaultValue={staff?.name} maxLength={100} required error={wrong("name")} />
+      </div>
+      {!staff && (
+        <fieldset className="grid gap-1 rounded-xl border p-4" aria-describedby={wrong("role") ? `${id}-role` : undefined}>
+          <legend className="px-1 font-semibold">{must("people.role")}</legend>
+          {STAFF.map((r) => (
+            <label key={r} className="flex min-h-11 cursor-pointer items-center gap-3">
+              <Checkbox checked={roles.includes(r)} onCheckedChange={(on) => setRoles(on ? [...roles, r] : roles.filter((x) => x !== r))} />
+              {t(`role.${r}`)}
+            </label>
+          ))}
+          {wrong("role") && <FieldError id={`${id}-role`}>{wrong("role")!}</FieldError>}
+        </fieldset>
+      )}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label={t("people.phone")} help={t("people.phoneHelp")} name="phone" type="tel" defaultValue={staff?.phone ?? ""} maxLength={16} error={wrong("phone")} />
+        <Field label={t("people.email")} name="email" type="email" defaultValue={staff?.email ?? ""} maxLength={190} error={wrong("email")} />
+        {teaches && (
+          <>
+            <Field label={t("people.qualification")} name="qualification" defaultValue={staff?.qualification ?? ""} maxLength={150} error={wrong("qualification")} />
+            <Field label={t("people.joined")} name="joined" type="date" min="1930-01-01" max={today()} defaultValue={staff?.joined_on ?? ""} error={wrong("joined")} />
+          </>
+        )}
+      </div>
+      <Footer m={m} onCancel={onCancel} disabled={!roles.length} />
+    </form>
+  );
+}

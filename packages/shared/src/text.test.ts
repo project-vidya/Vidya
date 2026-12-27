@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import en from "./en.json";
 import hi from "./hi.json";
-import { busState, clock, splitIds } from "./text";
+import { busState, clock, moveUpSuggestion, splitIds } from "./text";
 
 const keys = (o: object, at = ""): string[] =>
   Object.entries(o).flatMap(([k, v]) => (typeof v === "string" ? [at + k] : keys(v as object, `${at}${k}.`)));
@@ -42,4 +42,20 @@ test("a bus that is silent for three minutes is called old", () => {
   expect(busState({ at: "2026-12-25T01:58:00Z" }, now)).toEqual({ key: "bus.seen", at: clock("2026-12-25T01:58:00Z") });
   expect(busState({ at: "2026-12-25T01:56:00Z" }, now).key).toBe("bus.old");
   expect(clock("2026-12-25T01:56:00Z")).toMatch(/07:26/);
+});
+
+test("moving up suggests the same section of the next class, and the last class passes out", () => {
+  const section = (id: number, name: string) => ({ id, name, students: 0 });
+  const classes = [
+    { id: 1, name: "1", sections: [section(11, "A"), section(12, "B")] },
+    { id: 2, name: "2", sections: [section(21, "A"), section(22, "B")] },
+    { id: 3, name: "3", sections: [section(31, "A")] },
+    { id: 4, name: "4", sections: [] },
+    { id: 5, name: "5", sections: [section(51, "A")] },
+  ];
+  expect(moveUpSuggestion(classes, 12)).toEqual({ outcome: "PROMOTED", section_id: 22 });
+  expect(moveUpSuggestion(classes, 22)).toEqual({ outcome: "PROMOTED", section_id: 31 });
+  expect(moveUpSuggestion(classes, 31)).toEqual({ outcome: "STUDYING", section_id: null });
+  expect(moveUpSuggestion(classes, 51)).toEqual({ outcome: "PASSED_OUT", section_id: null });
+  expect(moveUpSuggestion(classes, 99)).toEqual({ outcome: "STUDYING", section_id: null });
 });
