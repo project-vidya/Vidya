@@ -62,6 +62,7 @@ pub async fn with_class(
     .column_as(Cl::Name, "class_name")
     .column_as(Se::Name, "section_name")
     .column(En::RollNo)
+    .column_as(St::PhotoFileId, "photo")
     .order_by_asc(Cl::SortOrder)
     .order_by_asc(Se::Name)
     .order_by_asc(En::RollNo)
@@ -245,6 +246,8 @@ pub struct StaffRow {
     pub is_active: bool,
     pub has_logged_in: bool,
     pub last_login_at: Option<chrono::DateTime<Utc>>,
+    /// Changes with the photo. None without one
+    pub photo: Option<u64>,
 }
 
 #[derive(FromQueryResult)]
@@ -257,6 +260,7 @@ struct StaffPart {
     is_active: bool,
     must_change_password: bool,
     last_login_at: Option<chrono::DateTime<Utc>>,
+    photo_file_id: Option<u64>,
 }
 
 /// Teachers, office staff and drivers
@@ -306,6 +310,7 @@ pub async fn list_staff(a: Auth, Query(q): Query<StaffQuery>) -> Res<Json<Page<S
         is_active: u.is_active,
         has_logged_in: !u.must_change_password,
         last_login_at: u.last_login_at,
+        photo: u.photo_file_id,
     });
     Ok(Json(Page {
         rows: rows.collect(),

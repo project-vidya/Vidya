@@ -338,7 +338,7 @@ impl Row<'_> {
     }
 }
 
-async fn file_of(mut form: Multipart) -> Res<Vec<u8>> {
+pub(crate) async fn file_of(mut form: Multipart) -> Res<Vec<u8>> {
     while let Some(f) = form.next_field().await.map_err(|_| bad("file_too_big"))? {
         if f.name() == Some("file") {
             return Ok(f.bytes().await.map_err(|_| bad("file_too_big"))?.into());

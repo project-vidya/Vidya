@@ -697,6 +697,8 @@ pub struct Brand {
     pub name_hi: Option<String>,
     pub primary_color: String,
     pub phone: Option<String>,
+    /// Where the logo is, with its version. None without one
+    pub logo: Option<String>,
 }
 
 #[derive(Serialize, FromQueryResult, ToSchema)]
@@ -708,6 +710,8 @@ pub struct MyStudent {
     pub class_name: Option<String>,
     pub section_name: Option<String>,
     pub roll_no: Option<u16>,
+    /// Changes with the photo. None without one
+    pub photo: Option<u64>,
 }
 
 async fn brand(app: &App, db: &SchoolDb) -> Res<Brand> {
@@ -720,7 +724,9 @@ async fn brand(app: &App, db: &SchoolDb) -> Res<Brand> {
         .await?
         .ok_or(NOT_FOUND)?;
     let look = db.one(school_branding::Entity::find()).await?;
+    let logo = look.as_ref().and_then(|l| l.logo_key.as_deref());
     Ok(Brand {
+        logo: logo.map(|key| crate::files::logo_path(&school.code, key)),
         code: school.code,
         name: school.name,
         name_hi: school.name_hi,
@@ -738,9 +744,14 @@ pub async fn branding(
     State(app): State<App>,
     axum::extract::Path(code): axum::extract::Path<String>,
 ) -> Res<Json<Brand>> {
-    let school = app.db.school_by_code(code.trim()).await?.ok_or(NOT_FOUND)?;
-    let db = app.db.school(SchoolId::trusted(school.id)).await?;
+    let db = open_school(&app, &code).await?;
     Ok(Json(brand(&app, &db).await?))
+}
+
+/// Before login: the data of the school with this code.
+pub(crate) async fn open_school(app: &App, code: &str) -> Res<SchoolDb> {
+    let school = app.db.school_by_code(code.trim()).await?.ok_or(NOT_FOUND)?;
+    Ok(app.db.school(SchoolId::trusted(school.id)).await?)
 }
 
 /// Picks a parent's children, or the student themself.

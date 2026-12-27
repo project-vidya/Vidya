@@ -298,6 +298,8 @@ pub struct StudentDetail {
     pub status: String,
     pub admitted_on: Option<NaiveDate>,
     pub left_on: Option<NaiveDate>,
+    /// Changes with the photo. None without one
+    pub photo: Option<u64>,
     /// Of this year, as are the section and roll number
     pub class_id: Option<u64>,
     pub section_id: Option<u64>,
@@ -383,6 +385,7 @@ pub async fn get_student(a: Auth, Path(id): Path<u64>) -> Res<Json<StudentDetail
         status: s.status,
         admitted_on: s.admitted_on,
         left_on: s.left_on,
+        photo: s.photo_file_id,
     }))
 }
 
@@ -793,6 +796,8 @@ pub struct StaffDetail {
     pub qualification: Option<String>,
     pub joined_on: Option<NaiveDate>,
     pub roles: Vec<Role>,
+    /// Changes with the photo. None without one
+    pub photo: Option<u64>,
 }
 
 /// 404 for anybody who does not work here.
@@ -822,6 +827,7 @@ async fn staff(db: &SchoolDb, user_id: u64) -> Res<StaffDetail> {
         qualification: t.as_ref().and_then(|t| t.qualification.clone()),
         joined_on: t.and_then(|t| t.joined_on),
         roles,
+        photo: u.photo_file_id,
     })
 }
 

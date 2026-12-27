@@ -5,7 +5,7 @@ use crate::{
     byhand::block_leaving,
     db::SchoolDb,
     error::*,
-    import::{bare_class, class_key, class_order},
+    import::{bare_class, class_key, class_order, clean_phone},
     models::*,
     people::{active_enrolled, current_year},
     superadmin::{today_in_india, year_of},
@@ -26,6 +26,36 @@ const TEACHING_MAX: usize = 60;
 #[derive(Serialize, ToSchema)]
 pub struct Made {
     pub id: u64,
+}
+
+// ── The school itself ───────────────────────────────────────────────────────
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SchoolContact {
+    /// 10 digits, or null for none. Everybody with the school's app sees it. Leaving the field out
+    /// is refused, so that nothing is removed by mistake
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schema(required = true)]
+    phone: Option<String>,
+}
+
+/// The school's own phone number
+#[utoipa::path(put, path = "/school/contact", tag = "setup",
+    responses((status = 204), (status = 422, body = ApiError)))]
+pub async fn set_contact(a: Auth, Json(b): Json<SchoolContact>) -> Res<StatusCode> {
+    let phone = match b.phone.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(p) => Some(clean_phone(p).ok_or(bad("phone_wrong"))?),
+    };
+    let q = school_branding::Entity::update_many()
+        .col_expr(school_branding::Column::Phone, Expr::value(phone));
+    a.db.update(q).await?;
+    let school = Some(a.db.school_id());
+    a.db.audit(&a.actor, "contact_changed", "school", school, None, None)
+        .await?;
+    a.db.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 // ── Years ───────────────────────────────────────────────────────────────────

@@ -35,11 +35,16 @@ step "API on an empty MySQL"
 trap 'kill ${db_pid:-} 2>/dev/null; wait 2>/dev/null || true; rm -rf "$tmp"' EXIT
 start_mysql "$tmp/mysql" 3311 vidya_test
 export APP_ENV=development JWT_SECRET=only-for-tests-only-for-tests-only DATA_KEY=$(openssl rand -base64 32)
+# Pictures go into a folder that is thrown away. No test ever reaches S3
+export FILES_DIR="$tmp/files" S3_BUCKET= S3_REGION= S3_ACCESS_KEY_ID= S3_SECRET_ACCESS_KEY= S3_ENDPOINT=
 cargo run -q --manifest-path apps/api/Cargo.toml --locked -- migrate
 cargo run -q --manifest-path apps/api/Cargo.toml --locked -- seed
-if APP_ENV=production cargo run -q --manifest-path apps/api/Cargo.toml --locked -- seed 2>/dev/null; then
+# Made-up S3 settings, or production would already stop for the missing bucket. `seed` never calls S3
+if APP_ENV=production S3_BUCKET=none S3_REGION=none S3_ACCESS_KEY_ID=none S3_SECRET_ACCESS_KEY=none \
+  cargo run -q --manifest-path apps/api/Cargo.toml --locked -- seed 2>"$tmp/refused"; then
   echo "Demo data was accepted in production"; exit 1
 fi
+grep -q "demo data is not allowed" "$tmp/refused" || { cat "$tmp/refused"; exit 1; }
 # One at a time: they block, reset and import into the same two schools
 cargo test --manifest-path apps/api/Cargo.toml --locked -- --test-threads=1
 printf '\nAll checks passed.\n'

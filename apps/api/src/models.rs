@@ -98,7 +98,7 @@ table!(platform login_attempts "login_attempts" {
 });
 table!(school school_branding "school_branding" {
     #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
-    app_name: String, primary_color: String, secondary_color: String,
+    app_name: String, logo_key: Option<String>, primary_color: String, secondary_color: String,
     phone: Option<String>, email: Option<String>,
 });
 table!(school users "users" {
@@ -106,7 +106,12 @@ table!(school users "users" {
     school_id: u64, name: String, login_id: String, password_hash: String,
     must_change_password: bool, session_epoch: u32, phone: Option<String>, email: Option<String>,
     totp_secret_enc: Option<Vec<u8>>, totp_enabled: bool, totp_last_step: Option<u64>,
-    is_active: bool, last_login_at: Option<DateTimeUtc>,
+    is_active: bool, last_login_at: Option<DateTimeUtc>, photo_file_id: Option<u64>,
+});
+table!(school files "files" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, storage_key: String, original_name: String, mime: String, size_bytes: u32,
+    purpose: String, uploaded_by: Option<u64>,
 });
 table!(school user_roles "user_roles" {
     #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
@@ -150,7 +155,7 @@ table!(school students "students" {
     name_hi: Option<String>, date_of_birth: Option<Date>, gender: Option<String>,
     blood_group: Option<String>, address: Option<String>, srn: Option<String>,
     ppp_family_id: Option<String>, pen: Option<String>, apaar_id: Option<String>, status: String,
-    admitted_on: Option<Date>, left_on: Option<Date>,
+    admitted_on: Option<Date>, left_on: Option<Date>, photo_file_id: Option<u64>,
 });
 table!(school student_enrollments "student_enrollments" {
     #[sea_orm(primary_key)] id: u64,

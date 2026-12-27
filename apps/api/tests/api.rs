@@ -80,12 +80,18 @@ async fn login(app: &Router, school: &str, id: &str) -> String {
 }
 
 async fn upload(app: &Router, path: &str, token: &str, file: &[u8]) -> Answer {
+    send_file(app, "POST", path, token, file).await
+}
+
+async fn send_file(app: &Router, method: &str, path: &str, token: &str, file: &[u8]) -> Answer {
     let mut body =
         b"--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.xlsx\"\r\n\r\n"
             .to_vec();
     body.extend(file);
     body.extend(b"\r\n--x--\r\n");
-    let r = Request::post(format!("/api/v1{path}"))
+    let r = Request::builder()
+        .method(method)
+        .uri(format!("/api/v1{path}"))
         .header("authorization", format!("Bearer {token}"))
         .header("content-type", "multipart/form-data; boundary=x")
         .body(body.into())
@@ -178,6 +184,7 @@ async fn every_role_can_log_in_at_both_schools() {
 const RIGHTS: &[(&str, &str)] = &[
     ("GET /health", "open"),
     ("GET /schools/{code}/branding", "open"),
+    ("GET /schools/{code}/logo", "open"),
     ("POST /auth/login", "open"),
     ("POST /auth/refresh", "open"),
     ("POST /auth/logout", "open"),
@@ -248,6 +255,16 @@ const RIGHTS: &[(&str, &str)] = &[
     ("POST /staff", "A"),
     ("GET /staff/{user_id}", "ARC"),
     ("PUT /staff/{user_id}", "A"),
+    // Whose photo: decided in the handler, see `pictures_are_small_private_and_replaced`
+    ("GET /students/{id}/photo", "ARCTDPS"),
+    ("PUT /students/{id}/photo", "A"),
+    ("DELETE /students/{id}/photo", "A"),
+    ("GET /staff/{user_id}/photo", "ARCTDPS"),
+    ("PUT /staff/{user_id}/photo", "A"),
+    ("DELETE /staff/{user_id}/photo", "A"),
+    ("PUT /school/logo", "A"),
+    ("DELETE /school/logo", "A"),
+    ("PUT /school/contact", "A"),
 ];
 
 #[tokio::test]
@@ -429,6 +446,26 @@ async fn abc_cannot_reach_xyz() {
     let (_, x_rest) = xyz.split_once('.').unwrap();
     let forged = format!("{head}.{}.{sign}", x_rest.split_once('.').unwrap().0);
     assert_eq!(send(&app, "GET", "/me", &forged, None).await.status, 401);
+
+    // Photos: the other school's people do not exist here
+    let picture = png(100, 100);
+    for path in [
+        format!("/students/{}/photo", x_student["id"]),
+        format!("/staff/{staff}/photo"),
+    ] {
+        let a = send_file(&app, "PUT", &path, &xyz, &picture).await;
+        assert_eq!(a.status, 204, "{path}: {}", a.body);
+        let a = send_file(&app, "PUT", &path, &abc, &picture).await;
+        assert_eq!(a.status, 404, "PUT {path}");
+        for method in ["GET", "DELETE"] {
+            let a = send(&app, method, &path, &abc, None).await;
+            assert_eq!(a.status, 404, "{method} {path}");
+        }
+        let teacher = login(&app, "ABC01", "T1").await;
+        assert_eq!(send(&app, "GET", &path, &teacher, None).await.status, 404);
+        assert_eq!(fetch(&app, &path, &xyz, "").await.status, 200);
+        assert_eq!(send(&app, "DELETE", &path, &xyz, None).await.status, 204);
+    }
 
     // The same password and ID open only the school whose code was typed
     let a = try_login(&app, "NOSUCH", "ADMIN1", seed::PASSWORD).await;
@@ -2178,4 +2215,401 @@ async fn the_school_moves_to_the_next_year() {
         (&a["next_year"], &a["students"][0]["outcome"]),
         (&Value::Null, &json!("STUDYING"))
     );
+}
+
+// ── Pictures ────────────────────────────────────────────────────────────────
+
+struct File {
+    status: StatusCode,
+    headers: axum::http::HeaderMap,
+    bytes: Vec<u8>,
+}
+
+impl File {
+    fn header(&self, name: &str) -> &str {
+        self.headers.get(name).map_or("", |v| v.to_str().unwrap())
+    }
+    fn size(&self) -> (u32, u32) {
+        let picture = image::load_from_memory(&self.bytes).unwrap();
+        (picture.width(), picture.height())
+    }
+}
+
+async fn fetch(app: &Router, path: &str, token: &str, etag: &str) -> File {
+    let mut r = Request::get(format!("/api/v1{path}"));
+    if !token.is_empty() {
+        r = r.header("authorization", format!("Bearer {token}"));
+    }
+    if !etag.is_empty() {
+        r = r.header("if-none-match", etag);
+    }
+    let r = app
+        .clone()
+        .oneshot(r.body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let (status, headers) = (r.status(), r.headers().clone());
+    let bytes = axum::body::to_bytes(r.into_body(), 50_000_000)
+        .await
+        .unwrap()
+        .to_vec();
+    File {
+        status,
+        headers,
+        bytes,
+    }
+}
+
+fn encoded(picture: image::DynamicImage, format: image::ImageFormat) -> Vec<u8> {
+    let mut out = std::io::Cursor::new(vec![]);
+    picture.write_to(&mut out, format).unwrap();
+    out.into_inner()
+}
+
+/// Transparent, with a solid square in the middle.
+fn png(width: u32, height: u32) -> Vec<u8> {
+    let picture = image::RgbaImage::from_fn(width, height, |x, y| {
+        let inside = |v: u32, of: u32| v >= of / 4 && v < of * 3 / 4;
+        let solid = inside(x, width) && inside(y, height);
+        image::Rgba([200, 60, 0, if solid { 255 } else { 0 }])
+    });
+    encoded(picture.into(), image::ImageFormat::Png)
+}
+
+/// Something like a camera's photo: soft light, a few shapes and grain.
+fn photo(width: u32, height: u32) -> image::RgbImage {
+    let mut seed = 1u32;
+    image::RgbImage::from_fn(width, height, |x, y| {
+        seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        let grain = (seed >> 16) % 13;
+        let (fx, fy) = (x as f32 / width as f32, y as f32 / height as f32);
+        let near = |cx: f32, cy: f32, r: f32| ((fx - cx).hypot(fy - cy) < r) as u32 as f32;
+        let face = near(0.5, 0.4, 0.18);
+        let shirt = near(0.5, 1.0, 0.4);
+        let wave = (fx * 40.0).sin() * (fy * 31.0).cos() * 12.0;
+        let pixel = |v: f32| (v + wave + grain as f32).clamp(0.0, 255.0) as u8;
+        image::Rgb([
+            pixel(60.0 + 100.0 * fx + 90.0 * face - 40.0 * shirt),
+            pixel(90.0 + 80.0 * fy + 40.0 * face - 40.0 * shirt),
+            pixel(150.0 - 60.0 * face + 60.0 * shirt),
+        ])
+    })
+}
+
+/// A JPEG with what a phone writes into it: how it was held (turned a quarter), and where it was.
+fn with_exif(jpeg: &[u8]) -> Vec<u8> {
+    let mut exif =
+        b"Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0".to_vec();
+    exif.extend(b"SECRET-PLACE 29.1492N 75.7217E");
+    let length = (exif.len() as u16 + 2).to_be_bytes();
+    [&jpeg[..2], &[0xff, 0xe1], &length, &exif, &jpeg[2..]].concat()
+}
+
+fn has(bytes: &[u8], text: &str) -> bool {
+    bytes.windows(text.len()).any(|w| w == text.as_bytes())
+}
+
+/// Where the test server keeps a key.
+fn on_disk(key: &str) -> std::path::PathBuf {
+    let dir = std::env::var("FILES_DIR").unwrap_or(".data/files".into());
+    std::path::Path::new(&dir).join(key)
+}
+
+/// The photo of a student as the database has it: its id and row.
+async fn photo_row(school: &str, student: u64) -> (u64, vidya_api::models::files::Model) {
+    use sea_orm::EntityTrait;
+    use vidya_api::models::{files, students};
+    let db = school_db(school).await;
+    let q = students::Entity::find_by_id(student);
+    let id = db.one(q).await.unwrap().unwrap().photo_file_id.unwrap();
+    let q = files::Entity::find_by_id(id);
+    (id, db.one(q).await.unwrap().unwrap())
+}
+
+#[tokio::test]
+async fn pictures_are_small_private_and_replaced() {
+    let app = app(30).await;
+    let admin = login(&app, "ABC01", "ADMIN1").await;
+    let (own, other) = (
+        student_id(&app, &admin, "1003").await,
+        student_id(&app, &admin, "1001").await,
+    );
+    let path = format!("/students/{own}/photo");
+    assert_eq!(fetch(&app, &path, &admin, "").await.status, 404);
+
+    // Left red, right blue, and the phone was held so that red is the top
+    let halves = image::RgbImage::from_fn(1200, 900, |x, _| {
+        image::Rgb(if x < 600 { [220, 0, 0] } else { [0, 0, 220] })
+    });
+    let upload = with_exif(&encoded(halves.into(), image::ImageFormat::Jpeg));
+    assert!(has(&upload, "Exif") && has(&upload, "SECRET-PLACE"));
+    let a = send_file(&app, "PUT", &path, &admin, &upload).await;
+    assert_eq!(a.status, 204, "{}", a.body);
+    let (first, row) = photo_row("ABC01", own).await;
+    let small_key = row.storage_key.replace(".webp", "-s.webp");
+    let (big, small) = (
+        std::fs::read(on_disk(&row.storage_key)).unwrap(),
+        std::fs::read(on_disk(&small_key)).unwrap(),
+    );
+    assert!(row.storage_key.starts_with("schools/") && row.storage_key.contains("/photos/"));
+    assert_eq!(
+        (
+            row.original_name.as_str(),
+            row.mime.as_str(),
+            row.purpose.as_str()
+        ),
+        ("photo.webp", "image/webp", "STUDENT_PHOTO")
+    );
+    assert_eq!(row.size_bytes as usize, big.len() + small.len());
+    for stored in [&big, &small] {
+        for left_over in ["Exif", "EXIF", "SECRET-PLACE"] {
+            assert!(!has(stored, left_over), "{left_over} was kept");
+        }
+    }
+    let turned = image::load_from_memory(&big).unwrap().into_rgb8();
+    assert_eq!(turned.dimensions(), (512, 512));
+    let (top, bottom) = (turned.get_pixel(256, 20), turned.get_pixel(256, 490));
+    assert!(top[0] > 150 && top[2] < 80, "top is red: {top:?}");
+    assert!(
+        bottom[2] > 150 && bottom[0] < 80,
+        "bottom is blue: {bottom:?}"
+    );
+
+    // Served as stored, never for the next person at the same computer
+    let got = fetch(&app, &path, &admin, "").await;
+    assert_eq!((got.status.as_u16(), &got.bytes), (200, &big));
+    assert_eq!(got.header("content-type"), "image/webp");
+    assert_eq!(got.header("cache-control"), "private, no-cache");
+    assert_eq!(got.header("vary"), "Authorization");
+    assert_eq!(got.header("x-content-type-options"), "nosniff");
+    let little = fetch(&app, &format!("{path}?size=small"), &admin, "").await;
+    assert_eq!((little.size(), &little.bytes), ((128, 128), &small));
+    assert_ne!(little.header("etag"), got.header("etag"));
+    // A browser that has it is answered without asking storage
+    let away = on_disk(&format!("{}.away", row.storage_key));
+    std::fs::rename(on_disk(&row.storage_key), &away).unwrap();
+    let again = fetch(&app, &path, &admin, got.header("etag")).await;
+    assert_eq!((again.status.as_u16(), again.bytes.len()), (304, 0));
+    assert_eq!(again.header("cache-control"), "private, no-cache");
+    std::fs::rename(away, on_disk(&row.storage_key)).unwrap();
+    // But not without the right to see it
+    let stranger = login(&app, "ABC01", "P1001").await;
+    let refused = fetch(&app, &path, &stranger, got.header("etag")).await;
+    assert_eq!(refused.status, 404);
+    // Everything else still must not be kept anywhere
+    for (path, token) in [
+        ("/me", &admin),
+        (path.as_str(), &stranger),
+        (path.as_str(), &String::new()),
+    ] {
+        let r = fetch(&app, path, token, "").await;
+        assert_eq!(r.header("cache-control"), "no-store", "{path}");
+    }
+
+    // The size of a normal photo
+    let a = send_file(
+        &app,
+        "PUT",
+        &path,
+        &admin,
+        &encoded(photo(1600, 1200).into(), image::ImageFormat::Jpeg),
+    )
+    .await;
+    assert_eq!(a.status, 204, "{}", a.body);
+    let big = fetch(&app, &path, &admin, "").await;
+    let little = fetch(&app, &format!("{path}?size=small"), &admin, "").await;
+    assert_eq!((big.size(), little.size()), ((512, 512), (128, 128)));
+    assert!(big.bytes.len() < 50_000, "{}", big.bytes.len());
+    assert!(little.bytes.len() < 6_000, "{}", little.bytes.len());
+    // The one before is gone, from the database and from storage
+    let (second, replaced) = photo_row("ABC01", own).await;
+    assert_ne!(first, second);
+    assert!(!on_disk(&row.storage_key).exists() && !on_disk(&small_key).exists());
+    {
+        use sea_orm::EntityTrait;
+        let db = school_db("ABC01").await;
+        let q = vidya_api::models::files::Entity::find_by_id(first);
+        assert!(db.one(q).await.unwrap().is_none());
+    }
+
+    // What the lists say
+    let listed = get(&app, "/students?search=1003", &admin).await;
+    assert_eq!(listed["rows"][0]["photo"], second);
+    assert_eq!(
+        get(&app, &format!("/students/{own}"), &admin).await["photo"],
+        second
+    );
+    let me = get(&app, "/me", &login(&app, "ABC01", "1003").await).await;
+    assert_eq!(me["students"][0]["photo"], second);
+
+    // Who sees whose. 1001 and 1002 are children of P1001, 1003 of the teacher T1
+    let a = send_file(
+        &app,
+        "PUT",
+        &format!("/students/{other}/photo"),
+        &admin,
+        &png(200, 300),
+    )
+    .await;
+    assert_eq!(a.status, 204, "{}", a.body);
+    let mut tokens = BTreeMap::new();
+    for id in [
+        "ADMIN1", "PRIN1", "ACC1", "T1", "D1", "P1001", "1001", "1002", "1003",
+    ] {
+        tokens.insert(id, login(&app, "ABC01", id).await);
+    }
+    let sees = async |path: &str, who: &[&str]| {
+        for (id, token) in &tokens {
+            let status = fetch(&app, path, token, "").await.status.as_u16();
+            let may = if who.contains(id) { 200 } else { 404 };
+            assert_eq!(status, may, "{path} as {id}");
+        }
+        assert_eq!(fetch(&app, path, "", "").await.status, 401);
+    };
+    sees(&path, &["ADMIN1", "PRIN1", "ACC1", "T1", "1003"]).await;
+    sees(
+        &format!("/students/{other}/photo"),
+        &["ADMIN1", "PRIN1", "ACC1", "T1", "P1001", "1001"],
+    )
+    .await;
+    sees("/students/0/photo", &[]).await;
+
+    // Staff
+    let staff = async |id: &str| {
+        let found = get(&app, &format!("/staff?search={id}"), &admin).await;
+        found["rows"][0].clone()
+    };
+    for id in ["D1", "PRIN1"] {
+        let path = format!("/staff/{}/photo", staff(id).await["user_id"]);
+        let a = send_file(&app, "PUT", &path, &admin, &png(90, 90)).await;
+        assert_eq!(a.status, 204, "{}", a.body);
+        sees(&path, &["ADMIN1", "PRIN1", "ACC1", id]).await;
+    }
+    let driver = staff("D1").await;
+    assert!(driver["photo"].is_u64());
+    let detail = format!("/staff/{}", driver["user_id"]);
+    assert_eq!(get(&app, &detail, &admin).await["photo"], driver["photo"]);
+    let gone = format!("{detail}/photo");
+    assert_eq!(send(&app, "DELETE", &gone, &admin, None).await.status, 204);
+    assert_eq!(staff("D1").await["photo"], Value::Null);
+    let child = get(&app, "/students?search=1001", &admin).await["rows"][0]["user_id"].clone();
+    let not_staff = format!("/staff/{child}/photo");
+    let a = send_file(&app, "PUT", &not_staff, &admin, &png(90, 90)).await;
+    assert_eq!(a.status, 404);
+    let a = send_file(&app, "PUT", "/students/0/photo", &admin, &png(90, 90)).await;
+    assert_eq!(a.status, 404);
+
+    // What is no picture
+    for (file, code) in [
+        (b"hello".to_vec(), "picture_wrong"),
+        (b"GIF89a\x01\0\x01\0\0\0\0;".to_vec(), "picture_wrong"),
+        (png(100, 100)[..60].to_vec(), "picture_wrong"),
+        (png(8001, 4), "picture_wrong"),
+        (vec![0; 5 * 1024 * 1024 + 1], "file_too_big"),
+    ] {
+        let a = send_file(&app, "PUT", &path, &admin, &file).await;
+        assert_eq!(
+            (a.status.as_u16(), a.body["code"].as_str()),
+            (422, Some(code))
+        );
+    }
+    // A very long one is cut before it is scaled
+    let a = send_file(&app, "PUT", &path, &admin, &png(8000, 2)).await;
+    assert_eq!(a.status, 204, "{}", a.body);
+    assert!(!on_disk(&replaced.storage_key).exists());
+
+    // Removed
+    let (_, last) = photo_row("ABC01", own).await;
+    assert_eq!(send(&app, "DELETE", &path, &admin, None).await.status, 204);
+    assert!(!on_disk(&last.storage_key).exists());
+    assert_eq!(fetch(&app, &path, &admin, "").await.status, 404);
+    assert_eq!(send(&app, "DELETE", &path, &admin, None).await.status, 204);
+    let listed = get(&app, "/students?search=1003", &admin).await;
+    assert_eq!(listed["rows"][0]["photo"], Value::Null);
+
+    let log = get(&app, "/audit-logs", &admin).await.to_string();
+    assert!(log.contains("photo_changed") && log.contains("photo_removed"));
+}
+
+#[tokio::test]
+async fn a_school_has_a_logo_and_a_phone() {
+    let app = app(31).await;
+    let t = new_school(&app, "LOGO1").await;
+    let brand = async || get(&app, "/schools/LOGO1/branding", "").await;
+    let open = "/schools/LOGO1/logo";
+    assert_eq!(brand().await["logo"], Value::Null);
+    assert_eq!(fetch(&app, open, "", "").await.status, 404);
+
+    let a = send_file(&app, "PUT", "/school/logo", &t, &png(63, 200)).await;
+    assert_eq!(a.body["code"], "picture_small");
+    let a = send_file(&app, "PUT", "/school/logo", &t, b"<svg/>").await;
+    assert_eq!(a.body["code"], "picture_wrong");
+
+    // Open before login, keeps its shape and what can be seen through
+    let a = send_file(&app, "PUT", "/school/logo", &t, &png(300, 200)).await;
+    assert_eq!(a.status, 204, "{}", a.body);
+    let first = brand().await["logo"].as_str().unwrap().to_string();
+    assert!(first.starts_with("/api/v1/schools/LOGO1/logo?v="));
+    assert_eq!(get(&app, "/me", &t).await["school"]["logo"], first);
+    let versioned = first.strip_prefix("/api/v1").unwrap();
+    let got = fetch(&app, versioned, "", "").await;
+    assert_eq!((got.status.as_u16(), got.size()), (200, (300, 200)));
+    assert_eq!(got.header("content-type"), "image/webp");
+    assert_eq!(
+        got.header("cache-control"),
+        "public, max-age=31536000, immutable"
+    );
+    let seen = image::load_from_memory(&got.bytes).unwrap().into_rgba8();
+    assert_eq!(
+        (seen.get_pixel(2, 2)[3], seen.get_pixel(150, 100)[3]),
+        (0, 255)
+    );
+    for other in [open, "/schools/LOGO1/logo?v=old"] {
+        let got = fetch(&app, other, "", "").await;
+        assert_eq!(got.header("cache-control"), "public, max-age=300");
+    }
+    let again = fetch(&app, open, "", got.header("etag")).await;
+    assert_eq!(again.status, 304);
+
+    // A new one has a new address, and a big one is made to fit
+    let a = send_file(&app, "PUT", "/school/logo", &t, &png(2000, 1000)).await;
+    assert_eq!(a.status, 204, "{}", a.body);
+    assert_ne!(brand().await["logo"], first.as_str());
+    assert_eq!(fetch(&app, open, "", "").await.size(), (512, 256));
+    let dir = fetch(&app, open, "", "")
+        .await
+        .header("etag")
+        .replace('"', "");
+    let school = school_db("LOGO1").await.school_id();
+    let logos = on_disk(&format!("schools/{school}/logo"));
+    let kept: Vec<_> = std::fs::read_dir(logos)
+        .unwrap()
+        .map(|f| f.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(kept, [dir], "the old logo is deleted");
+
+    assert_eq!(
+        send(&app, "DELETE", "/school/logo", &t, None).await.status,
+        204
+    );
+    assert_eq!(brand().await["logo"], Value::Null);
+    assert_eq!(fetch(&app, open, "", "").await.status, 404);
+
+    // The phone number
+    let phone = json!({ "phone": "+91 98765 43210" });
+    ok(&app, "PUT", "/school/contact", &t, phone).await;
+    assert_eq!(brand().await["phone"], "9876543210");
+    let wrong = json!({ "phone": "123" });
+    refused(&app, "PUT", "/school/contact", &t, wrong, "phone_wrong").await;
+    let a = send(&app, "PUT", "/school/contact", &t, Some(json!({}))).await;
+    assert_eq!(a.status, 422, "a missing field removes nothing");
+    assert_eq!(brand().await["phone"], "9876543210");
+    ok(&app, "PUT", "/school/contact", &t, json!({ "phone": null })).await;
+    assert_eq!(brand().await["phone"], Value::Null);
+
+    let log = get(&app, "/audit-logs", &t).await.to_string();
+    for action in ["logo_changed", "logo_removed", "contact_changed"] {
+        assert!(log.contains(action), "{action}");
+    }
+    assert!(!log.contains("9876543210"));
 }

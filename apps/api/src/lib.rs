@@ -4,6 +4,7 @@ pub mod byhand;
 pub mod crypto;
 pub mod db;
 pub mod error;
+pub mod files;
 pub mod import;
 pub mod models;
 pub mod notify;
@@ -35,6 +36,7 @@ pub struct Settings {
     pub data_key: [u8; 32],
     pub production: bool,
     pub trust_proxy: bool,
+    pub files: files::Files,
 }
 pub type App = Arc<Settings>;
 
@@ -57,6 +59,8 @@ impl Settings {
             .ok()
             .and_then(|k| k.try_into().ok())
             .ok_or("DATA_KEY must be 32 bytes in base64: openssl rand -base64 32")?;
+        let storage = files::Storage::read(production, |k| std::env::var(k).ok())?;
+        let files = files::Files::open(storage)?;
         let db = db::Db::connect(&get("DATABASE_URL")?)
             .await
             .map_err(|e| format!("database: {e}"))?;
@@ -66,6 +70,7 @@ impl Settings {
             data_key,
             production,
             trust_proxy: std::env::var("TRUST_PROXY").is_ok_and(|v| v == "1"),
+            files,
         })
     }
 }
@@ -81,7 +86,7 @@ const EVERYONE: &[Role] = &[
 ];
 const ADMIN: &[Role] = &[SchoolAdmin];
 const HEADS: &[Role] = &[SchoolAdmin, Principal];
-const OFFICE: &[Role] = &[SchoolAdmin, Principal, Accountant];
+pub(crate) const OFFICE: &[Role] = &[SchoolAdmin, Principal, Accountant];
 
 /// Every route and who may use it. A school route without `Allowed` answers 500, never data.
 fn api() -> OpenApiRouter<App> {
@@ -97,6 +102,9 @@ fn api() -> OpenApiRouter<App> {
         .routes(routes!(notify::inbox))
         .routes(routes!(notify::seen))
         .routes(routes!(bus::my_trips))
+        // Who sees whose photo is decided in the handler
+        .routes(routes!(files::student_photo))
+        .routes(routes!(files::staff_photo))
         .layer(Extension(Allowed(EVERYONE)));
     let office = OpenApiRouter::new()
         .routes(routes!(people::dashboard))
@@ -115,6 +123,19 @@ fn api() -> OpenApiRouter<App> {
         .routes(routes!(people::list_audit))
         .layer(Extension(Allowed(HEADS)));
     let admin = OpenApiRouter::new()
+        .routes(
+            routes!(files::set_student_photo, files::remove_student_photo)
+                .layer(DefaultBodyLimit::max(import::MAX_FILE)),
+        )
+        .routes(
+            routes!(files::set_staff_photo, files::remove_staff_photo)
+                .layer(DefaultBodyLimit::max(import::MAX_FILE)),
+        )
+        .routes(
+            routes!(files::set_logo, files::remove_logo)
+                .layer(DefaultBodyLimit::max(import::MAX_FILE)),
+        )
+        .routes(routes!(setup::set_contact))
         .routes(routes!(people::set_roles))
         .routes(routes!(people::set_active))
         .routes(routes!(people::reset_passwords))
@@ -153,6 +174,7 @@ fn api() -> OpenApiRouter<App> {
     let open = OpenApiRouter::new()
         .routes(routes!(people::health))
         .routes(routes!(auth::branding))
+        .routes(routes!(files::school_logo))
         .routes(routes!(auth::login))
         .routes(routes!(auth::refresh))
         .routes(routes!(auth::logout))
@@ -207,6 +229,10 @@ pub fn router(app: App) -> Router {
         .layer(set(header::X_CONTENT_TYPE_OPTIONS, "nosniff"))
         .layer(set(header::X_FRAME_OPTIONS, "DENY"))
         .layer(set(header::REFERRER_POLICY, "no-referrer"))
-        .layer(set(header::CACHE_CONTROL, "no-store"))
+        // Only the pictures say something else, in `files.rs`
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store"),
+        ))
         .with_state(app)
 }
