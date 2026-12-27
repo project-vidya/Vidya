@@ -2,7 +2,7 @@
 
 White-label school management for India: one server, many schools, each school with its own app name and colours. Rust server, React web panels, React Native apps, MySQL.
 
-Now ready: Phase 1 (server, panels), the base of the mobile app, notifications and the live school bus. What comes next is in [docs/PLAN.md](docs/PLAN.md). Services, costs and accounts you need are in [docs/RESOURCES.md](docs/RESOURCES.md).
+Now ready: Phase 1 (server, panels), the first part of Phase 2 (school set-up), the base of the mobile app, notifications and the live school bus. What comes next is in [docs/PLAN.md](docs/PLAN.md). Services, costs and accounts you need are in [docs/RESOURCES.md](docs/RESOURCES.md).
 
 ## Run it
 
@@ -50,6 +50,12 @@ This takes the names from the server, draws the icon, and stops when something i
 4. Build it with `npm run app -- sunrise`. Nothing else in the code changes.
 
 **Send a notification:** log in as school admin, on the panel or in the app, open Notifications, choose everyone, students, parents, teachers or only some IDs. On the panel the IDs can come from Excel: download the empty file, fill it, upload it. Wrong rows are shown and nothing is sent. The app shows new messages within 30 seconds while it is open, and about every 15 minutes in the background. On some phones (Realme, Oppo, Xiaomi) a fully closed app gets them only when "Auto launch" is on for it.
+
+**Set up the school:** as school admin on the panel.
+
+- School set-up: classes and sections, subjects, and for each section the class teacher and who teaches what.
+- Students, Staff: "Add" for one person, press a name to change it. "Has left the school" blocks the logins; "Has come back" allows them again.
+- At the end of the year, School set-up, School year: add the next year, choose for every section who goes up, stays, has passed out or leaves, then start the new year. Until then nothing changes. **After the start there is no way back.** Roll numbers are empty in the new year.
 
 **See a bus live:**
 

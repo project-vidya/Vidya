@@ -134,7 +134,7 @@ I stop after each one and wait for your approval.
 | Phase | Content |
 | --- | --- |
 | **1. Base (done)** | Server, separate schools, login, roles, Excel upload, school panel, Super Admin panel, Hindi and English |
-| **2. School set-up** | School logo and colours, plans; classes, subjects, which teacher teaches what; adding and editing one student or staff member by hand; photos; moving to the next class |
+| **2. School set-up (first part done)** | Done: school years, classes, sections, subjects, which teacher teaches what, adding and changing one student or staff member by hand, students who leave or come back, moving to the next class. Left: school logo, colours and photos (where should the files be stored?), plans (your prices) |
 | **3. Mobile app (done, Android)** | React Native app with each school's name, icon and colour; login, first password, forgot password; home screens for parent, student, teacher, driver and office; Hindi and English |
 | **Notifications (done early, you asked for it)** | The admin sends to everyone, students, parents, teachers, or chosen IDs, typed or from Excel; bell and phone alert in the app; how many have seen it |
 | **4. Every day** | Attendance also without internet, homework, notices, timetable, calendar, leave, instant push with Firebase |

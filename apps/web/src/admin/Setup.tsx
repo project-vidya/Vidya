@@ -1,0 +1,313 @@
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Pencil, Plus, Trash2, X } from "lucide-react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Link, useSearchParams } from "react-router";
+import { toast } from "sonner";
+import { get, school, type Schema } from "@/api";
+import { AskDialog, type Ask } from "@/common/AskDialog";
+import { DataTable, Heading, type Columns } from "@/common/DataTable";
+import { Field, SelectField } from "@/common/fields";
+import { Empty, FormError, Load } from "@/common/states";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { NativeSelectOption } from "@/components/ui/native-select";
+import { number } from "@/i18n";
+import { can, useMe, useReload } from "./session";
+import { YearPart } from "./Year";
+
+const PARTS = ["classes", "subjects", "year"] as const;
+
+export function SetupPage() {
+  const { t } = useTranslation();
+  const [params] = useSearchParams();
+  const part = PARTS.find((p) => p === params.get("part")) ?? "classes";
+  return (
+    <>
+      <Heading title={t("nav.setup")} />
+      <nav aria-label={t("setup.parts")} className="flex flex-wrap gap-2">
+        {PARTS.map((p) => (
+          <Link
+            key={p} to={`?part=${p}`} aria-current={p === part ? "page" : undefined}
+            className="flex min-h-11 items-center rounded-lg border px-4 font-semibold aria-[current=page]:border-black aria-[current=page]:bg-black aria-[current=page]:text-white"
+          >
+            {t(`setup.${p}`)}
+          </Link>
+        ))}
+      </nav>
+      {part === "classes" ? <Classes /> : part === "subjects" ? <Subjects /> : <YearPart />}
+    </>
+  );
+}
+
+function Classes() {
+  const { t } = useTranslation();
+  const admin = can(useMe(), "SCHOOL_ADMIN");
+  const reload = useReload();
+  const [open, setOpen] = useState<number | null>(null);
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const q = useQuery({ queryKey: ["admin", "classes"], queryFn: () => get(school.GET("/api/v1/classes")) });
+  const shown = q.data?.flatMap((c) => c.sections.map((s) => ({ c, s }))).find((x) => x.s.id === open);
+  const done = () => void reload();
+
+  const addClass = () => setAsk({
+    title: t("setup.addClass"),
+    fields: (
+      <>
+        <Field label={t("setup.className")} name="name" maxLength={40} required />
+        <Field label={t("setup.sections")} help={t("setup.sectionsHelp")} name="sections" />
+      </>
+    ),
+    run: (f) => get(school.POST("/api/v1/classes", {
+      body: { name: f.get("name") as string, sections: (f.get("sections") as string).split(",").map((s) => s.trim()).filter(Boolean) },
+    })),
+    done,
+  });
+  const renameClass = (c: Schema["ClassRow"]) => setAsk({
+    title: t("setup.renameClass"),
+    fields: <Field label={t("setup.className")} name="name" defaultValue={c.name} maxLength={40} required />,
+    run: (f) => get(school.PUT("/api/v1/classes/{id}", { params: { path: { id: c.id } }, body: { name: f.get("name") as string } })),
+    done,
+  });
+  const addSection = (c: Schema["ClassRow"]) => setAsk({
+    title: `${t("setup.addSection")}: ${t("people.class")} ${c.name}`,
+    fields: <Field label={t("setup.sectionName")} name="name" maxLength={20} required />,
+    run: (f) => get(school.POST("/api/v1/classes/{id}/sections", { params: { path: { id: c.id } }, body: { name: f.get("name") as string } })),
+    done,
+  });
+  const deleteClass = (c: Schema["ClassRow"]) => setAsk({
+    title: t("setup.deleteAsk", { name: `${t("people.class")} ${c.name}` }),
+    text: t("setup.deleteText"), yes: t("setup.delete"), danger: true, said: t("setup.deleted"),
+    run: () => get(school.DELETE("/api/v1/classes/{id}", { params: { path: { id: c.id } } })),
+    done,
+  });
+
+  return (
+    <>
+      {admin && <Button className="h-11 justify-self-start" onClick={addClass}><Plus aria-hidden /> {t("setup.addClass")}</Button>}
+      <Load q={q}>
+        {(classes) => classes.length ? (
+          <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {classes.map((c) => (
+              <li key={c.id} className="grid min-w-0 content-start gap-3 rounded-xl border p-4">
+                <div>
+                  <h2 className="text-lg font-semibold break-words">{t("people.class")} {c.name}</h2>
+                  <p className="text-muted-foreground">{t("setup.studentsN", { n: number(c.sections.reduce((n, s) => n + s.students, 0)) })}</p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {c.sections.map((s) => (
+                    <button key={s.id} className="grid min-h-16 min-w-28 rounded-lg border border-input px-4 py-2 text-left hover:border-black" onClick={() => setOpen(s.id)}>
+                      <span className="text-xl font-bold"><span className="sr-only">{t("people.section")} </span>{s.name}</span>
+                      <span className="text-sm text-muted-foreground">{t("setup.studentsN", { n: number(s.students) })}</span>
+                    </button>
+                  ))}
+                </div>
+                {admin && (
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="outline" className="h-11" onClick={() => addSection(c)}><Plus aria-hidden /> {t("setup.addSection")}</Button>
+                    <Button variant="outline" className="h-11" onClick={() => renameClass(c)}><Pencil aria-hidden /> {t("setup.renameClass")}</Button>
+                    {!c.sections.length && <Button variant="outline" className="h-11" onClick={() => deleteClass(c)}><Trash2 aria-hidden /> {t("setup.deleteClass")}</Button>}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : <div className="rounded-xl border"><Empty title={t("setup.noClasses")} text={t("setup.noClassesText")} /></div>}
+      </Load>
+      <Dialog open={!!shown} onOpenChange={(o) => !o && setOpen(null)}>
+        <DialogContent>
+          {shown && (
+            <>
+              <DialogHeader>
+                <DialogTitle>{t("people.class")} {shown.c.name}-{shown.s.name}</DialogTitle>
+                <DialogDescription>{t("setup.studentsN", { n: number(shown.s.students) })}</DialogDescription>
+              </DialogHeader>
+              <Section key={shown.s.id} section={shown.s} admin={admin} onClose={() => setOpen(null)} />
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+      <AskDialog ask={ask} onClose={() => setAsk(null)} />
+    </>
+  );
+}
+
+/** Every active teacher: the list of the server has pages of 100. */
+async function allTeachers() {
+  const rows: Schema["StaffRow"][] = [];
+  for (let page = 1; ; page++) {
+    const r = await get(school.GET("/api/v1/staff", { params: { query: { role: "TEACHER", size: 100, page } } }));
+    rows.push(...r.rows);
+    if (!r.rows.length || rows.length >= r.total) return rows.filter((x) => x.is_active);
+  }
+}
+
+function Section({ section, admin, onClose }: { section: Schema["SectionRow"]; admin: boolean; onClose: () => void }) {
+  const { t } = useTranslation();
+  const reload = useReload();
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const path = { id: section.id };
+  // Never from memory: saving would write old names back
+  const q = useQuery({ queryKey: ["admin", "section-teachers", section.id], gcTime: 0, queryFn: () => get(school.GET("/api/v1/sections/{id}/teachers", { params: { path } })) });
+  const teachers = useQuery({ queryKey: ["admin", "teachers"], queryFn: allTeachers, enabled: admin });
+  const subjects = useQuery({ queryKey: ["admin", "subjects"], queryFn: () => get(school.GET("/api/v1/subjects")), enabled: admin });
+
+  const rename = () => setAsk({
+    title: t("setup.renameSection"),
+    fields: <Field label={t("setup.sectionName")} name="name" defaultValue={section.name} maxLength={20} required />,
+    run: (f) => get(school.PUT("/api/v1/sections/{id}", { params: { path }, body: { name: f.get("name") as string } })),
+    done: () => void reload(),
+  });
+  const remove = () => setAsk({
+    title: t("setup.deleteAsk", { name: `${t("people.section")} ${section.name}` }),
+    text: t("setup.deleteText"), yes: t("setup.delete"), danger: true, said: t("setup.deleted"),
+    run: () => get(school.DELETE("/api/v1/sections/{id}", { params: { path } })),
+    done: () => { onClose(); void reload(); },
+  });
+
+  return (
+    <>
+      <Load q={q}>
+        {(d) => !admin ? (
+          <dl className="grid gap-2">
+            <div><dt className="text-sm text-muted-foreground">{t("setup.classTeacher")}</dt><dd className="font-semibold">{d.class_teacher?.name ?? t("setup.nobody")}</dd></div>
+            {d.subjects.map((s) => <div key={`${s.subject_id}-${s.user_id}`}><dt className="text-sm text-muted-foreground">{s.subject}</dt><dd className="font-semibold">{s.teacher}</dd></div>)}
+          </dl>
+        ) : (
+          <Load q={teachers}>
+            {(all) => <Load q={subjects}>{(list) => <Teachers sectionId={section.id} now={d} teachers={all} subjects={list} onDone={onClose} />}</Load>}
+          </Load>
+        )}
+      </Load>
+      {admin && (
+        <div className="flex flex-wrap gap-2 border-t pt-4">
+          <Button variant="outline" className="h-11" onClick={rename}><Pencil aria-hidden /> {t("setup.renameSection")}</Button>
+          <Button variant="outline" className="h-11" onClick={remove}><Trash2 aria-hidden /> {t("setup.deleteSection")}</Button>
+        </div>
+      )}
+      <AskDialog ask={ask} onClose={() => setAsk(null)} />
+    </>
+  );
+}
+
+function Teachers({ sectionId, now, teachers, subjects, onDone }: {
+  sectionId: number;
+  now: Schema["SectionTeachers"];
+  teachers: Schema["StaffRow"][];
+  subjects: Schema["SubjectRow"][];
+  onDone: () => void;
+}) {
+  const { t } = useTranslation();
+  const reload = useReload();
+  const [head, setHead] = useState(String(now.class_teacher?.user_id ?? ""));
+  const [rows, setRows] = useState(() => now.subjects.map((s, key) => ({ key, subject: String(s.subject_id), user: String(s.user_id) })));
+  const m = useMutation({
+    mutationFn: () => get(school.PUT("/api/v1/sections/{id}/teachers", {
+      params: { path: { id: sectionId } },
+      body: { class_teacher: Number(head) || null, subjects: rows.map((r) => ({ subject_id: Number(r.subject), user_id: Number(r.user) })) },
+    })),
+    onSuccess: () => { toast.success(t("app.saved")); void reload(); onDone(); },
+  });
+  // A teacher who is here now but blocked stays visible, so that saving cannot drop them unseen
+  const people = new Map(teachers.map((x) => [x.user_id, x.name]));
+  for (const x of now.subjects) if (!people.has(x.user_id)) people.set(x.user_id, x.teacher);
+  if (now.class_teacher && !people.has(now.class_teacher.user_id)) people.set(now.class_teacher.user_id, now.class_teacher.name);
+  const options = [...people].map(([id, name]) => <NativeSelectOption key={id} value={id}>{name}</NativeSelectOption>);
+  const change = (key: number, value: { subject?: string; user?: string }) => setRows(rows.map((r) => (r.key === key ? { ...r, ...value } : r)));
+
+  return (
+    <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); m.mutate(); }}>
+      {!people.size && <p className="font-semibold">{t("setup.noTeachers")}</p>}
+      <SelectField label={t("setup.classTeacher")} value={head} onChange={(e) => setHead(e.target.value)}>
+        <NativeSelectOption value="">{t("setup.nobody")}</NativeSelectOption>
+        {options}
+      </SelectField>
+      <fieldset className="grid min-w-0 gap-3">
+        <legend className="mb-2 font-semibold">{t("setup.subjectTeachers")}</legend>
+        {!subjects.length && <p className="text-muted-foreground">{t("setup.noSubjects")}</p>}
+        {rows.map((r, i) => (
+          <div key={r.key} className="flex items-end gap-2 rounded-xl border p-3">
+            <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2">
+              <SelectField label={t("setup.subject")} value={r.subject} onChange={(e) => change(r.key, { subject: e.target.value })} required>
+                <NativeSelectOption value="">{t("people.choose")}</NativeSelectOption>
+                {subjects.map((s) => <NativeSelectOption key={s.id} value={s.id}>{s.name}</NativeSelectOption>)}
+              </SelectField>
+              <SelectField label={t("setup.teacher")} value={r.user} onChange={(e) => change(r.key, { user: e.target.value })} required>
+                <NativeSelectOption value="">{t("people.choose")}</NativeSelectOption>
+                {options}
+              </SelectField>
+            </div>
+            <Button type="button" variant="outline" size="icon" className="size-11" aria-label={t("setup.removeRow", { n: i + 1 })} onClick={() => setRows(rows.filter((x) => x.key !== r.key))}>
+              <X aria-hidden />
+            </Button>
+          </div>
+        ))}
+        <Button
+          type="button" variant="outline" className="h-11 justify-self-start" disabled={!subjects.length || !people.size}
+          onClick={() => setRows([...rows, { key: Math.max(-1, ...rows.map((r) => r.key)) + 1, subject: "", user: "" }])}
+        >
+          <Plus aria-hidden /> {t("setup.addRow")}
+        </Button>
+      </fieldset>
+      <FormError error={m.error} />
+      <Button type="submit" className="h-11" disabled={m.isPending}>{m.isPending ? t("app.loading") : t("setup.saveTeachers")}</Button>
+    </form>
+  );
+}
+
+type Subject = Schema["SubjectRow"];
+
+function Subjects() {
+  const { t } = useTranslation();
+  const admin = can(useMe(), "SCHOOL_ADMIN");
+  const reload = useReload();
+  const [ask, setAsk] = useState<Ask | null>(null);
+  const q = useQuery({ queryKey: ["admin", "subjects"], queryFn: () => get(school.GET("/api/v1/subjects")) });
+  const done = () => void reload();
+  const save = (s?: Subject) => setAsk({
+    title: s ? s.name : t("setup.addSubject"),
+    fields: (
+      <>
+        <Field label={t("setup.subjectName")} name="name" defaultValue={s?.name} maxLength={80} required />
+        <Field label={t("people.nameHi")} name="name_hi" lang="hi" defaultValue={s?.name_hi ?? ""} maxLength={80} />
+        <Field label={t("setup.code")} name="code" defaultValue={s?.code ?? ""} maxLength={20} />
+      </>
+    ),
+    run: (f) => {
+      const body = { name: f.get("name") as string, name_hi: f.get("name_hi") as string, code: f.get("code") as string };
+      return get(s ? school.PUT("/api/v1/subjects/{id}", { params: { path: { id: s.id } }, body }) : school.POST("/api/v1/subjects", { body }));
+    },
+    done,
+  });
+  const remove = (s: Subject) => setAsk({
+    title: t("setup.deleteAsk", { name: s.name }),
+    text: t("setup.deleteText"), yes: t("setup.delete"), danger: true, said: t("setup.deleted"),
+    run: () => get(school.DELETE("/api/v1/subjects/{id}", { params: { path: { id: s.id } } })),
+    done,
+  });
+  const columns: Columns<Subject> = [
+    { id: "name", header: t("setup.subjectName"), cell: ({ row }) => <b>{row.original.name}</b> },
+    { id: "name_hi", header: t("people.nameHi"), cell: ({ row }) => row.original.name_hi },
+    { id: "code", header: t("setup.code"), cell: ({ row }) => row.original.code },
+    ...(admin ? [{
+      id: "do", header: "",
+      cell: ({ row: { original: s } }) => (
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" className="h-11" onClick={() => save(s)}><Pencil aria-hidden /> {t("app.change")}<span className="sr-only"> {s.name}</span></Button>
+          <Button variant="outline" className="h-11" onClick={() => remove(s)}><Trash2 aria-hidden /> {t("setup.delete")}<span className="sr-only"> {s.name}</span></Button>
+        </div>
+      ),
+    } satisfies Columns<Subject>[number]] : []),
+  ];
+  return (
+    <>
+      {admin && <Button className="h-11 justify-self-start" onClick={() => save()}><Plus aria-hidden /> {t("setup.addSubject")}</Button>}
+      <Load q={q}>
+        {(rows) => rows.length
+          ? <DataTable columns={columns} rows={rows} id={(s) => s.id} />
+          : <div className="rounded-xl border"><Empty title={t("setup.noSubjects")} text={t("setup.noSubjectsText")} /></div>}
+      </Load>
+      <AskDialog ask={ask} onClose={() => setAsk(null)} />
+    </>
+  );
+}

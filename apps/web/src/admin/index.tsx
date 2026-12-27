@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bell, Bus, FileSpreadsheet, GraduationCap, History, KeyRound, LayoutDashboard, UserRound, UsersRound } from "lucide-react";
+import { Bell, Bus, FileSpreadsheet, GraduationCap, History, KeyRound, LayoutDashboard, School, UserRound, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes } from "react-router";
 import { get, school } from "@/api";
@@ -13,6 +13,7 @@ import { ImportPage } from "./Import";
 import { NotificationsPage } from "./Notifications";
 import { StaffPage, StudentsPage } from "./People";
 import { RequestsPage } from "./Requests";
+import { SetupPage } from "./Setup";
 import { SchoolSession, can, logout, useMe } from "./session";
 
 const loadAudit = (before_id?: number) => get(school.GET("/api/v1/audit-logs", { params: { query: { before_id } } }));
@@ -30,6 +31,7 @@ function Panel() {
     { show: office, path: "", icon: LayoutDashboard, text: "dashboard", page: <DashboardPage /> },
     { show: office, path: "students", icon: GraduationCap, text: "students", page: <StudentsPage /> },
     { show: office, path: "staff", icon: UsersRound, text: "staff", page: <StaffPage /> },
+    { show: office, path: "setup", icon: School, text: "setup", page: <SetupPage /> },
     { show: office, path: "buses", icon: Bus, text: "buses", page: <BusesPage /> },
     { show: admin, path: "notifications", icon: Bell, text: "notifications", page: <NotificationsPage /> },
     { show: admin, path: "import", icon: FileSpreadsheet, text: "import", page: <ImportPage /> },

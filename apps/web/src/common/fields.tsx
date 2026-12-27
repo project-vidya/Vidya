@@ -4,23 +4,48 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NativeSelect } from "@/components/ui/native-select";
 import { setLanguage } from "@/i18n";
 
 type FieldProps = ComponentProps<"input"> & { label: string; help?: string };
 
-export function Field({ label, help, ...input }: FieldProps) {
+/** `error`: what the server said about this field. */
+export function Field({ label, help, error, ...input }: FieldProps & { error?: string }) {
   const id = useId();
   return (
-    <div className="grid gap-1.5">
+    <div className="grid min-w-0 content-start gap-1.5">
       <Label htmlFor={id} className="text-[15px] font-semibold">
         {label}
       </Label>
-      <Input id={id} aria-describedby={help ? `${id}-help` : undefined} {...input} />
+      <Input
+        id={id}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={[help && `${id}-help`, error && `${id}-error`].filter(Boolean).join(" ") || undefined}
+        {...input}
+      />
       {help && (
         <p id={`${id}-help`} className="text-sm text-muted-foreground">
           {help}
         </p>
       )}
+      {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
+    </div>
+  );
+}
+
+export function FieldError({ id, children }: { id: string; children: string }) {
+  return <p id={id} className="text-sm font-medium text-destructive">{children}</p>;
+}
+
+export function SelectField({ label, error, ...select }: Omit<ComponentProps<"select">, "size"> & { label: string; error?: string }) {
+  const id = useId();
+  return (
+    <div className="grid min-w-0 content-start gap-1.5">
+      <Label htmlFor={id} className="text-[15px] font-semibold">
+        {label}
+      </Label>
+      <NativeSelect id={id} className="w-full" aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} {...select} />
+      {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
     </div>
   );
 }

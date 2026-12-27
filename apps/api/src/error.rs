@@ -3,7 +3,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use sea_orm::{DbErr, SqlErr};
+use sea_orm::{DbErr, RuntimeErr, SqlErr, SqlxMySqlError, sqlx};
 
 /// The app and the web panel turn `code` into Hindi or English text.
 #[derive(Debug, serde::Serialize, utoipa::ToSchema)]
@@ -33,10 +33,25 @@ impl IntoResponse for ApiError {
     }
 }
 
+/// MySQL's own error number.
+fn mysql_number(e: &DbErr) -> Option<u16> {
+    let (DbErr::Exec(RuntimeErr::SqlxError(e)) | DbErr::Query(RuntimeErr::SqlxError(e))) = e else {
+        return None;
+    };
+    let sqlx::Error::Database(e) = &**e else {
+        return None;
+    };
+    Some(e.try_downcast_ref::<SqlxMySqlError>()?.number())
+}
+
 impl From<DbErr> for ApiError {
     fn from(e: DbErr) -> Self {
         if let Some(SqlErr::UniqueConstraintViolation(_)) = e.sql_err() {
             return err(StatusCode::CONFLICT, "already_exists");
+        }
+        // 1451: other rows need the one to be removed. 1452, a link to nothing, is our own fault
+        if mysql_number(&e) == Some(1451) {
+            return err(StatusCode::CONFLICT, "in_use");
         }
         internal(e)
     }

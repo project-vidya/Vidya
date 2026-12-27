@@ -68,6 +68,19 @@ pub async fn with_class(
     .order_by_asc(St::Id))
 }
 
+/// Enrolments of one year, of students who are still in the school.
+pub fn active_enrolled(year: u64) -> Select<student_enrollments::Entity> {
+    use {student_enrollments::Column as En, students::Column as St};
+    let student: RelationDef = student_enrollments::Entity::belongs_to(students::Entity)
+        .from((En::SchoolId, En::StudentId))
+        .to((St::SchoolId, St::Id))
+        .into();
+    student_enrollments::Entity::find()
+        .filter(En::AcademicYearId.eq(year))
+        .join(JoinType::InnerJoin, student)
+        .filter(St::Status.eq("ACTIVE"))
+}
+
 /// IDs and phones are in English letters, and MySQL fails when they are compared with Hindi.
 fn also(column: impl ColumnTrait, text: &str) -> Option<sea_query::SimpleExpr> {
     text.is_ascii().then(|| column.like(contains(text)))
@@ -101,6 +114,8 @@ pub struct StudentQuery {
     search: Option<String>,
     class_id: Option<u64>,
     section_id: Option<u64>,
+    /// true: those who have left or passed out, instead of the present students.
+    left: Option<bool>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -129,7 +144,11 @@ pub struct ParentRow {
 #[utoipa::path(get, path = "/students", tag = "people", params(StudentQuery),
     responses((status = 200, body = Page<StudentRow>)))]
 pub async fn list_students(a: Auth, Query(q): Query<StudentQuery>) -> Res<Json<Page<StudentRow>>> {
-    let mut s = students::Entity::find().filter(students::Column::Status.eq("ACTIVE"));
+    let status = match q.left {
+        Some(true) => vec!["LEFT", "ALUMNI"],
+        _ => vec!["ACTIVE"],
+    };
+    let mut s = students::Entity::find().filter(students::Column::Status.is_in(status));
     if let Some(text) = search_text(q.search) {
         s = s.filter(
             Condition::any()
@@ -561,8 +580,7 @@ async fn classes_of(db: &SchoolDb) -> Res<Vec<ClassRow>> {
     }
     use student_enrollments::Column as En;
     let year = current_year(db).await?.id;
-    let counts = student_enrollments::Entity::find()
-        .filter(En::AcademicYearId.eq(year))
+    let counts = active_enrolled(year)
         .select_only()
         .column(En::SectionId)
         .column_as(En::Id.count(), "n")

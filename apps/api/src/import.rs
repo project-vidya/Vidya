@@ -5,12 +5,14 @@
 
 use crate::{
     auth::{Auth, find_login},
+    byhand::{lonely_parents, set_logins},
     crypto::{self, FirstPassword},
     db::SchoolDb,
     error::*,
     models::*,
     notify::IDS_MAX,
     people::current_year,
+    setup::locked_year,
 };
 use axum::{
     Json,
@@ -35,9 +37,9 @@ pub const MAX_FILE: usize = 5 * 1024 * 1024;
 const MAX_ROWS: usize = 5000;
 const XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-struct Column {
-    key: &'static str,
-    title: &'static str,
+pub(crate) struct Column {
+    pub(crate) key: &'static str,
+    pub(crate) title: &'static str,
     required: bool,
     example: &'static str,
 }
@@ -55,7 +57,7 @@ const fn col(
     }
 }
 
-const STUDENT_COLUMNS: &[Column] = &[
+pub(crate) const STUDENT_COLUMNS: &[Column] = &[
     col("id", "Student ID", true, "1001"),
     col("name", "Student name", true, "Asha Kumari"),
     col("name_hi", "Name in Hindi", false, "आशा कुमारी"),
@@ -76,7 +78,7 @@ const STUDENT_COLUMNS: &[Column] = &[
     col("password", "Student password", false, ""),
     col("parent_password", "Parent password", false, ""),
 ];
-const STAFF_COLUMNS: &[Column] = &[
+pub(crate) const STAFF_COLUMNS: &[Column] = &[
     col("id", "Staff ID", true, "T12"),
     col("name", "Name", true, "Ravi Sharma"),
     col("role", "Role", true, "Teacher"),
@@ -89,7 +91,7 @@ const STAFF_COLUMNS: &[Column] = &[
 /// No example row: its ID could belong to a real student, who would then get the message.
 const LIST_COLUMNS: &[Column] = &[col("id", "ID", true, ""), col("name", "Name", false, "")];
 
-#[derive(Debug, PartialEq, Serialize, ToSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, ToSchema)]
 pub struct RowError {
     /// Row number as Excel shows it.
     pub row: usize,
@@ -131,7 +133,7 @@ pub struct ImportForm {
 
 // ── Reading cells ───────────────────────────────────────────────────────────
 
-fn plain(s: &str) -> String {
+pub(crate) fn plain(s: &str) -> String {
     s.chars()
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)
@@ -150,11 +152,11 @@ fn text(d: &Data) -> String {
     }
 }
 
-struct Sheet {
+pub(crate) struct Sheet {
     /// Row number in Excel, and its cells by column key.
-    rows: Vec<(usize, HashMap<&'static str, String>)>,
+    pub(crate) rows: Vec<(usize, HashMap<&'static str, String>)>,
     /// Columns this file has.
-    columns: Vec<&'static Column>,
+    pub(crate) columns: Vec<&'static Column>,
 }
 
 fn read(file: Vec<u8>, known: &'static [Column]) -> Res<Sheet> {
@@ -208,7 +210,7 @@ pub fn clean_id(s: &str) -> Option<String> {
 }
 
 /// Ten digits, whatever was typed around them.
-fn clean_phone(s: &str) -> Option<String> {
+pub(crate) fn clean_phone(s: &str) -> Option<String> {
     let digits: String = s.chars().filter(char::is_ascii_digit).collect();
     let ten = match digits.len() {
         10 => &digits[..],
@@ -229,8 +231,28 @@ fn clean_date(s: &str) -> Option<NaiveDate> {
     (day >= NaiveDate::from_ymd_opt(1930, 1, 1)? && day <= today).then_some(day)
 }
 
+/// "Class 5" is class "5": the word stands on every screen already.
+pub(crate) fn bare_class(name: &str) -> String {
+    let name = name.trim();
+    let low = name.to_lowercase();
+    let rest = ["class", "कक्षा"]
+        .iter()
+        .find_map(|w| low.strip_prefix(w))
+        .filter(|r| !r.starts_with(char::is_alphabetic))
+        // Lower case can be of another length, so count from the end
+        .and_then(|r| name.get(name.len().checked_sub(r.len())?..))
+        .map(|r| r.trim_start_matches([' ', '-', '.', ':', '_']))
+        .filter(|r| !r.is_empty());
+    rest.unwrap_or(name).into()
+}
+
+/// The same for every way of writing one class.
+pub(crate) fn class_key(name: &str) -> String {
+    plain(&bare_class(name))
+}
+
 /// Nursery comes before 1. Unknown names go last.
-fn class_order(name: &str) -> i16 {
+pub(crate) fn class_order(name: &str) -> i16 {
     let p = plain(name);
     if let Some(i) = ["playgroup", "prenursery", "nursery", "lkg", "ukg"]
         .iter()
@@ -252,11 +274,11 @@ fn class_order(name: &str) -> i16 {
 }
 
 /// Reads one row and collects what is wrong with it.
-struct Row<'a> {
-    number: usize,
-    cells: &'a HashMap<&'static str, String>,
-    columns: &'static [Column],
-    errors: &'a mut Vec<RowError>,
+pub(crate) struct Row<'a> {
+    pub(crate) number: usize,
+    pub(crate) cells: &'a HashMap<&'static str, String>,
+    pub(crate) columns: &'static [Column],
+    pub(crate) errors: &'a mut Vec<RowError>,
 }
 impl Row<'_> {
     fn wrong(&mut self, key: &str, code: &'static str) {
@@ -280,13 +302,17 @@ impl Row<'_> {
         }
         Some(v.clone())
     }
-    fn need(&mut self, key: &'static str, max: usize) -> String {
+    pub(crate) fn need(&mut self, key: &'static str, max: usize) -> String {
         if !self.cells.contains_key(key) {
             self.wrong(key, "empty");
         }
         self.get(key, max).unwrap_or_default()
     }
-    fn parse<T>(&mut self, key: &'static str, f: impl Fn(&str) -> Option<T>) -> Option<T> {
+    pub(crate) fn parse<T>(
+        &mut self,
+        key: &'static str,
+        f: impl Fn(&str) -> Option<T>,
+    ) -> Option<T> {
         let parsed = f(self.cells.get(key)?);
         if parsed.is_none() {
             self.wrong(key, "not_understood");
@@ -348,27 +374,36 @@ fn result(sheet: &Sheet, mut errors: Vec<RowError>) -> ImportResult {
 
 // ── Students ────────────────────────────────────────────────────────────────
 
-struct NewStudent {
-    row: usize,
-    id: String,
-    name: String,
-    name_hi: Option<String>,
-    class: String,
-    section: String,
-    roll: Option<u16>,
-    dob: Option<NaiveDate>,
-    gender: Option<&'static str>,
-    blood: Option<String>,
-    address: Option<String>,
-    parent: String,
-    relation: &'static str,
-    phone: Option<String>,
-    srn: Option<String>,
-    ppp: Option<String>,
-    pen: Option<String>,
-    apaar: Option<String>,
-    password: FirstPassword,
-    parent_password: FirstPassword,
+pub(crate) struct NewStudent {
+    pub(crate) row: usize,
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) name_hi: Option<String>,
+    pub(crate) class: String,
+    pub(crate) section: String,
+    pub(crate) roll: Option<u16>,
+    pub(crate) dob: Option<NaiveDate>,
+    pub(crate) gender: Option<&'static str>,
+    pub(crate) blood: Option<String>,
+    pub(crate) address: Option<String>,
+    pub(crate) parent: String,
+    pub(crate) relation: &'static str,
+    pub(crate) phone: Option<String>,
+    pub(crate) srn: Option<String>,
+    pub(crate) ppp: Option<String>,
+    pub(crate) pen: Option<String>,
+    pub(crate) apaar: Option<String>,
+    pub(crate) password: FirstPassword,
+    pub(crate) parent_password: FirstPassword,
+}
+
+pub(crate) fn relation_of(v: &str) -> Option<&'static str> {
+    match plain(v).as_str() {
+        "mother" | "माता" | "माँ" => Some("MOTHER"),
+        "father" | "पिता" => Some("FATHER"),
+        "guardian" | "अभिभावक" => Some("GUARDIAN"),
+        _ => None,
+    }
 }
 
 fn check_students(sheet: &Sheet) -> (Vec<NewStudent>, Vec<RowError>) {
@@ -387,7 +422,7 @@ fn check_students(sheet: &Sheet) -> (Vec<NewStudent>, Vec<RowError>) {
             id: r.id(),
             name: r.need("name", 100),
             name_hi: r.get("name_hi", 100),
-            class: r.need("class", 40),
+            class: bare_class(&r.need("class", 40)),
             section: r.get("section", 20).unwrap_or("A".into()).to_uppercase(),
             roll: r.parse("roll", |v| v.parse().ok().filter(|n| *n > 0)),
             dob: r.parse("dob", clean_date),
@@ -400,14 +435,7 @@ fn check_students(sheet: &Sheet) -> (Vec<NewStudent>, Vec<RowError>) {
             blood: r.get("blood", 5),
             address: r.get("address", 300),
             parent: r.need("parent", 100),
-            relation: r
-                .parse("relation", |v| match plain(v).as_str() {
-                    "mother" | "माता" | "माँ" => Some("MOTHER"),
-                    "father" | "पिता" => Some("FATHER"),
-                    "guardian" | "अभिभावक" => Some("GUARDIAN"),
-                    _ => None,
-                })
-                .unwrap_or("GUARDIAN"),
+            relation: r.parse("relation", relation_of).unwrap_or("GUARDIAN"),
             phone: r.parse("phone", clean_phone),
             srn: r.get("srn", 30),
             ppp: r.get("ppp", 20),
@@ -420,7 +448,7 @@ fn check_students(sheet: &Sheet) -> (Vec<NewStudent>, Vec<RowError>) {
             r.wrong("id", "twice_in_file");
         }
         if let Some(n) = s.roll
-            && !rolls.insert((plain(&s.class), s.section.clone(), n))
+            && !rolls.insert((class_key(&s.class), s.section.clone(), n))
         {
             r.wrong("roll", "twice_in_file");
         }
@@ -464,13 +492,13 @@ async fn login_ids(db: &SchoolDb, ids: Vec<String>) -> Res<HashMap<String, u64>>
     Ok(found)
 }
 
-struct NewLogin {
-    login_id: String,
-    name: String,
-    phone: Option<String>,
-    email: Option<String>,
-    password: FirstPassword,
-    roles: Vec<Role>,
+pub(crate) struct NewLogin {
+    pub(crate) login_id: String,
+    pub(crate) name: String,
+    pub(crate) phone: Option<String>,
+    pub(crate) email: Option<String>,
+    pub(crate) password: FirstPassword,
+    pub(crate) roles: Vec<Role>,
 }
 
 async fn add_logins(db: &SchoolDb, logins: &[NewLogin]) -> Res<HashMap<String, u64>> {
@@ -501,19 +529,40 @@ async fn add_logins(db: &SchoolDb, logins: &[NewLogin]) -> Res<HashMap<String, u
     Ok(ids)
 }
 
-/// Check or save an Excel file of students and parents
-#[utoipa::path(post, path = "/imports/students", tag = "excel", params(ImportQuery),
-    request_body(content = ImportForm, content_type = "multipart/form-data"),
-    responses((status = 200, body = ImportResult), (status = 422, body = ApiError)))]
-pub async fn import_students(
-    a: Auth,
-    Query(q): Query<ImportQuery>,
-    form: Multipart,
-) -> Res<Json<ImportResult>> {
-    let sheet = read(file_of(form).await?, STUDENT_COLUMNS)?;
-    let db = &a.db;
-    let year = current_year(db).await?.id;
-    let (new, mut errors) = check_students(&sheet);
+/// Rows that passed through every check, ready to save.
+pub(crate) struct Students {
+    pub(crate) new: Vec<NewStudent>,
+    pub(crate) errors: Vec<RowError>,
+    /// Class and section pairs that the school does not have yet.
+    pub(crate) added: Vec<(String, String)>,
+    /// The rows in `new` whose parent has no login yet.
+    new_parents: Vec<usize>,
+    /// Parents already in the school, by name and phone.
+    parents: HashMap<(String, String), u64>,
+    class_ids: HashMap<String, u64>,
+    section_ids: HashMap<(u64, String), u64>,
+}
+
+impl Students {
+    pub(crate) fn has_class(&self, name: &str) -> bool {
+        self.class_ids.contains_key(&class_key(name))
+    }
+    /// Class and section ID of a row, when the school has them.
+    pub(crate) fn section_of(&self, s: &NewStudent) -> Option<(u64, u64)> {
+        let class = *self.class_ids.get(&class_key(&s.class))?;
+        Some((class, *self.section_ids.get(&(class, s.section.clone()))?))
+    }
+}
+
+/// Every rule for a student, for the Excel file and for one typed by hand.
+/// `editing`: the student being changed, whose own ID, roll number and SRN are no clash.
+pub(crate) async fn check_against_school(
+    db: &SchoolDb,
+    year: u64,
+    sheet: &Sheet,
+    editing: Option<u64>,
+) -> Res<Students> {
+    let (new, mut errors) = check_students(sheet);
     let mut wrong = |row: usize, key: &str, code: &'static str, value: &str| {
         let column = STUDENT_COLUMNS.iter().find(|c| c.key == key);
         errors.push(RowError {
@@ -538,8 +587,8 @@ pub async fn import_students(
         }
     }
     let mut first_child: HashMap<(String, String), String> = HashMap::new();
-    let mut new_parents: Vec<&NewStudent> = vec![];
-    for s in &new {
+    let mut new_parents: Vec<usize> = vec![];
+    for (i, s) in new.iter().enumerate() {
         let key = parent_key(&s.parent, &s.phone);
         if key
             .as_ref()
@@ -550,19 +599,24 @@ pub async fn import_students(
         if let Some(k) = key {
             first_child.insert(k, s.id.clone());
         }
-        new_parents.push(s);
+        new_parents.push(i);
     }
 
     let wanted = new.iter().map(|s| s.id.clone());
-    let wanted = wanted.chain(new_parents.iter().map(|s| format!("P{}", s.id)));
+    let wanted = wanted.chain(new_parents.iter().map(|i| format!("P{}", new[*i].id)));
     let taken = taken_logins(db, wanted.collect()).await?;
     let own: HashSet<&String> = new.iter().map(|s| &s.id).collect();
-    for s in &new {
+    // A student who is being edited has these already
+    for s in new.iter().filter(|_| editing.is_none()) {
         if taken.contains(&s.id) {
             wrong(s.row, "id", "already_exists", &s.id);
         }
     }
-    for s in &new_parents {
+    for s in new_parents
+        .iter()
+        .map(|i| &new[*i])
+        .filter(|_| editing.is_none())
+    {
         let p = format!("P{}", s.id);
         // One message is enough when the student is already there
         if !taken.contains(&s.id) && (taken.contains(&p) || own.contains(&p)) {
@@ -572,9 +626,9 @@ pub async fn import_students(
 
     let classes = db.all(classes::Entity::find()).await?;
     let sections = db.all(sections::Entity::find()).await?;
-    let mut class_ids: HashMap<String, u64> =
-        classes.iter().map(|c| (plain(&c.name), c.id)).collect();
-    let mut section_ids: HashMap<(u64, String), u64> = sections
+    let class_ids: HashMap<String, u64> =
+        classes.iter().map(|c| (class_key(&c.name), c.id)).collect();
+    let section_ids: HashMap<(u64, String), u64> = sections
         .iter()
         .map(|s| ((s.class_id, s.name.to_uppercase()), s.id))
         .collect();
@@ -582,6 +636,9 @@ pub async fn import_students(
     let enrolled = student_enrollments::Entity::find()
         .filter(student_enrollments::Column::AcademicYearId.eq(year));
     for e in db.all(enrolled).await? {
+        if Some(e.student_id) == editing {
+            continue;
+        }
         rolls.insert((e.section_id, e.roll_no));
     }
     let srns = new.iter().filter_map(|s| s.srn.clone());
@@ -590,12 +647,13 @@ pub async fn import_students(
         .all(srns)
         .await?
         .into_iter()
+        .filter(|s| Some(s.id) != editing)
         .filter_map(|s| Some(s.srn?.to_lowercase()))
         .collect();
     let mut added: Vec<(String, String)> = vec![];
     for s in &new {
         let section = class_ids
-            .get(&plain(&s.class))
+            .get(&class_key(&s.class))
             .and_then(|c| section_ids.get(&(*c, s.section.clone())));
         match section {
             Some(id) if s.roll.is_some() && rolls.contains(&(*id, s.roll)) => {
@@ -609,8 +667,9 @@ pub async fn import_students(
             Some(_) => {}
             None if s.class.is_empty() => {}
             None => {
-                let same =
-                    |a: &(String, String)| plain(&a.0) == plain(&s.class) && a.1 == s.section;
+                let same = |a: &(String, String)| {
+                    class_key(&a.0) == class_key(&s.class) && a.1 == s.section
+                };
                 if !added.iter().any(same) {
                     added.push((s.class.clone(), s.section.clone()));
                 }
@@ -630,15 +689,48 @@ pub async fn import_students(
     }
     added.sort_by_key(|(c, s)| (class_order(c), s.clone()));
 
-    let mut out = result(&sheet, errors);
-    out.new_classes = added.iter().map(|(c, s)| format!("{c}-{s}")).collect();
-    out.new_parents = new_parents.len();
-    if !q.save || out.error_count > 0 {
-        return Ok(Json(out));
-    }
+    Ok(Students {
+        new,
+        errors,
+        added,
+        new_parents,
+        parents,
+        class_ids,
+        section_ids,
+    })
+}
 
-    for (class, section) in &added {
-        let class_id = match class_ids.get(&plain(class)) {
+/// Saves rows without errors: classes, logins, students, parents. Gives back the new logins' IDs.
+pub(crate) async fn save_students(
+    db: &SchoolDb,
+    year: u64,
+    checked: &Students,
+) -> Res<HashMap<String, u64>> {
+    let Students { new, added, .. } = checked;
+    let new_parents: Vec<&NewStudent> = checked.new_parents.iter().map(|i| &new[*i]).collect();
+    let (mut parents, mut class_ids, mut section_ids) = (
+        checked.parents.clone(),
+        checked.class_ids.clone(),
+        checked.section_ids.clone(),
+    );
+
+    // A parent whose login was stopped when the last child left gets it back with a new child
+    let known: Vec<u64> = new
+        .iter()
+        .filter_map(|s| parents.get(&parent_key(&s.parent, &s.phone)?).copied())
+        .collect();
+    let q = guardians::Entity::find().filter(guardians::Column::Id.is_in(known));
+    let known: Vec<u64> = db
+        .all(q)
+        .await?
+        .into_iter()
+        .filter_map(|g| g.user_id)
+        .collect();
+    let back = lonely_parents(db, &known).await?;
+    set_logins(db, &back.into_iter().collect::<Vec<_>>(), true).await?;
+
+    for (class, section) in added {
+        let class_id = match class_ids.get(&class_key(class)) {
             Some(id) => *id,
             None => {
                 let id = db
@@ -649,7 +741,7 @@ pub async fn import_students(
                         ..Default::default()
                     })
                     .await?;
-                class_ids.insert(plain(class), id);
+                class_ids.insert(class_key(class), id);
                 id
             }
         };
@@ -725,7 +817,7 @@ pub async fn import_students(
         }
     }
     let rows = new.iter().map(|s| {
-        let class_id = class_ids[&plain(&s.class)];
+        let class_id = class_ids[&class_key(&s.class)];
         student_enrollments::ActiveModel {
             student_id: Set(student_of[&s.id]),
             academic_year_id: Set(year),
@@ -748,7 +840,41 @@ pub async fn import_students(
         ..Default::default()
     });
     db.insert_many(rows.collect()).await?;
-    let after = json!({ "students": new.len(), "parents": new_parents.len(), "new_classes": out.new_classes });
+    Ok(users)
+}
+
+/// Check or save an Excel file of students and parents
+#[utoipa::path(post, path = "/imports/students", tag = "excel", params(ImportQuery),
+    request_body(content = ImportForm, content_type = "multipart/form-data"),
+    responses((status = 200, body = ImportResult), (status = 422, body = ApiError)))]
+pub async fn import_students(
+    a: Auth,
+    Query(q): Query<ImportQuery>,
+    form: Multipart,
+) -> Res<Json<ImportResult>> {
+    let sheet = read(file_of(form).await?, STUDENT_COLUMNS)?;
+    let db = &a.db;
+    // Saving holds the year, so that no new one starts between the checks and the rows
+    let year = match q.save {
+        true => locked_year(db).await?.id,
+        false => current_year(db).await?.id,
+    };
+    let checked = check_against_school(db, year, &sheet, None).await?;
+
+    let mut out = result(&sheet, checked.errors.clone());
+    out.new_classes = checked
+        .added
+        .iter()
+        .map(|(c, s)| format!("{c}-{s}"))
+        .collect();
+    out.new_parents = checked.new_parents.len();
+    if !q.save || out.error_count > 0 {
+        return Ok(Json(out));
+    }
+
+    let users = save_students(db, year, &checked).await?;
+    let new = &checked.new;
+    let after = json!({ "students": new.len(), "parents": checked.new_parents.len(), "new_classes": out.new_classes });
     db.audit(
         &a.actor,
         "students_imported",
@@ -795,11 +921,11 @@ pub async fn import_students(
 
 // ── Staff ───────────────────────────────────────────────────────────────────
 
-struct NewStaff {
-    row: usize,
-    login: NewLogin,
-    qualification: Option<String>,
-    joined: Option<NaiveDate>,
+pub(crate) struct NewStaff {
+    pub(crate) row: usize,
+    pub(crate) login: NewLogin,
+    pub(crate) qualification: Option<String>,
+    pub(crate) joined: Option<NaiveDate>,
 }
 
 fn staff_roles(s: &str) -> Option<Vec<Role>> {
@@ -821,7 +947,7 @@ fn staff_roles(s: &str) -> Option<Vec<Role>> {
     Some(roles)
 }
 
-fn check_staff(sheet: &Sheet) -> (Vec<NewStaff>, Vec<RowError>) {
+pub(crate) fn check_staff(sheet: &Sheet) -> (Vec<NewStaff>, Vec<RowError>) {
     let (mut errors, mut staff, mut ids) = (vec![], vec![], HashSet::new());
     for (number, cells) in &sheet.rows {
         let mut r = Row {
@@ -860,18 +986,12 @@ fn check_staff(sheet: &Sheet) -> (Vec<NewStaff>, Vec<RowError>) {
     (staff, errors)
 }
 
-/// Check or save an Excel file of teachers, office staff and drivers
-#[utoipa::path(post, path = "/imports/staff", tag = "excel", params(ImportQuery),
-    request_body(content = ImportForm, content_type = "multipart/form-data"),
-    responses((status = 200, body = ImportResult), (status = 422, body = ApiError)))]
-pub async fn import_staff(
-    a: Auth,
-    Query(q): Query<ImportQuery>,
-    form: Multipart,
-) -> Res<Json<ImportResult>> {
-    let sheet = read(file_of(form).await?, STAFF_COLUMNS)?;
-    let db = &a.db;
-    let (new, mut errors) = check_staff(&sheet);
+/// `check_staff`, and that the IDs are free.
+pub(crate) async fn check_staff_against_school(
+    db: &SchoolDb,
+    sheet: &Sheet,
+) -> Res<(Vec<NewStaff>, Vec<RowError>)> {
+    let (new, mut errors) = check_staff(sheet);
     let taken = taken_logins(db, new.iter().map(|s| s.login.login_id.clone()).collect()).await?;
     for s in new.iter().filter(|s| taken.contains(&s.login.login_id)) {
         errors.push(RowError {
@@ -881,10 +1001,14 @@ pub async fn import_staff(
             value: s.login.login_id.clone(),
         });
     }
-    let mut out = result(&sheet, errors);
-    if !q.save || out.error_count > 0 {
-        return Ok(Json(out));
-    }
+    Ok((new, errors))
+}
+
+/// Saves rows without errors. Gives back the logins and their user IDs.
+pub(crate) async fn save_staff(
+    db: &SchoolDb,
+    new: Vec<NewStaff>,
+) -> Res<(Vec<NewLogin>, HashMap<String, u64>)> {
     let (logins, details): (Vec<_>, Vec<_>) = new
         .into_iter()
         .map(|s| (s.login, (s.qualification, s.joined)))
@@ -902,6 +1026,26 @@ pub async fn import_staff(
             ..Default::default()
         });
     db.insert_many(rows.collect()).await?;
+    Ok((logins, users))
+}
+
+/// Check or save an Excel file of teachers, office staff and drivers
+#[utoipa::path(post, path = "/imports/staff", tag = "excel", params(ImportQuery),
+    request_body(content = ImportForm, content_type = "multipart/form-data"),
+    responses((status = 200, body = ImportResult), (status = 422, body = ApiError)))]
+pub async fn import_staff(
+    a: Auth,
+    Query(q): Query<ImportQuery>,
+    form: Multipart,
+) -> Res<Json<ImportResult>> {
+    let sheet = read(file_of(form).await?, STAFF_COLUMNS)?;
+    let db = &a.db;
+    let (new, errors) = check_staff_against_school(db, &sheet).await?;
+    let mut out = result(&sheet, errors);
+    if !q.save || out.error_count > 0 {
+        return Ok(Json(out));
+    }
+    let (logins, _) = save_staff(db, new).await?;
     let after = json!({ "staff": logins.len() });
     db.audit(&a.actor, "staff_imported", "user", None, None, Some(after))
         .await?;
@@ -1071,6 +1215,17 @@ mod tests {
         assert!(class_order("Nursery") < class_order("1"));
         assert!(class_order("Class 9") < class_order("10"));
         assert_eq!(class_order("VIII"), 8);
+        for (typed, class) in [
+            ("Class 5", "5"),
+            ("CLASS-5", "5"),
+            ("class5", "5"),
+            ("कक्षा 5", "5"),
+            ("Classic", "Classic"),
+            ("Class", "Class"),
+            ("Nursery", "Nursery"),
+        ] {
+            assert_eq!(bare_class(typed), class);
+        }
         assert_eq!(
             staff_roles("Teacher, driver").unwrap(),
             [Role::Teacher, Role::Driver]

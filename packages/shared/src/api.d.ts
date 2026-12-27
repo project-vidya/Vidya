@@ -171,7 +171,43 @@ export interface paths {
         /** Classes and sections, with the number of students this year */
         get: operations["list_classes"];
         put?: never;
+        /** Add a class with its sections */
+        post: operations["add_class"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/classes/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Rename a class */
+        put: operations["rename_class"];
         post?: never;
+        /** Remove a class that has no sections */
+        delete: operations["delete_class"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/classes/{id}/sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a section to a class */
+        post: operations["add_section"];
         delete?: never;
         options?: never;
         head?: never;
@@ -519,6 +555,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sections/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Rename a section */
+        put: operations["rename_section"];
+        post?: never;
+        /** Remove a section that nobody was ever in and nobody teaches */
+        delete: operations["delete_section"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sections/{id}/move-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The present students of a section, and what is planned for them */
+        get: operations["move_up_plan"];
+        /** Plan where students of a section go next year. Nothing else changes until that year starts. */
+        put: operations["move_up"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sections/{id}/teachers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who teaches a section this year */
+        get: operations["section_teachers"];
+        /** Say who teaches a section this year. Replaces what was there. */
+        put: operations["set_section_teachers"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/staff": {
         parameters: {
             query?: never;
@@ -529,6 +619,25 @@ export interface paths {
         /** Teachers, office staff and drivers */
         get: operations["list_staff"];
         put?: never;
+        /** Add one teacher, office worker or driver */
+        post: operations["add_staff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One staff member */
+        get: operations["get_staff"];
+        /** Change a staff member */
+        put: operations["change_staff"];
         post?: never;
         delete?: never;
         options?: never;
@@ -563,8 +672,80 @@ export interface paths {
         /** Students, with class and parents */
         get: operations["list_students"];
         put?: never;
+        /** Add one student, with the parent */
+        post: operations["add_student"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/students/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Everything about one student */
+        get: operations["get_student"];
+        /** Change a student. The student ID is the login and never changes. */
+        put: operations["change_student"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/students/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** A student leaves, or comes back */
+        put: operations["set_status"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/subjects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Subjects, by name */
+        get: operations["list_subjects"];
+        put?: never;
+        /** Add a subject */
+        post: operations["add_subject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/subjects/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a subject */
+        put: operations["change_subject"];
+        post?: never;
+        /** Remove a subject that nobody teaches */
+        delete: operations["delete_subject"];
         options?: never;
         head?: never;
         patch?: never;
@@ -724,6 +905,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/years": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** School years, oldest first */
+        get: operations["list_years"];
+        put?: never;
+        /** Add the next school year */
+        post: operations["add_year"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/years/{id}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Make the next year the current one */
+        post: operations["start_year"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -809,6 +1025,11 @@ export interface components {
             name: string;
             sections: components["schemas"]["SectionRow"][];
         };
+        ClassTeacher: {
+            name: string;
+            /** Format: int64 */
+            user_id: number;
+        };
         CodeSetup: {
             /** @description PNG picture, base64. */
             qr_png: string;
@@ -835,9 +1056,27 @@ export interface components {
         };
         /** @enum {string} */
         Direction: "PICKUP" | "DROP";
+        FieldError: {
+            code: string;
+            /** @description The key of the import column, such as `roll` */
+            field: string;
+            /**
+             * Format: int64
+             * @description The `guardian_id`, when the error is about one parent of the form
+             */
+            parent?: number | null;
+        };
         Forgot: {
             login_id: string;
             school_code: string;
+        };
+        GuardianRow: {
+            /** Format: int64 */
+            guardian_id: number;
+            name: string;
+            phone?: string | null;
+            /** @description MOTHER, FATHER or GUARDIAN */
+            relation: string;
         };
         ImportForm: {
             /** Format: binary */
@@ -908,6 +1147,10 @@ export interface components {
             /** @enum {string} */
             status: "set_up_code";
         });
+        Made: {
+            /** Format: int64 */
+            id: number;
+        };
         Me: {
             /** Format: int64 */
             id: number;
@@ -920,6 +1163,42 @@ export interface components {
             students: components["schemas"]["MyStudent"][];
             two_step: boolean;
         };
+        Move: {
+            /**
+             * Format: int64
+             * @description The student
+             */
+            id: number;
+            outcome: components["schemas"]["Outcome"];
+            /**
+             * Format: int64
+             * @description Where to, for PROMOTED and REPEATED only
+             */
+            section_id?: number | null;
+        };
+        MoveUp: {
+            /** @description Up to 200 */
+            students: components["schemas"]["Move"][];
+        };
+        MoveUpPlan: {
+            /** @description Empty until the next year has been added */
+            next_year?: string | null;
+            students: components["schemas"]["MoveUpRow"][];
+        };
+        MoveUpRow: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description STUDYING (nothing decided), PROMOTED, REPEATED, LEFT or PASSED_OUT */
+            outcome: string;
+            /** Format: int32 */
+            roll_no?: number | null;
+            student_id: string;
+            to_class?: string | null;
+            to_section?: string | null;
+            /** Format: int64 */
+            to_section_id?: number | null;
+        };
         MyStudent: {
             class_name?: string | null;
             /** Format: int64 */
@@ -930,6 +1209,13 @@ export interface components {
             roll_no?: number | null;
             section_name?: string | null;
             student_id: string;
+        };
+        Named: {
+            name: string;
+        };
+        NewClass: {
+            name: string;
+            sections: string[];
         };
         NewNotification: {
             audience: components["schemas"]["Audience"];
@@ -963,6 +1249,11 @@ export interface components {
              */
             slug: string;
         };
+        /**
+         * @description What becomes of a student at the end of the year
+         * @enum {string}
+         */
+        Outcome: "STUDYING" | "PROMOTED" | "REPEATED" | "LEFT" | "PASSED_OUT";
         Page_RequestRow: {
             rows: {
                 /** Format: date-time */
@@ -1040,6 +1331,16 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        ParentChange: {
+            /**
+             * Format: int64
+             * @description A parent already linked to the student
+             */
+            guardian_id: number;
+            name?: string | null;
+            phone?: string | null;
+            relation?: string | null;
+        };
         ParentRow: {
             has_logged_in: boolean;
             is_active: boolean;
@@ -1100,6 +1401,12 @@ export interface components {
             row: number;
             value: string;
         };
+        SaveSubject: {
+            /** @description Up to 20 characters */
+            code?: string | null;
+            name: string;
+            name_hi?: string | null;
+        };
         SaveTrip: {
             /** @description Such as Bus 4 */
             bus_name: string;
@@ -1118,6 +1425,12 @@ export interface components {
              * @description Bits, Monday is 1 and Sunday is 64
              */
             weekdays: number;
+        };
+        Saved: {
+            /** @description Nothing is saved while there is one */
+            errors: components["schemas"]["FieldError"][];
+            /** @description First passwords of new logins, shown this once */
+            logins: components["schemas"]["NewPassword"][];
         };
         SchoolCreated: {
             admin: components["schemas"]["NewPassword"];
@@ -1140,6 +1453,10 @@ export interface components {
             name: string;
             /** Format: int64 */
             students: number;
+        };
+        SectionTeachers: {
+            class_teacher?: components["schemas"]["ClassTeacher"] | null;
+            subjects: components["schemas"]["Teaching"][];
         };
         Seen: {
             /**
@@ -1184,6 +1501,53 @@ export interface components {
         SetRoles: {
             roles: components["schemas"]["Role"][];
         };
+        SetStatus: {
+            /**
+             * Format: int64
+             * @description For one who comes back and has no class this year. Otherwise ignored.
+             */
+            section_id?: number | null;
+            status: components["schemas"]["StudentStatus"];
+        };
+        SetTeachers: {
+            /** Format: int64 */
+            class_teacher?: number | null;
+            /** @description Up to 60 */
+            subjects: components["schemas"]["SubjectTeacher"][];
+        };
+        /** @description The staff form without the ID, the roles and the password */
+        StaffChange: {
+            email?: string | null;
+            joined?: string | null;
+            name?: string | null;
+            phone?: string | null;
+            qualification?: string | null;
+        };
+        StaffDetail: {
+            email?: string | null;
+            /** Format: date */
+            joined_on?: string | null;
+            login_id: string;
+            name: string;
+            phone?: string | null;
+            /** @description Kept for teachers only, as is the joining date */
+            qualification?: string | null;
+            roles: components["schemas"]["Role"][];
+            /** Format: int64 */
+            user_id: number;
+        };
+        /** @description The columns of the staff Excel file */
+        StaffForm: {
+            email?: string | null;
+            id?: string | null;
+            joined?: string | null;
+            name?: string | null;
+            password?: string | null;
+            phone?: string | null;
+            qualification?: string | null;
+            /** @description Such as Teacher, or "Teacher, Driver" */
+            role?: string | null;
+        };
         StaffRow: {
             email?: string | null;
             has_logged_in: boolean;
@@ -1197,6 +1561,80 @@ export interface components {
             /** Format: int64 */
             user_id: number;
         };
+        /** @description The student form without the ID and the passwords */
+        StudentChange: {
+            address?: string | null;
+            apaar?: string | null;
+            blood?: string | null;
+            class?: string | null;
+            dob?: string | null;
+            gender?: string | null;
+            name?: string | null;
+            name_hi?: string | null;
+            parents?: components["schemas"]["ParentChange"][];
+            pen?: string | null;
+            ppp?: string | null;
+            roll?: string | null;
+            section?: string | null;
+            srn?: string | null;
+        };
+        StudentDetail: {
+            address?: string | null;
+            /** Format: date */
+            admitted_on?: string | null;
+            apaar?: string | null;
+            blood?: string | null;
+            /**
+             * Format: int64
+             * @description Of this year, as are the section and roll number
+             */
+            class_id?: number | null;
+            class_name?: string | null;
+            /** Format: date */
+            dob?: string | null;
+            gender?: string | null;
+            /** Format: int64 */
+            id: number;
+            /** Format: date */
+            left_on?: string | null;
+            name: string;
+            name_hi?: string | null;
+            parents: components["schemas"]["GuardianRow"][];
+            pen?: string | null;
+            ppp?: string | null;
+            /** Format: int32 */
+            roll_no?: number | null;
+            /** Format: int64 */
+            section_id?: number | null;
+            section_name?: string | null;
+            srn?: string | null;
+            /** @description ACTIVE, LEFT or ALUMNI */
+            status: string;
+            student_id: string;
+        };
+        /** @description The columns of the student Excel file */
+        StudentForm: {
+            address?: string | null;
+            apaar?: string | null;
+            blood?: string | null;
+            /** @description By name, as the school has it */
+            class?: string | null;
+            dob?: string | null;
+            gender?: string | null;
+            id?: string | null;
+            name?: string | null;
+            name_hi?: string | null;
+            parent?: string | null;
+            parent_password?: string | null;
+            password?: string | null;
+            pen?: string | null;
+            phone?: string | null;
+            ppp?: string | null;
+            relation?: string | null;
+            roll?: string | null;
+            section?: string | null;
+            srn?: string | null;
+        };
         StudentRow: components["schemas"]["MyStudent"] & {
             /** @description False until the first password has been replaced. */
             has_logged_in: boolean;
@@ -1204,6 +1642,21 @@ export interface components {
             parents: components["schemas"]["ParentRow"][];
             /** Format: int64 */
             user_id?: number | null;
+        };
+        /** @enum {string} */
+        StudentStatus: "ACTIVE" | "LEFT";
+        SubjectRow: {
+            code?: string | null;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            name_hi?: string | null;
+        };
+        SubjectTeacher: {
+            /** Format: int64 */
+            subject_id: number;
+            /** Format: int64 */
+            user_id: number;
         };
         SuperAuditRow: {
             /** Format: int64 */
@@ -1224,6 +1677,14 @@ export interface components {
             email: string;
             password: string;
         };
+        Teaching: {
+            subject: string;
+            /** Format: int64 */
+            subject_id: number;
+            teacher: string;
+            /** Format: int64 */
+            user_id: number;
+        };
         TripSaved: {
             /**
              * Format: int64
@@ -1237,6 +1698,26 @@ export interface components {
             /** @description The six digits now shown in the authenticator app, to switch on as well as off. */
             code: string;
             enabled: boolean;
+        };
+        YearRow: {
+            /** Format: date */
+            ends_on: string;
+            /** Format: int64 */
+            id: number;
+            is_current: boolean;
+            name: string;
+            /**
+             * Format: int64
+             * @description Of the current year: students for whom nothing has been decided yet
+             */
+            not_moved: number;
+            /** Format: date */
+            starts_on: string;
+            /**
+             * Format: int64
+             * @description Enrolled in this year
+             */
+            students: number;
         };
     };
     responses: never;
@@ -1546,6 +2027,160 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClassRow"][];
+                };
+            };
+        };
+    };
+    add_class: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewClass"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    rename_class: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Named"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_class: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    add_section: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Named"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -2074,6 +2709,224 @@ export interface operations {
             };
         };
     };
+    rename_section: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Named"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_section: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    move_up_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoveUpPlan"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    move_up: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveUp"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    section_teachers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionTeachers"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_section_teachers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetTeachers"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     list_staff: {
         parameters: {
             query?: {
@@ -2094,6 +2947,115 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_StaffRow"];
+                };
+            };
+        };
+    };
+    add_staff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffForm"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Saved"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_staff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    change_staff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffChange"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Saved"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -2148,6 +3110,8 @@ export interface operations {
                 search?: string;
                 class_id?: number;
                 section_id?: number;
+                /** @description true: those who have left or passed out, instead of the present students. */
+                left?: boolean;
             };
             header?: never;
             path?: never;
@@ -2161,6 +3125,294 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_StudentRow"];
+                };
+            };
+        };
+    };
+    add_student: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudentForm"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Saved"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_student: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    change_student: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudentChange"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Saved"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetStatus"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_subjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectRow"][];
+                };
+            };
+        };
+    };
+    add_subject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveSubject"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    change_subject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveSubject"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_subject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -2424,6 +3676,95 @@ export interface operations {
                 "application/json": components["schemas"]["SetActive"];
             };
         };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_years: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YearRow"][];
+                };
+            };
+        };
+    };
+    add_year: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    start_year: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             204: {
                 headers: {
