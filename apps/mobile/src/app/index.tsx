@@ -10,7 +10,7 @@ import { ActivityIndicator, Image, Linking, RefreshControl, ScrollView, StyleShe
 import { api, type Me } from "@/api";
 import { c } from "@/colors";
 import { icons } from "@/icons";
-import { may, useMe, uses } from "@/session";
+import { hasPassword, may, useMe, uses } from "@/session";
 import { Thought } from "@/Thought";
 import { TopBar } from "@/TopBar";
 import { Block, Blocks, Box, Button, Card, Heading, Rise, Screen, Shine, T, Tile } from "@/ui";
@@ -25,8 +25,8 @@ const parts: { key: keyof typeof icons; text?: string; to?: Href; roles: Me["rol
   { key: "homework", roles: ["PARENT", "STUDENT", "TEACHER"], module: "LEARNING" },
   { key: "notices", to: "/notifications", roles: ["PARENT", "STUDENT", "TEACHER", "DRIVER"] },
   { key: "timetable", roles: ["PARENT", "STUDENT", "TEACHER"], module: "LEARNING" },
-  { key: "fees", roles: ["PARENT", "STUDENT"], module: "FEES" },
-  { key: "bus", to: "/bus", roles: ["PARENT", "STUDENT"], module: "BUSES" },
+  { key: "fees", roles: ["PARENT"], module: "FEES" },
+  { key: "bus", to: "/bus", roles: ["PARENT"], module: "BUSES" },
   { key: "leave", roles: ["PARENT", "STUDENT", "TEACHER"], module: "ATTENDANCE" },
   { key: "calendar", roles: ["PARENT", "STUDENT", "TEACHER"], module: "NOTICES" },
   { key: "meetings", roles: ["PARENT", "TEACHER"] },
@@ -54,6 +54,7 @@ export default function Home() {
     setPulled(false);
   };
   const phone = me.school.phone;
+  const sends = may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES");
   const tiles = parts.filter((x) => is(...x.roles) && (!x.module || uses(me, x.module) || me.soon.includes(x.module)));
   return (
     <Screen
@@ -79,14 +80,14 @@ export default function Home() {
         </View>
       )}
 
-      <Rise at={2} style={s.part}>
+      {(sends || phone || hasPassword(me)) && <Rise at={2} style={s.part}>
         <Heading>{t("home.actions")}</Heading>
-        {may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES") && <Card icon={icons.send} text={t("notify.write")} onPress={() => router.push("/send")} />}
+        {sends && <Card icon={icons.send} text={t("notify.write")} onPress={() => router.push("/send")} />}
         <View style={s.pair}>
           {phone && <Card icon={icons.call} text={t("home.callSchool")} small={phone} onPress={() => void Linking.openURL(`tel:${phone.replace(/[^\d+]/g, "")}`)} />}
-          <Card icon={icons.password} text={t("account.password")} onPress={() => router.push("/password")} />
+          {hasPassword(me) && <Card icon={icons.password} text={t("account.password")} onPress={() => router.push("/password")} />}
         </View>
-      </Rise>
+      </Rise>}
     </Screen>
   );
 }

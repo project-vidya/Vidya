@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bell, Bus, FileSpreadsheet, GraduationCap, History, KeyRound, Layers, LayoutDashboard, School, ShieldCheck, UserRound, UsersRound } from "lucide-react";
+import { Bell, Bus, FileSpreadsheet, GraduationCap, History, IdCard, KeyRound, Layers, LayoutDashboard, School, ShieldCheck, UserRound, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes } from "react-router";
 import { get, school } from "@/api";
@@ -8,6 +8,7 @@ import { Shell, type NavItem } from "@/common/Shell";
 import { localName } from "@/i18n";
 import { AccountPage } from "./Account";
 import { BusesPage } from "./Buses";
+import { CodesPage, seesCodes } from "./Codes";
 import { DashboardPage } from "./Dashboard";
 import { ImportPage } from "./Import";
 import { NotificationsPage } from "./Notifications";
@@ -29,6 +30,7 @@ function Panel() {
   const work = [
     { show: may(me, "SEE_SCHOOL"), path: "", icon: LayoutDashboard, text: "dashboard", page: <DashboardPage /> },
     { show: may(me, "SEE_STUDENTS"), path: "students", icon: GraduationCap, text: "students", page: <StudentsPage /> },
+    { show: seesCodes(me), path: "codes", icon: IdCard, text: "codes", page: <CodesPage /> },
     { show: may(me, "SEE_STAFF"), path: "staff", icon: UsersRound, text: "staff", page: <StaffPage /> },
     { show: may(me, "SEE_SCHOOL"), path: "setup", icon: School, text: "setup", page: <SetupPage /> },
     { show: may(me, "SEE_BUSES"), path: "buses", icon: Bus, text: "buses", page: <BusesPage />, module: "BUSES" as const },

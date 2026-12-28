@@ -2,7 +2,10 @@
 
 use crate::{
     App,
-    auth::{Auth, MyStudent, roles_of, sign_out_everywhere},
+    auth::{
+        Auth, MyStudent, WRONG_CODE, WRONG_CODES_SCHOOL, an_hour_ago, roles_of, sign_out_everywhere,
+    },
+    codes::CodeSections,
     crypto,
     db::{Page, SchoolDb},
     error::*,
@@ -126,7 +129,7 @@ pub struct StudentRow {
     pub student: MyStudent,
     pub user_id: Option<u64>,
     pub is_active: bool,
-    /// False until the first password has been replaced.
+    /// False until the code has been used, or the password from before there were codes
     pub has_logged_in: bool,
     pub parents: Vec<ParentRow>,
 }
@@ -223,7 +226,7 @@ pub async fn list_students(a: Auth, Query(q): Query<StudentQuery>) -> Res<Json<P
         StudentRow {
             user_id: user.map(|u| u.id),
             is_active: user.is_some_and(|u| u.is_active),
-            has_logged_in: user.is_some_and(|u| !u.must_change_password),
+            has_logged_in: user.is_some_and(|u| u.last_login_at.is_some()),
             student,
             parents,
         }
@@ -484,6 +487,10 @@ pub async fn new_passwords(db: &SchoolDb, ids: &[u64]) -> Res<Vec<NewPassword>> 
     if found.is_empty() || found.len() != distinct.len() {
         return Err(NOT_FOUND);
     }
+    // A password would be a second way in, one that tells the parents nothing
+    if found.iter().any(|u| u.password_hash.is_none()) {
+        return Err(bad("students_have_codes"));
+    }
     let passwords: Vec<_> = found
         .iter()
         .map(|_| crypto::FirstPassword::random())
@@ -512,9 +519,9 @@ pub async fn new_passwords(db: &SchoolDb, ids: &[u64]) -> Res<Vec<NewPassword>> 
         .collect())
 }
 
-/// Give new first passwords
+/// Give new first passwords. Not to students, who have a code
 #[utoipa::path(post, path = "/users/reset-passwords", tag = "people",
-    responses((status = 200, body = Vec<NewPassword>), (status = 403, body = ApiError), (status = 404, body = ApiError)))]
+    responses((status = 200, body = Vec<NewPassword>), (status = 403, body = ApiError), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn reset_passwords(
     a: Auth,
     Json(b): Json<ResetPasswords>,
@@ -604,10 +611,14 @@ pub struct SectionRow {
     pub id: u64,
     pub name: String,
     pub students: u64,
+    /// This person may see and renew the codes of its students
+    pub codes: bool,
 }
 
 /// With `Sections::Only`, a class shows only those, and only when it has one.
-async fn classes_of(db: &SchoolDb, year: u64, only: &Sections) -> Res<Vec<ClassRow>> {
+async fn classes_of(a: &Auth, year: u64, only: &Sections) -> Res<Vec<ClassRow>> {
+    let db = &a.db;
+    let codes = CodeSections::of(a, year).await?;
     #[derive(FromQueryResult)]
     struct Count {
         section_id: u64,
@@ -643,6 +654,7 @@ async fn classes_of(db: &SchoolDb, year: u64, only: &Sections) -> Res<Vec<ClassR
                     id: s.id,
                     name: s.name.clone(),
                     students: counts.get(&s.id).copied().unwrap_or(0),
+                    codes: codes.has(Some(s.id)),
                 })
                 .collect(),
             id: c.id,
@@ -660,7 +672,7 @@ pub async fn list_classes(a: Auth) -> Res<Json<Vec<ClassRow>>> {
         true => Sections::All,
         false => a.sections(Permission::SeeStudents, year).await?,
     };
-    Ok(Json(classes_of(&a.db, year, &sections).await?))
+    Ok(Json(classes_of(&a, year, &sections).await?))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -672,9 +684,12 @@ pub struct Dashboard {
     pub teachers: u64,
     pub staff: u64,
     pub parents: u64,
-    /// Logins still on their first password.
+    /// Logins still on their first password, and students who never used their code.
     pub never_logged_in: u64,
     pub password_requests: u64,
+    /// So many wrong student codes in the last hour that somebody is guessing. Until they stop,
+    /// students need their ID too
+    pub code_guessing: bool,
     pub classes: Vec<ClassRow>,
 }
 
@@ -689,14 +704,23 @@ pub async fn dashboard(a: Auth) -> Res<Json<Dashboard>> {
         .select_only()
         .column(user_roles::Column::UserId)
         .distinct();
+    let never_with_code = Condition::all()
+        .add(users::Column::PasswordHash.is_null())
+        .add(users::Column::LastLoginAt.is_null());
     let fresh = users::Entity::find()
-        .filter(users::Column::MustChangePassword.eq(true))
+        .filter(
+            Condition::any()
+                .add(users::Column::MustChangePassword.eq(true))
+                .add(never_with_code),
+        )
         .filter(users::Column::IsActive.eq(true));
     let waiting =
         password_requests::Entity::find().filter(password_requests::Column::DoneAt.is_null());
     let year = current_year(db).await?;
     let plan = db.bought().await?;
+    let wrong_codes = db.wrong_tries(WRONG_CODE, an_hour_ago()).await?;
     Ok(Json(Dashboard {
+        code_guessing: wrong_codes >= WRONG_CODES_SCHOOL,
         students: active_students(db).await?,
         student_limit: plan.and_then(|p| p.student_limit),
         teachers: db.count(role(Role::Teacher)).await?,
@@ -704,7 +728,7 @@ pub async fn dashboard(a: Auth) -> Res<Json<Dashboard>> {
         parents: db.count(role(Role::Parent)).await?,
         never_logged_in: db.count(fresh).await?,
         password_requests: db.count(waiting).await?,
-        classes: classes_of(db, year.id, &Sections::All).await?,
+        classes: classes_of(&a, year.id, &Sections::All).await?,
         year: year.name,
     }))
 }

@@ -20,17 +20,17 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { loadInbox } from "./alerts";
 import type { Me } from "./api";
 import { c } from "./colors";
-import { may, useMe, uses } from "./session";
+import { hasPassword, may, seesBus, useMe, uses } from "./session";
 import { IconButton, T, black } from "./ui";
 
-/** All pages of the side menu. A new part of the app gets its line here when it is built. No roles: for everyone. One right instead of roles: for those who have it. With a module: only while the school has it. */
-const pages: [Href, LucideIcon, string, (Me["roles"] | Me["rights"][number]["permission"])?, Me["modules"][number]?][] = [
+/** All pages of the side menu. A new part of the app gets its line here when it is built. Without `who` it is for everyone. */
+const pages: [to: Href, LucideIcon, text: string, who?: (me: Me) => boolean][] = [
   ["/", House, "home.tab"],
   ["/notifications", Bell, "nav.notifications"],
-  ["/bus", Bus, "home.bus", ["DRIVER", "PARENT", "STUDENT"], "BUSES"],
-  ["/send", Send, "notify.write", "SEND_NOTIFICATIONS", "NOTICES"],
+  ["/bus", Bus, "home.bus", seesBus],
+  ["/send", Send, "notify.write", (me) => may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES")],
   ["/account", UserRound, "nav.account"],
-  ["/password", KeyRound, "account.password"],
+  ["/password", KeyRound, "account.password", hasPassword],
 ];
 
 /** The top line of every page: back and the menu on the left, messages and the own account on the right. */
@@ -70,7 +70,7 @@ export function TopBar({ look }: { look?: "black" }) {
               <T kind="heading" color={c.white} accessibilityRole="header">{localName(me.school)}</T>
             </View>
             <ScrollView contentContainerStyle={[s.list, { paddingBottom: insets.bottom + 20 }]}>
-              {pages.filter(([, , , who, module]) => (!module || uses(me, module)) && (!who || (typeof who === "string" ? may(me, who) : who.some((r) => me.roles.includes(r))))).map(([to, Icon, text]) => {
+              {pages.filter(([, , , who]) => !who || who(me)).map(([to, Icon, text]) => {
                 const on = to === path;
                 const color = on ? c.white : c.ink;
                 return (

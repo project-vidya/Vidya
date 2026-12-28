@@ -5,6 +5,7 @@
 //! handler. Without a school there is no `SchoolDb`, so forgetting it does not compile.
 
 use crate::{error::Res, models::*, modules::Module};
+use chrono::{DateTime, Utc};
 use sea_orm::{sea_query::Condition, *};
 use serde::Serialize;
 use serde_json::Value as Json;
@@ -88,6 +89,13 @@ impl Db {
             tx: self.begin().await?,
             scope: Platform,
         })
+    }
+
+    /// For work the program does by itself in every school, never for a request.
+    pub async fn every_school(&self) -> Result<Vec<SchoolId>, DbErr> {
+        let all = schools::Entity::find().order_by_asc(schools::Column::Id);
+        let all = all.all(&self.0).await?.into_iter();
+        Ok(all.map(|s| SchoolId(s.id)).collect())
     }
 
     /// The step before login: the app knows only its school code.
@@ -288,6 +296,18 @@ impl SchoolDb {
             of_plan,
             switches,
         }))
+    }
+
+    /// How many wrong logins were noted under this name at this school. Only reads: the tries belong
+    /// to the platform, and a request never takes a second connection for them.
+    pub async fn wrong_tries(&self, name: &str, since: DateTime<Utc>) -> Result<u64, DbErr> {
+        use login_attempts::Column as T;
+        login_attempts::Entity::find()
+            .filter(T::SchoolId.eq(self.scope.0))
+            .filter(T::LoginId.eq(name))
+            .filter(T::CreatedAt.gt(since))
+            .count(&self.tx)
+            .await
     }
 
     /// Something the platform owner did to this school. The school sees neither who nor from where.

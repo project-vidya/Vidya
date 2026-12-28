@@ -218,7 +218,7 @@ pub async fn create_school(a: SuperAuth, Json(b): Json<NewSchool>) -> Res<Json<S
         .insert(users::ActiveModel {
             name: Set(admin_name.into()),
             login_id: Set(admin_login.clone()),
-            password_hash: Set(hash),
+            password_hash: Set(Some(hash)),
             must_change_password: Set(true),
             is_active: Set(true),
             ..Default::default()

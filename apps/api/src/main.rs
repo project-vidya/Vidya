@@ -1,5 +1,5 @@
 use std::{future::IntoFuture, net::SocketAddr, sync::Arc, time::Duration};
-use vidya_api::{Settings, crypto, db::Db, models::super_admins, openapi, router, seed};
+use vidya_api::{Settings, codes, crypto, db::Db, models::super_admins, openapi, router, seed};
 
 /// Commands: serve (default), migrate, seed, openapi, super-admin EMAIL NAME
 #[tokio::main]
@@ -13,9 +13,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let s = Settings::from_env().await?;
     match command {
-        "migrate" => s.db.migrate().await?,
+        "migrate" => {
+            s.db.migrate().await?;
+            codes::check_key(&s.db, &s.data_key).await?;
+            // SQL cannot make these: they need the key
+            let made = codes::fill(&s.db, &s.data_key).await.map_err(|e| e.code)?;
+            if made > 0 {
+                tracing::info!("students who got a code: {made}");
+            }
+        }
         "seed" if s.production => return Err("demo data is not allowed in production".into()),
-        "seed" => seed::run(&s.db).await.map_err(|e| e.code)?,
+        "seed" => seed::run(&s.db, &s.data_key).await.map_err(|e| e.code)?,
         "super-admin" => super_admin(&s.db, &args[1..]).await?,
         "serve" => {
             let bind: SocketAddr = std::env::var("BIND")

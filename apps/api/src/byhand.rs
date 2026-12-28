@@ -3,11 +3,13 @@
 //! A typed person is one row through the checks of the Excel import, so every rule lives once.
 
 use crate::{
-    auth::{Auth, roles_of, sign_out_everywhere},
+    App,
+    auth::{Auth, lock_users, roles_of, sign_out_everywhere},
+    codes::{self, StudentCode},
     db::SchoolDb,
     error::*,
     import::{
-        Column, NewStaff, Row, RowError, STAFF_COLUMNS, STUDENT_COLUMNS, Sheet,
+        Column, NewStaff, Row, RowError, STAFF_COLUMNS, STUDENT_COLUMNS, SavedStudents, Sheet,
         check_against_school, check_staff, check_staff_against_school, clean_phone, relation_of,
         save_staff, save_students,
     },
@@ -17,7 +19,11 @@ use crate::{
     setup::{locked_year, next_year},
     superadmin::today_in_india,
 };
-use axum::{Json, extract::Path, http::StatusCode};
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
+};
 use chrono::NaiveDate;
 use sea_orm::{sea_query::Expr, *};
 use serde::{Deserialize, Serialize};
@@ -142,14 +148,17 @@ fn field_error(field: &'static str, code: &'static str) -> FieldError {
 pub struct Saved {
     /// Nothing is saved while there is one
     pub errors: Vec<FieldError>,
-    /// First passwords of new logins, shown this once
+    /// First passwords of new logins, shown this once. Students have none
     pub logins: Vec<NewPassword>,
+    /// Of a new student
+    pub code: Option<StudentCode>,
 }
 
 fn refused(errors: Vec<FieldError>) -> Res<Json<Saved>> {
     Ok(Json(Saved {
         errors,
         logins: vec![],
+        code: None,
     }))
 }
 
@@ -214,14 +223,17 @@ pub struct StudentForm {
     ppp: Option<String>,
     pen: Option<String>,
     apaar: Option<String>,
-    password: Option<String>,
     parent_password: Option<String>,
 }
 
 /// Add one student, with the parent
 #[utoipa::path(post, path = "/students", tag = "people",
     responses((status = 200, body = Saved), (status = 409, body = ApiError), (status = 422, body = ApiError)))]
-pub async fn add_student(a: Auth, Json(b): Json<StudentForm>) -> Res<Json<Saved>> {
+pub async fn add_student(
+    State(app): State<App>,
+    a: Auth,
+    Json(b): Json<StudentForm>,
+) -> Res<Json<Saved>> {
     let db = &a.db;
     let year = locked_year(db).await?.id;
     let sheet = one_row(STUDENT_COLUMNS, &b, &[])?;
@@ -231,23 +243,19 @@ pub async fn add_student(a: Auth, Json(b): Json<StudentForm>) -> Res<Json<Saved>
     let Some(s) = checked.new.first().filter(|_| errors.is_empty()) else {
         return refused(errors);
     };
-    let users = save_students(db, year, &checked).await?;
+    let SavedStudents { users, .. } = save_students(&a, &app.data_key, year, &checked).await?;
     let q = students::Entity::find().filter(students::Column::AdmissionNo.eq(s.id.clone()));
     let id = db.one(q).await?.ok_or(NOT_FOUND)?.id;
 
-    let login = |login_id: String, name: &str, password: &str| {
-        Some(NewPassword {
-            user_id: *users.get(&login_id)?,
-            name: name.into(),
-            password: password.into(),
-            login_id,
-        })
-    };
-    let logins = [
-        login(s.id.clone(), &s.name, &s.password.text),
-        // None when the parent was here already
-        login(format!("P{}", s.id), &s.parent, &s.parent_password.text),
-    ];
+    let login_id = format!("P{}", s.id);
+    // None when the parent was here already
+    let parent = users.get(&login_id).map(|user_id| NewPassword {
+        user_id: *user_id,
+        name: s.parent.clone(),
+        password: s.parent_password.text.clone(),
+        login_id,
+    });
+    let code = codes::list(db, &app.data_key, &[id]).await?.pop();
     let after = json!({ "student_id": s.id, "name": s.name, "class": s.class,
         "section": s.section, "roll": s.roll });
     db.audit(
@@ -262,7 +270,8 @@ pub async fn add_student(a: Auth, Json(b): Json<StudentForm>) -> Res<Json<Saved>
     a.db.commit().await?;
     Ok(Json(Saved {
         errors: vec![],
-        logins: logins.into_iter().flatten().collect(),
+        logins: parent.into_iter().collect(),
+        code,
     }))
 }
 
@@ -404,7 +413,7 @@ pub struct ParentChange {
     relation: Option<String>,
 }
 
-/// The student form without the ID and the passwords
+/// The student form without the ID and the password
 #[derive(Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StudentChange {
@@ -514,6 +523,25 @@ pub async fn change_student(
         .col_expr(St::ApaarId, Expr::value(s.apaar.clone()))
         .filter(St::Id.eq(id));
     db.update(q).await?;
+
+    // The logins this writes to, taken before the first of them
+    let is_new = |now: &GuardianRow, name: &str, phone: &Option<String>| {
+        name != now.name || *phone != now.phone
+    };
+    let people = parents
+        .iter()
+        .filter(|(now, (name, phone, _))| is_new(now, name, phone));
+    let people = people.map(|(now, _)| now.guardian_id);
+    let q = guardians::Entity::find().filter(guardians::Column::Id.is_in(people));
+    let login_of: HashMap<u64, u64> = db
+        .all(q)
+        .await?
+        .into_iter()
+        .filter_map(|g| Some((g.id, g.user_id?)))
+        .collect();
+    let logins = login_of.values().copied().chain(old.user_id);
+    lock_users(db, logins.collect()).await?;
+
     if let Some(user) = old.user_id {
         let q = users::Entity::update_many()
             .col_expr(users::Column::Name, Expr::value(s.name.clone()))
@@ -554,7 +582,7 @@ pub async fn change_student(
 
     let mut parents_changed = false;
     for (now, (name, phone, relation)) in &parents {
-        let person = *name != now.name || *phone != now.phone;
+        let person = is_new(now, name, phone);
         if person {
             use guardians::Column as G;
             let q = guardians::Entity::update_many()
@@ -562,8 +590,7 @@ pub async fn change_student(
                 .col_expr(G::Phone, Expr::value(phone.clone()))
                 .filter(G::Id.eq(now.guardian_id));
             db.update(q).await?;
-            let q = guardians::Entity::find_by_id(now.guardian_id);
-            if let Some(user) = db.one(q).await?.and_then(|g| g.user_id) {
+            if let Some(user) = login_of.get(&now.guardian_id).copied() {
                 // A parent can work here too
                 a.must_cover(&[user]).await?;
                 let q = users::Entity::update_many()
@@ -770,7 +797,7 @@ pub async fn add_staff(a: Auth, Json(b): Json<StaffForm>) -> Res<Json<Saved>> {
             user_id: users[&l.login_id],
             name: l.name.clone(),
             login_id: l.login_id.clone(),
-            password: l.password.text.clone(),
+            password: l.password_text(),
         })
         .collect();
     for l in &logins {
@@ -789,6 +816,7 @@ pub async fn add_staff(a: Auth, Json(b): Json<StaffForm>) -> Res<Json<Saved>> {
     Ok(Json(Saved {
         errors: vec![],
         logins: new,
+        code: None,
     }))
 }
 

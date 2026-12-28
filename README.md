@@ -2,7 +2,7 @@
 
 White-label school management for India: one server, many schools, each school with its own app name and colours. Rust server, React web panels, React Native apps, MySQL.
 
-Now ready: Phase 1 (server, panels), the first part of Phase 2 (school set-up), the base of the mobile app, notifications and the live school bus. What comes next is in [docs/PLAN.md](docs/PLAN.md), first the 7 changes in [docs/PHASE_1_REDESIGN.md](docs/PHASE_1_REDESIGN.md), of which the first two, permissions as switches and modules by plan, are built. Services, costs and accounts you need are in [docs/RESOURCES.md](docs/RESOURCES.md).
+Now ready: Phase 1 (server, panels), the first part of Phase 2 (school set-up), the base of the mobile app, notifications and the live school bus. What comes next is in [docs/PLAN.md](docs/PLAN.md), first the 7 changes in [docs/PHASE_1_REDESIGN.md](docs/PHASE_1_REDESIGN.md), of which the first three, permissions as switches, modules by plan and student codes, are built. Services, costs and accounts you need are in [docs/RESOURCES.md](docs/RESOURCES.md).
 
 ## Run it
 
@@ -59,6 +59,8 @@ This takes the names from the server, draws the icon, and stops when something i
 
 **Decide who may do what:** as school admin on the panel, switch on two-step login under My account, then open Rights. There stands what principal, accountant and teachers may do, and "Who has this?" at each right. For one person open Staff and press the name; a right can have a last day. A teacher sees only the students of the sections they are named for under School set-up.
 
+**Give students their codes:** students log in to the app with a code only. On the panel open Student codes, choose the class, press "Show codes" and print the slips. Class teachers can do it for their own class. A lost code can be looked up again; "New code" stops the old one and logs the child out everywhere. Parents get a message when a code is used on a new phone.
+
 **Sell parts of the app:** in the Super Admin panel open Plans and make a plan with the parts and the number of students you want. Then open Schools and press "Plan" at a school to put it on a plan, or to give or take one part for that school alone, with a last day if you like. Every school starts on "Everything". The admin of a school sees its plan on the page Plan, and can hide a part there.
 
 **See a bus live:**
@@ -92,7 +94,7 @@ Every developer gets their own `.env` and their own local data on the first `npm
 
 ## Demo logins
 
-Only on your computer: in production the server refuses to load them. Password for all of them: `Demo-School-1`
+Only on your computer: in production the server refuses to load them. Password for all of them but the students: `Demo-School-1`
 
 | School code | ID | Who |
 | --- | --- | --- |
@@ -102,7 +104,7 @@ Only on your computer: in production the server refuses to load them. Password f
 | | `T1` | Teacher, also a parent |
 | | `D1` | Bus driver |
 | | `P1001` | Parent of two children. `P1002` opens the same login |
-| | `1001`, `1002`, `1003` | Students |
+| | none | Students `1001`, `1002`, `1003`: only a code and no password, in the app: `AAA222`, `BBB333`, `CCC444` |
 
 Super Admin: `owner@example.com`. The first login shows a picture to scan with an authenticator app such as Google Authenticator.
 

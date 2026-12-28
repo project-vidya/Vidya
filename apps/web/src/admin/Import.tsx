@@ -25,7 +25,7 @@ async function send(kind: Kind, file: File, save: boolean): Promise<Result> {
 
 function saveLogins(kind: Kind, base64: string) {
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-  saveFile(new Blob([bytes], { type: XLSX }), `${kind}-first-passwords.xlsx`);
+  saveFile(new Blob([bytes], { type: XLSX }), kind === "students" ? "student-codes-and-parent-passwords.xlsx" : "staff-first-passwords.xlsx");
 }
 
 export function ImportPage() {
@@ -87,7 +87,7 @@ function Steps({ kind }: { kind: Kind }) {
       <section role="status" className="grid justify-items-center gap-4 rounded-xl border p-8 text-center">
         <CircleCheck className="size-14 text-success" aria-hidden />
         <h2 className="text-2xl font-bold">{t("import.saved", { rows: number(save.data.rows) })}</h2>
-        <p className="max-w-lg text-muted-foreground">{t("import.savedText")}</p>
+        <p className="max-w-lg text-muted-foreground">{t(kind === "students" ? "import.savedStudents" : "import.savedText")}</p>
         <div className="flex flex-wrap justify-center gap-3">
           <Button size="lg" onClick={() => saveLogins(kind, save.data.logins_xlsx!)}><Download aria-hidden /> {t("import.again")}</Button>
           <Link to={`/admin/${kind}`} className={cn(buttonVariants({ variant: "outline", size: "lg" }))}>{t("import.see")}</Link>
@@ -105,7 +105,7 @@ function Steps({ kind }: { kind: Kind }) {
         <div>
           <h2 className="text-lg font-bold">{t("import.step1")}</h2>
           <p className="text-muted-foreground">
-            {t(kind === "students" ? "import.step1Students" : "import.step1Staff")} {t("import.passwordHelp")}
+            {t(kind === "students" ? "import.step1Students" : "import.step1Staff")} {t(kind === "students" ? "import.parentPasswordHelp" : "import.passwordHelp")}
           </p>
           <FormError error={template.error} />
         </div>
@@ -137,7 +137,7 @@ function Steps({ kind }: { kind: Kind }) {
       </section>
 
       {check.isPending && <Spinner text={t("import.checking")} />}
-      {save.isPending && <Spinner text={t("import.saving")} />}
+      {save.isPending && <Spinner text={t(kind === "students" ? "import.savingStudents" : "import.saving")} />}
       <FormError error={check.error ?? save.error} />
       {result && !save.isPending && <Checked result={result} onSave={() => save.mutate()} />}
     </>

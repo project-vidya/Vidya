@@ -9,7 +9,7 @@ import { AppState } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import "@/i18n";
 import { startAlerts } from "@/alerts";
-import { SessionProvider, may, useSession, uses } from "@/session";
+import { SessionProvider, hasPassword, may, seesBus, useSession, uses } from "@/session";
 import { c } from "@/colors";
 
 void SplashScreen.preventAutoHideAsync();
@@ -51,10 +51,12 @@ function Screens() {
       <Stack.Protected guard={ready}>
         <Stack.Screen name="index" />
         <Stack.Screen name="account" />
-        <Stack.Screen name="password" />
         <Stack.Screen name="notifications" />
       </Stack.Protected>
-      <Stack.Protected guard={ready && uses(me, "BUSES")}>
+      <Stack.Protected guard={ready && hasPassword(me)}>
+        <Stack.Screen name="password" />
+      </Stack.Protected>
+      <Stack.Protected guard={ready && seesBus(me)}>
         <Stack.Screen name="bus" />
       </Stack.Protected>
       <Stack.Protected guard={ready && may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES")}>

@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod bus;
 pub mod byhand;
+pub mod codes;
 pub mod crypto;
 pub mod db;
 pub mod error;
@@ -37,7 +38,8 @@ use utoipa_axum::{
 pub struct Settings {
     pub db: db::Db,
     pub jwt_secret: String,
-    /// Opens the columns ending in `_enc`. Losing it means setting two-step login up again.
+    /// Opens the columns ending in `_enc` and finds the students' codes. Losing it means setting
+    /// two-step login up again and giving every student a new code.
     pub data_key: [u8; 32],
     pub production: bool,
     pub trust_proxy: bool,
@@ -112,17 +114,23 @@ fn api() -> OpenApiRouter<App> {
     let new = OpenApiRouter::new;
     let first = new()
         .routes(routes!(auth::me))
-        .routes(routes!(auth::change_password))
         .routes(routes!(auth::logout_all))
         .layer(Extension(Allowed(Need::Anyone)))
         .layer(Extension(BeforePasswordChange));
+    let own_password = new()
+        .routes(routes!(auth::change_password))
+        .layer(Extension(Allowed(Need::NotAStudent)))
+        .layer(Extension(BeforePasswordChange));
     let everyone = new()
-        .routes(routes!(auth::two_step_setup))
-        .routes(routes!(auth::two_step))
         .routes(routes!(notify::inbox))
         .routes(routes!(notify::seen))
-        .merge(part_of(Module::Buses, new().routes(routes!(bus::my_trips))))
         .layer(Extension(Allowed(Need::Anyone)));
+    // A student has no password, and shows no bus: a code can be read by others
+    let not_students = new()
+        .routes(routes!(auth::two_step_setup))
+        .routes(routes!(auth::two_step))
+        .merge(part_of(Module::Buses, new().routes(routes!(bus::my_trips))))
+        .layer(Extension(Allowed(Need::NotAStudent)));
     let driver = new()
         // Of no module: it only forgets the place, and a driver on the road must be able to end it
         .routes(routes!(bus::stop))
@@ -171,6 +179,12 @@ fn api() -> OpenApiRouter<App> {
                 .routes(routes!(people::set_active))
                 .routes(routes!(people::reset_passwords))
                 .routes(routes!(people::list_requests)),
+        ),
+        with(
+            &[StudentCodes],
+            new()
+                .routes(routes!(codes::show))
+                .routes(routes!(codes::renew)),
         ),
         with(
             &[SeeSchool],
@@ -245,6 +259,8 @@ fn api() -> OpenApiRouter<App> {
         .routes(routes!(people::ready))
         .routes(routes!(auth::branding))
         .routes(routes!(auth::login))
+        .routes(routes!(auth::new_phone))
+        .routes(routes!(auth::student_login))
         .routes(routes!(auth::refresh))
         .routes(routes!(auth::logout))
         .routes(routes!(auth::forgot))
@@ -265,7 +281,9 @@ fn api() -> OpenApiRouter<App> {
     let v1 = groups
         .into_iter()
         .fold(first, OpenApiRouter::merge)
+        .merge(own_password)
         .merge(everyone)
+        .merge(not_students)
         .merge(driver)
         .merge(open)
         .merge(owner)

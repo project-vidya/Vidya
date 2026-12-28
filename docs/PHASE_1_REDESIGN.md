@@ -1,6 +1,6 @@
 # Phase 1, redesign: the plan
 
-Written on 27/12/2026, changed on 28/12/2026 with your answers. **Built so far: step 1, permissions as switches (change 4), and step 2, modules by plan (change 5).** Everything else is still a plan. Each step is a pull request that you check, and the next one starts after your yes. The whole plan is in [PLAN.md](PLAN.md), questions for a lawyer are in [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md).
+Written on 27/12/2026, changed on 28/12/2026 with your answers. **Built so far: step 1, permissions as switches (change 4), step 2, modules by plan (change 5), and step 3, student codes (change 1).** Everything else is still a plan. Each step is a pull request that you check, and the next one starts after your yes. The whole plan is in [PLAN.md](PLAN.md), questions for a lawyer are in [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md).
 
 How to read it:
 
@@ -32,7 +32,7 @@ The first line replaces the decision of 25/12/2026, "ID and password for everybo
 
 | # | Change | Today | Biggest missing piece |
 | --- | --- | --- | --- |
-| 1 | [Student code](#1-students-log-in-with-a-code) | Student ID and password | The code, and a guessing limit that fits it |
+| 1 | [Student code](#1-students-log-in-with-a-code) | **Built**: a code only, message to the parents at each new phone | Nothing |
 | 2 | [Parents linked to students](#2-parents-and-staff-as-today-parents-linked-to-students) | One parent per child, linked by the Excel file | Adding, joining and separating by hand |
 | 3 | [Open as another user](#3-open-as-another-user) | Nothing | All of it. Comes last |
 | 4 | [Permission switches](#4-permissions-as-switches) | **Built**: switches for each role and person, teachers open only their classes | Own roles of a school, later |
@@ -57,47 +57,49 @@ The server asks. The panel and the app only hide what would be refused.
 
 ## 1. Students log in with a code
 
-**What it does.** Each student gets a random code such as `K7M4XP` and types only that. No ID, no password. The student ID stays on lists and cards, but nobody can log in with it any more.
+**Built on 28/12/2026.** Each student has a random code such as `K7M4XP` and types only that, in the school's app. No ID, no password. The student ID stays on lists and cards, but nobody can log in with it any more.
 
 **How it works**
 
 | Who | What they do |
 | --- | --- |
-| Student | Types the code once in the school's app and stays logged in, as today. Lost it: ask the class teacher or the office |
-| Class teacher | Sees the codes of their own section, can print them as a list or as slips, and makes new ones |
-| School office | Sees every code, makes new ones, for one child or with one button for a class |
-| Parent, other staff | See no codes |
+| Student | Types the code once in the school's app and stays logged in. Lost it: ask the class teacher or the office |
+| Class teacher | On the page "Student codes": sees the codes of their own section, prints them as a list or as slips to cut out, and makes new ones |
+| School office | The same for every class, and on the page of a student |
+| Parent, other staff | See no codes, unless the school admin gives a staff member the right |
 
 - The code uses 30 signs: capital letters without I, L, O and S, and the digits 2 to 9. Small letters, spaces and hyphens are accepted when typing.
-- It is unique within the school. The app knows its school. A code that was replaced is never given to another child of the school, because an old slip would open the wrong account.
+- It is unique within the school. The app knows its school. A code that was replaced is never given again in that school, because an old slip would open the wrong account.
 - It stays the same from year to year. **New code** makes the old one useless and logs out every phone of that student at once. **New codes for the class** does the same for everybody in it. Nothing changes by itself in April: that would log out every child in the busiest month.
-- When a code is used on a phone it was not used on before, the parents get a message in the app: which child, when, and what kind of phone. Otherwise somebody who may look up a code could log in as that child and nobody would notice.
-- Students have no first password, no "forgot password" and no two-step login.
+- When a code is used on a phone it was not used on before, the parents get a message in the app, in Hindi and English: which child, when, and what kind of phone. The first phone counts too, because somebody else could have been first. After a new code every phone is new again.
+- Students have no first password, no "forgot password" and no two-step login. They cannot log in on the web panel, where there was nothing for them.
+- A student who leaves cannot log in. One who comes back has the same code.
 
-**What exists today.** Students log in with student ID and password (`auth.rs`). The Excel file has a column "Student password", and saving gives back a sheet with IDs and passwords. The server keeps only a hash of a password, so nobody can look one up.
+**Where it stands**
 
-**What has to change**
-
-- **Data:** a table `student_codes`: student, code, made when and by whom, replaced when. A code must be readable for the office, so it is stored encrypted with `DATA_KEY`, like the secret of the two-step login. A second column holds a keyed hash, to find the student at login. A plain hash is not enough: all 6-sign codes can be tried against it in seconds. `users.password_hash` may be empty for students.
-- **Server:** a login route of its own for codes. The ID and password login refuses students. Routes to look up, print and renew. Password change, password reset and two-step login refuse students. Existing students get their codes by one command, because the key is needed.
-- **Panel:** the code on the student's page behind a "Show" button, "New code", and a list per section to print. The Excel upload no longer asks for a student password. An old file that still has the column is accepted and the column ignored. The sheet that comes back has the code in place of the password.
-- **App:** on the login page, "Student" with one field and "Parent or staff" with two.
+- **Data:** migration 0007 with `student_codes` and `student_code_phones`. A code is stored encrypted with `DATA_KEY`, so that the school can read it, and a second time as a keyed hash, to find it at login. A plain hash would not be enough: all codes of 6 signs can be tried against it in seconds. Students have no password in the database.
+- **Server:** the codes are in `codes.rs`, the login in `auth.rs`. The command `migrate` logs out the students who are there already, takes their passwords away and gives each a code.
+- **Right:** "See and renew student codes". Admin for the school, class teacher for the own section. The rights to change students, give passwords, change classes and move students up need it too, because each of them can lead to a code.
+- **Excel:** no student password any more. An old file that still has the column is accepted, and the column ignored. The sheet that comes back has the code in its place.
+- **App:** on the login page "Student" with one field and "Parent or staff" with two.
 
 **Safety**
 
-1. **The guessing limit must change first.** Today the tight limit is 5 wrong tries *per ID*. With a code there is no ID, so only the limit of 200 wrong tries in 15 minutes per internet address would be left. A program could then find the code of some child of a school with 1,000 students about once in 5 to 6 weeks from one address, faster from several. Proposal: after 100 wrong codes in an hour for one school, or 20 from one address, the login asks for the **student ID too** until the hour is over. Real children can still get in, a guesser starts again from nothing, and the office sees a warning.
-2. The limit must also hold when many tries arrive at the same moment: count first, then check.
-3. Whoever sees a code can log in as that child. So a student login shows little: homework, timetable, notices, own marks. It never shows fees, address, or details of the parents. Today it also shows the live bus and the driver's phone number. Proposal: only parents see those.
-4. Every look-up, print and new code goes into the activity log, never the code itself.
-5. A code never links or opens a parent's login. Classmates see each other's codes.
+1. **Guessing.** A code names nobody, so tries are counted for the whole school and for the address. After 100 wrong codes in an hour at one school, or 20 from one address, the login asks for the **student ID too**. Real children still get in, a guesser starts again from nothing, and the office sees a warning. It ends by itself an hour after the tries stop. A stranger can bring a school into this state, so the slips carry the student ID as well.
+2. What is left: somebody who tries 100 wrong codes every hour, all year long, would find about one code of a school with 1,000 students. The parents get a message at the first login.
+3. The limit also holds when many tries arrive at the same moment.
+4. Whoever sees a code can log in as that child. So a student login shows little: homework, timetable, notices, own marks. It never shows fees, address, details of the parents, the live bus or the driver's phone number. Only parents see those.
+5. One code can be used on 5 new phones a day. So nobody who has a code can flood the parents with messages.
+6. Every look-up and every new code stands in the activity log, never the code itself.
+7. A code never opens a parent's login.
 
-**Done when**
+**Done when** (each has a test in `tests/api.rs`)
 
 - A student gets in with the code, and not with ID and password.
-- 1,000 wrong codes sent at the same moment do not pass the limit, and a real student still gets in with code and ID.
+- 1,000 wrong codes sent at the same moment do not pass the limit by more than a handful, and a real student still gets in with code and ID.
 - A class teacher sees the codes of 5-A and is refused for 5-B. Each look-up stands in the log.
 - After "New code", the old code and the old phone are both out.
-- The first login on a second phone sends the parents one message, the next login on the same phone none.
+- The first login on each phone sends the parents one message, the next login on the same phone none.
 
 ---
 
@@ -249,7 +251,7 @@ Two kinds of switches are easy to mix up:
 | See the activity log | yes | yes | | |
 | Change permissions | always, and nobody else | | | |
 
-The rights for student codes, parent links, gradebook, report cards, old years and "open as" are added by the step that builds them, because each one needs code that checks it.
+The right for student codes came with step 3: admin for the school, class teacher for the own section. The rights for parent links, gradebook, report cards, old years and "open as" are added by the step that builds them, because each one needs code that checks it.
 
 **How it works**
 
@@ -488,7 +490,7 @@ You asked for it, and the gradebook and report card need it, so it belongs in th
 ```mermaid
 flowchart TD
   S1["Step 1, built<br/>Permissions,<br/>only my classes (4)"] --> S2["Step 2, built<br/>Modules by plan (5)"]
-  S2 --> S3["Step 3<br/>Student codes (1)"]
+  S2 --> S3["Step 3, built<br/>Student codes (1)"]
   S2 --> S4["Step 4<br/>Parent links (2)"]
   S2 --> S5["Step 5<br/>Earlier years, subjects of class<br/>and student, gradebook (6)"]
   S5 --> S6["Step 6<br/>Report card (7)"]
@@ -508,7 +510,7 @@ flowchart TD
 | 6. Report card | Made from the gradebook, and shown to the linked parents |
 | 7. Open as | Last, as you decided. It needs the permissions, the correct links, a log with two names, and has to be safe on every screen, so the screens come first |
 
-Each step is a pull request of its own, with its tests, that you check. Migrations: the branch `photos-in-s3` already uses number 0004, so step 1 took 0005 and step 2 took 0006. That branch does not touch the same tables, and either may be merged first.
+Each step is a pull request of its own, with its tests, that you check. Migrations: the branch `photos-in-s3` already uses number 0004, so step 1 took 0005, step 2 took 0006 and step 3 took 0007. That branch does not touch the same tables, and either may be merged first.
 
 **What moves:** marks and report cards were in phase 7 and come forward. Complaints and meetings stay there. Subjects of a class stay in phase 2, as you decided, and that part of phase 2 is built before the gradebook. Plans were open in phase 2 and are now here, without the prices.
 

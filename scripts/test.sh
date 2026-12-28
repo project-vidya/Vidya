@@ -48,6 +48,20 @@ my vidya_test < apps/api/migrations/0006_modules.sql
 got=$(my vidya_test -e "SELECT s.id, p.name, p.includes_all, (SELECT COUNT(*) FROM plan_features f WHERE f.plan_id = p.id)
   FROM schools s JOIN subscriptions x ON x.school_id = s.id JOIN plans p ON p.id = x.plan_id ORDER BY s.id")
 [ "$got" = $'1\tEverything\t1\t0\n2\told (3)\t0\t7' ] || { echo "Migration 0006 took something from a school: $got"; exit 1; }
+# Students lose their password and are logged out. A parent, a teacher and one who is both keep theirs
+my vidya_test <<'SQL'
+INSERT INTO users (id, school_id, name, login_id, password_hash, totp_enabled, totp_secret_enc) VALUES
+  (1, 1, 'Child', '1', 'x', TRUE, 'x'), (2, 1, 'Parent', 'P1', 'x', TRUE, 'x'), (3, 1, 'Teacher', 'T1', 'x', TRUE, 'x'), (4, 1, 'Both', 'T2', 'x', TRUE, 'x');
+INSERT INTO user_roles (school_id, user_id, role) VALUES (1, 1, 'STUDENT'), (1, 2, 'PARENT'), (1, 3, 'TEACHER'), (1, 4, 'TEACHER'), (1, 4, 'STUDENT');
+INSERT INTO refresh_tokens (school_id, user_id, family, token_hash, expires_at) SELECT 1, id, 'x', id, '2040-01-01' FROM users;
+INSERT INTO password_requests (school_id, user_id) SELECT 1, id FROM users;
+INSERT INTO students (id, school_id, user_id, admission_no, name, status) VALUES (1, 1, 1, '1', 'Child', 'ACTIVE'), (2, 1, NULL, '2', 'Gone', 'LEFT');
+SQL
+my vidya_test < apps/api/migrations/0007_student_codes.sql
+got=$(my vidya_test -e "SELECT u.id, u.password_hash, u.must_change_password, u.totp_enabled, u.totp_secret_enc IS NULL, u.session_epoch,
+  t.revoked_at IS NULL, p.done_at IS NULL FROM users u JOIN refresh_tokens t ON t.user_id = u.id JOIN password_requests p ON p.user_id = u.id ORDER BY u.id")
+kept='x\t1\t1\t0\t0\t1\t1'
+[ "$got" = "$(printf "1\tNULL\t0\t0\t1\t1\t0\t0\n2\t$kept\n3\t$kept\n4\t$kept")" ] || { echo "Migration 0007 is wrong about passwords: $got"; exit 1; }
 my vidya_test -e "DROP DATABASE vidya_test; CREATE DATABASE vidya_test CHARACTER SET utf8mb4"
 
 cargo run -q --manifest-path apps/api/Cargo.toml --locked -- migrate

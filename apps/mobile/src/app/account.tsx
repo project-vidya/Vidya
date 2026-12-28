@@ -10,7 +10,7 @@ import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { api, login } from "@/api";
 import { c } from "@/colors";
-import { logout, useMe } from "@/session";
+import { hasPassword, logout, useMe } from "@/session";
 import { TopBar } from "@/TopBar";
 import { Box, Button, ErrorLine, LanguageButton, Popup, Rise, Row, Rows, Screen, T } from "@/ui";
 
@@ -33,7 +33,7 @@ export default function Account() {
           <T kind="small" color={c.muted}>{me.roles.map((r) => t(`role.${r}`)).join(", ")}</T>
         </View>
         <View>
-          <T kind="small" color={c.muted}>{t("account.loginId")}</T>
+          <T kind="small" color={c.muted}>{t(hasPassword(me) ? "account.loginId" : "people.studentId")}</T>
           <T kind="strong">{me.login_id}</T>
         </View>
         <View>
@@ -43,7 +43,7 @@ export default function Account() {
       </Box></Rise>
       <Rise at={2}><Rows>
         <LanguageButton row />
-        <Row icon={KeyRound} text={t("account.password")} onPress={() => router.push("/password")} />
+        {hasPassword(me) && <Row icon={KeyRound} text={t("account.password")} onPress={() => router.push("/password")} />}
       </Rows></Rise>
       <Rise at={3}><Rows>
         <Row icon={LogOut} text={t("app.logout")} busy={out.isPending} onPress={() => out.mutate()} />

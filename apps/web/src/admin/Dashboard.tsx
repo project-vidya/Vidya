@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bus, CircleAlert, FileSpreadsheet, GraduationCap, KeyRound, UserRoundCheck, UsersRound, type LucideIcon } from "lucide-react";
+import { Bus, CircleAlert, FileSpreadsheet, GraduationCap, KeyRound, TriangleAlert, UserRoundCheck, UsersRound, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { get, school } from "@/api";
@@ -33,6 +33,15 @@ export function DashboardPage() {
       {(d) => (
         <>
           <Heading title={localName(me.school)} text={t("dashboard.year", { year: d.year })} />
+          {d.code_guessing && (
+            <section className="flex items-start gap-3 rounded-xl bg-black p-5 text-white">
+              <TriangleAlert className="mt-0.5 size-6 shrink-0" aria-hidden />
+              <div className="min-w-0">
+                <h2 className="text-lg font-bold">{t("codes.guessing")}</h2>
+                <p>{t("codes.guessingText")}</p>
+              </div>
+            </section>
+          )}
           {d.student_limit != null && d.students >= d.student_limit && (
             <p className="flex items-start gap-3 rounded-xl border p-4 font-semibold">
               <CircleAlert className="size-6 shrink-0 text-primary" aria-hidden /> {t("dashboard.limit", { n: number(d.students), max: number(d.student_limit) })}

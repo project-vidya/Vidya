@@ -21,6 +21,12 @@ export const may = (me: Me, permission: Me["rights"][number]["permission"]) => m
 /** Whether the school has this part of the app now. */
 export const uses = (me: Me, module: Me["modules"][number]) => me.modules.includes(module);
 
+/** A student logs in with a code from the school and has no password to change. */
+export const hasPassword = (me: Me) => me.roles.some((r) => r !== "STUDENT");
+
+/** For those who drive a bus and for parents. The server shows students no bus. */
+export const seesBus = (me: Me) => uses(me, "BUSES") && me.roles.some((r) => r === "DRIVER" || r === "PARENT");
+
 export function SessionProvider({ children }: { children: ReactNode }) {
   const client = useQueryClient();
   const q = useQuery({
