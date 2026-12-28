@@ -51,20 +51,20 @@ export type Register = Schema["Register"];
 export type DaySection = Schema["DaySection"];
 export type AttendanceDay = Schema["AttendanceDay"];
 /** Enough to mark the section without internet. `gone`: names of children who were on the list before, for a mark that was not taken. */
-export type Kept = Pick<Register, "section_id" | "class_name" | "section_name" | "on" | "version" | "saved" | "may" | "students"> & { gone: RegisterRow[] };
+export type Kept = Pick<Register, "section_id" | "class_name" | "section_name" | "on" | "version" | "saved" | "may" | "closed" | "students"> & { gone: RegisterRow[] };
 
 export function keep(r: Register, before?: Kept): Kept {
   const here = new Set(r.students.map((x) => x.id));
-  const { section_id, class_name, section_name, on, version, saved, may, students } = r;
+  const { section_id, class_name, section_name, on, version, saved, may, closed, students } = r;
   const gone = before ? [...before.students, ...before.gone].filter((x) => !here.has(x.id)) : [];
-  return { section_id, class_name, section_name, on, version, saved, may, students, gone: gone.slice(0, 20) };
+  return { section_id, class_name, section_name, on, version, saved, may, closed, students, gone: gone.slice(0, 20) };
 }
 
-/** The kept register for this day. On a new day it is the same children, with nothing marked. `null`: the phone has a later one. */
+/** The kept register for this day. On a new day it is the same children, with nothing marked, and school as far as this one knows. `null`: the phone has a later one. */
 export function onDay(kept: Kept, on: string): Kept | null {
   if (kept.on === on) return kept;
   if (kept.on > on) return null;
-  return { ...kept, on, version: null, saved: null, may: "SAVE", students: kept.students.map((x) => ({ ...x, mark: null })) };
+  return { ...kept, on, version: null, saved: null, may: "SAVE", closed: null, students: kept.students.map((x) => ({ ...x, mark: null })) };
 }
 
 /** An answer that was on its way while a save went through is older than what the phone knows. */

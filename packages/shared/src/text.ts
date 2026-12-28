@@ -18,6 +18,9 @@ export function errorText(e: unknown): string {
 export const localName = (s: { name: string; name_hi?: string | null }) =>
   (i18n.language === "hi" && s.name_hi) || s.name;
 
+/** The same for something in the calendar. A weekly day off has no title. */
+export const localTitle = (x: { title?: string | null; title_hi?: string | null }) => (i18n.language === "hi" && x.title_hi) || x.title || "";
+
 const numberFormat = new Intl.NumberFormat("en-IN");
 /** 1,20,000 */
 export const number = (n: number) => numberFormat.format(n);

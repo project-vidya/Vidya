@@ -6,7 +6,7 @@ import KeyRound from "lucide-react-native/icons/key-round";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useReducedMotion } from "react-native-reanimated";
-import { ActivityIndicator, Image, Linking, RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Image, Linking, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { api, type Me } from "@/api";
 import { usePrepare } from "@/attendance";
 import { c } from "@/colors";
@@ -15,7 +15,7 @@ import { hasPassword, marksClasses, may, seesAttendance, useMe, uses } from "@/s
 import { Thought } from "@/Thought";
 import { TopBar } from "@/TopBar";
 import { Unsent } from "@/Unsent";
-import { Block, Blocks, Box, Button, Card, Heading, Rise, Screen, Shine, T, Tile } from "@/ui";
+import { Block, Blocks, Box, Button, Card, Heading, Rise, Screen, Shine, T, Tile, usePull } from "@/ui";
 
 const loadDashboard = () => get(api.GET("/api/v1/dashboard"));
 
@@ -30,7 +30,7 @@ const parts: { key: keyof typeof icons; text?: string; to?: Href; roles: Me["rol
   { key: "fees", roles: ["PARENT"], module: "FEES" },
   { key: "bus", to: "/bus", roles: ["PARENT"], module: "BUSES" },
   { key: "leave", roles: ["PARENT", "STUDENT", "TEACHER"], module: "ATTENDANCE" },
-  { key: "calendar", roles: ["PARENT", "STUDENT", "TEACHER"], module: "NOTICES" },
+  { key: "calendar", to: "/calendar", roles: ["PARENT", "STUDENT", "TEACHER", "DRIVER"], module: "NOTICES" },
   { key: "meetings", roles: ["PARENT", "TEACHER"] },
   { key: "complaints", roles: ["PARENT", "STUDENT"] },
 ];
@@ -48,15 +48,9 @@ export default function Home() {
   const is = (...roles: Me["roles"]) => me.roles.some((r) => roles.includes(r));
   const office = may(me, "SEE_SCHOOL");
   const client = useQueryClient();
-  const [pulled, setPulled] = useState(false);
   const dashboard = useQuery({ queryKey: ["dashboard"], queryFn: loadDashboard, enabled: office });
   // The classes of a teacher are on the phone before the internet is gone
   usePrepare(marksClasses(me));
-  const refresh = async () => {
-    setPulled(true);
-    await client.refetchQueries();
-    setPulled(false);
-  };
   const phone = me.school.phone;
   const sends = may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES");
   const tiles = parts.filter((x) => is(...x.roles) && (!x.module || (uses(me, x.module) ? !x.who || x.who(me) : me.soon.includes(x.module))));
@@ -65,7 +59,7 @@ export default function Home() {
       row={<TopBar />}
       first={(gone) => <Thought gone={gone} />}
       hello={[t(`home.${partOfDay()}`), me.name]}
-      refreshControl={<RefreshControl refreshing={pulled} onRefresh={() => void refresh()} colors={[c.white]} progressBackgroundColor={c.ink} tintColor={c.white} />}
+      refreshControl={usePull(() => client.refetchQueries())}
     >
       <Unsent />
       {tiles.length > 0 && (

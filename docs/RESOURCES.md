@@ -42,7 +42,8 @@ Looked up in December 2026. Prices change: check the page behind each link befor
 | **Permissions, modules by plan, open as another user** | See [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) | Phase 1, redesign |
 | **App for each school** | One code base. The school's name, icon and colours are put in when the app is built | **Done for Android** |
 | **Attendance** | Teacher marks the class once; works without internet and is sent later; parents of absent children get a message in the app, and at once when Firebase is built. See [ATTENDANCE.md](ATTENDANCE.md) | **First version done** |
-| **Homework, notices, timetable, calendar, leave** | Photos and PDFs, read receipts | Phase 4 |
+| **School calendar and holidays** | Weekly days off, holidays, extra school days, events, for the school or for some classes. Attendance knows them. See [CALENDAR.md](CALENDAR.md) | **First version done** |
+| **Homework, notices, timetable, leave** | Photos and PDFs, read receipts | Phase 4 |
 | **Bus** | See 4 | Phase 5 |
 | **Fees** | See 5 | Phase 6 |
 | **Exams** | A gradebook for each class, a report card for each student in Hindi or English, first to print, later as PDF. Parents see nothing before the school publishes | Phase 1, redesign |

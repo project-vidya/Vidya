@@ -142,6 +142,7 @@ pub async fn add_year(a: Auth) -> Res<Json<Made>> {
             name: Set(name.clone()),
             starts_on: Set(starts_on),
             ends_on: Set(ends_on),
+            days_off: Set(current.days_off),
             is_current: Set(false),
             ..Default::default()
         })
@@ -257,7 +258,7 @@ pub struct Named {
 }
 
 /// Trimmed, 1 to `max` characters.
-fn name_of(s: &str, max: usize) -> Res<String> {
+pub(crate) fn name_of(s: &str, max: usize) -> Res<String> {
     let s = s.trim();
     match (1..=max).contains(&s.chars().count()) {
         true => Ok(s.into()),

@@ -357,6 +357,11 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
         "ATTENDANCE",
     ),
     ("GET /me/attendance", "ARCTDPS", "", "ATTENDANCE"),
+    ("GET /calendar", "ARCTDPS", "", "NOTICES"),
+    ("POST /calendar", "A", "CHANGE_CALENDAR", "NOTICES"),
+    ("PUT /calendar/{id}", "A", "CHANGE_CALENDAR", "NOTICES"),
+    ("DELETE /calendar/{id}", "A", "CHANGE_CALENDAR", "NOTICES"),
+    ("PUT /calendar/days-off", "A", "CHANGE_CALENDAR", "NOTICES"),
     ("GET /notifications", "A", "SEND_NOTIFICATIONS", "NOTICES"),
     ("POST /notifications", "A", "SEND_NOTIFICATIONS", "NOTICES"),
     ("GET /imports/students/template", "A", "CHANGE_STUDENTS", ""),
@@ -488,6 +493,7 @@ const NEEDS: &[(&str, &[&str])] = &[
         "CORRECT_ATTENDANCE",
         &["SEE_STUDENTS", "SEE_ATTENDANCE", "MARK_ATTENDANCE"],
     ),
+    ("CHANGE_CALENDAR", &[]),
     ("SEE_SCHOOL", &[]),
     (
         "CHANGE_CLASSES",
@@ -729,6 +735,8 @@ async fn abc_cannot_reach_xyz() {
     .await;
     let subject = subject["id"].clone();
     let x_year = get(&app, "/years", &xyz).await[0]["id"].clone();
+    let x_entry = get(&app, "/calendar", &xyz).await["entries"][0]["id"].clone();
+    open_every_day(&app, &abc).await;
     let x_id = x_student["id"].clone();
     let guardian = get(&app, &format!("/students/{x_id}"), &xyz).await["parents"][0].clone();
     let teacher = get(&app, "/staff?search=T1", &xyz).await["rows"][0]["user_id"].clone();
@@ -740,6 +748,7 @@ async fn abc_cannot_reach_xyz() {
         get(&app, &format!("/sections/{section}/teachers"), &xyz).await,
         get(&app, &format!("/access/people/{staff}"), &xyz).await,
         get(&app, "/access", &xyz).await,
+        get(&app, "/calendar", &xyz).await,
     ];
     // Without it, changing rights is refused before anybody is looked up
     two_step("ABC01", true).await;
@@ -827,6 +836,24 @@ async fn abc_cannot_reach_xyz() {
         ("POST", "/attendance".into(), marks(&json!(section), &x_id)),
         ("POST", "/attendance/take-back".into(), back),
         ("GET", format!("/me/attendance?student={x_id}"), json!({})),
+        ("GET", format!("/calendar?year={x_year}"), json!({})),
+        ("GET", format!("/calendar?student={x_id}"), json!({})),
+        (
+            "POST",
+            "/calendar".into(),
+            entry("EVENT", today(), today(), &[class]),
+        ),
+        (
+            "PUT",
+            format!("/calendar/{x_entry}"),
+            entry("EVENT", today(), today(), &[]),
+        ),
+        ("DELETE", format!("/calendar/{x_entry}"), json!({})),
+        (
+            "PUT",
+            "/calendar/days-off".into(),
+            json!({ "year": x_year, "days_off": vec!["EVERY"; 7] }),
+        ),
     ] {
         let body = (method != "GET").then_some(body);
         let a = send(&app, method, &path, &abc, body).await;
@@ -859,6 +886,7 @@ async fn abc_cannot_reach_xyz() {
         get(&app, &format!("/sections/{section}/teachers"), &xyz).await,
         get(&app, &format!("/access/people/{staff}"), &xyz).await,
         get(&app, "/access", &xyz).await,
+        get(&app, "/calendar", &xyz).await,
     ];
     ok(&app, "PUT", log, &abc, json!({ "reach": "SCHOOL" })).await;
     two_step("ABC01", false).await;
@@ -4255,7 +4283,7 @@ async fn every_school_begins_with_everything() {
     let access = get(&app, "/access", &abc).await["permissions"].clone();
     for p in access.as_array().unwrap() {
         let module = match p["permission"].as_str().unwrap() {
-            "SEND_NOTIFICATIONS" => json!("NOTICES"),
+            "SEND_NOTIFICATIONS" | "CHANGE_CALENDAR" => json!("NOTICES"),
             "SEE_BUSES" | "CHANGE_BUSES" => json!("BUSES"),
             "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" => json!("ATTENDANCE"),
             _ => Value::Null,
@@ -8474,11 +8502,35 @@ async fn set_year(school: &str, starts_on: chrono::NaiveDate, ends_on: chrono::N
     db.commit().await.unwrap();
 }
 
-/// A school as `school_with_sections`, whose year began at least 40 days ago, also in April.
+/// Opens every day around today for attendance: today can be a Sunday or a holiday of the demo
+/// schools, and then a teacher cannot mark. Whoever marks attendance in a test calls it first.
+async fn open_every_day(app: &Router, admin: &str) {
+    let calendar = get(app, "/calendar", admin).await;
+    let b = json!({ "year": calendar["year"]["id"], "days_off": vec!["NEVER"; 7] });
+    ok(app, "PUT", "/calendar/days-off", admin, b).await;
+    let (from, to) = (days_ago(60), today() + chrono::Days::new(60));
+    for e in calendar["entries"].as_array().unwrap() {
+        let day = |key: &str| {
+            e[key]
+                .as_str()
+                .unwrap()
+                .parse::<chrono::NaiveDate>()
+                .unwrap()
+        };
+        if day("from_date") <= to && day("to_date") >= from {
+            let path = format!("/calendar/{}", e["id"]);
+            ok(app, "DELETE", &path, admin, json!({})).await;
+        }
+    }
+}
+
+/// A school as `school_with_sections`, whose year began at least 40 days ago, also in April, and
+/// where no day is closed.
 async fn school_with_days(app: &Router, code: &str) -> (String, u64, u64) {
     let made = school_with_sections(app, code).await;
     let (_, starts_on, ends_on) = vidya_api::superadmin::year_of(today()).unwrap();
     set_year(code, starts_on.min(days_ago(40)), ends_on).await;
+    open_every_day(app, &made.0).await;
     made
 }
 
@@ -8619,7 +8671,7 @@ async fn a_class_teacher_marks_the_own_section_only() {
     assert_eq!(
         day["sections"],
         json!([{ "section_id": a, "class_name": "5", "section_name": "A", "saved": null,
-            "counts": none, "without": 2, "may": "SAVE" }])
+            "counts": none, "without": 2, "closed": null, "may": "SAVE" }])
     );
     assert_eq!((&day["today"], &day["on"]), (&json!(on), &json!(on)));
     let open = see(&app, &t1, a, on).await;
@@ -9626,6 +9678,7 @@ async fn a_family_sees_only_the_own_days() {
         name: Set("2001-02".into()),
         starts_on: Set(day("2001-04-01")),
         ends_on: Set(day("2002-03-31")),
+        days_off: Set("------E".into()),
         is_current: Set(false),
         ..Default::default()
     };
@@ -9666,6 +9719,8 @@ async fn a_family_sees_only_the_own_days() {
         }
     }
     db.commit().await.unwrap();
+    let sundays = ["02", "09", "16", "23", "30"]
+        .map(|d| json!({ "on": format!("2001-12-{d}"), "title": null, "title_hi": null }));
     for token in [&mother, &child] {
         let page = get(&app, &path(one, "&month=2001-12"), token).await;
         // Neither a name nor who marked it
@@ -9674,7 +9729,8 @@ async fn a_family_sees_only_the_own_days() {
             json!({ "today": today(), "month": "2001-12", "year_starts_on": empty["year_starts_on"],
                 "days": [{ "on": "2001-12-01", "mark": "PRESENT" }, { "on": "2001-12-05", "mark": "ABSENT" },
                     { "on": "2001-12-31", "mark": "LEAVE" }],
-                "counts": { "present": 1, "absent": 1, "late": 0, "half_day": 0, "leave": 1 } })
+                "counts": { "present": 1, "absent": 1, "late": 0, "half_day": 0, "leave": 1 },
+                "closed": sundays })
         );
         for other in [two, 0] {
             assert_eq!(status(&app, &path(other, ""), token).await, 404);
@@ -9840,6 +9896,7 @@ async fn registers_are_saved_while_everything_else_goes_on() {
     for (_, _, id) in &sections {
         done(mark(&app, &admin, *id, third, &of_section(*id, "ABSENT"), None).await);
     }
+    let six = class_id(&app, &admin, "6").await;
     let (mut told, mut corrected) = (12, 0);
     for round in 0..6 {
         let codes = ok(
@@ -9858,6 +9915,16 @@ async fn registers_are_saved_while_everything_else_goes_on() {
                 (format!("{method} {path}"), a)
             });
         };
+        // The office writes to the whole school and to the class 6
+        for classes in [vec![], vec![six]] {
+            let b = with(
+                entry("EVENT", today(), today(), &classes),
+                "tell",
+                json!(true),
+            );
+            let title = json!(format!("Event {round}"));
+            go("POST", "/calendar".into(), &admin, with(b, "title", title));
+        }
         for (_, _, id) in &sections {
             let of = pupils.iter().filter(|p| p.0 == *id);
             let m = if round % 2 == 0 { "ABSENT" } else { "PRESENT" };
@@ -9951,4 +10018,838 @@ async fn registers_are_saved_while_everything_else_goes_on() {
         (of("absent"), of("absent_corrected")),
         (72 + told, 72 + corrected)
     );
+}
+
+// ── The school calendar ─────────────────────────────────────────────────────
+
+/// An entry as the office sends it, without a message.
+fn entry(kind: &str, from: chrono::NaiveDate, to: chrono::NaiveDate, classes: &[u64]) -> Value {
+    json!({ "kind": kind, "title": "Diwali", "title_hi": "दिवाली", "from_date": from, "to_date": to,
+        "classes": classes, "tell": false })
+}
+
+/// Every weekday the same, but these ones, counted from Monday.
+fn week(all: &str, but: &[(chrono::NaiveDate, &str)]) -> Value {
+    use chrono::Datelike;
+    let mut week = [all; 7];
+    for (day, off) in but {
+        week[day.weekday().num_days_from_monday() as usize] = off;
+    }
+    json!(week)
+}
+
+async fn days_off(app: &Router, admin: &str, week: Value) {
+    let year = get(app, "/calendar", admin).await["year"]["id"].clone();
+    let b = json!({ "year": year, "days_off": week });
+    ok(app, "PUT", "/calendar/days-off", admin, b).await;
+}
+
+/// The database ID of a class.
+async fn class_id(app: &Router, admin: &str, name: &str) -> u64 {
+    let list = get(app, "/classes", admin).await;
+    let row = list.as_array().unwrap().iter().find(|c| c["name"] == name);
+    row.unwrap()["id"].as_u64().unwrap()
+}
+
+/// As `school_with_days`, and the class 6 with the section C. The admin, the classes 5 and 6, the
+/// sections 5-A and 6-C.
+async fn school_with_two_classes(app: &Router, code: &str) -> (String, [u64; 2], [u64; 2]) {
+    let (admin, a, _) = school_with_days(app, code).await;
+    let class = json!({ "name": "6", "sections": ["C"] });
+    ok(app, "POST", "/classes", &admin, class).await;
+    let list = get(app, "/classes", &admin).await;
+    let six = list.as_array().unwrap().iter().find(|c| c["name"] == "6");
+    let c = six.unwrap()["sections"][0]["id"].as_u64().unwrap();
+    let classes = [
+        class_id(app, &admin, "5").await,
+        class_id(app, &admin, "6").await,
+    ];
+    (admin, classes, [a, c])
+}
+
+/// A new child of the class 6. The database ID, and the first login of a new parent.
+async fn pupil_of_six(app: &Router, admin: &str, id: &str, parent: &str) -> (u64, Value) {
+    let b = json!({ "id": id, "name": format!("Child {id}"), "class": "6", "section": "C",
+        "parent": parent, "phone": "9000000001" });
+    let a = save_student(app, admin, b).await;
+    assert_eq!(a["errors"], json!([]));
+    let row = a["code"]["student"]["id"].as_u64().unwrap();
+    (row, a["logins"][0].clone())
+}
+
+/// What the calendar and the rights say about a section on a day: the title when it is closed, and
+/// what may be done. The day and the register say the same.
+async fn on_day(
+    app: &Router,
+    token: &str,
+    section: u64,
+    on: chrono::NaiveDate,
+) -> (Option<Value>, String) {
+    let one = see(app, token, section, on).await;
+    let day = get(app, &format!("/attendance?on={on}"), token).await;
+    let rows = day["sections"].as_array().unwrap().iter();
+    let row = rows.clone().find(|s| s["section_id"] == section).unwrap();
+    assert_eq!((&row["closed"], &row["may"]), (&one["closed"], &one["may"]));
+    let closed = one["closed"].as_object().map(|c| c["title"].clone());
+    (closed, one["may"].as_str().unwrap().into())
+}
+
+fn entries_of(calendar: &Value) -> Vec<u64> {
+    let rows = calendar["entries"].as_array().unwrap().iter();
+    rows.map(|e| e["id"].as_u64().unwrap()).collect()
+}
+
+fn closed_on(calendar: &Value, on: chrono::NaiveDate) -> Option<Value> {
+    let mut days = calendar["closed"].as_array().unwrap().iter();
+    let day = days.find(|d| d["on"] == json!(on))?;
+    Some(day["entry_id"].clone())
+}
+
+#[tokio::test]
+async fn a_closed_day_is_marked_only_by_the_office() {
+    use vidya_api::models::Role;
+    let app = app(150).await;
+    let school = "CAL1";
+    let (admin, [five, six], [a, c]) = school_with_two_classes(&app, school).await;
+    let one = pupil(&app, &admin, "1", "A", "Geeta").await.0;
+    let two = pupil_of_six(&app, &admin, "2", "Kamla").await.0;
+    let (u1, t1) = person(&app, school, "T1", Role::Teacher).await;
+    teaches(&app, &admin, a, Some(u1), None).await;
+    teaches(&app, &admin, c, Some(u1), None).await;
+    let on = today();
+    let open = || (None, "SAVE".to_string());
+    let closed = |title: Value| (Some(title), "NO".to_string());
+    let add = async |b: Value| {
+        let a = ok(&app, "POST", "/calendar", &admin, b).await;
+        assert_eq!((&a["marked"], &a["told"]), (&json!(0), &json!(0)));
+        a["id"].as_u64().unwrap()
+    };
+    assert_eq!(on_day(&app, &t1, a, on).await, open());
+
+    // For one class, and for a day long ago, which is too old as well
+    let holiday = add(entry("HOLIDAY", days_ago(9), on, &[five, five])).await;
+    for day in [on, days_ago(1), days_ago(9)] {
+        assert_eq!(on_day(&app, &t1, a, day).await, closed(json!("Diwali")));
+        is(
+            mark(&app, &t1, a, day, &[(one, "PRESENT")], None).await,
+            422,
+            "school_closed",
+        );
+        let office = on_day(&app, &admin, a, day).await;
+        assert_eq!(office, (Some(json!("Diwali")), "WITH_REASON".into()));
+        is(
+            mark(&app, &admin, a, day, &[(one, "PRESENT")], None).await,
+            422,
+            "reason_needed",
+        );
+    }
+    assert_eq!(on_day(&app, &t1, c, on).await, open());
+    done(mark(&app, &t1, c, days_ago(1), &[(two, "PRESENT")], None).await);
+    is(
+        mark(&app, &t1, c, days_ago(9), &[(two, "PRESENT")], None).await,
+        422,
+        "day_too_old",
+    );
+    let calendar = get(&app, "/calendar", &admin).await;
+    assert_eq!(
+        calendar["entries"],
+        json!([{ "id": holiday, "kind": "HOLIDAY", "title": "Diwali", "title_hi": "दिवाली",
+            "from_date": days_ago(9), "to_date": on, "classes": [{ "id": five, "name": "5" }] }])
+    );
+    assert_eq!(calendar["closed"], json!([]), "6 has school");
+    // The office marks it, with a reason. Then it counts
+    done(mark(&app, &admin, a, days_ago(1), &[(one, "LATE")], Some(WHY)).await);
+    assert_eq!(on_day(&app, &admin, a, days_ago(1)).await.0, None);
+
+    // An extra school day goes before the holiday, an event changes nothing
+    let extra = add(entry("SCHOOL_DAY", on, on, &[five])).await;
+    add(entry("EVENT", on, on, &[])).await;
+    assert_eq!(on_day(&app, &t1, a, on).await, open());
+    // For the whole school now
+    let all = entry("HOLIDAY", days_ago(9), on, &[]);
+    ok(&app, "PUT", &format!("/calendar/{holiday}"), &admin, all).await;
+    assert_eq!(on_day(&app, &t1, a, on).await, open());
+    assert_eq!(on_day(&app, &t1, c, on).await, closed(json!("Diwali")));
+    let calendar = get(&app, "/calendar", &admin).await;
+    assert_eq!(closed_on(&calendar, on), None, "5 has school");
+    assert_eq!(closed_on(&calendar, days_ago(2)), Some(json!(holiday)));
+    let path = format!("/calendar/{holiday}");
+    ok(&app, "DELETE", &path, &admin, json!({})).await;
+
+    // Today is a weekly day off. The extra day opens it for its class
+    days_off(&app, &admin, week("NEVER", &[(on, "EVERY")])).await;
+    assert_eq!(on_day(&app, &t1, a, on).await, open());
+    assert_eq!(on_day(&app, &t1, c, on).await, closed(Value::Null));
+    is(
+        mark(&app, &t1, c, on, &[(two, "PRESENT")], None).await,
+        422,
+        "school_closed",
+    );
+    assert_eq!(on_day(&app, &t1, c, days_ago(7)).await.0, Some(Value::Null));
+    assert_eq!(on_day(&app, &t1, c, days_ago(2)).await, open());
+    let path = format!("/calendar/{extra}");
+    ok(&app, "DELETE", &path, &admin, json!({})).await;
+    assert_eq!(on_day(&app, &t1, a, on).await, closed(Value::Null));
+    let calendar = get(&app, "/calendar", &admin).await;
+    assert_eq!(calendar["days_off"], week("NEVER", &[(on, "EVERY")]));
+    assert_eq!(closed_on(&calendar, on), Some(Value::Null));
+    assert_eq!(closed_on(&calendar, days_ago(2)), None);
+    // 6 is closed by a holiday of its own on a day on which 5 has school
+    add(entry("HOLIDAY", days_ago(2), days_ago(2), &[six])).await;
+    let calendar = get(&app, "/calendar", &admin).await;
+    assert_eq!(closed_on(&calendar, days_ago(2)), None);
+
+    let log = &log_of(&app, &admin, "calendar_changed").await[0];
+    let of = |classes: Value| {
+        json!({ "kind": "HOLIDAY", "title": "Diwali", "title_hi": "दिवाली",
+            "from_date": days_ago(9), "to_date": on, "classes": classes })
+    };
+    assert_eq!(
+        (&log["before_data"], &log["after_data"], &log["entity_id"]),
+        (&of(json!(["5"])), &of(json!([])), &json!(holiday))
+    );
+    let log = log_of(&app, &admin, "calendar_deleted").await;
+    assert_eq!(log[1]["before_data"], of(json!([])));
+    assert_eq!(log_of(&app, &admin, "calendar_added").await.len(), 4);
+    let log = &log_of(&app, &admin, "days_off_changed").await[0];
+    assert_eq!(log["before_data"]["days_off"], week("NEVER", &[]));
+    assert_eq!(log["after_data"]["days_off"], calendar["days_off"]);
+}
+
+#[tokio::test]
+async fn a_day_that_was_marked_counts_whatever_the_calendar_says() {
+    use vidya_api::models::Role;
+    let app = app(151).await;
+    let school = "CAL2";
+    let (admin, [five, _], [a, c]) = school_with_two_classes(&app, school).await;
+    let (one, _, mother) = pupil(&app, &admin, "1", "A", "Geeta").await;
+    let mother = first_login_token(&app, school, &mother).await;
+    let two = pupil_of_six(&app, &admin, "2", "Kamla").await.0;
+    let (u1, t1) = person(&app, school, "T1", Role::Teacher).await;
+    teaches(&app, &admin, a, Some(u1), None).await;
+    let on = today();
+    done(mark(&app, &t1, a, on, &[(one, "PRESENT")], None).await);
+    done(mark(&app, &t1, a, days_ago(1), &[(one, "ABSENT")], None).await);
+    done(mark(&app, &admin, c, on, &[(two, "PRESENT")], None).await);
+    // Marked and taken back is not marked
+    let version = done(mark(&app, &admin, a, days_ago(2), &[(one, "LATE")], None).await);
+    let back = async |day: chrono::NaiveDate, version: u64| {
+        let b = json!({ "client_id": uuid(), "section_id": a, "on": day, "based_on": version,
+            "reason": WHY });
+        ok(&app, "POST", "/attendance/take-back", &admin, b).await;
+    };
+    back(days_ago(2), version).await;
+
+    let marked = async |b: Value| {
+        let a = ok(&app, "POST", "/calendar", &admin, b).await;
+        let path = format!("/calendar/{}", a["id"]);
+        ok(&app, "DELETE", &path, &admin, json!({})).await;
+        a["marked"].as_u64().unwrap()
+    };
+    assert_eq!(marked(entry("HOLIDAY", days_ago(5), on, &[])).await, 3);
+    assert_eq!(marked(entry("HOLIDAY", days_ago(5), on, &[five])).await, 2);
+    assert_eq!(marked(entry("HOLIDAY", on, on, &[five])).await, 1);
+    let old = entry("HOLIDAY", days_ago(9), days_ago(2), &[]);
+    assert_eq!(marked(old).await, 0);
+    for kind in ["SCHOOL_DAY", "EVENT"] {
+        assert_eq!(marked(entry(kind, days_ago(5), on, &[])).await, 0);
+    }
+    // An extra day keeps one of them open
+    let b = entry("SCHOOL_DAY", on, on, &[five]);
+    ok(&app, "POST", "/calendar", &admin, b).await;
+    let b = entry("HOLIDAY", days_ago(5), on, &[]);
+    let id = ok(&app, "POST", "/calendar", &admin, b).await;
+    assert_eq!(id["marked"], 2);
+    assert!(id["marked_from"].as_str().unwrap() < on.to_string().as_str());
+    let all = get(&app, "/calendar", &admin).await;
+    for id in entries_of(&all) {
+        ok(
+            &app,
+            "DELETE",
+            &format!("/calendar/{id}"),
+            &admin,
+            json!({}),
+        )
+        .await;
+    }
+    let b = entry("HOLIDAY", days_ago(5), on, &[]);
+    ok(&app, "POST", "/calendar", &admin, b).await;
+
+    // The mark stays, the teacher changes it on the same day, and the family sees both
+    assert_eq!(on_day(&app, &t1, a, on).await, (None, "SAVE".into()));
+    let version = done(mark(&app, &t1, a, on, &[(one, "HALF_DAY")], None).await);
+    is(
+        mark(&app, &t1, a, days_ago(1), &[(one, "LATE")], None).await,
+        422,
+        "attendance_closed",
+    );
+    let days = async || {
+        let (mut days, mut closed, mut counted) = (vec![], vec![], 0);
+        // The days can lie in two months
+        let first = days_ago(5).format("%Y-%m").to_string();
+        let last = on.format("%Y-%m").to_string();
+        let months = std::collections::BTreeSet::from([first, last]);
+        for month in months {
+            let path = format!("/me/attendance?student={one}&month={month}");
+            let page = get(&app, &path, &mother).await;
+            days.extend(page["days"].as_array().unwrap().clone());
+            closed.extend(page["closed"].as_array().unwrap().clone());
+            counted += page["counts"]["absent"].as_u64().unwrap();
+            counted += page["counts"]["half_day"].as_u64().unwrap();
+        }
+        (days, closed, counted)
+    };
+    let off = |n: u64| json!({ "on": days_ago(n), "title": "Diwali", "title_hi": "दिवाली" });
+    let absent = json!({ "on": days_ago(1), "mark": "ABSENT" });
+    assert_eq!(
+        days().await,
+        (
+            vec![absent.clone(), json!({ "on": on, "mark": "HALF_DAY" })],
+            vec![off(5), off(4), off(3), off(2)],
+            2
+        )
+    );
+
+    // Taken back: closed again, for the teacher
+    back(on, version).await;
+    assert_eq!(
+        on_day(&app, &t1, a, on).await,
+        (Some(json!("Diwali")), "NO".into())
+    );
+    is(
+        mark(&app, &t1, a, on, &[(one, "PRESENT")], None).await,
+        422,
+        "school_closed",
+    );
+    let page = days().await;
+    assert_eq!(
+        (page.0, page.1.last(), page.2),
+        (vec![absent], Some(&off(0)), 1)
+    );
+    is(
+        mark(&app, &admin, a, on, &[(one, "PRESENT")], None).await,
+        422,
+        "reason_needed",
+    );
+    done(mark(&app, &admin, a, on, &[(one, "PRESENT")], Some(WHY)).await);
+    // Now it is a day like others. The office has marked it, not corrected
+    let now = see(&app, &t1, a, on).await;
+    assert_eq!(
+        (&now["may"], &now["closed"], &now["saved"]["corrected"]),
+        (&json!("SAVE"), &Value::Null, &json!(false))
+    );
+    done(mark(&app, &t1, a, on, &[(one, "LATE")], None).await);
+}
+
+#[tokio::test]
+async fn without_the_module_nothing_is_closed() {
+    use vidya_api::models::Role;
+    let app = app(152).await;
+    let school = "CAL3";
+    let (admin, _, [a, _]) = school_with_two_classes(&app, school).await;
+    let (one, _, mother) = pupil(&app, &admin, "1", "A", "Geeta").await;
+    let mother = first_login_token(&app, school, &mother).await;
+    let (u1, t1) = person(&app, school, "T1", Role::Teacher).await;
+    teaches(&app, &admin, a, Some(u1), None).await;
+    let on = today();
+    days_off(&app, &admin, week("EVERY", &[])).await;
+    let b = entry("HOLIDAY", on, on, &[]);
+    let id = ok(&app, "POST", "/calendar", &admin, b.clone()).await["id"].clone();
+    let month = format!("/me/attendance?student={one}");
+    let closed = get(&app, &month, &mother).await["closed"].clone();
+    assert!(closed.as_array().unwrap().len() >= 28);
+    assert_eq!(on_day(&app, &t1, a, on).await.1, "NO");
+
+    let hide = async |hidden: bool| {
+        let path = "/plan/modules/NOTICES";
+        ok(&app, "PUT", path, &admin, json!({ "hidden": hidden })).await;
+    };
+    hide(true).await;
+    assert_eq!(on_day(&app, &t1, a, on).await, (None, "SAVE".into()));
+    assert_eq!(get(&app, &month, &mother).await["closed"], json!([]));
+    done(mark(&app, &t1, a, days_ago(1), &[(one, "PRESENT")], None).await);
+    let path = format!("/calendar/{id}");
+    let year = get(&app, "/years", &admin).await[0]["id"].clone();
+    let week = json!({ "year": year, "days_off": week("NEVER", &[]) });
+    for (method, path, body) in [
+        ("GET", "/calendar", None),
+        ("POST", "/calendar", Some(b.clone())),
+        ("PUT", &path, Some(b)),
+        ("DELETE", &path, None),
+        ("PUT", "/calendar/days-off", Some(week)),
+    ] {
+        is(
+            send(&app, method, path, &admin, body).await,
+            403,
+            "module_off",
+        );
+    }
+    // Shown again, everything is there
+    hide(false).await;
+    let calendar = get(&app, "/calendar", &admin).await;
+    assert_eq!(entries_of(&calendar), [id.as_u64().unwrap()]);
+    assert_eq!(on_day(&app, &t1, a, on).await.1, "NO");
+}
+
+#[tokio::test]
+async fn a_family_sees_the_calendar_of_its_classes() {
+    use vidya_api::models::Role;
+    let app = app(153).await;
+    let school = "CAL4";
+    let (admin, [five, six], _) = school_with_two_classes(&app, school).await;
+    let class = json!({ "name": "7", "sections": ["A"] });
+    let seven = ok(&app, "POST", "/classes", &admin, class).await["id"].clone();
+    let seven = seven.as_u64().unwrap();
+    let (one, code, geeta) = pupil(&app, &admin, "1", "A", "Geeta").await;
+    let geeta_id = geeta["user_id"].clone();
+    let geeta = first_login_token(&app, school, &geeta).await;
+    let child = token_of(&try_code(&app, school, code_text(&code), json!({})).await);
+    let (two, kamla) = pupil_of_six(&app, &admin, "2", "Kamla").await;
+    let kamla = first_login_token(&app, school, &kamla).await;
+    let (_, principal) = person(&app, school, "PRIN1", Role::Principal).await;
+    let (_, driver) = person(&app, school, "D1", Role::Driver).await;
+    let add = async |b: Value| {
+        let a = ok(&app, "POST", "/calendar", &admin, b).await;
+        a["id"].as_u64().unwrap()
+    };
+    let on = days_ago;
+    let of_six = add(entry("HOLIDAY", on(3), on(3), &[six])).await;
+    let of_seven = add(entry("HOLIDAY", on(3), on(3), &[seven])).await;
+    let of_five = add(entry("HOLIDAY", on(3), on(2), &[five])).await;
+    let of_both = add(entry("EVENT", on(1), on(1), &[six, five])).await;
+    let of_all = add(entry("HOLIDAY", on(5), on(4), &[])).await;
+    let everything = [of_all, of_six, of_seven, of_five, of_both];
+
+    let see = async |token: &str, query: &str| get(&app, &format!("/calendar{query}"), token).await;
+    for token in [&admin, &principal, &driver] {
+        let all = see(token, "").await;
+        assert_eq!(entries_of(&all), everything);
+        assert_eq!(all["partly"], json!([on(2)]));
+        // Every class has its own holiday on this day, and not on the next. The first class names it
+        assert_eq!(closed_on(&all, on(3)), Some(json!(of_five)));
+        assert_eq!(closed_on(&all, on(2)), None);
+    }
+    let own = [of_all, of_five, of_both];
+    let named = json!([{ "id": five, "name": "5" }, { "id": six, "name": "6" }]);
+    for (token, student) in [(&geeta, one), (&child, one)] {
+        let mine = see(token, "").await;
+        assert_eq!(entries_of(&mine), own);
+        assert_eq!(mine["entries"][2]["classes"], named);
+        assert_eq!(closed_on(&mine, on(3)), Some(json!(of_five)));
+        assert_eq!(closed_on(&mine, on(2)), None);
+        let mine = see(token, &format!("?student={student}")).await;
+        assert_eq!(entries_of(&mine), own);
+        assert_eq!(closed_on(&mine, on(3)), Some(json!(of_five)));
+        assert_eq!(closed_on(&mine, on(2)), Some(json!(of_five)));
+        assert_eq!(closed_on(&mine, on(4)), Some(json!(of_all)));
+        assert_eq!(closed_on(&mine, on(1)), None);
+        assert_eq!(mine["closed"].as_array().unwrap().len(), 4);
+    }
+    // Closed for all, and the entry that says why is one this family does not see
+    let hers = see(&kamla, "").await;
+    assert_eq!(entries_of(&hers), [of_all, of_six, of_both]);
+    assert_eq!(closed_on(&hers, on(3)), Some(Value::Null));
+    // Nobody else's child, whoever asks
+    for (token, student) in [
+        (&geeta, two),
+        (&child, two),
+        (&kamla, one),
+        (&admin, one),
+        (&geeta, 0),
+    ] {
+        let path = format!("/calendar?student={student}");
+        assert_eq!(status(&app, &path, token).await, 404);
+    }
+    // Works here too: everything, and for the child what is for the child
+    teacher_role(school, &geeta_id, true).await;
+    assert_eq!(entries_of(&see(&geeta, "").await), everything);
+    let mine = see(&geeta, &format!("?student={one}")).await;
+    assert_eq!(entries_of(&mine), own);
+    teacher_role(school, &geeta_id, false).await;
+    // They change nothing
+    let b = entry("EVENT", on(0), on(0), &[]);
+    let path = format!("/calendar/{of_all}");
+    for token in [&geeta, &child, &principal, &driver] {
+        for (method, path) in [("POST", "/calendar"), ("PUT", &path), ("DELETE", &path)] {
+            let a = send(&app, method, path, token, Some(b.clone())).await;
+            is(a, 403, "forbidden");
+        }
+    }
+    assert_eq!(entries_of(&see(&admin, "").await), everything);
+
+    // A child who has left the class sees what is for the new one
+    let form =
+        json!({ "name": "Child 1", "class": "6", "section": "C", "roll": "1", "parents": [] });
+    ok(&app, "PUT", &format!("/students/{one}"), &admin, form).await;
+    assert_eq!(
+        entries_of(&see(&child, "").await),
+        [of_all, of_six, of_both]
+    );
+}
+
+/// Who got the newest message of this school, by login ID, and its title and text.
+async fn newest_message(school: &str) -> (Vec<String>, String, String) {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect};
+    use vidya_api::models::{notification_deliveries as d, notifications as n, users as u};
+    let db = school_db(school).await;
+    let q = n::Entity::find().order_by_desc(n::Column::Id).limit(1);
+    let message = db.one(q).await.unwrap().unwrap();
+    let q = d::Entity::find().filter(d::Column::NotificationId.eq(message.id));
+    let to = db.all(q).await.unwrap().into_iter().map(|d| d.user_id);
+    let q = u::Entity::find().filter(u::Column::Id.is_in(to));
+    let mut to: Vec<_> = db
+        .all(q)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|u| u.login_id)
+        .collect();
+    to.sort();
+    (to, message.title, message.body)
+}
+
+#[tokio::test]
+async fn a_calendar_message_reaches_whom_it_concerns() {
+    use vidya_api::models::Role;
+    let app = app(154).await;
+    let school = "CAL5";
+    let (admin, [five, six], _) = school_with_two_classes(&app, school).await;
+    let geeta = pupil(&app, &admin, "1", "A", "Geeta").await.2;
+    let kamla = pupil_of_six(&app, &admin, "2", "Kamla").await.1;
+    // Kamla had a child in 5, who has left
+    let b = json!({ "id": "3", "name": "Child 3", "class": "5", "section": "A", "parent": "Kamla",
+        "phone": "9000000001" });
+    let gone = save_student(&app, &admin, b).await["code"]["student"]["id"].clone();
+    let gone = format!("/students/{gone}/status");
+    ok(&app, "PUT", &gone, &admin, json!({ "status": "LEFT" })).await;
+    let (_, _) = person(&app, school, "T1", Role::Teacher).await;
+    let (_, _) = person(&app, school, "D1", Role::Driver).await;
+    let (blocked, _) = person(&app, school, "T9", Role::Teacher).await;
+    let path = format!("/users/{blocked}/active");
+    ok(&app, "PUT", &path, &admin, json!({ "is_active": false })).await;
+    let (clerk, clerk_token) = person(&app, school, "ACC1", Role::Accountant).await;
+    let (geeta, kamla) = (
+        geeta["login_id"].as_str().unwrap(),
+        kamla["login_id"].as_str().unwrap(),
+    );
+    let with_staff = |more: &[&str]| {
+        let staff = ["ACC1", "ADMIN1", "D1", "T1"];
+        let mut all: Vec<String> = staff.iter().chain(more).map(|s| s.to_string()).collect();
+        all.sort();
+        all
+    };
+    let on = today();
+    let day = on.format("%d/%m/%Y").to_string();
+    let told = |b: Value| with(b, "tell", json!(true));
+
+    let b = told(entry("HOLIDAY", on, on, &[five]));
+    let saved = ok(&app, "POST", "/calendar", &admin, b).await;
+    let (to, title, body) = newest_message(school).await;
+    assert_eq!(to, with_staff(&["1", geeta]));
+    assert_eq!(saved["told"], to.len());
+    assert_eq!(title, "Holiday: Diwali / अवकाश: दिवाली");
+    assert!(body.contains(&format!("closed for class 5 on {day}.")));
+    // Sent again, because the answer was lost: nobody hears it twice. For another class it is new
+    let again = told(entry("HOLIDAY", on, on, &[five]));
+    let again = send(&app, "POST", "/calendar", &admin, Some(again)).await;
+    is(again, 409, "calendar_entry_exists");
+    assert_eq!(get(&app, "/notifications", &admin).await["total"], 1);
+    let all = told(entry("EVENT", days_ago(1), on, &[]));
+    let path = format!("/calendar/{}", saved["id"]);
+    let saved = ok(&app, "PUT", &path, &admin, all).await;
+    let (to, title, body) = newest_message(school).await;
+    assert_eq!(to, with_staff(&["1", "2", geeta, kamla]));
+    assert_eq!(saved["told"], to.len());
+    assert!(title.starts_with("Calendar changed: Diwali"));
+    assert!(body.contains(&format!(
+        "Before, it said: Diwali: the school is closed for class 5 on {day}."
+    )));
+
+    // In the list of the office and in the log, as every message it sends
+    let sent = get(&app, "/notifications", &admin).await;
+    let of = |n: usize, key: &str| sent["rows"][n][key].clone();
+    assert_eq!(sent["total"], 2);
+    assert_eq!(
+        (of(0, "audience"), of(1, "audience")),
+        (json!("SCHOOL"), json!("PEOPLE"))
+    );
+    assert_eq!(of(1, "people"), with_staff(&["1", geeta]).len());
+    let log = log_of(&app, &admin, "notification_sent").await;
+    assert_eq!((log.len(), &log[0]["who"]), (2, &json!("Office")));
+
+    // The answer was lost and it is saved again: nobody hears it twice
+    let all = told(entry("EVENT", days_ago(1), on, &[]));
+    let twice = ok(&app, "PUT", &path, &admin, all).await;
+    assert_eq!(twice["told"], saved["told"]);
+    assert_eq!(get(&app, "/notifications", &admin).await["total"], 2);
+
+    // Without a wish nobody hears, nor of what is over
+    let quiet = entry("HOLIDAY", on, on, &[six]);
+    let over = told(entry("HOLIDAY", days_ago(3), days_ago(1), &[]));
+    for b in [quiet, over] {
+        let saved = ok(&app, "POST", "/calendar", &admin, b).await;
+        assert_eq!(saved["told"], 0);
+    }
+    assert_eq!(get(&app, "/notifications", &admin).await["total"], 2);
+
+    // Whoever may not send messages changes the calendar without one, and otherwise saves nothing
+    give(&app, &admin, clerk, "CHANGE_CALENDAR", "SCHOOL").await;
+    let before = get(&app, "/calendar", &admin).await;
+    let b = entry("EVENT", on, on, &[]);
+    for (method, path) in [("POST", "/calendar"), ("PUT", path.as_str())] {
+        for day in [on, days_ago(1)] {
+            let b = told(entry("EVENT", day, day, &[]));
+            let a = send(&app, method, path, &clerk_token, Some(b)).await;
+            is(a, 403, "forbidden");
+        }
+    }
+    assert_eq!(get(&app, "/calendar", &admin).await, before);
+    assert_eq!(get(&app, "/notifications", &admin).await["total"], 2);
+    ok(&app, "POST", "/calendar", &clerk_token, b).await;
+    give(&app, &admin, clerk, "SEND_NOTIFICATIONS", "SCHOOL").await;
+    let b = told(entry("EVENT", on, on, &[six]));
+    let of_six = ok(&app, "POST", "/calendar", &clerk_token, b).await["id"].clone();
+    assert_eq!(newest_message(school).await.0, with_staff(&["2", kamla]));
+    // Now for another class: whoever heard the old one hears that it holds no longer
+    let b = told(entry("EVENT", on, on, &[five]));
+    let of_six = format!("/calendar/{of_six}");
+    ok(&app, "PUT", &of_six, &clerk_token, b).await;
+    let (to, _, body) = newest_message(school).await;
+    assert_eq!(to, with_staff(&["1", "2", geeta, kamla]));
+    assert!(body.contains("for class 5") && body.contains("Event at school for class 6"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_this_school_year_and_later_ones_change() {
+    use sea_orm::Set;
+    use vidya_api::models as m;
+    let app = busy_app(155).await;
+    let school = "CAL6";
+    let (admin, [five, six], [a, _]) = school_with_two_classes(&app, school).await;
+    let one = pupil(&app, &admin, "1", "A", "Geeta").await.0;
+    let on = today();
+    let post = async |b: Value| send(&app, "POST", "/calendar", &admin, Some(b)).await;
+    let good = || entry("EVENT", on, on, &[]);
+    let one_day = chrono::Days::new(1);
+
+    // Not written correctly
+    let this = get(&app, "/calendar", &admin).await["year"].clone();
+    let date = |v: &Value| v.as_str().unwrap().parse::<chrono::NaiveDate>().unwrap();
+    let (starts_on, ends_on) = (date(&this["starts_on"]), date(&this["ends_on"]));
+    for (b, status, code) in [
+        (with(good(), "title", json!(" ")), 422, "name_wrong"),
+        (
+            with(good(), "title", json!("ज".repeat(101))),
+            422,
+            "name_wrong",
+        ),
+        (
+            with(good(), "title_hi", json!("ज".repeat(101))),
+            422,
+            "name_wrong",
+        ),
+        (entry("EVENT", on, days_ago(1), &[]), 422, "dates_wrong"),
+        (
+            entry("EVENT", on, ends_on + one_day, &[]),
+            422,
+            "day_outside_year",
+        ),
+        (
+            entry("EVENT", starts_on - one_day, on, &[]),
+            422,
+            "day_outside_year",
+        ),
+        (
+            entry("EVENT", ends_on + one_day, ends_on + one_day, &[]),
+            422,
+            "day_outside_year",
+        ),
+        (entry("EVENT", on, on, &[five, 0]), 404, "not_found"),
+    ] {
+        is(post(b).await, status, code);
+    }
+    for b in [
+        with(good(), "kind", json!("PARTY")),
+        with(good(), "school_id", json!(1)),
+        with(good(), "from_date", json!("2026-02-30")),
+    ] {
+        assert_eq!(post(b).await.status, 422);
+    }
+    let short = json!({ "year": this["id"], "days_off": ["NEVER"] });
+    let a_short = send(&app, "PUT", "/calendar/days-off", &admin, Some(short)).await;
+    assert_eq!(a_short.status, 422);
+    assert_eq!(
+        get(&app, "/calendar", &admin).await["entries"],
+        json!([]),
+        "nothing of it was saved"
+    );
+    let id = post(with(good(), "title_hi", json!(" "))).await.body["id"].clone();
+    let path = format!("/calendar/{id}");
+    let row = get(&app, "/calendar", &admin).await["entries"][0].clone();
+    assert_eq!(row["title_hi"], Value::Null);
+    // Saved again as it is: no change for the log
+    let same = with(good(), "title_hi", Value::Null);
+    ok(&app, "PUT", &path, &admin, same).await;
+    assert!(log_of(&app, &admin, "calendar_changed").await.is_empty());
+
+    // The next year has the days off of this one. It can be changed before it starts
+    let saturday = json!([
+        "NEVER",
+        "NEVER",
+        "NEVER",
+        "NEVER",
+        "NEVER",
+        "SECOND_AND_FOURTH",
+        "EVERY"
+    ]);
+    days_off(&app, &admin, saturday.clone()).await;
+    let next = ok(&app, "POST", "/years", &admin, json!({})).await["id"].clone();
+    let next = next.as_u64().unwrap();
+    let of_next = format!("/calendar?year={next}");
+    let calendar = get(&app, &of_next, &admin).await;
+    assert_eq!(calendar["days_off"], saturday);
+    assert_eq!(calendar["year"]["is_current"], false);
+    let years = calendar["years"].as_array().unwrap();
+    assert_eq!((years.len(), &years[0]["id"]), (2, &this["id"]));
+    let first = ends_on + one_day;
+    // Over the end of one year into the next one
+    is(
+        post(entry("EVENT", ends_on, first, &[])).await,
+        422,
+        "day_outside_year",
+    );
+    let b = entry("HOLIDAY", first, first, &[six]);
+    let later = post(b).await.body["id"].clone();
+    assert_eq!(
+        entries_of(&get(&app, &of_next, &admin).await),
+        [later.as_u64().unwrap()]
+    );
+    let b = json!({ "year": next, "days_off": week("NEVER", &[]) });
+    ok(&app, "PUT", "/calendar/days-off", &admin, b).await;
+    let calendar = get(&app, "/calendar", &admin).await;
+    assert_eq!(calendar["days_off"], saturday, "this one keeps its own");
+    let nobody = json!({ "year": 0, "days_off": saturday });
+    refused(
+        &app,
+        "PUT",
+        "/calendar/days-off",
+        &admin,
+        nobody,
+        "not_found",
+    )
+    .await;
+    days_off(&app, &admin, week("NEVER", &[])).await;
+
+    // A class that an entry names stays: without it the entry would be for the whole school
+    let class = json!({ "name": "9", "sections": [] });
+    let nine = ok(&app, "POST", "/classes", &admin, class).await["id"].clone();
+    let nine = nine.as_u64().unwrap();
+    let named = post(entry("HOLIDAY", on, on, &[nine])).await.body["id"].clone();
+    let class = format!("/classes/{nine}");
+    is(
+        send(&app, "DELETE", &class, &admin, None).await,
+        409,
+        "in_use",
+    );
+    let entry_path = format!("/calendar/{named}");
+    ok(&app, "DELETE", &entry_path, &admin, json!({})).await;
+    ok(&app, "DELETE", &class, &admin, json!({})).await;
+    refused(&app, "DELETE", &entry_path, &admin, json!({}), "not_found").await;
+
+    // Teachers save attendance while somebody changes the calendar
+    let held = school_db(school).await;
+    {
+        use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect};
+        let q =
+            m::academic_years::Entity::find().filter(m::academic_years::Column::IsCurrent.eq(true));
+        assert!(held.one(q.lock_shared()).await.unwrap().is_some());
+        let q = m::user_roles::Entity::find()
+            .filter(m::user_roles::Column::Role.eq(m::Role::SchoolAdmin));
+        assert_eq!(held.all(q.lock_exclusive()).await.unwrap().len(), 1);
+    }
+    let absent = [(one, "ABSENT")];
+    let save = mark(&app, &admin, a, on, &absent, None);
+    done(
+        tokio::time::timeout(Duration::from_secs(5), save)
+            .await
+            .unwrap(),
+    );
+    drop(held);
+
+    // 300 in a year, also when two people add the last one at the same moment
+    let db = school_db(school).await;
+    let row = |on| m::calendar_entries::ActiveModel {
+        kind: Set(m::EntryKind::Event),
+        title: Set("x".into()),
+        from_date: Set(on),
+        to_date: Set(on),
+        ..Default::default()
+    };
+    let rows = (0..298).map(|_| row(on)).collect();
+    db.insert_many(rows).await.unwrap();
+    db.commit().await.unwrap();
+    let (x, y) = tokio::join!(post(good()), post(good()));
+    let (won, lost) = match x.status == 200 {
+        true => (x, y),
+        false => (y, x),
+    };
+    assert_eq!(won.status, 200);
+    is(lost, 422, "too_many_rows");
+    // One of them can still be changed, and the next year has its own 300
+    let b = with(good(), "title", json!("Holi"));
+    ok(&app, "PUT", &path, &admin, b).await;
+    let there = format!("/calendar/{later}");
+    refused(&app, "PUT", &there, &admin, good(), "too_many_rows").await;
+    let b = entry("EVENT", first, first, &[]);
+    ok(&app, "POST", "/calendar", &admin, b).await;
+
+    // What is saved while the next year is being started belongs to an old one then
+    let old = this["id"].as_u64().unwrap();
+    for (method, path) in [("POST", "/calendar"), ("PUT", &path), ("DELETE", &path)] {
+        let call = send(&app, method, path, &admin, Some(good()));
+        is(
+            during_year_change(school, old, next, call).await,
+            422,
+            "old_year",
+        );
+    }
+    let b = json!({ "year": old, "days_off": saturday });
+    let call = send(&app, "PUT", "/calendar/days-off", &admin, Some(b.clone()));
+    is(
+        during_year_change(school, old, next, call).await,
+        422,
+        "year_order",
+    );
+    let before = get(&app, "/calendar", &admin).await;
+
+    // The next year has begun. The old one is still there for those who may see the school
+    let path_of = format!("/students/{one}/status");
+    ok(&app, "PUT", &path_of, &admin, json!({ "status": "LEFT" })).await;
+    let start = format!("/years/{next}/start");
+    ok(&app, "POST", &start, &admin, json!({})).await;
+    for (method, path, b) in [
+        ("POST", "/calendar", good()),
+        ("PUT", &path, good()),
+        ("PUT", &path, entry("EVENT", first, first, &[])),
+        ("DELETE", &path, json!({})),
+        ("PUT", "/calendar/days-off", b),
+    ] {
+        refused(&app, method, path, &admin, b, "old_year").await;
+    }
+    // Nor is an entry moved back into it
+    refused(&app, "PUT", &there, &admin, good(), "old_year").await;
+    let path = format!("/calendar?year={old}");
+    let after = get(&app, &path, &admin).await;
+    assert_eq!(after["entries"], before["entries"]);
+    assert_eq!(after["days_off"], week("NEVER", &[]));
+    let now = get(&app, "/calendar", &admin).await;
+    assert_eq!(now["year"]["id"], next);
+    assert_eq!(now["years"].as_array().unwrap().len(), 2);
+    let (_, driver) = person(&app, school, "D1", m::Role::Driver).await;
+    let years = get(&app, "/calendar", &driver).await["years"].clone();
+    assert_eq!(
+        (years.as_array().unwrap().len(), &years[0]["id"]),
+        (1, &json!(next))
+    );
+    assert_eq!(status(&app, &path, &driver).await, 404);
 }

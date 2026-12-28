@@ -39,7 +39,7 @@ use utoipa::ToSchema;
 )]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Module {
-    /// Messages sent by the office. Receiving them is part of the base
+    /// Messages sent by the office, and the school calendar. Receiving messages is part of the base
     Notices,
     Attendance,
     Learning,

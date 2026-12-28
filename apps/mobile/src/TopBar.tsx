@@ -6,6 +6,7 @@ import type { LucideIcon } from "lucide-react-native";
 import Bell from "lucide-react-native/icons/bell";
 import Bus from "lucide-react-native/icons/bus";
 import CalendarCheck from "lucide-react-native/icons/calendar-check";
+import CalendarDays from "lucide-react-native/icons/calendar-days";
 import ChevronLeft from "lucide-react-native/icons/chevron-left";
 import House from "lucide-react-native/icons/house";
 import KeyRound from "lucide-react-native/icons/key-round";
@@ -29,6 +30,7 @@ const pages: [to: Href, LucideIcon, text: string, who?: (me: Me) => boolean][] =
   ["/", House, "home.tab"],
   ["/notifications", Bell, "nav.notifications"],
   ["/attendance", CalendarCheck, "home.attendance", seesAttendance],
+  ["/calendar", CalendarDays, "home.calendar", (me) => uses(me, "NOTICES")],
   ["/bus", Bus, "home.bus", seesBus],
   ["/send", Send, "notify.write", (me) => may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES")],
   ["/account", UserRound, "nav.account"],

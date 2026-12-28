@@ -20,6 +20,8 @@ const isDeep = (data: unknown): data is Thing => isThing(data) && Object.values(
 function useWords() {
   const { t, i18n } = useTranslation();
   const label = (k: string) => (i18n.exists(`audit.field.${k}`) ? t(`audit.field.${k}`) : k.replaceAll("_", " "));
+  /** What the calendar says with codes, in words */
+  const codes = (k: "kind" | "days_off", x: unknown) => [x].flat().map((code) => t(`calendarPanel.${k === "kind" ? k : "often"}.${String(code)}`));
   /** Sunita Devi (P1001, Mother, First contact, sees Asha Kumar (1001)) */
   const person = (v: Thing): string => {
     const children = Array.isArray(v.children) ? v.children : [];
@@ -35,7 +37,7 @@ function useWords() {
     v == null ? "-"
       : Array.isArray(v) ? v.map(value).join(v.some(isThing) ? "; " : ", ") || "-"
       : isPerson(v) ? person(v)
-      : !isThing(v) ? String(v)
+      : !isThing(v) ? String(v).replace(/^\d{4}-\d\d-\d\d$/, day)
       : typeof v.from === "string" && typeof v.to === "string" ? `${v.from} → ${v.to}`
       : lines(v).join("; ") || "-";
   /** One for each field. What stands in the name of a person already is not said twice. */
@@ -44,7 +46,7 @@ function useWords() {
     const who = isPerson(v) && isDeep(v);
     return [
       ...(who ? [person({ name, student_id, login_id })] : []),
-      ...Object.entries(who ? rest : v).map(([k, x]) => `${label(k)}: ${value(x)}`),
+      ...Object.entries(who ? rest : v).map(([k, x]) => `${label(k)}: ${value(k === "kind" || k === "days_off" ? codes(k, x) : x)}`),
     ];
   };
   return { lines };

@@ -188,14 +188,16 @@ export const isAway = (e: unknown) => e instanceof Failure && ["offline", "serve
 export function keptRegister(id: number, on: string): ShownRegister | undefined {
   const kept = registers.get(id);
   const k = kept && on === today() ? onDay(kept, on) : null;
-  return k ? { ...k, kept: true } : undefined;
+  // The list of today knows of a holiday that this register, perhaps of an earlier day, does not. A day that was marked counts
+  const day = k && !k.saved && list?.on === on ? list.sections.find((s) => s.section_id === id && s.closed) : undefined;
+  return k ? { ...k, ...(day && { closed: day.closed, may: day.may }), kept: true } : undefined;
 }
 export function keptDay(on: string): ShownDay | undefined {
   if (!list || on !== today()) return undefined;
   const sections = list.sections.map((s) => {
     const k = keptRegister(s.section_id, on);
-    if (k) return { ...s, saved: k.saved, counts: countMarks(k.students), without: k.saved ? k.students.filter((x) => !x.mark).length : k.students.length, may: k.may };
-    return list!.on === on ? s : { ...s, saved: null, counts: countMarks([]) };
+    if (k) return { ...s, saved: k.saved, counts: countMarks(k.students), without: k.saved ? k.students.filter((x) => !x.mark).length : k.students.length, may: k.may, closed: k.closed };
+    return list!.on === on ? s : { ...s, saved: null, closed: null, counts: countMarks([]) };
   });
   return { today: on, on, year_starts_on: list.year_starts_on, sections, kept: true };
 }
@@ -232,8 +234,8 @@ export async function loadRegister(id: number, on: string): Promise<ShownRegiste
     // It was on its way while a save went through
     if (before?.on === on && isOlder(r, before)) return { ...before, kept: false };
     const k = keep(r, before);
-    // One that can only be looked at is kept when it was marked here before, such as after a correction by the office
-    if (keeps && r.on === r.today && (r.may !== "NO" || before)) await keepRegister(k).catch(() => undefined);
+    // One that can only be looked at is kept when it was marked here before, such as after a correction by the office. And on a day without school, for the next one
+    if (keeps && r.on === r.today && (r.may !== "NO" || r.closed || before)) await keepRegister(k).catch(() => undefined);
     return { ...k, kept: false };
   } catch (e) {
     const kept = isAway(e) && still(of) ? keptRegister(id, on) : undefined;
@@ -257,7 +259,7 @@ export function usePrepare(enabled: boolean) {
   const { data } = useDay(on, enabled);
   useEffect(() => {
     if (!enabled || !data || data.kept || data.on !== on) return;
-    for (const s of data.sections.filter((x) => x.may !== "NO").slice(0, AHEAD)) void client.prefetchQuery(registerQuery(s.section_id, on));
+    for (const s of data.sections.filter((x) => x.may !== "NO" || x.closed).slice(0, AHEAD)) void client.prefetchQuery(registerQuery(s.section_id, on));
   }, [enabled, data, on, client]);
 }
 
@@ -291,7 +293,7 @@ let onRefused: (code: string) => void = () => {};
 
 /** What the phone keeps has the marks now, too. Children who were left out keep what they had. */
 const afterSave = <T extends Kept>(k: T, e: Entry, version: number, by: string): T =>
-  ({ ...k, version, saved: { at: e.marked_at, by, corrected: false }, students: withMarks(k.students, e.marks) });
+  ({ ...k, version, saved: { at: e.marked_at, by, corrected: false }, closed: null, students: withMarks(k.students, e.marks) });
 
 async function taken(of: number, e: Entry, saved: Schema["SavedRegister"]) {
   const mine = { ...e, marks: e.marks.filter((x) => !saved.left_out.includes(x.id)) };

@@ -2,7 +2,7 @@ import i18n from "i18next";
 import { expect, test } from "vitest";
 import {
   addDays, addEntry, addMonths, clockError, countMarks, dayText, differences, dropEntry, indiaDay, isOlder, keep, markFailed, markTaken, markTried, messages, monthGrid,
-  monthText, nextEntry, notPresent, onDay, openEntry, refusedEntry, startMark, unsent, weekdayText, withMarks, type Entry, type Register, type RegisterRow,
+  monthText, nextEntry, notPresent, onDay, openEntry, refusedEntry, startMark, stopsSending, unsent, weekdayText, withMarks, type Entry, type Register, type RegisterRow,
 } from "./attendance";
 
 const none: ReadonlySet<string> = new Set();
@@ -59,6 +59,12 @@ test("a kept list is used as it is on its day, and empty on a new one", () => {
   expect(next).toMatchObject({ on: "2026-12-29", version: null, saved: null, may: "SAVE" });
   expect(next.students.map((x) => x.mark)).toEqual([null, null]);
   expect(onDay(kept, "2026-12-27")).toBeNull();
+});
+
+test("a day without school ends with the day", () => {
+  const sunday = keep(register({ version: null, saved: null, may: "NO", closed: {} }));
+  expect(onDay(sunday, "2026-12-28")).toMatchObject({ may: "NO", closed: {} });
+  expect(onDay(sunday, "2026-12-29")).toMatchObject({ may: "SAVE", closed: null });
 });
 
 test("names of children who have left stay on the phone for a while", () => {
@@ -148,6 +154,12 @@ test("what was refused stays with its code, and is not sent again", () => {
   expect([openEntry(q, save("")), nextEntry(q, none)]).toEqual([undefined, undefined]);
   // Sending the own one after all takes its place
   expect(addEntry(q, save("b", { based_on: 9 })).map((e) => e.client_id)).toEqual(["b"]);
+});
+
+test("a holiday that the phone did not know: the save is refused, not tried again and again", () => {
+  const q = markFailed([save("a", { state: "tried" }), save("b", { section_id: 6 })], "a", "school_closed");
+  expect(refusedEntry(q, save(""))?.code).toBe("school_closed");
+  expect([stopsSending("school_closed"), nextEntry(q, none)?.client_id]).toEqual([false, "b"]);
 });
 
 test("a refused one with a newer one behind it: only the newer one is kept", () => {

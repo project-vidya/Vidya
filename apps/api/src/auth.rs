@@ -8,7 +8,7 @@ use crate::{
     App,
     codes::{self, Code},
     crypto,
-    db::{Actor, Change, PlatformDb, SchoolDb, SchoolId},
+    db::{Actor, Change, PlatformDb, SchoolDb, SchoolId, held_in_order},
     error::*,
     models::*,
     modules::{self, InModule, Module, Modules},
@@ -608,7 +608,7 @@ pub(crate) async fn lock_users(db: &SchoolDb, ids: Vec<u64>) -> Res<Vec<users::M
         .filter(users::Column::Id.is_in(ids))
         .order_by_asc(users::Column::Id)
         .lock_exclusive();
-    Ok(db.all(q).await?)
+    Ok(db.all(held_in_order(q)).await?)
 }
 
 /// Ends every login of these users, on every device, at once.
