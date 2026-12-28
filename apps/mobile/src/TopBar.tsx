@@ -5,6 +5,7 @@ import { router, usePathname, type Href } from "expo-router";
 import type { LucideIcon } from "lucide-react-native";
 import Bell from "lucide-react-native/icons/bell";
 import Bus from "lucide-react-native/icons/bus";
+import CalendarCheck from "lucide-react-native/icons/calendar-check";
 import ChevronLeft from "lucide-react-native/icons/chevron-left";
 import House from "lucide-react-native/icons/house";
 import KeyRound from "lucide-react-native/icons/key-round";
@@ -20,13 +21,14 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { loadInbox } from "./alerts";
 import type { Me } from "./api";
 import { c } from "./colors";
-import { hasPassword, may, seesBus, useMe, uses } from "./session";
+import { hasPassword, may, seesAttendance, seesBus, useMe, uses } from "./session";
 import { IconButton, T, black } from "./ui";
 
 /** All pages of the side menu. A new part of the app gets its line here when it is built. Without `who` it is for everyone. */
 const pages: [to: Href, LucideIcon, text: string, who?: (me: Me) => boolean][] = [
   ["/", House, "home.tab"],
   ["/notifications", Bell, "nav.notifications"],
+  ["/attendance", CalendarCheck, "home.attendance", seesAttendance],
   ["/bus", Bus, "home.bus", seesBus],
   ["/send", Send, "notify.write", (me) => may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES")],
   ["/account", UserRound, "nav.account"],

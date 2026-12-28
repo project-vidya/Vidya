@@ -9,7 +9,8 @@ import { AppState } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import "@/i18n";
 import { startAlerts } from "@/alerts";
-import { SessionProvider, hasPassword, may, seesBus, useSession, uses } from "@/session";
+import { useSending } from "@/attendance";
+import { SessionProvider, hasPassword, may, seesAttendance, seesBus, useSession, uses } from "@/session";
 import { c } from "@/colors";
 
 void SplashScreen.preventAutoHideAsync();
@@ -34,6 +35,7 @@ function Screens() {
   const ready = !!me && !me.must_change_password;
   // The app works without alerts, so a problem here stops nothing
   useEffect(() => { if (ready) startAlerts().catch(() => undefined); }, [ready]);
+  useSending(ready);
   const pressed = useLastNotificationResponse();
   useEffect(() => {
     if (!ready || !pressed) return;
@@ -55,6 +57,9 @@ function Screens() {
       </Stack.Protected>
       <Stack.Protected guard={ready && hasPassword(me)}>
         <Stack.Screen name="password" />
+      </Stack.Protected>
+      <Stack.Protected guard={ready && seesAttendance(me)}>
+        <Stack.Screen name="attendance" />
       </Stack.Protected>
       <Stack.Protected guard={ready && seesBus(me)}>
         <Stack.Screen name="bus" />

@@ -56,6 +56,11 @@ pub enum Permission {
     LinkParents,
     /// The codes students log in with
     StudentCodes,
+    /// Who was present, on which day
+    SeeAttendance,
+    MarkAttendance,
+    /// Also days that are over, or marked by somebody else, with a reason
+    CorrectAttendance,
     SeeSchool,
     ChangeClasses,
     ManageYear,
@@ -102,7 +107,12 @@ impl Permission {
     fn by_section(self) -> bool {
         matches!(
             self,
-            SeeStudents | SeeParentPhones | SeePrivateDetails | StudentCodes
+            SeeStudents
+                | SeeParentPhones
+                | SeePrivateDetails
+                | StudentCodes
+                | SeeAttendance
+                | MarkAttendance
         )
     }
 
@@ -110,26 +120,36 @@ impl Permission {
     fn needs(self) -> &'static [Permission] {
         match self {
             // The form writes every field back, so one that was not seen would be wiped. Adding a
-            // student shows the code, and so does putting one into the own section
+            // student shows the code, and so does putting one into the own section, which also shows
+            // its attendance
             ChangeStudents => &[
                 SeeStudents,
                 SeeParentPhones,
                 SeePrivateDetails,
                 StudentCodes,
+                SeeAttendance,
             ],
             ChangeStaff => &[SeeStaff],
             // Whoever can give a new password can also read what that login shows: a class teacher's
-            // shows the codes too
+            // shows the codes too, and marks attendance
             ManageLogins => &[
                 SeeStudents,
                 SeeParentPhones,
                 SeePrivateDetails,
                 SeeStaff,
                 StudentCodes,
+                SeeAttendance,
+                MarkAttendance,
             ],
-            // Whoever adds a parent gets the first password, and so sees what a parent sees. The
-            // search also finds people who work here
-            LinkParents => &[SeeStudents, SeeParentPhones, SeePrivateDetails, SeeStaff],
+            // Whoever adds a parent gets the first password, and so sees what a parent sees, also the
+            // attendance. The search also finds people who work here
+            LinkParents => &[
+                SeeStudents,
+                SeeParentPhones,
+                SeePrivateDetails,
+                SeeStaff,
+                SeeAttendance,
+            ],
             // Naming a teacher gives that teacher rights for the section
             ChangeClasses => &[
                 SeeSchool,
@@ -138,6 +158,8 @@ impl Permission {
                 SeePrivateDetails,
                 SeeStaff,
                 StudentCodes,
+                SeeAttendance,
+                MarkAttendance,
             ],
             // Moving a student into the own section would show the rest
             ManageYear => &[
@@ -146,7 +168,10 @@ impl Permission {
                 SeeParentPhones,
                 SeePrivateDetails,
                 StudentCodes,
+                SeeAttendance,
             ],
+            // A correction is a register that is seen and saved
+            CorrectAttendance => &[SeeStudents, SeeAttendance, MarkAttendance],
             ChangeBuses => &[SeeBuses, SeeStaff],
             _ => &[],
         }
@@ -157,6 +182,7 @@ impl Permission {
         match self {
             SendNotifications => Some(Module::Notices),
             SeeBuses | ChangeBuses => Some(Module::Buses),
+            SeeAttendance | MarkAttendance | CorrectAttendance => Some(Module::Attendance),
             _ => None,
         }
     }
@@ -175,13 +201,15 @@ impl Permission {
 fn start(role: Role, permission: Permission) -> Reach {
     match (role, permission) {
         (Role::SchoolAdmin, _) => Reach::School,
-        (Role::Principal, SeeLog) => Reach::School,
+        (Role::Principal, SeeLog | SeeAttendance) => Reach::School,
         (
             Role::Principal | Role::Accountant,
             SeeStudents | SeeParentPhones | SeePrivateDetails | SeeStaff | SeeSchool | SeeBuses,
         ) => Reach::School,
         (Role::Teacher, SeeStudents) => Reach::Taught,
-        (Role::Teacher, SeeParentPhones | StudentCodes) => Reach::Class,
+        (Role::Teacher, SeeParentPhones | StudentCodes | SeeAttendance | MarkAttendance) => {
+            Reach::Class
+        }
         _ => Reach::None,
     }
 }
@@ -900,10 +928,13 @@ mod tests {
         let of = |r| Changes::default().rights(None, &[r]);
         let (principal, teacher) = (of(Role::Principal), of(Role::Teacher));
         assert!(of(Role::SchoolAdmin).covers(&principal) && of(Role::SchoolAdmin).covers(&teacher));
-        // A class teacher sees codes, a principal only when the school says so
+        // A class teacher sees codes and marks attendance, a principal only when the school says so
         assert!(!principal.covers(&teacher));
-        let codes = role(Role::Principal, StudentCodes, Reach::School);
-        assert!(codes.rights(None, &[Role::Principal]).covers(&teacher));
+        let mut more = role(Role::Principal, StudentCodes, Reach::School);
+        assert!(!more.rights(None, &[Role::Principal]).covers(&teacher));
+        let mark = (Role::Principal, MarkAttendance);
+        more.roles.insert(mark, Reach::School);
+        assert!(more.rights(None, &[Role::Principal]).covers(&teacher));
         assert!(principal.covers(&principal) && teacher.covers(&of(Role::Driver)));
         assert!(!of(Role::Accountant).covers(&principal) && !teacher.covers(&principal));
     }

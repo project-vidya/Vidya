@@ -789,7 +789,8 @@ pub struct ParentsChanged {
     pub instead: Vec<Instead>,
 }
 
-fn reason_of(typed: &str) -> Res<String> {
+/// What somebody typed as the reason for a change.
+pub(crate) fn reason_of(typed: &str) -> Res<String> {
     let reason = typed.trim();
     match (1..=REASON_MAX).contains(&reason.chars().count()) {
         true => Ok(reason.into()),

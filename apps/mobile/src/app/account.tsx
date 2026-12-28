@@ -1,4 +1,4 @@
-import { get, localName } from "@vidya/shared";
+import { get, localName, number } from "@vidya/shared";
 import { useMutation } from "@tanstack/react-query";
 import Constants from "expo-constants";
 import { router } from "expo-router";
@@ -9,9 +9,11 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { api, login } from "@/api";
+import { sendWaiting } from "@/attendance";
 import { c } from "@/colors";
 import { hasPassword, logout, useMe } from "@/session";
 import { TopBar } from "@/TopBar";
+import { useUnsent } from "@/Unsent";
 import { Box, Button, ErrorLine, LanguageButton, Popup, Rise, Row, Rows, Screen, T } from "@/ui";
 
 export default function Account() {
@@ -25,6 +27,16 @@ export default function Account() {
     },
   });
   const [ask, setAsk] = useState(false);
+  /** Attendance that has not reached the school, and the question about it */
+  const waiting = useUnsent();
+  const [askUnsent, setAskUnsent] = useState(false);
+  const start = () => {
+    if (!waiting) return out.mutate();
+    // Perhaps it only needs one more try
+    void sendWaiting();
+    setAskUnsent(true);
+  };
+  const stays = waiting > 0 && <T kind="strong">{t("attendance.logoutText", { n: number(waiting) })}</T>;
   return (
     <Screen row={<TopBar />} title={t("nav.account")}>
       <Rise at={1}><Box>
@@ -46,15 +58,21 @@ export default function Account() {
         {hasPassword(me) && <Row icon={KeyRound} text={t("account.password")} onPress={() => router.push("/password")} />}
       </Rows></Rise>
       <Rise at={3}><Rows>
-        <Row icon={LogOut} text={t("app.logout")} busy={out.isPending} onPress={() => out.mutate()} />
+        <Row icon={LogOut} text={t("app.logout")} busy={out.isPending} onPress={start} />
         <Row danger icon={MonitorSmartphone} text={t("account.everywhere")} onPress={() => setAsk(true)} />
       </Rows></Rise>
       <T kind="small" color={c.muted} style={{ textAlign: "center" }}>{t("home.version", { v: Constants.expoConfig?.version })}</T>
       <Popup open={ask} title={t("home.logoutAll")} onClose={() => setAsk(false)}>
         <T>{t("account.everywhereText")}</T>
+        {stays}
         <ErrorLine error={everywhere.error} />
         <Button kind="danger" text={t("app.logout")} busy={everywhere.isPending} onPress={() => everywhere.mutate()} />
         <Button kind="quiet" text={t("app.cancel")} onPress={() => setAsk(false)} />
+      </Popup>
+      <Popup open={askUnsent} title={t(waiting ? "attendance.logout" : "attendance.allSent")} onClose={() => setAskUnsent(false)}>
+        {stays}
+        <Button text={t("attendance.logoutStay")} onPress={() => setAskUnsent(false)} />
+        <Button kind="quiet" text={t("app.logout")} busy={out.isPending} onPress={() => out.mutate()} />
       </Popup>
     </Screen>
   );

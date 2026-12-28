@@ -5,6 +5,7 @@ import * as SecureStore from "expo-secure-store";
 import * as TaskManager from "expo-task-manager";
 import i18n from "i18next";
 import { api, login } from "./api";
+import { forgetClass, sendInBackground } from "./attendance";
 import "./i18n";
 
 const TASK = "messages";
@@ -32,10 +33,11 @@ export async function loadInbox() {
 // shortcut: the phone looks about every 15 minutes while the app is closed, use Firebase push when messages must arrive at once
 TaskManager.defineTask(TASK, async () => {
   try {
-    if (login.token || (await login.refresh())) await loadInbox();
     // Logged out by the school, perhaps because a child is no longer in this login: its messages go too
-    else await forgetAlerts();
-    return BackgroundTask.BackgroundTaskResult.Success;
+    const work = (await login.ready()) ? [loadInbox(), sendInBackground()] : [forgetAlerts(), forgetClass()];
+    // Neither stops the other
+    const done = await Promise.allSettled(work);
+    return done.every((x) => x.status === "fulfilled") ? BackgroundTask.BackgroundTaskResult.Success : BackgroundTask.BackgroundTaskResult.Failed;
   } catch {
     return BackgroundTask.BackgroundTaskResult.Failed;
   }

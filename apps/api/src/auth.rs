@@ -1187,7 +1187,7 @@ pub async fn branding(
 }
 
 /// Picks a parent's children, or the student themself.
-async fn my_students(a: &Auth) -> Res<sea_query::SimpleExpr> {
+pub(crate) async fn my_students(a: &Auth) -> Res<sea_query::SimpleExpr> {
     match a.roles.contains(&Role::Student) {
         true => Ok(students::Column::UserId.eq(a.user.id)),
         false => my_children(a).await,

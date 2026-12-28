@@ -20,8 +20,9 @@ step "Web: lint, types, build"
 npm run -s lint -w apps/web
 npm run -s build -w apps/web
 
-step "Mobile: lint, types, the settings of every school, and the Android code of two"
+step "Mobile: lint, types, tests, the settings of every school, and the Android code of two"
 npm run -s lint -w apps/mobile
+npm run -s test -w apps/mobile
 for dir in apps/mobile/schools/*/; do
   (cd apps/mobile && SCHOOL=$(basename "$dir") EXPO_NO_TELEMETRY=1 npx expo config --json >/dev/null)
 done

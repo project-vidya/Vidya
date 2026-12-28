@@ -50,15 +50,17 @@ const TOP = 26;
  * The living sky on top, a white page with round corners below. A page opens right under the line of buttons, `row`, and has its
  * `title` inside. Only the home page has `hello`: a greeting and a name in the sky. When somebody scrolls, the page slides up
  * over all of it and pushes the buttons away; scrolling back brings them again.
+ * `bar` always stays in sight at the bottom, above the page.
  * `first` begins the page and learns how much of it is already past the top: a canvas is not cut off there by itself.
  */
-export function Screen({ row, title, hello, first, children, ...p }: ScrollViewProps & {
-  row?: ReactNode; title?: string; hello?: readonly [greeting: string, name: string]; first?: (gone: SharedValue<number>) => ReactNode;
+export function Screen({ row, title, hello, first, bar, children, ...p }: ScrollViewProps & {
+  row?: ReactNode; title?: string; bar?: ReactNode; hello?: readonly [greeting: string, name: string]; first?: (gone: SharedValue<number>) => ReactNode;
 }) {
   const insets = useSafeAreaInsets();
   const [fixed, setFixed] = useState(row ? 70 : 20);
   const [covered, setCovered] = useState(hello ? 114 : 0);
   const [room, setRoom] = useState(0);
+  const [barHeight, setBarHeight] = useState(0);
   const height = fixed + covered;
   const page = useAnimatedRef<Animated.ScrollView>();
   const offset = useScrollOffset(page);
@@ -84,12 +86,13 @@ export function Screen({ row, title, hello, first, children, ...p }: ScrollViewP
             contentContainerStyle={{ minHeight: room + height }}
           >
             <View style={{ height }} />
-            <View style={[s.page, { paddingBottom: insets.bottom + 28 }]}>
+            <View style={[s.page, { paddingBottom: (bar ? barHeight : insets.bottom) + 28 }]}>
               {title && <T kind="title" accessibilityRole="header">{title}</T>}
               {first?.(gone)}
               {children}
             </View>
           </Animated.ScrollView>
+          {bar && <View style={[s.bar, { paddingBottom: insets.bottom + 10 }]} pointerEvents="box-none" onLayout={(e) => setBarHeight(e.nativeEvent.layout.height)}>{bar}</View>}
         </Animated.View>
         {row && <Animated.View style={[s.topRow, pushed]} pointerEvents="box-none" onLayout={(e) => setFixed(e.nativeEvent.layout.height)}>{row}</Animated.View>}
       </KeyboardAvoidingView>
@@ -108,7 +111,7 @@ export function Box({ children, style }: { children: ReactNode; style?: StylePro
 }
 
 /** Everything that can be pressed gives way a little under the finger. */
-function Press({ style, box, ...p }: Omit<PressableProps, "style"> & { style?: StyleProp<ViewStyle>; box?: ViewStyle }) {
+export function Press({ style, box, ...p }: Omit<PressableProps, "style"> & { style?: StyleProp<ViewStyle>; box?: ViewStyle }) {
   const [down, setDown] = useState(false);
   return (
     <Animated.View style={[box, { transform: [{ scale: down ? 0.96 : 1 }], transitionProperty: "transform", transitionDuration: 160 }]}>
@@ -366,6 +369,7 @@ const s = StyleSheet.create({
   onSky: { textShadowColor: "rgba(0,16,56,0.45)", textShadowRadius: 12, textShadowOffset: { width: 0, height: 2 } },
   // Keeps the corners round while the page runs under the line of buttons
   body: { flex: 1, overflow: "hidden", borderTopLeftRadius: 38, borderTopRightRadius: 38, borderCurve: "continuous" },
+  bar: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 12 },
   page: { flexGrow: 1, gap: 26, padding: 20, paddingTop: TOP, borderTopLeftRadius: 38, borderTopRightRadius: 38, borderCurve: "continuous", backgroundColor: c.page },
   heading: { flexDirection: "row", alignItems: "center", gap: 10 },
   line: { flex: 1, height: 1.5, minWidth: 20, backgroundImage: `linear-gradient(90deg, ${c.field}, ${c.page})` },

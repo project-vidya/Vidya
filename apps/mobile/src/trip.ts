@@ -23,7 +23,7 @@ TaskManager.defineTask<{ locations?: Location.LocationObject[] }>(TASK, async ({
   const now = data?.locations?.at(-1)?.coords;
   if (!now) return;
   try {
-    if (!login.token && !(await login.refresh())) return;
+    if (!(await login.ready())) return;
     await get(api.POST("/api/v1/me/bus-trips/{id}/place", { ...path(id), body: { lat: now.latitude, lng: now.longitude } }));
   } catch (e) {
     if (!(e instanceof Failure)) return;

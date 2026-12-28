@@ -52,7 +52,7 @@ pub enum Module {
 impl Module {
     /// Plans can name a module before it is there, but no school has it until then.
     pub fn built(self) -> bool {
-        matches!(self, Module::Notices | Module::Buses)
+        matches!(self, Module::Notices | Module::Attendance | Module::Buses)
     }
 }
 
@@ -142,10 +142,12 @@ async fn old_data(db: &SchoolDb, module: Module) -> Res<bool> {
             let trip = bus_trips::Entity::find().limit(1);
             db.one(trip).await?.is_some()
         }
-        // Not built
-        Module::Attendance | Module::Learning | Module::Exams | Module::Fees | Module::Study => {
-            false
+        Module::Attendance => {
+            let save = attendance_syncs::Entity::find().limit(1);
+            db.one(save).await?.is_some()
         }
+        // Not built
+        Module::Learning | Module::Exams | Module::Fees | Module::Study => false,
     })
 }
 

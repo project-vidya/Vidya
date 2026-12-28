@@ -11,6 +11,7 @@ use crate::{
     db::{Db, SchoolDb},
     error::*,
     models::*,
+    notify::{About, tell},
     people::{active_enrolled, current_year, with_class},
     rights::{Permission, Sections},
     setup::locked_year,
@@ -21,7 +22,7 @@ use rand::Rng;
 use sea_orm::{sea_query::Expr, *};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use student_codes::Column as C;
 use student_enrollments::Column as En;
 use utoipa::ToSchema;
@@ -458,19 +459,33 @@ fn new_phone_text(student: &students::Model, phone: &str, at: NaiveDateTime) -> 
 
 /// The logins of all parents linked to a student, blocked ones too.
 pub async fn parents_of(db: &SchoolDb, student: u64) -> Res<Vec<u64>> {
-    let q =
-        student_guardians::Entity::find().filter(student_guardians::Column::StudentId.eq(student));
-    let links = db.all(q).await?.into_iter().map(|l| l.guardian_id);
-    let q = guardians::Entity::find().filter(guardians::Column::Id.is_in(links));
-    let mut logins: Vec<u64> = db
-        .all(q)
-        .await?
+    let mut of = parents_of_each(db, &[student]).await?;
+    Ok(of
+        .remove(&student)
+        .unwrap_or_default()
         .into_iter()
-        .filter_map(|g| g.user_id)
-        .collect();
-    logins.sort_unstable();
-    logins.dedup();
-    Ok(logins)
+        .collect())
+}
+
+/// The same for each of these students, a class at most. Without those who have none.
+pub(crate) async fn parents_of_each(
+    db: &SchoolDb,
+    students: &[u64],
+) -> Res<HashMap<u64, BTreeSet<u64>>> {
+    let q = student_guardians::Entity::find()
+        .filter(student_guardians::Column::StudentId.is_in(students.to_vec()));
+    let links = db.all(q).await?;
+    let q = guardians::Entity::find()
+        .filter(guardians::Column::Id.is_in(links.iter().map(|l| l.guardian_id)));
+    let rows = db.all(q).await?.into_iter();
+    let login_of: HashMap<u64, u64> = rows.filter_map(|g| Some((g.id, g.user_id?))).collect();
+    let mut of: HashMap<u64, BTreeSet<u64>> = HashMap::new();
+    for l in links {
+        if let Some(login) = login_of.get(&l.guardian_id) {
+            of.entry(l.student_id).or_default().insert(*login);
+        }
+    }
+    Ok(of)
 }
 
 pub async fn knows_phone(db: &SchoolDb, code: u64, phone_hash: &str) -> Res<bool> {
@@ -512,27 +527,14 @@ pub async fn add_phone(
         return Ok(());
     }
     let (title, body) = new_phone_text(student, name, now_in_india());
-    let id = db
-        .insert(notifications::ActiveModel {
-            kind: Set("new_phone".into()),
-            title: Set(title),
-            body: Set(body),
-            audience: Set("PEOPLE".into()),
-            about_student_id: Set(Some(student.id)),
-            status: Set("SENT".into()),
-            ..Default::default()
-        })
-        .await?;
-    let rows = parents
-        .iter()
-        .map(|p| notification_deliveries::ActiveModel {
-            notification_id: Set(id),
-            user_id: Set(*p),
-            channel: Set("IN_APP".into()),
-            status: Set("SENT".into()),
-            ..Default::default()
-        });
-    Ok(db.insert_many(rows.collect()).await?)
+    let to_parents = About {
+        kind: "new_phone",
+        title,
+        body,
+        student: student.id,
+        to: parents.to_vec(),
+    };
+    tell(db, vec![to_parents]).await
 }
 
 #[cfg(test)]
