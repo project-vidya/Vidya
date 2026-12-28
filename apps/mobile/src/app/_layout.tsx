@@ -10,7 +10,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import "@/i18n";
 import { startAlerts } from "@/alerts";
 import { useSending } from "@/attendance";
-import { SessionProvider, hasPassword, may, seesAttendance, seesBus, seesTimetable, useSession, uses } from "@/session";
+import { SessionProvider, hasPassword, may, seesAttendance, seesBus, seesHomework, seesTimetable, useSession, uses } from "@/session";
 import { c } from "@/colors";
 
 void SplashScreen.preventAutoHideAsync();
@@ -63,6 +63,9 @@ function Screens() {
       </Stack.Protected>
       <Stack.Protected guard={ready && uses(me, "NOTICES")}>
         <Stack.Screen name="calendar" />
+      </Stack.Protected>
+      <Stack.Protected guard={ready && seesHomework(me)}>
+        <Stack.Screen name="homework" />
       </Stack.Protected>
       <Stack.Protected guard={ready && seesTimetable(me)}>
         <Stack.Screen name="timetable" />

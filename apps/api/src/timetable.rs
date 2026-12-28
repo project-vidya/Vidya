@@ -41,7 +41,7 @@ const ROOM_MAX: usize = 20;
 
 /// Stands for what was looked at. Whoever saves sends it back, and is refused when somebody else
 /// changed it in the meantime.
-fn version_of(what: &impl Serialize) -> String {
+pub(crate) fn version_of(what: &impl Serialize) -> String {
     let text = serde_json::to_string(what).expect("plain numbers and texts");
     crypto::sha256(&text)[..16].to_string()
 }
@@ -165,7 +165,7 @@ fn user_of_teacher() -> RelationDef {
         .into()
 }
 
-fn class_of_section() -> RelationDef {
+pub(crate) fn class_of_section() -> RelationDef {
     use {classes::Column as Cl, sections::Column as Se};
     sections::Entity::belongs_to(classes::Entity)
         .from((Se::SchoolId, Se::ClassId))
@@ -223,7 +223,7 @@ pub struct SectionName {
 }
 
 /// Every section, in the order of the classes.
-async fn all_sections(db: &SchoolDb) -> Res<Vec<SectionName>> {
+pub(crate) async fn all_sections(db: &SchoolDb) -> Res<Vec<SectionName>> {
     use {classes::Column as Cl, sections::Column as Se};
     let q = sections::Entity::find()
         .join(JoinType::InnerJoin, class_of_section())
@@ -238,7 +238,7 @@ async fn all_sections(db: &SchoolDb) -> Res<Vec<SectionName>> {
     Ok(db.rows(q).await?)
 }
 
-async fn section_named(db: &SchoolDb, id: u64) -> Res<SectionName> {
+pub(crate) async fn section_named(db: &SchoolDb, id: u64) -> Res<SectionName> {
     let mut all = all_sections(db).await?.into_iter();
     all.find(|s| s.section_id == id).ok_or(NOT_FOUND)
 }

@@ -1,7 +1,7 @@
 import { addMonths, dayText, localName, monthGrid, monthText, weekdayText, weekdays } from "@vidya/shared";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
 import type { Me } from "./api";
 import { c } from "./colors";
 import { Stepper } from "./marks";
@@ -42,8 +42,8 @@ export function MonthStepper({ month, first, last, go }: { month: string; first:
   );
 }
 
-/** The days of a month in weeks. `day`: how one looks, and what it says to somebody who hears the page. */
-export function MonthGrid({ month, busy, day }: { month: string; busy?: boolean; day: (on: string) => { look: ReactNode; says: (string | false)[] } }) {
+/** The days of a month in weeks. `day`: how one looks, and what it says to somebody who hears the page. With `pick` it can be chosen, `on` is the chosen one. */
+export function MonthGrid({ month, busy, day }: { month: string; busy?: boolean; day: (on: string) => { look: ReactNode; says: (string | false | null)[]; pick?: () => void; on?: boolean } }) {
   return (
     <Box style={s.calendar}>
       <View style={s.week} importantForAccessibility="no-hide-descendants">
@@ -53,8 +53,10 @@ export function MonthGrid({ month, busy, day }: { month: string; busy?: boolean;
         <View key={i} style={s.week}>
           {week.map((on, j) => {
             if (!on) return <View key={j} style={s.day} />;
-            const { look, says } = day(on);
-            return <View key={j} style={s.day} accessible accessibilityLabel={[dayText(on), ...says].filter(Boolean).join(", ")}>{look}</View>;
+            const { look, says, pick, on: chosen } = day(on);
+            const label = [dayText(on), ...says].filter(Boolean).join(", ");
+            return pick ? <Pressable key={j} style={s.day} accessibilityRole="radio" accessibilityState={{ checked: !!chosen }} accessibilityLabel={label} onPress={pick}>{look}</Pressable>
+              : <View key={j} style={s.day} accessible accessibilityLabel={label}>{look}</View>;
           })}
         </View>
       ))}

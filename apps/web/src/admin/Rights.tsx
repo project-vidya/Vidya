@@ -33,6 +33,8 @@ const GROUP: Record<Permission, (typeof GROUPS)[number]> = {
   SEE_ATTENDANCE: "families",
   MARK_ATTENDANCE: "families",
   CORRECT_ATTENDANCE: "families",
+  SEE_HOMEWORK: "families",
+  SET_HOMEWORK: "families",
   SEE_STAFF: "staff",
   CHANGE_STAFF: "staff",
   MANAGE_LOGINS: "staff",

@@ -35,6 +35,7 @@
     "attendance": "Attendance",
     "calendar": "Calendar",
     "timetable": "Timetable",
+    "homework": "Assignments",
     "staff": "Staff",
     "import": "Add from Excel",
     "requests": "Forgot password",
@@ -577,6 +578,53 @@
     "timesChanged": "Yours are still here. Cancel shows what the other person saved. If you save again, yours take their place.",
     "keys": "Click a lesson and choose below. For several at once hold Shift and click the last one, or click the name of a period for the whole week. With the keyboard: the arrow keys move, with Shift they take several, Enter goes to the choice and back, Delete takes out."
   },
+  "homeworkPanel": {
+    "all": "All assignments",
+    "add": "New assignment",
+    "allSubjects": "All subjects",
+    "by": "Set by",
+    "byAt": "Set by {{who}}, {{at}}",
+    "dueOn": "Last day",
+    "text": "What is to be done",
+    "textHelp": "Links work too when they start with https://",
+    "none": "No assignments yet",
+    "noneText": "What the teachers set for their classes in this school year appears here.",
+    "noneFound": "No assignments found",
+    "noneFoundText": "Choose another section or subject.",
+    "family": "The family of a child sees the check and the remark in the app. First choose a check, then you can write a remark.",
+    "keys": "With the keyboard: Tab goes on, the arrow keys choose. 1 done, 2 do again and 3 not done also go on to the next child.",
+    "withoutN": "Without a check: {{n}}",
+    "allDone": "All of them have done it",
+    "note": "Check",
+    "remark": "Remark",
+    "remarkFor": "Remark for {{who}}",
+    "save": "Save",
+    "leftOutText": "They are not in this section any more.",
+    "undoneText": "Somebody else took their check away in the meantime. Your remark is still here: choose a check again, then save.",
+    "undone": "Remarks not saved",
+    "notSeen": "You may not see which children have done it.",
+    "changeAsk": "Change this assignment",
+    "changeText": "The families see the change in the app, but get no message about it.",
+    "takeBack": "Take back",
+    "takeBackAsk": "Take back this assignment?",
+    "takeBackText": "It is gone for the families and for the school, with every check and remark. A message that was sent about it stays.",
+    "takenBack": "The assignment was taken back",
+    "noPlaces": "There is no class for which you can set assignments",
+    "noPlacesText": "The school office names the classes, subjects and teachers in the school set-up.",
+    "sections": "For which sections",
+    "subjectFirst": "First choose the subject.",
+    "chooseSection": "Choose at least one section",
+    "allOf": "All of class {{name}}",
+    "chosen": "Chosen: {{n}}",
+    "most": "Chosen: {{n}}. More are not possible at once.",
+    "tell": "Also send a message to the students and their parents",
+    "tellHelp": "Without a message they see the assignment in the app all the same. A message cannot be taken back.",
+    "set": "Set assignment",
+    "setAndTell": "Set and send message",
+    "isSet": "The assignment is set",
+    "told": "People who got a message: {{n}}",
+    "closedSome": "No school on this day for class {{names}}: {{why}}"
+  },
   "requests": {
     "none": "Nobody is waiting",
     "noneText": "When a parent or somebody of the staff taps Forgot password, their name appears here. Students have a code instead.",
@@ -629,6 +677,10 @@
       "attendance_marked": "Marked attendance",
       "attendance_changed": "Changed attendance",
       "attendance_taken_back": "Took back the attendance of a day",
+      "homework_set": "Set an assignment",
+      "homework_changed": "Changed an assignment",
+      "homework_taken_back": "Took back an assignment",
+      "homework_checked": "Checked an assignment",
       "calendar_added": "Added to the school calendar",
       "calendar_changed": "Changed the school calendar",
       "calendar_deleted": "Removed from the school calendar",
@@ -684,7 +736,14 @@
       "periods": "Periods",
       "breaks": "Breaks",
       "lessons_to_new_teacher": "Lessons that went to the new teacher",
-      "lessons_without_teacher": "Lessons now without a teacher"
+      "lessons_without_teacher": "Lessons now without a teacher",
+      "due_on": "Last day",
+      "text_changed": "Text changed",
+      "told": "People who got a message",
+      "checked": "Done",
+      "redo": "To do again",
+      "not_done": "Not done",
+      "check_removed": "Check taken away"
     }
   },
   "account": {
@@ -703,7 +762,7 @@
     "turnedOff": "Two-step login is off",
     "everywhere": "Log out on all devices",
     "everywhereText": "Use this if you lost a phone or used a shared computer.",
-    "appOnly": "Attendance, homework and fees will be in your school's mobile app."
+    "appOnly": "Attendance, assignments and fees will be in your school's mobile app."
   },
   "schools": {
     "search": "Start of a name or code",
@@ -828,7 +887,10 @@
     "period_is_break": "This period is a break. No lesson can be put there.",
     "period_times_wrong": "Each period needs an end after its start, and two periods cannot be at the same time",
     "period_has_lessons": "There are lessons in this period. First take them out of the timetable. If only an earlier school year has them, the period must stay.",
-    "timetable_changed": "Not saved: somebody else changed the timetable in the meantime. Look at it as it is now, then save again."
+    "timetable_changed": "Not saved: somebody else changed the timetable in the meantime. Look at it as it is now, then save again.",
+    "due_in_past": "The last day is already over. Choose today or a later day.",
+    "homework_exists": "You have set this assignment already. Nothing was added, and no second message was sent.",
+    "homework_changed": "Not saved: somebody else changed this assignment in the meantime. Look at it as it is now. If you save again, yours takes its place."
   },
   "moduleOff": {
     "look": "Switched off at your school. You can still look at what is there.",
@@ -839,7 +901,7 @@
     "actions": "Quick actions",
     "callSchool": "Call school",
     "attendance": "Attendance",
-    "homework": "Homework",
+    "homework": "Assignments",
     "fees": "Fees",
     "bus": "School bus",
     "trip": "Start trip",
@@ -1063,9 +1125,9 @@
       "off": "Nobody can mark attendance, and families do not see it. What was marked stays, and the office can still look at it."
     },
     "LEARNING": {
-      "name": "Homework and timetable",
-      "line": "Homework for each class, and its timetable.",
-      "off": "Nobody can change the timetable, and teachers and families do not see it. What is there stays, and the office can still look at it."
+      "name": "Assignments and timetable",
+      "line": "Assignments for each class and who has done them, and the timetable.",
+      "off": "Nobody can set assignments or change the timetable. Families see neither, and teachers do not see their timetable. What is there stays, and the office can still look at it."
     },
     "EXAMS": {
       "name": "Exams",
@@ -1283,6 +1345,14 @@
       "name": "Correct attendance",
       "line": "Change a day that is over or that somebody else has marked, or take it back. Every correction needs a reason and stands in the activity log."
     },
+    "SEE_HOMEWORK": {
+      "name": "See assignments",
+      "line": "The assignments of the classes, in every subject. Who has done them shows only for students they may see."
+    },
+    "SET_HOMEWORK": {
+      "name": "Set and check assignments",
+      "line": "For the classes they may see: a class teacher in every subject, other teachers only in their own. Also change them, take them back, and send the families a message about them."
+    },
     "CHANGE_CALENDAR": {
       "name": "Change the school calendar",
       "line": "Holidays, extra school days, events and the weekly days off. On a day without school teachers cannot mark attendance. To send a message about it, “Send notifications” is needed too."
@@ -1453,5 +1523,63 @@
     "none": "No timetable yet",
     "noneText": "The school office enters it. As soon as it is there, you see it here.",
     "noneMine": "You have no lessons in the timetable yet"
+  },
+  "homework": {
+    "today": "Today",
+    "tomorrow": "Tomorrow",
+    "due": "Last day: {{day}}",
+    "by": "Set by {{by}}",
+    "noSchool": "No school on this day: {{why}}",
+    "partly": "Some classes have no school on this day",
+    "check": {
+      "CHECKED": "Done",
+      "REDO": "Do again",
+      "NOT_DONE": "Not done",
+      "NONE": "No check"
+    },
+    "open": "To do",
+    "earlier": "Earlier",
+    "noneOpen": "Nothing to do now.",
+    "none": "No assignments yet",
+    "noneText": "As soon as a teacher sets one for this class, you see it here.",
+    "noneSet": "Assignments for your classes stand here, the newest first.",
+    "noPlace": "You do not teach a subject in any class yet. The school office enters that.",
+    "showAll": "Show all",
+    "new": "New assignment",
+    "change": "Change assignment",
+    "subject": "Subject",
+    "classes": "For these classes",
+    "title": "Title",
+    "text": "What is to be done",
+    "textHelp": "You can leave this empty. A link that starts with https:// can be pressed.",
+    "lastDay": "Last day",
+    "tell": "Also send a message",
+    "tellText": "To the students of these classes and their parents. It cannot be taken back. Without it they see the assignment only here.",
+    "set": "Set assignment",
+    "setTell": "Set and send message",
+    "missing": "Choose subject and class, and write a title.",
+    "isSet": "The assignment is set",
+    "told": "People who got a message: {{n}}",
+    "notSaved": "Not saved.",
+    "again": "Something has changed in the meantime. Please look and save once more.",
+    "lost": "No answer came, so nobody knows whether it was saved. Press the button once more without changing anything: it is never saved twice.",
+    "saving": "It is being saved. Please wait a moment.",
+    "nowIs": "Somebody else has changed it. This is how it is now:",
+    "gone": "Not in this class any more, so their check is not saved: {{names}}",
+    "yearOver": "This school year ended on {{day}}. New assignments can be set as soon as the school office has started the next year.",
+    "takeBack": "Take back",
+    "takeBackSure": "Take this assignment back?",
+    "takeBackText": "Nobody sees it any more, the families too. A message that was sent stays.",
+    "tap": "Each tap on a child goes on: done, do again, not done, no check. The three dots have a remark for the family.",
+    "allDone": "All others done",
+    "children": "Children",
+    "noChildren": "There are no students in this class yet.",
+    "hidden": "You cannot see the students of this class.",
+    "other": "Check and remark for {{name}}",
+    "remark": "Remark",
+    "remarkHelp": "The family of this child sees it.",
+    "remarkFirst": "Choose one of them to write a remark.",
+    "leaveTitle": "Leave without saving?",
+    "leaveText": "What you have entered here is not saved yet."
   }
 }

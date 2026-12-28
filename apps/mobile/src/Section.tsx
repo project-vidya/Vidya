@@ -6,7 +6,6 @@ import { useMutation } from "@tanstack/react-query";
 import { usePreventRemove } from "expo-router";
 import Check from "lucide-react-native/icons/check";
 import CloudUpload from "lucide-react-native/icons/cloud-upload";
-import Ellipsis from "lucide-react-native/icons/ellipsis";
 import Send from "lucide-react-native/icons/send";
 import WifiOff from "lucide-react-native/icons/wifi-off";
 import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -14,11 +13,11 @@ import { useTranslation } from "react-i18next";
 import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { isAway, place, removeEntry, saveRegister, sendWaiting, today as todayNow, useAttendance, useDay, useRegister, useToday, type ShownRegister } from "./attendance";
 import { c } from "./colors";
-import { Sign, Stepper } from "./marks";
+import { Bar, ChildLine, Sign, Stepper } from "./marks";
 import { marksClasses, useMe } from "./session";
 import { TopBar } from "./TopBar";
 import { MyMarks, Notes, Refused, RefusedText, canCompare } from "./Unsent";
-import { Box, Button, ErrorLine, Loading, Popup, Problem, Screen, T, black } from "./ui";
+import { Box, Button, ErrorLine, Loading, Popup, Problem, Screen, T } from "./ui";
 
 type Draft = Record<number, Mark | null>;
 /** Does something that would lose marks that are not saved: asks first when there are any. */
@@ -99,8 +98,9 @@ export function Section({ id, start, top }: { id: number; start?: string; top?: 
       row={<TopBar />}
       title={label ? t("attendance.of", { label }) : t("home.attendance")}
       bar={reg && !refused && (edits || entry) && (
-        <Bar absent={absent} onSend={edits && (dirty || !saved) ? () => setSheet(true) : undefined}>
-          {entry ? <Status icon={CloudUpload} text={t("attendance.kept")} /> : sentAt ? <Status icon={Check} text={t("attendance.sent", { at: at(sentAt) })} />
+        <Bar n={absent} text={t("attendance.mark.ABSENT")}>
+          {edits && (dirty || !saved) ? <Button kind="quiet" icon={Send} text={t("attendance.send")} onPress={() => setSheet(true)} />
+            : entry ? <Status icon={CloudUpload} text={t("attendance.kept")} /> : sentAt ? <Status icon={Check} text={t("attendance.sent", { at: at(sentAt) })} />
             : reg.saved && <Status icon={Check} text={t("attendance.markedBy", { at: at(reg.saved.at), by: reg.saved.by })} />}
         </Bar>
       )}
@@ -176,39 +176,23 @@ export function DayTitle({ on, today }: { on: string; today: boolean }) {
 }
 
 /** The first ones at once, the others right after, so that a big class opens without a wait. */
-function Children({ children }: { children: ReactNode[] }) {
+export function Children({ children }: { children: ReactNode[] }) {
   const count = useDeferredValue(children.length, 12);
   return <View style={s.list}>{children.slice(0, count)}</View>;
 }
 
-/** The whole line can be pressed: present or absent. The dots have the other marks. No light or shadow here, there can be 80 of them. */
+/** A tap changes between present and absent. The dots have the other marks. */
 const Child = memo(function Child({ row, base, mark, put, onMore }: {
   row: RegisterRow; base: Mark | null; mark: Mark | null; put?: (id: number, base: Mark | null, mark: Mark | null) => void; onMore: (row: RegisterRow) => void;
 }) {
   const { t } = useTranslation();
   const dark = mark === "ABSENT";
-  const color = dark ? c.white : c.ink;
-  const word = t(`attendance.mark.${mark ?? "NONE"}`);
   const name = localName(row);
   return (
-    <View style={[s.child, dark && s.dark]}>
-      <Pressable
-        style={s.press} disabled={!put} onPress={() => put?.(row.id, base, mark === "PRESENT" ? "ABSENT" : "PRESENT")}
-        accessibilityRole={put && "button"} accessibilityLabel={`${row.roll_no ?? ""} ${name}, ${word}`}
-      >
-        <T kind="strong" color={color} style={s.roll}>{row.roll_no ?? ""}</T>
-        <T kind="strong" color={color} numberOfLines={2} style={s.fill}>{name}</T>
-        <View style={s.mark}>
-          <Sign mark={mark} size={36} turned={dark} />
-          <T kind="small" color={color} numberOfLines={1} adjustsFontSizeToFit style={s.word}>{word}</T>
-        </View>
-      </Pressable>
-      {put && (
-        <Pressable style={s.dots} accessibilityRole="button" accessibilityLabel={t("attendance.other", { name })} onPress={() => onMore(row)}>
-          <Ellipsis size={26} color={color} />
-        </Pressable>
-      )}
-    </View>
+    <ChildLine
+      roll={row.roll_no} name={name} word={t(`attendance.mark.${mark ?? "NONE"}`)} sign={<Sign mark={mark} size={36} turned={dark} />} dark={dark} other={t("attendance.other", { name })}
+      onPress={put && (() => put(row.id, base, mark === "PRESENT" ? "ABSENT" : "PRESENT"))} onMore={put && (() => onMore(row))}
+    />
   );
 });
 
@@ -223,21 +207,7 @@ function Pick({ mark, on, onPress }: { mark: Mark | null; on: boolean; onPress: 
   );
 }
 
-/** Always in sight: how many are absent, and what can be done or was done. */
-function Bar({ absent, onSend, children }: { absent: number; onSend?: () => void; children: ReactNode }) {
-  const { t } = useTranslation();
-  return (
-    <View style={[black, s.bar]}>
-      <View accessible accessibilityLiveRegion="polite" style={s.absent}>
-        <T kind="number" color={c.white} style={s.big}>{number(absent)}</T>
-        <T kind="small" color={c.white}>{t("attendance.mark.ABSENT")}</T>
-      </View>
-      <View style={s.fill}>{onSend ? <Button kind="quiet" icon={Send} text={t("attendance.send")} onPress={onSend} /> : children}</View>
-    </View>
-  );
-}
-
-const Status = ({ icon: Icon, text }: { icon: typeof Check; text: string }) => (
+export const Status = ({ icon: Icon, text }: { icon: typeof Check; text: string }) => (
   <View style={s.status} accessibilityLiveRegion="polite"><Icon size={22} color={c.white} /><T kind="small" color={c.white} style={s.fill}>{text}</T></View>
 );
 
@@ -360,19 +330,9 @@ const s = StyleSheet.create({
   todayText: { lineHeight: 26, fontWeight: "600" },
   line: { flexDirection: "row", alignItems: "center", gap: 10 },
   list: { gap: 8 },
-  child: { flexDirection: "row", borderRadius: 22, borderCurve: "continuous", borderWidth: 1.5, borderColor: c.line, backgroundColor: c.white, minHeight: 66 },
-  dark: { backgroundColor: c.ink, borderColor: c.ink },
-  press: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: 12, paddingVertical: 6 },
-  roll: { minWidth: 28, textAlign: "center" },
-  mark: { width: 76, alignItems: "center", paddingRight: 2 },
-  word: { fontSize: 12, lineHeight: 18, fontWeight: "600" },
-  dots: { width: 52, alignItems: "center", justifyContent: "center" },
   picks: { gap: 8 },
   pick: { flexDirection: "row", alignItems: "center", gap: 14, minHeight: 56, paddingHorizontal: 14, borderRadius: 22, borderCurve: "continuous", borderWidth: 1.5, borderColor: c.line },
   picked: { borderWidth: 3, borderColor: c.ink },
-  bar: { borderRadius: 34, padding: 12, paddingLeft: 22, flexDirection: "row", alignItems: "center", gap: 18 },
-  absent: { alignItems: "center" },
-  big: { fontSize: 28, lineHeight: 36 },
   status: { minHeight: 56, flexDirection: "row", alignItems: "center", gap: 10 },
   names: { gap: 8 },
   name: { flexDirection: "row", gap: 10 },

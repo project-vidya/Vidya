@@ -486,6 +486,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/homework": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The assignments of this school year, newest first. A teacher sees those of the own sections */
+        get: operations["list"];
+        put?: never;
+        /**
+         * Set an assignment for one or more sections
+         * @description 409 `homework_exists`: the same one was set there already. Then nothing is saved for any section,
+         *     and nobody gets a second message.
+         */
+        post: operations["set"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homework/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where I may set assignments, and in which subjects */
+        get: operations["places"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homework/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One assignment, and who has done it */
+        get: operations["one"];
+        /** Change an assignment, also one that somebody else has set */
+        put: operations["change"];
+        post?: never;
+        /** Take an assignment back. Nobody sees it any more */
+        delete: operations["take_back_homework"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homework/{id}/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Note who has done an assignment. Needs the right to see the students of the section too
+         * @description 404 also when one of the students is not in the section and was not checked there. Then nothing
+         *     is saved.
+         */
+        put: operations["check"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/imports/recipients": {
         parameters: {
             query?: never;
@@ -688,6 +767,23 @@ export interface paths {
         put?: never;
         /** The driver ends the trip. Nobody sees the place any more. */
         post: operations["stop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/homework": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The assignments of a child of mine, or of myself as a student */
+        get: operations["my_homework"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1726,10 +1822,27 @@ export interface components {
             /** Format: date */
             starts_on: string;
         };
+        ChangeHomework: {
+            /** @description Up to 2000 letters. It can hold links */
+            body?: string | null;
+            /**
+             * Format: date
+             * @description From today to the end of the school year. The day that stands there now may be over
+             */
+            due_on: string;
+            /** @description Up to 150 letters */
+            title: string;
+            /** @description Of what was changed. 409 `homework_changed` when it is not the newest */
+            version: string;
+        };
         ChangePassword: {
             /** @description At least 8 letters or digits, and not the login ID. */
             new_password: string;
             old_password: string;
+        };
+        CheckHomework: {
+            /** @description Up to 200. Children who are not named keep what they have */
+            students: components["schemas"]["OneCheck"][];
         };
         /** @description A subject, and who may be chosen for it in this section */
         Choice: {
@@ -1920,6 +2033,111 @@ export interface components {
             roles: components["schemas"]["Role"][];
             /** Format: int64 */
             user_id: number;
+        };
+        /**
+         * @description What the teacher found about the homework of a child. The table also knows SUBMITTED, for handing
+         *     work in through the app. Nothing writes that yet, and whoever reads leaves such a row out
+         * @enum {string}
+         */
+        HomeworkCheck: "CHECKED" | "REDO" | "NOT_DONE";
+        HomeworkDetail: components["schemas"]["HomeworkRow"] & {
+            /**
+             * @description By roll number: who is in the section now, and who is not any more but was checked. Empty for
+             *     somebody who may not see the students of the section
+             */
+            students: components["schemas"]["HomeworkStudent"][];
+        };
+        HomeworkPlaces: {
+            /** @description In the order of the classes, only those where I may set work */
+            sections: components["schemas"]["HomeworkSection"][];
+            /** @description By name, only those I may set work in somewhere */
+            subjects: components["schemas"]["HomeworkSubject"][];
+            /**
+             * Format: date
+             * @description In India. The first day that can be the last day of an assignment
+             */
+            today: string;
+            /**
+             * Format: date
+             * @description The latest one
+             */
+            year_ends_on: string;
+        };
+        HomeworkRow: {
+            body?: string | null;
+            /** @description Who set it */
+            by: string;
+            /**
+             * Format: int64
+             * @description How many children have done it, also those who are not in the section any more
+             */
+            checked: number;
+            class_name: string;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date
+             * @description The last day
+             */
+            due_on: string;
+            /** Format: int64 */
+            id: number;
+            /** @description The person asking may change, check and take it back */
+            may_change: boolean;
+            /** Format: int64 */
+            not_done: number;
+            /** Format: int64 */
+            redo: number;
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            subject: string;
+            subject_hi?: string | null;
+            /** Format: int64 */
+            subject_id: number;
+            title: string;
+            /** @description Of title, text and last day. To send back with a change */
+            version: string;
+            /**
+             * Format: int64
+             * @description Children who are in the section now and about whom nothing was noted
+             */
+            without: number;
+        };
+        HomeworkSection: {
+            class_name: string;
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            /** @description Those of `subjects` I may set work in here */
+            subject_ids: number[];
+        };
+        HomeworkSet: {
+            /** @description One for each section, in the order in which they were named */
+            ids: number[];
+            /**
+             * Format: int64
+             * @description How many people got a message
+             */
+            told: number;
+        };
+        HomeworkStudent: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            name_hi?: string | null;
+            /** @description The family of the child sees it too */
+            remarks?: string | null;
+            /** Format: int32 */
+            roll_no?: number | null;
+            status?: components["schemas"]["HomeworkCheck"] | null;
+            student_id: string;
+        };
+        HomeworkSubject: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            name_hi?: string | null;
         };
         ImportForm: {
             /** Format: binary */
@@ -2208,6 +2426,15 @@ export interface components {
             /** Format: date */
             on: string;
         };
+        MyHomework: {
+            /** @description Of the section the child is in now, the latest last day first */
+            rows: components["schemas"]["Page_MyHomeworkRow"];
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+        };
         MyModule: {
             /**
              * Format: date
@@ -2337,6 +2564,16 @@ export interface components {
              */
             slug: string;
         };
+        OneCheck: {
+            /**
+             * Format: int64
+             * @description The student, by `id`
+             */
+            id: number;
+            /** @description In place of those that stand there now. Up to 300 letters. The family sees them */
+            remarks?: string | null;
+            status?: components["schemas"]["HomeworkCheck"] | null;
+        };
         OneMark: {
             /**
              * Format: int64
@@ -2371,6 +2608,74 @@ export interface components {
                 roles: components["schemas"]["Role"][];
                 /** Format: int64 */
                 user_id: number;
+            }[];
+            /** Format: int64 */
+            total: number;
+        };
+        Page_HomeworkRow: {
+            rows: {
+                body?: string | null;
+                /** @description Who set it */
+                by: string;
+                /**
+                 * Format: int64
+                 * @description How many children have done it, also those who are not in the section any more
+                 */
+                checked: number;
+                class_name: string;
+                /** Format: date-time */
+                created_at: string;
+                /**
+                 * Format: date
+                 * @description The last day
+                 */
+                due_on: string;
+                /** Format: int64 */
+                id: number;
+                /** @description The person asking may change, check and take it back */
+                may_change: boolean;
+                /** Format: int64 */
+                not_done: number;
+                /** Format: int64 */
+                redo: number;
+                /** Format: int64 */
+                section_id: number;
+                section_name: string;
+                subject: string;
+                subject_hi?: string | null;
+                /** Format: int64 */
+                subject_id: number;
+                title: string;
+                /** @description Of title, text and last day. To send back with a change */
+                version: string;
+                /**
+                 * Format: int64
+                 * @description Children who are in the section now and about whom nothing was noted
+                 */
+                without: number;
+            }[];
+            /** Format: int64 */
+            total: number;
+        };
+        Page_MyHomeworkRow: {
+            rows: {
+                body?: string | null;
+                /** @description The name of the teacher who set it */
+                by: string;
+                /** Format: date-time */
+                created_at: string;
+                /**
+                 * Format: date
+                 * @description The last day
+                 */
+                due_on: string;
+                /** Format: int64 */
+                id: number;
+                remarks?: string | null;
+                status?: components["schemas"]["HomeworkCheck"] | null;
+                subject: string;
+                subject_hi?: string | null;
+                title: string;
             }[];
             /** Format: int64 */
             total: number;
@@ -2518,7 +2823,7 @@ export interface components {
             starts_at: string;
         };
         /** @enum {string} */
-        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
+        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
         PermissionInfo: {
             /** @description Cannot be given to anybody but a school admin */
             admin_only: boolean;
@@ -3078,6 +3383,23 @@ export interface components {
              * @description The current school year or a later one
              */
             year: number;
+        };
+        SetHomework: {
+            /** @description Up to 2000 letters. It can hold links */
+            body?: string | null;
+            /**
+             * Format: date
+             * @description The last day, from today to the end of the school year
+             */
+            due_on: string;
+            /** @description By `id`, 1 to 20. Each gets an assignment of its own */
+            sections: number[];
+            /** Format: int64 */
+            subject_id: number;
+            /** @description Also send a message to the students of the sections and their parents. It needs no other right */
+            tell: boolean;
+            /** @description Up to 150 letters */
+            title: string;
         };
         SetPersonRight: {
             /**
@@ -4540,6 +4862,246 @@ export interface operations {
             };
         };
     };
+    list: {
+        parameters: {
+            query?: {
+                section?: number;
+                subject?: number;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_HomeworkRow"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetHomework"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeworkSet"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    places: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeworkPlaces"];
+                };
+            };
+        };
+    };
+    one: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeworkDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeHomework"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    take_back_homework: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckHomework"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     check_recipients: {
         parameters: {
             query?: never;
@@ -4864,6 +5426,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    my_homework: {
+        parameters: {
+            query: {
+                /** @description The student, by `id` */
+                student: number;
+                /** @description 50 at a time */
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyHomework"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
             };
         };
     };

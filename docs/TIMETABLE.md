@@ -30,7 +30,7 @@ A lesson can stand without a teacher. It is marked until somebody is chosen.
 ## Rights and module
 
 - Two rights: **"See the timetable"**, at the start for school admin and principal, and **"Change the timetable"**, at the start only for the school admin. The own week in the app needs no right.
-- It belongs to the module **Homework and timetable**. Switched off, nobody sees it in the app and nobody changes it. The office can still look at what is there. Nothing is deleted.
+- It belongs to the module **Assignments and timetable**. Switched off, nobody sees it in the app and nobody changes it. The office can still look at what is there. Nothing is deleted.
 - The timetable gives no rights by itself: who sees which students comes only from School set-up.
 
 ## Where it stands

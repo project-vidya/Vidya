@@ -314,7 +314,7 @@ A module that the school hides is off too, whatever the plan says. A module that
 | Base | Students, staff, classes, years, logins, permissions, activity log, receiving messages. Later also codes and parent links | yes | Always on, cannot be switched off |
 | Notices | Sending notifications, the school calendar with holidays | yes | Every plan |
 | Attendance | Attendance. Later leave | first part | Every plan |
-| Learning | Timetable. Later homework | first part | Every plan |
+| Learning | Timetable, assignments (`homework` in the code) | yes | Every plan |
 | Exams | Gradebook and report cards, always together | steps 5 and 6 | Higher plan or extra |
 | Buses | Trips and live map | yes | Higher plan or extra |
 | Fees | Fees, online payment, receipts, autopay | no | Higher plan or extra |

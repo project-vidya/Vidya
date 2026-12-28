@@ -37,6 +37,9 @@ export const seesAttendance = (me: Me) => uses(me, "ATTENDANCE") && (may(me, "SE
 /** Families see the week of the class, teachers their own lessons. */
 export const seesTimetable = (me: Me) => uses(me, "LEARNING") && me.roles.some((r) => r === "PARENT" || r === "STUDENT" || r === "TEACHER");
 
+/** Families see the assignments of the class, teachers those of the own sections. */
+export const seesHomework = (me: Me) => uses(me, "LEARNING") && (may(me, "SEE_HOMEWORK") || me.roles.some((r) => r === "PARENT" || r === "STUDENT"));
+
 /** Opened from what the phone kept, because there was no internet. It asks again until the server has answered. */
 type Session = Me & { kept?: true };
 

@@ -114,6 +114,35 @@ pub enum EntryKind {
     Event,
 }
 
+/// What the teacher found about the homework of a child. The table also knows SUBMITTED, for handing
+/// work in through the app. Nothing writes that yet, and whoever reads leaves such a row out
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum HomeworkCheck {
+    /// Done
+    Checked,
+    /// To be done once more
+    Redo,
+    NotDone,
+}
+
 macro_rules! table {
     ($scope:ident $name:ident $sql:literal { $($(#[$a:meta])* $f:ident: $t:ty),* $(,)? }) => {
         pub mod $name {
@@ -335,6 +364,18 @@ table!(school timetable_entries "timetable_entries" {
     /// Always named for this subject, section and year in `teacher_assignments`. Empty: nobody yet
     teacher_id: Option<u64>,
     room: Option<String>,
+});
+table!(school homework "homework" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, academic_year_id: u64, section_id: u64, subject_id: u64, created_by: u64,
+    title: String, body: Option<String>, due_on: Date, created_at: DateTimeUtc,
+    /// Taken back: gone for everybody
+    deleted_at: Option<DateTimeUtc>,
+});
+table!(school homework_submissions "homework_submissions" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, homework_id: u64, student_id: u64, status: HomeworkCheck,
+    remarks: Option<String>, checked_by: Option<u64>, checked_at: Option<DateTimeUtc>,
 });
 table!(school notifications "notifications" {
     #[sea_orm(primary_key)] id: u64,
