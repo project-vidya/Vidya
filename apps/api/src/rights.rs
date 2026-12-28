@@ -19,7 +19,7 @@ use chrono::NaiveDate;
 use sea_orm::{prelude::StringLen, *};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use utoipa::ToSchema;
 
 #[derive(
@@ -52,6 +52,8 @@ pub enum Permission {
     SeeStaff,
     ChangeStaff,
     ManageLogins,
+    /// Which parent's login shows which child
+    LinkParents,
     /// The codes students log in with
     StudentCodes,
     SeeSchool,
@@ -125,6 +127,9 @@ impl Permission {
                 SeeStaff,
                 StudentCodes,
             ],
+            // Whoever adds a parent gets the first password, and so sees what a parent sees. The
+            // search also finds people who work here
+            LinkParents => &[SeeStudents, SeeParentPhones, SeePrivateDetails, SeeStaff],
             // Naming a teacher gives that teacher rights for the section
             ChangeClasses => &[
                 SeeSchool,
@@ -373,13 +378,21 @@ impl Auth {
     /// Refuses when one of these people may do something, now or later, that this person may not:
     /// whoever can block them or give them a new password could otherwise act as them.
     pub async fn must_cover(&self, user_ids: &[u64]) -> Res<()> {
-        let roles = roles_by_user(&self.db, user_ids).await?;
-        let changes = Changes::load(&self.db, user_ids).await?;
-        let mut theirs = roles.iter().map(|(id, r)| changes.most(Some(*id), r));
-        match theirs.all(|r| self.rights.covers(&r)) {
+        match self.with_more_rights(user_ids).await?.is_empty() {
             true => Ok(()),
             false => Err(err(StatusCode::FORBIDDEN, "more_rights_than_you")),
         }
+    }
+
+    /// Those of these people whom `must_cover` refuses.
+    pub(crate) async fn with_more_rights(&self, user_ids: &[u64]) -> Res<HashSet<u64>> {
+        let roles = roles_by_user(&self.db, user_ids).await?;
+        let changes = Changes::load(&self.db, user_ids).await?;
+        let theirs = roles
+            .iter()
+            .map(|(id, r)| (*id, changes.most(Some(*id), r)));
+        let more = theirs.filter(|(_, r)| !self.rights.covers(r));
+        Ok(more.map(|(id, _)| id).collect())
     }
 }
 

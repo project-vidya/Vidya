@@ -62,6 +62,32 @@ got=$(my vidya_test -e "SELECT u.id, u.password_hash, u.must_change_password, u.
   t.revoked_at IS NULL, p.done_at IS NULL FROM users u JOIN refresh_tokens t ON t.user_id = u.id JOIN password_requests p ON p.user_id = u.id ORDER BY u.id")
 kept='x\t1\t1\t0\t0\t1\t1'
 [ "$got" = "$(printf "1\tNULL\t0\t0\t1\t1\t0\t0\n2\t$kept\n3\t$kept\n4\t$kept")" ] || { echo "Migration 0007 is wrong about passwords: $got"; exit 1; }
+# A message and a link from before stay as they are, and the message is about nobody. One about a new
+# phone goes. Whoever is blocked although no child of theirs has left was blocked by the office
+my vidya_test <<'SQL'
+INSERT INTO guardians (id, school_id, user_id, name) VALUES (1, 1, 2, 'Parent');
+INSERT INTO student_guardians (school_id, student_id, guardian_id, relation, is_primary) VALUES (1, 1, 1, 'MOTHER', TRUE);
+INSERT INTO notifications (id, school_id, kind, title, body, audience, status) VALUES
+  (1, 1, 'manual', 'x', 'x', 'PEOPLE', 'SENT'), (2, 1, 'new_phone', 'x', 'x', 'PEOPLE', 'SENT');
+INSERT INTO notification_deliveries (school_id, notification_id, user_id, channel) VALUES (1, 1, 2, 'IN_APP'), (1, 2, 2, 'IN_APP');
+INSERT INTO users (id, school_id, name, login_id, password_hash, is_active) VALUES
+  (11, 1, 'Student who left', '11', NULL, FALSE), (12, 1, 'Student who is here', '12', NULL, FALSE),
+  (13, 1, 'Only child left', 'P11', 'x', FALSE), (14, 1, 'One child left, one is here', 'P11-2', 'x', FALSE),
+  (15, 1, 'No child', 'P15', 'x', FALSE), (16, 1, 'Works here, child left', 'T16', 'x', FALSE),
+  (17, 1, 'Works here', 'T17', 'x', FALSE), (18, 1, 'Allowed, child left', 'P18', 'x', TRUE);
+INSERT INTO user_roles (school_id, user_id, role) VALUES (1, 11, 'STUDENT'), (1, 12, 'STUDENT'), (1, 13, 'PARENT'), (1, 14, 'PARENT'),
+  (1, 15, 'PARENT'), (1, 16, 'PARENT'), (1, 16, 'TEACHER'), (1, 17, 'TEACHER'), (1, 18, 'PARENT');
+INSERT INTO students (id, school_id, user_id, admission_no, name, status) VALUES (11, 1, 11, '11', 'x', 'ALUMNI'), (12, 1, 12, '12', 'x', 'ACTIVE');
+INSERT INTO guardians (id, school_id, user_id, name) VALUES (13, 1, 13, 'x'), (14, 1, 14, 'x'), (15, 1, 15, 'x'), (16, 1, 16, 'x'), (18, 1, 18, 'x');
+INSERT INTO student_guardians (school_id, student_id, guardian_id, relation, is_primary) VALUES (1, 11, 13, 'MOTHER', TRUE),
+  (1, 11, 14, 'FATHER', FALSE), (1, 12, 14, 'FATHER', TRUE), (1, 11, 16, 'GUARDIAN', FALSE), (1, 11, 18, 'GUARDIAN', FALSE);
+SQL
+my vidya_test < apps/api/migrations/0008_parent_links.sql
+got=$(my vidya_test -e "SELECT g.student_id, g.is_primary, d.user_id, n.about_student_id IS NULL
+  FROM student_guardians g, notifications n LEFT JOIN notification_deliveries d ON d.notification_id = n.id WHERE g.guardian_id = 1")
+[ "$got" = $'1\t1\t2\t1' ] || { echo "Migration 0008 took a link or a message, or kept one about a phone: $got"; exit 1; }
+got=$(my vidya_test -e "SELECT GROUP_CONCAT(id ORDER BY id) FROM users WHERE blocked_by_hand")
+[ "$got" = 12,14,15,16,17 ] || { echo "Migration 0008 is wrong about who was blocked by hand: $got"; exit 1; }
 my vidya_test -e "DROP DATABASE vidya_test; CREATE DATABASE vidya_test CHARACTER SET utf8mb4"
 
 cargo run -q --manifest-path apps/api/Cargo.toml --locked -- migrate

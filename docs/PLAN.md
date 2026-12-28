@@ -1,6 +1,6 @@
 # ProjectVidya: plan
 
-Status: **Phases 1 and 3 are done**, and the first part of phase 2. You asked for the mobile app before the school set-up. On 27/12/2026 you asked for 7 changes to phase 1. They are planned in [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) and built one by one, each after your yes. **Built: step 1, permissions as switches, step 2, modules by plan, and step 3, student codes.** The other four are not built yet. The full schema is in [0001_init.sql](../apps/api/migrations/0001_init.sql). Services and costs: [RESOURCES.md](RESOURCES.md).
+Status: **Phases 1 and 3 are done**, and the first part of phase 2. You asked for the mobile app before the school set-up. On 27/12/2026 you asked for 7 changes to phase 1. They are planned in [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) and built one by one, each after your yes. **Built: step 1, permissions as switches, step 2, modules by plan, step 3, student codes, and step 4, parent links.** The other three are not built yet. The full schema is in [0001_init.sql](../apps/api/migrations/0001_init.sql). Services and costs: [RESOURCES.md](RESOURCES.md).
 
 ## 1. Architecture
 
@@ -46,7 +46,7 @@ Parents and staff: ID and password. Students: a random code only. No OTP, so no 
 | Who | ID |
 | --- | --- |
 | Student | A code such as `K7M4XP`, only in the app. No ID and no password |
-| Parent | P + student ID, with a password. One login for all children in the school |
+| Parent | P + student ID, with a password. A second parent has a number behind it, such as `P1001-2`. One login for all children in the school |
 | Teacher, driver, admin, principal, accountant | Staff ID. An authenticator code can be switched on |
 | Super Admin | Email, password, authenticator code always |
 
@@ -136,7 +136,7 @@ I stop after each one and wait for your approval.
 | Phase | Content |
 | --- | --- |
 | **1. Base (done)** | Server, separate schools, login, roles, Excel upload, school panel, Super Admin panel, Hindi and English |
-| **1. Redesign (steps 1 to 3 of 7 done)** | Done: permissions as switches, teachers open only their own classes, modules by plan, student login with a code. Next, in this order: parents linked to students, a gradebook for each class with earlier years, a report card for each student, open as another user. See [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) |
+| **1. Redesign (steps 1 to 4 of 7 done)** | Done: permissions as switches, teachers open only their own classes, modules by plan, student login with a code, parents linked to students. Next, in this order: a gradebook for each class with earlier years, a report card for each student, open as another user. See [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) |
 | **2. School set-up (first part done)** | Done: school years, classes, sections, subjects, which teacher teaches what, adding and changing one student or staff member by hand, students who leave or come back, moving to the next class. Left: school logo, colours and photos (started on the branch `photos-in-s3`, not finished), subjects of each class and student (built before the gradebook of the redesign), study content as an extra with its own price, the prices of your plans |
 | **3. Mobile app (done, Android)** | React Native app with each school's name, icon and colour; login, first password, forgot password; home screens for parent, student, teacher, driver and office; Hindi and English |
 | **Notifications (done early, you asked for it)** | The admin sends to everyone, students, parents, teachers, or chosen IDs, typed or from Excel; bell and phone alert in the app; how many have seen it |

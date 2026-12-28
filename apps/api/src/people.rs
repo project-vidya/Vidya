@@ -87,12 +87,12 @@ pub fn active_enrolled(year: u64) -> Select<student_enrollments::Entity> {
 }
 
 /// IDs and phones are in English letters, and MySQL fails when they are compared with Hindi.
-fn also(column: impl ColumnTrait, text: &str) -> Option<sea_query::SimpleExpr> {
+pub(crate) fn also(column: impl ColumnTrait, text: &str) -> Option<sea_query::SimpleExpr> {
     text.is_ascii().then(|| column.like(contains(text)))
 }
 
 /// `%` and `_` typed by a person are ordinary characters.
-fn contains(text: &str) -> sea_query::LikeExpr {
+pub(crate) fn contains(text: &str) -> sea_query::LikeExpr {
     let safe = text
         .replace('!', "!!")
         .replace('%', "!%")
@@ -100,7 +100,7 @@ fn contains(text: &str) -> sea_query::LikeExpr {
     sea_query::LikeExpr::new(format!("%{safe}%")).escape('!')
 }
 
-fn search_text(s: Option<String>) -> Option<String> {
+pub(crate) fn search_text(s: Option<String>) -> Option<String> {
     s.map(|s| s.trim().chars().take(60).collect::<String>())
         .filter(|s| !s.is_empty())
 }
@@ -131,6 +131,7 @@ pub struct StudentRow {
     pub is_active: bool,
     /// False until the code has been used, or the password from before there were codes
     pub has_logged_in: bool,
+    /// First contact first
     pub parents: Vec<ParentRow>,
 }
 
@@ -140,6 +141,7 @@ pub struct ParentRow {
     /// Empty also for those who may not see it
     pub phone: Option<String>,
     pub relation: String,
+    pub first_contact: bool,
     pub user_id: Option<u64>,
     pub login_id: Option<String>,
     pub is_active: bool,
@@ -180,7 +182,9 @@ pub async fn list_students(a: Auth, Query(q): Query<StudentQuery>) -> Res<Json<P
 
     let ids: Vec<u64> = page.rows.iter().map(|r| r.id).collect();
     let links = student_guardians::Entity::find()
-        .filter(student_guardians::Column::StudentId.is_in(ids.clone()));
+        .filter(student_guardians::Column::StudentId.is_in(ids.clone()))
+        .order_by_desc(student_guardians::Column::IsPrimary)
+        .order_by_asc(student_guardians::Column::GuardianId);
     let links = a.db.all(links).await?;
     let people = guardians::Entity::find()
         .filter(guardians::Column::Id.is_in(links.iter().map(|l| l.guardian_id)));
@@ -216,6 +220,7 @@ pub async fn list_students(a: Auth, Query(q): Query<StudentQuery>) -> Res<Json<P
                     name: g.name.clone(),
                     phone: g.phone.clone().filter(|_| with_phone),
                     relation: l.relation.clone(),
+                    first_contact: l.is_primary,
                     user_id: g.user_id,
                     login_id: u.map(|u| u.login_id.clone()),
                     is_active: u.is_some_and(|u| u.is_active),
@@ -440,13 +445,15 @@ pub async fn set_active(
     a.db.update(
         users::Entity::update_many()
             .col_expr(users::Column::IsActive, Expr::value(b.is_active))
+            // Also when it is blocked already: then no child that comes opens it any more
+            .col_expr(users::Column::BlockedByHand, Expr::value(!b.is_active))
             .filter(users::Column::Id.eq(user_id)),
     )
     .await?;
     sign_out_everywhere(&a.db, &[user_id]).await?;
     let (before, after) = (
-        json!({ "is_active": user.is_active }),
-        json!({ "is_active": b.is_active }),
+        json!({ "is_active": user.is_active, "blocked_by_hand": user.blocked_by_hand }),
+        json!({ "is_active": b.is_active, "blocked_by_hand": !b.is_active }),
     );
     a.db.audit(
         &a.actor,
@@ -755,6 +762,8 @@ pub struct AuditRow {
     pub before_data: Option<Json_>,
     #[schema(value_type = Option<Object>)]
     pub after_data: Option<Json_>,
+    /// As typed by the person, for what needs one
+    pub reason: Option<String>,
     pub ip: Option<String>,
     pub created_at: chrono::DateTime<Utc>,
 }

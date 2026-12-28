@@ -37,8 +37,9 @@ Looked up in December 2026. Prices change: check the page behind each link befor
 | --- | --- | --- |
 | **Accounts from Excel** | Download the file, fill it in, upload. Every mistake is shown with its row. Nothing is saved until all is right. IDs, student codes and first passwords come back as an Excel file | **Done** |
 | **Login** | Students: a code only, in the app. Parents: P + student ID and password. Staff: staff ID and password. The first password must be changed. See [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) | **Done** |
+| **Parent links** | Father and mother with a login each, join two logins, separate families, remove a parent, a yes or no to each match in the Excel file | **Done** |
 | **Staff roles, blocking, activity log** | One person can be teacher and parent. A block works at once | **Done** |
-| **Permissions, modules by plan, open as another user, parent links** | See [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) | Phase 1, redesign |
+| **Permissions, modules by plan, open as another user** | See [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) | Phase 1, redesign |
 | **App for each school** | One code base. The school's name, icon and colours are put in when the app is built | **Done for Android** |
 | **Attendance** | Teacher marks the class once; works without internet and is sent later; parents of absent children get a push | Phase 4 |
 | **Homework, notices, timetable, calendar, leave** | Photos and PDFs, read receipts | Phase 4 |

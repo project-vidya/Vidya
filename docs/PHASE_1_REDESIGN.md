@@ -1,6 +1,6 @@
 # Phase 1, redesign: the plan
 
-Written on 27/12/2026, changed on 28/12/2026 with your answers. **Built so far: step 1, permissions as switches (change 4), step 2, modules by plan (change 5), and step 3, student codes (change 1).** Everything else is still a plan. Each step is a pull request that you check, and the next one starts after your yes. The whole plan is in [PLAN.md](PLAN.md), questions for a lawyer are in [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md).
+Written on 27/12/2026, changed on 28/12/2026 with your answers. **Built so far: step 1, permissions as switches (change 4), step 2, modules by plan (change 5), step 3, student codes (change 1), and step 4, parent links (change 2).** Everything else is still a plan. Each step is a pull request that you check, and the next one starts after your yes. The whole plan is in [PLAN.md](PLAN.md), questions for a lawyer are in [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md).
 
 How to read it:
 
@@ -33,7 +33,7 @@ The first line replaces the decision of 25/12/2026, "ID and password for everybo
 | # | Change | Today | Biggest missing piece |
 | --- | --- | --- | --- |
 | 1 | [Student code](#1-students-log-in-with-a-code) | **Built**: a code only, message to the parents at each new phone | Nothing |
-| 2 | [Parents linked to students](#2-parents-and-staff-as-today-parents-linked-to-students) | One parent per child, linked by the Excel file | Adding, joining and separating by hand |
+| 2 | [Parents linked to students](#2-parents-and-staff-as-today-parents-linked-to-students) | **Built**: several parents, add, join, separate, remove, a yes or no before each upload | Nothing |
 | 3 | [Open as another user](#3-open-as-another-user) | Nothing | All of it. Comes last |
 | 4 | [Permission switches](#4-permissions-as-switches) | **Built**: switches for each role and person, teachers open only their classes | Own roles of a school, later |
 | 5 | [Modules by plan](#5-modules-by-plan) | **Built**: plans, extras for one school, hiding | Names and prices of your plans |
@@ -105,49 +105,48 @@ The server asks. The panel and the app only hide what would be refused.
 
 ## 2. Parents and staff as today, parents linked to students
 
-**What it does.** Parents and staff keep ID and password. What changes is the link between parent and child: the office can see it, add a second parent, and join or separate families.
+**Built on 28/12/2026.** Parents and staff keep ID and password. The office sees which login shows which child, and can add a second parent, join and separate families, remove a parent, and says yes or no to each match before an upload is saved.
 
 **How it works**
 
 | Who | What they do |
 | --- | --- |
-| Parent | Logs in with P + student ID and a password. One login shows all linked children. Father and mother can have a login each |
+| Parent | Logs in with an ID and a password. One login shows all linked children. Father and mother can have a login each |
 | Student | Is linked to one or more parents. Cannot link anybody |
-| School admin | Adds, joins, separates and ends links, with a reason. Chooses the first contact |
+| School admin | On the page of a student, under "Parents": adds, joins, separates and removes, each with a reason. Chooses the first contact |
 | Teacher or driver whose child studies here | One login for work and child |
 
-- **Second parent:** gets an own login, such as `P1001-2`, or the next free one. P + student ID goes to the first contact.
-- **Join:** the same parent has two logins. The office picks the one that stays. All children go there, the other login is closed.
-- **Separate:** two parents were joined by mistake. The child moves to a login of its own parent, and the old one is logged out at once.
-- **Upload:** before saving, the panel shows every match, such as "Sunita Devi: Asha and Rohan". The office says yes or no to each. Today it happens silently.
+- **Second parent:** first look whether this person is here already. If not, they get a login of their own, such as `P1001-2`. P + student ID is for the first contact.
+- **Join:** one person has two logins. The office picks the one that stays. All children and messages go there, the other is closed for good, and its ID opens the one that stays. A login of somebody who works here is never closed.
+- **Separate:** two families were joined by mistake. The office ticks the children who belong to somebody else. They go to a login of their own parent. The old login is logged out at once **and gets a new password**, because until then both families knew the old one.
+- **Remove:** the parent stops seeing the child at once and is logged out. Messages about a new phone of that child go too. Messages that the office wrote stay, because nothing in them says which child they are about. The last parent of a child cannot be removed: first add the right one.
+- **First contact:** changes who logs in with P + student ID, and nothing about who sees what.
+- **Upload:** before saving, the panel shows every match: the same name and phone at more than one child, or at somebody who is here. The office answers each: this person, one new login for all, or different people. Nothing is chosen beforehand, and nothing is saved while an answer is missing.
+- **By hand:** the same question when a new student has a parent who is here.
 - **The parent asks, the office decides.** Nobody can link themselves to a child.
 
-**What exists today**
+**Where it stands**
 
-- `guardians` and `student_guardians` already allow several parents per child, with relation and first contact.
-- The upload makes one parent per student. Same name and same phone means same parent. Two different people with one name and the office's phone number are joined; one spelling mistake makes two logins.
-- The office can correct a parent's name, phone and relation (`byhand.rs`), but not add, join, separate or end a link.
-- A teacher whose child studies here has one login in the demo data, but no screen can set that up.
-
-**What has to change**
-
-- **Data:** no new table. A link that ends is removed, and the activity log keeps who, when and why. The log has a column `reason` that the code does not fill yet.
-- **Server:** routes to add, join, separate and end links. Two traps: a login is named after the first child, so when that child moves away, `P1001` must move with it, or it would open the other family's login. And the ID of a login closed by joining must be freed, or `P1002` would find the closed one.
-- **Excel:** three optional columns for a second parent: name, relation, phone.
-- **Panel:** "Parents" on the student's page with these actions, and the list of matches in the upload.
+- **Data:** migration 0008. No new table. A message about a child knows which child, and a login knows whether the office blocked it by hand. The reason stands in the activity log.
+- **Server:** `parents.rs`, the matches in `import.rs`.
+- **Login IDs:** a login called P + a student ID always belongs to a parent of that student. When that link ends, the login gets another ID, and the panel says whom to tell. A school may have student IDs such as `1001-2`; then `P1001-2` is kept for that child's parent.
+- **Right:** "Link parents and children", at the start only for the school admin.
+- **Excel:** three optional columns for a second parent: name, relation, phone. An old file without them is accepted.
 - **App:** nothing new, it already shows several children.
 
 **Safety**
 
-1. A wrong link shows one family another family's child. So every new link names both sides and waits for the admin's yes.
+1. A wrong link shows one family another family's child. So every new link names both sides and waits for the office's yes. If the children of a login have changed since the office looked, nothing is saved.
 2. Ending a link works on the very next request.
 3. One parent never sees the other parent's phone, address or login.
-4. When parents live apart, the school decides who is linked. What proof it needs is a question for a lawyer, see [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md), number 11.
+4. A login that the office has blocked stays blocked when a child is linked to it. It opens only by hand.
+5. Nobody can link or change the login of somebody with more rights than their own.
+6. When parents live apart, the school decides who is linked. What proof it needs is a question for a lawyer, see [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md), number 11.
 
-**Done when**
+**Done when** (each has a test in `tests/api.rs`)
 
 - Father and mother of one child both log in, each with their own password.
-- Two families joined by mistake are separated, and each sees only its own child, also with the old ID.
+- Two families joined by mistake are separated, and each sees only its own child, also with the old ID and the old password.
 - A staff member sees their work and their child with one login.
 - Every change of a link stands in the log with its reason.
 
@@ -251,7 +250,7 @@ Two kinds of switches are easy to mix up:
 | See the activity log | yes | yes | | |
 | Change permissions | always, and nobody else | | | |
 
-The right for student codes came with step 3: admin for the school, class teacher for the own section. The rights for parent links, gradebook, report cards, old years and "open as" are added by the step that builds them, because each one needs code that checks it.
+The right for student codes came with step 3: admin for the school, class teacher for the own section. The one for parent links came with step 4: admin only. The rights for gradebook, report cards, old years and "open as" are added by the step that builds them, because each one needs code that checks it.
 
 **How it works**
 
@@ -491,7 +490,7 @@ You asked for it, and the gradebook and report card need it, so it belongs in th
 flowchart TD
   S1["Step 1, built<br/>Permissions,<br/>only my classes (4)"] --> S2["Step 2, built<br/>Modules by plan (5)"]
   S2 --> S3["Step 3, built<br/>Student codes (1)"]
-  S2 --> S4["Step 4<br/>Parent links (2)"]
+  S2 --> S4["Step 4, built<br/>Parent links (2)"]
   S2 --> S5["Step 5<br/>Earlier years, subjects of class<br/>and student, gradebook (6)"]
   S5 --> S6["Step 6<br/>Report card (7)"]
   S3 --> S7["Step 7, last<br/>Open as (3)"]
@@ -510,7 +509,7 @@ flowchart TD
 | 6. Report card | Made from the gradebook, and shown to the linked parents |
 | 7. Open as | Last, as you decided. It needs the permissions, the correct links, a log with two names, and has to be safe on every screen, so the screens come first |
 
-Each step is a pull request of its own, with its tests, that you check. Migrations: the branch `photos-in-s3` already uses number 0004, so step 1 took 0005, step 2 took 0006 and step 3 took 0007. That branch does not touch the same tables, and either may be merged first.
+Each step is a pull request of its own, with its tests, that you check. Migrations: the branch `photos-in-s3` already uses number 0004, so step 1 took 0005, step 2 took 0006, step 3 took 0007 and step 4 took 0008. That branch does not touch the same tables, and either may be merged first.
 
 **What moves:** marks and report cards were in phase 7 and come forward. Complaints and meetings stay there. Subjects of a class stay in phase 2, as you decided, and that part of phase 2 is built before the gradebook. Plans were open in phase 2 and are now here, without the prices.
 

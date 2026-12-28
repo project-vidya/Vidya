@@ -2,7 +2,7 @@
 
 White-label school management for India: one server, many schools, each school with its own app name and colours. Rust server, React web panels, React Native apps, MySQL.
 
-Now ready: Phase 1 (server, panels), the first part of Phase 2 (school set-up), the base of the mobile app, notifications and the live school bus. What comes next is in [docs/PLAN.md](docs/PLAN.md), first the 7 changes in [docs/PHASE_1_REDESIGN.md](docs/PHASE_1_REDESIGN.md), of which the first three, permissions as switches, modules by plan and student codes, are built. Services, costs and accounts you need are in [docs/RESOURCES.md](docs/RESOURCES.md).
+Now ready: Phase 1 (server, panels), the first part of Phase 2 (school set-up), the base of the mobile app, notifications and the live school bus. What comes next is in [docs/PLAN.md](docs/PLAN.md), first the 7 changes in [docs/PHASE_1_REDESIGN.md](docs/PHASE_1_REDESIGN.md), of which the first four, permissions as switches, modules by plan, student codes and parent links, are built. Services, costs and accounts you need are in [docs/RESOURCES.md](docs/RESOURCES.md).
 
 ## Run it
 
@@ -61,6 +61,8 @@ This takes the names from the server, draws the icon, and stops when something i
 
 **Give students their codes:** students log in to the app with a code only. On the panel open Student codes, choose the class, press "Show codes" and print the slips. Class teachers can do it for their own class. A lost code can be looked up again; "New code" stops the old one and logs the child out everywhere. Parents get a message when a code is used on a new phone.
 
+**Parents and their children:** on the panel open People, then the student. Under Parents you can add a second parent with a login of their own, and under "Children and first contact" join two logins of one person, separate two families, or remove a parent. Each needs a reason. When an Excel file has the same parent name and phone at more than one child, the panel asks before it saves: one person or different people?
+
 **Sell parts of the app:** in the Super Admin panel open Plans and make a plan with the parts and the number of students you want. Then open Schools and press "Plan" at a school to put it on a plan, or to give or take one part for that school alone, with a last day if you like. Every school starts on "Everything". The admin of a school sees its plan on the page Plan, and can hide a part there.
 
 **See a bus live:**
@@ -103,7 +105,8 @@ Only on your computer: in production the server refuses to load them. Password f
 | | `ACC1` | Accountant |
 | | `T1` | Teacher, also a parent |
 | | `D1` | Bus driver |
-| | `P1001` | Parent of two children. `P1002` opens the same login |
+| | `P1001` | Mother of two children. `P1002` opens the same login |
+| | `P1001-2` | Father of `1001` |
 | | none | Students `1001`, `1002`, `1003`: only a code and no password, in the app: `AAA222`, `BBB333`, `CCC444` |
 
 Super Admin: `owner@example.com`. The first login shows a picture to scan with an authenticator app such as Google Authenticator.

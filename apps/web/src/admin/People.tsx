@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { Ban, Bell, Check, KeyRound, Pencil, Plus, UserCheck, UserMinus } from "lucide-react";
-import { useCallback, useState, type ReactNode } from "react";
+import { Bell, KeyRound, Pencil, Plus, UserCheck, UserMinus } from "lucide-react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -10,28 +10,20 @@ import { DataTable, Heading, PAGE_SIZE, Pager, SearchBox, type Columns } from "@
 import { SelectField } from "@/common/fields";
 import { NewPasswords } from "@/common/NewPasswords";
 import { Empty, FormError, Load } from "@/common/states";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { when } from "@/i18n";
 import { OneCode, PickedCodes, seesCode, seesCodes } from "./Codes";
+import { give, LoginCard, LoginState } from "./LoginCard";
+import { ParentsPart, useParentLinks } from "./Parents";
 import { AddDialog, EditStaff, EditStudent, STAFF, StaffForm, StudentForm } from "./PersonForm";
 import { day, PersonRights } from "./Rights";
 import { may, useMe, useReload, uses } from "./session";
 
 type Student = Schema["StudentRow"];
 type Staff = Schema["StaffRow"];
-
-const give = (ids: number[]) => () => get(school.POST("/api/v1/users/reset-passwords", { body: { user_ids: ids } }));
-
-/** `coded`: a student, who has a code and no first password */
-function LoginState({ active, used, coded }: { active: boolean; used: boolean; coded?: boolean }) {
-  const { t } = useTranslation();
-  if (!active) return <Badge variant="destructive">{t("people.blocked")}</Badge>;
-  return used ? <Badge variant="success">{t("people.active")}</Badge> : <Badge variant="outline">{t(coded ? "dashboard.neverLoggedIn" : "people.firstPassword")}</Badge>;
-}
 
 /** Page, search and filters live in the address, so Back and a shared link work. */
 function useFilters() {
@@ -57,6 +49,7 @@ export function StudentsPage() {
   const changes = may(me, "CHANGE_STUDENTS");
   const givesLogins = may(me, "MANAGE_LOGINS");
   const sends = may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES");
+  const linksParents = may(me, "LINK_PARENTS");
   const reload = useReload();
   const go = useNavigate();
   const { params, set, onSearch, page } = useFilters();
@@ -65,6 +58,7 @@ export function StudentsPage() {
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
   const [ask, setAsk] = useState<Ask | null>(null);
+  const links = useParentLinks();
   const num = (k: string) => Number(params.get(k)) || undefined;
   const left = params.get("left") === "1" || undefined;
   const query = { page, size: PAGE_SIZE, search: params.get("search") ?? undefined, class_id: num("class"), section_id: num("section"), left };
@@ -107,7 +101,7 @@ export function StudentsPage() {
         </span>
       )),
     },
-    { id: "login", header: t("people.login"), cell: ({ row: { original: s } }) => <LoginState active={s.is_active} used={s.has_logged_in} coded /> },
+    { id: "login", header: t("people.login"), cell: ({ row: { original: s } }) => <LoginState active={s.is_active} used={s.has_logged_in} unused={t("dashboard.neverLoggedIn")} /> },
   ];
   if (givesLogins || sends || seesCodes(me)) {
     columns.unshift({
@@ -187,7 +181,7 @@ export function StudentsPage() {
           )
         }
       </Load>
-      <AddDialog open={adding} title={t("people.addStudent")} onClose={() => setAdding(false)}>
+      <AddDialog open={adding} title={t("people.addStudent")} next={linksParents ? t("parents.later") : undefined} onClose={() => setAdding(false)}>
         {(saved) => <StudentForm onCancel={() => setAdding(false)} onSaved={saved} />}
       </AddDialog>
       <Dialog open={!!shown} onOpenChange={(o) => !o && close()} disablePointerDismissal={editing}>
@@ -216,9 +210,9 @@ export function StudentsPage() {
               >
                 {seesCode(me, classes.data, shown) && <OneCode key={shown.id} student={shown} />}
               </LoginCard>
-              {shown.parents.map((p) => (
+              {linksParents ? <ParentsPart key={shown.id} id={shown.id} canEdit={givesLogins} add={links.add} onStart={links.start} onDone={reload} /> : shown.parents.map((p) => (
                 <LoginCard
-                  key={p.user_id ?? p.name} title={t(`relation.${p.relation}`)} name={p.name} loginId={p.login_id} phone={p.phone}
+                  key={p.user_id ?? p.name} title={[t(`relation.${p.relation}`), p.first_contact && shown.parents.length > 1 && t("parents.first")].filter(Boolean).join(", ")} name={p.name} loginId={p.login_id} phone={p.phone}
                   userId={p.user_id} active={p.is_active} used={p.has_logged_in} canEdit={givesLogins} onDone={reload}
                 />
               ))}
@@ -234,8 +228,10 @@ export function StudentsPage() {
               <AskDialog ask={ask} onClose={() => setAsk(null)} />
             </>
           ))}
+          {shown && links.box}
         </DialogContent>
       </Dialog>
+      {!shown && links.box}
     </>
   );
 }
@@ -267,46 +263,6 @@ function StudentDetails({ id }: { id: number }) {
         }}
       </Load>
     </div>
-  );
-}
-
-/** `coded`: a student. The code stands in `children`, and there is no password to give. */
-function LoginCard({ title, name, loginId, phone, userId, active, used, canEdit, onDone, coded, children }: {
-  title: string; name: string; loginId?: string | null; phone?: string | null; userId?: number | null;
-  active: boolean; used: boolean; canEdit: boolean; onDone: () => void; coded?: boolean; children?: ReactNode;
-}) {
-  const { t } = useTranslation();
-  const block = useMutation({
-    mutationFn: (is_active: boolean) =>
-      get(school.PUT("/api/v1/users/{user_id}/active", { params: { path: { user_id: userId! } }, body: { is_active } })),
-    onSuccess: (_, on) => { toast.success(on ? t("people.allowedNow") : t("people.blockedNow")); onDone(); },
-  });
-  return (
-    <section className="grid gap-3 rounded-xl border p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-sm text-muted-foreground">{title}</p>
-          <p className="font-semibold">{name}</p>
-          {phone && <a href={`tel:+91${phone}`} className="tabular-nums underline underline-offset-4">{phone}</a>}
-        </div>
-        <LoginState active={active} used={used} coded={coded} />
-      </div>
-      {loginId && <p>{t(coded ? "people.studentId" : "people.loginId")}: <b className="tabular-nums">{loginId}</b></p>}
-      {children}
-      <FormError error={block.error} />
-      {canEdit && userId && (
-        <div className="flex flex-wrap gap-2">
-          {!coded && (
-            <NewPasswords count={1} give={give([userId])} onDone={onDone}>
-              {(start) => <Button onClick={start}><KeyRound aria-hidden /> {t("people.newPassword")}</Button>}
-            </NewPasswords>
-          )}
-          <Button variant="outline" disabled={block.isPending} onClick={() => block.mutate(!active)}>
-            {active ? <Ban aria-hidden /> : <Check aria-hidden />} {active ? t("people.block") : t("people.allow")}
-          </Button>
-        </div>
-      )}
-    </section>
   );
 }
 

@@ -33,6 +33,8 @@ export async function loadInbox() {
 TaskManager.defineTask(TASK, async () => {
   try {
     if (login.token || (await login.refresh())) await loadInbox();
+    // Logged out by the school, perhaps because a child is no longer in this login: its messages go too
+    else await forgetAlerts();
     return BackgroundTask.BackgroundTaskResult.Success;
   } catch {
     return BackgroundTask.BackgroundTaskResult.Failed;

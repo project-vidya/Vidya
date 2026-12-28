@@ -1,6 +1,6 @@
 # ProjectVidya
 
-White-label school platform. `apps/api` Rust (Axum, SeaORM, MySQL), `apps/web` React panels, `apps/mobile` Expo app, one build per school, `packages/shared` API types, login client and Hindi/English texts for web and app. Plan and phases: `docs/PLAN.md`. In work: `docs/PHASE_1_REDESIGN.md`, 7 steps, steps 1 (permissions), 2 (modules by plan) and 3 (student codes) are built. Each next step, and what it marks as a proposal, needs the owner's yes before code. Ask the owner before a new phase, before changing the stack, and before deleting data.
+White-label school platform. `apps/api` Rust (Axum, SeaORM, MySQL), `apps/web` React panels, `apps/mobile` Expo app, one build per school, `packages/shared` API types, login client and Hindi/English texts for web and app. Plan and phases: `docs/PLAN.md`. In work: `docs/PHASE_1_REDESIGN.md`, 7 steps, steps 1 (permissions), 2 (modules by plan), 3 (student codes) and 4 (parent links) are built. Each next step, and what it marks as a proposal, needs the owner's yes before code. Ask the owner before a new phase, before changing the stack, and before deleting data.
 
 ## Commands
 - `npm run dev`: MySQL 3310, API 8900, web 5173. `npm test`: every check. Run it before saying a phase is done.
@@ -73,4 +73,6 @@ A wrong plan is not a weak model: if the report says the plan does not fit, plan
 - Test on the owner's phone, not an emulator. Build and test only `demo-sunrise`: the other schools differ only in name, icon, code and app ID. Build another one only when the owner needs it, or when `app.config.ts` or the school folders changed.
 
 ## Login
-No OTP. Parents (P + student ID) and staff (staff ID) have a password. The first one must be changed; forgotten, the school office gives a new one. Students have only a random code of 6 signs, in the app, no ID and no password (`codes.rs`; `password_hash` is NULL). Whoever sees a code can log in as that child: never put one into a log, an error or a cache, and show a student login no address, parent, phone number, bus or fees. A new phone sends the parents a message in the same transaction. The command `migrate` also gives codes to students who have none.
+Links between parents and children change only in `parents.rs`, the upload and a new student, always with the office's yes: take `locked_year`, then the rows of `students`, then `lock_users`. A login called P + a student ID must belong to a parent of that student (`ParentIds`), and only `set_active` opens a login that was blocked by hand.
+
+No OTP. Parents (P + student ID, a second one `P1001-2`) and staff (staff ID) have a password. The first one must be changed; forgotten, the school office gives a new one. Students have only a random code of 6 signs, in the app, no ID and no password (`codes.rs`; `password_hash` is NULL). Whoever sees a code can log in as that child: never put one into a log, an error or a cache, and show a student login no address, parent, phone number, bus or fees. A new phone sends the parents a message in the same transaction. The command `migrate` also gives codes to students who have none.

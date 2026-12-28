@@ -601,7 +601,8 @@ async fn open_super_session(
 
 /// Holds these logins to the end of the transaction. Whoever writes to several of them takes them
 /// here first, all at once and in one order: a child and its parents, by a login on a new phone and
-/// by the office at the same moment, or two children of one parent. Rows of `students` go before.
+/// by the office at the same moment, or two children of one parent. The year and rows of `students`
+/// go before.
 pub(crate) async fn lock_users(db: &SchoolDb, ids: Vec<u64>) -> Res<Vec<users::Model>> {
     let q = users::Entity::find()
         .filter(users::Column::Id.is_in(ids))
@@ -746,6 +747,11 @@ pub async fn login(
         change = change.col_expr(users::Column::TotpLastStep, Expr::value(step));
     }
     db.update(change).await?;
+    // Blocked, or given a new password, after this one was found right: then it opens nothing
+    let now = db.one(users::Entity::find_by_id(user.id)).await?;
+    if now.is_none_or(|u| !u.is_active || u.session_epoch != user.session_epoch) {
+        return Err(BAD_LOGIN);
+    }
     let device = h
         .get(header::USER_AGENT)
         .and_then(|v| v.to_str().ok())
@@ -893,9 +899,9 @@ async fn student_with_id(db: &SchoolDb, student_id: &str) -> Res<Option<students
 
 /// The whole login in one transaction. Nothing when the code opens no login now.
 ///
-/// Holds the code first and then the logins, in the order in which codes are renewed. So a code
-/// renewed or a login blocked at this moment either comes first and opens nothing, or comes after
-/// and ends this session with the others.
+/// Holds the student, the code and then the logins, in the order in which codes are renewed. So a
+/// code renewed or a login blocked at this moment either comes first and opens nothing, or comes
+/// after and ends this session with the others.
 ///
 /// `only`: must be this student's code. Part of the search, so that the time it takes does not tell
 /// whether somebody else has the code.
@@ -914,12 +920,15 @@ async fn open_with_code(
     if let Some(student) = only {
         q = q.filter(C::StudentId.eq(student));
     }
-    let Some(code) = db.one(q.lock_exclusive()).await? else {
+    let Some(code) = db.one(q.clone()).await? else {
         return Ok(None);
     };
-    let q = students::Entity::find_by_id(code.student_id);
-    let student = db.one(q).await?.filter(|s| s.status == "ACTIVE");
-    let Some(student) = student else {
+    // The student goes before the logins: the message to the parents names it, which holds it too
+    let student = codes::lock_students(&db, &[code.student_id]).await?.pop();
+    let Some(student) = student.filter(|s| s.status == "ACTIVE") else {
+        return Ok(None);
+    };
+    let Some(code) = db.one(q.lock_exclusive()).await? else {
         return Ok(None);
     };
     let Some(user_id) = student.user_id else {
@@ -932,7 +941,7 @@ async fn open_with_code(
     };
     people.push(user_id);
     let people = lock_users(&db, people).await?.into_iter();
-    let (own, parents): (Vec<_>, Vec<_>) = people
+    let (own, mut parents): (Vec<_>, Vec<_>) = people
         .filter(|u| u.is_active)
         .partition(|u| u.id == user_id);
     let Some(user) = own.into_iter().next() else {
@@ -947,6 +956,10 @@ async fn open_with_code(
         if codes::new_phones_today(&db, code.id).await? >= codes::NEW_PHONES_A_DAY {
             return Err(TOO_MANY_PHONES);
         }
+        // Whoever changes the parents holds the student too, so these are the ones of now. Looked at
+        // once more, because a parent removed at this moment must not hear of the child
+        let linked = codes::parents_of(&db, student.id).await?;
+        parents.retain(|p| linked.contains(&p.id));
         let parents: Vec<u64> = parents.iter().map(|p| p.id).collect();
         codes::add_phone(&db, code.id, phone.hash, &phone.name, &student, &parents).await?;
     }
@@ -985,8 +998,12 @@ pub async fn refresh(
     let token = sent_token(&h, SCHOOL_COOKIE, b.refresh_token).ok_or(SIGNED_OUT)?;
     let (school, hash) = split_token(&token).ok_or(SIGNED_OUT)?;
     let db = app.db.school(school).await?;
-    let q = E::find().filter(C::TokenHash.eq(hash)).lock_exclusive();
-    let row = db.one(q).await?.ok_or(SIGNED_OUT)?;
+    let q = E::find().filter(C::TokenHash.eq(hash));
+    let user_id = db.one(q.clone()).await?.ok_or(SIGNED_OUT)?.user_id;
+    // The login before its token, as in `sign_out_everywhere`: the other way round the two would wait
+    // for each other. What the token is worth is read only then
+    let user = lock_users(&db, vec![user_id]).await?.pop();
+    let row = db.one(q.lock_exclusive()).await?.ok_or(SIGNED_OUT)?;
     match judge(row.used_at, row.revoked_at, row.expires_at) {
         Verdict::Dead => return Err(SIGNED_OUT),
         Verdict::Stolen => {
@@ -1001,11 +1018,7 @@ pub async fn refresh(
         }
         Verdict::Good => {}
     }
-    let user = db
-        .one(users::Entity::find_by_id(row.user_id))
-        .await?
-        .filter(|u| u.is_active)
-        .ok_or(SIGNED_OUT)?;
+    let user = user.filter(|u| u.is_active).ok_or(SIGNED_OUT)?;
     if row.used_at.is_none() {
         db.update(
             E::update_many()
@@ -1136,7 +1149,7 @@ pub struct Brand {
     pub phone: Option<String>,
 }
 
-#[derive(Serialize, FromQueryResult, ToSchema)]
+#[derive(Clone, Serialize, FromQueryResult, ToSchema)]
 pub struct MyStudent {
     pub id: u64,
     pub student_id: String,
@@ -1275,13 +1288,15 @@ pub async fn change_password(
         crypto::hash(b.new_password).await
     };
     let (a, hash) = a.away(&app, work).await?;
-    a.db.update(
-        users::Entity::update_many()
-            .col_expr(users::Column::PasswordHash, Expr::value(hash))
-            .col_expr(users::Column::MustChangePassword, Expr::value(false))
-            .filter(users::Column::Id.eq(a.user.id)),
-    )
-    .await?;
+    // Not over a first password that the office gives at this moment
+    let q = users::Entity::update_many()
+        .col_expr(users::Column::PasswordHash, Expr::value(hash))
+        .col_expr(users::Column::MustChangePassword, Expr::value(false))
+        .filter(users::Column::Id.eq(a.user.id))
+        .filter(users::Column::SessionEpoch.eq(a.user.session_epoch));
+    if a.db.update(q).await? == 0 {
+        return Err(SIGNED_OUT);
+    }
     sign_out_everywhere(&a.db, &[a.user.id]).await?;
     let user =
         a.db.one(users::Entity::find_by_id(a.user.id))

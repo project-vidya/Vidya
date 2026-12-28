@@ -208,7 +208,7 @@ async fn current(db: &SchoolDb, students: &[u64]) -> Res<HashMap<u64, student_co
 
 /// Holds these students to the end of the transaction, always in the same order, so that two who
 /// renew codes at once take turns. Those who exist.
-async fn lock_students(db: &SchoolDb, ids: &[u64]) -> Res<Vec<students::Model>> {
+pub(crate) async fn lock_students(db: &SchoolDb, ids: &[u64]) -> Res<Vec<students::Model>> {
     let q = students::Entity::find()
         .filter(students::Column::Id.is_in(ids.iter().copied()))
         .order_by_asc(students::Column::Id)
@@ -518,6 +518,7 @@ pub async fn add_phone(
             title: Set(title),
             body: Set(body),
             audience: Set("PEOPLE".into()),
+            about_student_id: Set(Some(student.id)),
             status: Set("SENT".into()),
             ..Default::default()
         })

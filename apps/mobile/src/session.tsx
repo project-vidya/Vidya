@@ -32,7 +32,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const q = useQuery({
     queryKey: ["me"],
     queryFn: async () => {
-      if (!login.token && !(await login.refresh())) return null;
+      if (!login.token && !(await login.refresh())) {
+        // The school may have ended this login while the app was closed, and `onEnd` did not hear of it
+        await forgetAlerts().catch(() => undefined);
+        return null;
+      }
       return get(api.GET("/api/v1/me"));
     },
   });

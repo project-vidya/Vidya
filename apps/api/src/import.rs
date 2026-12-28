@@ -5,7 +5,7 @@
 
 use crate::{
     App,
-    auth::{Auth, find_login},
+    auth::{Auth, find_login, lock_users},
     byhand::{lonely_parents, set_logins},
     codes::{self, Code},
     crypto::{self, FirstPassword},
@@ -13,7 +13,8 @@ use crate::{
     error::*,
     models::*,
     notify::IDS_MAX,
-    people::current_year,
+    parents::{ParentIds, ParentKey, Person, make_parents, only_for_parents, same_people},
+    people::{NewPassword, current_year},
     rights::{Changes, Permission, Rights},
     setup::locked_year,
 };
@@ -81,6 +82,9 @@ pub(crate) const STUDENT_COLUMNS: &[Column] = &[
     col("parent", "Parent name", true, "Sunita Devi"),
     col("relation", "Relation", false, "Mother"),
     col("phone", "Parent phone", false, "9876543210"),
+    col("parent2", "Second parent name", false, "Ramesh Kumar"),
+    col("relation2", "Second parent relation", false, "Father"),
+    col("phone2", "Second parent phone", false, "9876543211"),
     col("srn", "SRN", false, ""),
     col("ppp", "Family ID", false, ""),
     col("pen", "PEN", false, ""),
@@ -118,7 +122,13 @@ pub struct ImportResult {
     pub error_count: usize,
     /// Classes that are in the file but not in the school yet. Saving adds them.
     pub new_classes: Vec<String>,
+    /// Parents who get a new login. Those of a match without an answer are not counted
     pub new_parents: usize,
+    /// Parents at more than one child of the file, and those who are here already. Nothing is saved
+    /// before the office has said for each what is right
+    pub matches: Vec<Match>,
+    /// So many of them have no answer that fits
+    pub unanswered: usize,
     /// First rows as the server understood them.
     pub sample: Vec<Vec<String>>,
     /// Excel file with IDs, student codes and first passwords, base64. Only when saved, and only this once.
@@ -138,6 +148,17 @@ pub struct ImportQuery {
 pub struct ImportForm {
     #[schema(value_type = String, format = Binary)]
     file: Vec<u8>,
+}
+
+#[derive(ToSchema)]
+#[allow(dead_code)] // describes the form for Swagger
+pub struct StudentImportForm {
+    #[schema(value_type = String, format = Binary)]
+    file: Vec<u8>,
+    /// JSON, by the `key` of each match: `apart`, every child gets a parent login of its own;
+    /// `together`, one new login for these children; or `known:` and the user ID of one of `known`
+    #[schema(example = r#"{"0123456789abcdef":"apart"}"#)]
+    answers: Option<String>,
 }
 
 // ── Reading cells ───────────────────────────────────────────────────────────
@@ -411,13 +432,23 @@ impl Row<'_> {
     }
 }
 
-async fn file_of(mut form: Multipart) -> Res<Vec<u8>> {
+/// What the office says about each match, by its key.
+type Answers = HashMap<String, String>;
+
+async fn parts_of(mut form: Multipart) -> Res<(Vec<u8>, Answers)> {
+    let (mut file, mut answers) = (None, Answers::new());
     while let Some(f) = form.next_field().await.map_err(|_| bad("file_too_big"))? {
-        if f.name() == Some("file") {
-            return Ok(f.bytes().await.map_err(|_| bad("file_too_big"))?.into());
+        let name = f.name().map(String::from);
+        let bytes = f.bytes().await.map_err(|_| bad("file_too_big"))?;
+        match name.as_deref() {
+            Some("file") => file = Some(bytes.into()),
+            Some("answers") => {
+                answers = serde_json::from_slice(&bytes).map_err(|_| bad("not_understood"))?;
+            }
+            _ => {}
         }
     }
-    Err(bad("no_file"))
+    Ok((file.ok_or(bad("no_file"))?, answers))
 }
 
 /// The uploaded sheet. Read without a database connection, off the threads that answer requests, and
@@ -427,8 +458,8 @@ async fn sheet_of(
     app: &App,
     form: Multipart,
     known: &'static [Column],
-) -> Res<(Auth, Sheet)> {
-    let file = file_of(form).await?;
+) -> Res<(Auth, Sheet, Answers)> {
+    let (file, answers) = parts_of(form).await?;
     let work = async {
         static ONE: Semaphore = Semaphore::const_new(1);
         let turn = ONE.acquire().await.map_err(internal)?;
@@ -439,7 +470,8 @@ async fn sheet_of(
         });
         reading.await.map_err(internal)?
     };
-    a.away(app, work).await
+    let (a, sheet) = a.away(app, work).await?;
+    Ok((a, sheet, answers))
 }
 
 fn result(sheet: &Sheet, mut errors: Vec<RowError>) -> ImportResult {
@@ -462,12 +494,21 @@ fn result(sheet: &Sheet, mut errors: Vec<RowError>) -> ImportResult {
         error_count,
         new_classes: vec![],
         new_parents: 0,
+        matches: vec![],
+        unanswered: 0,
         sample,
         logins_xlsx: None,
     }
 }
 
 // ── Students ────────────────────────────────────────────────────────────────
+
+pub(crate) struct NewParent {
+    pub(crate) name: String,
+    pub(crate) relation: &'static str,
+    pub(crate) phone: Option<String>,
+    password: FirstPassword,
+}
 
 pub(crate) struct NewStudent {
     pub(crate) row: usize,
@@ -481,14 +522,41 @@ pub(crate) struct NewStudent {
     pub(crate) gender: Option<&'static str>,
     pub(crate) blood: Option<String>,
     pub(crate) address: Option<String>,
-    pub(crate) parent: String,
-    pub(crate) relation: &'static str,
-    pub(crate) phone: Option<String>,
+    /// The first contact
+    pub(crate) parent: NewParent,
+    pub(crate) second: Option<NewParent>,
     pub(crate) srn: Option<String>,
     pub(crate) ppp: Option<String>,
     pub(crate) pen: Option<String>,
     pub(crate) apaar: Option<String>,
-    pub(crate) parent_password: FirstPassword,
+}
+
+impl NewStudent {
+    fn parent_at(&self, second: bool) -> &NewParent {
+        self.second
+            .as_ref()
+            .filter(|_| second)
+            .unwrap_or(&self.parent)
+    }
+}
+
+fn second_parent(r: &mut Row) -> Option<NewParent> {
+    let name = r.get("parent2", 100);
+    let relation = r.parse("relation2", relation_of);
+    let phone = r.parse("phone2", clean_phone);
+    let typed = |key| r.cells.contains_key(key);
+    if !typed("parent2") {
+        if typed("relation2") || typed("phone2") {
+            r.wrong("parent2", "empty");
+        }
+        return None;
+    }
+    Some(NewParent {
+        name: name.unwrap_or_default(),
+        relation: relation.unwrap_or("GUARDIAN"),
+        phone,
+        password: FirstPassword::random(),
+    })
 }
 
 pub(crate) fn relation_of(v: &str) -> Option<&'static str> {
@@ -528,15 +596,25 @@ fn check_students(sheet: &Sheet) -> (Vec<NewStudent>, Vec<RowError>) {
             }),
             blood: r.get("blood", 5),
             address: r.get("address", 300),
-            parent: r.need("parent", 100),
-            relation: r.parse("relation", relation_of).unwrap_or("GUARDIAN"),
-            phone: r.parse("phone", clean_phone),
+            parent: NewParent {
+                name: r.need("parent", 100),
+                relation: r.parse("relation", relation_of).unwrap_or("GUARDIAN"),
+                phone: r.parse("phone", clean_phone),
+                password: r.password("parent_password"),
+            },
+            second: second_parent(&mut r),
             srn: r.get("srn", 30),
             ppp: r.get("ppp", 20),
             pen: r.get("pen", 20),
             apaar: r.get("apaar", 20),
-            parent_password: r.password("parent_password"),
         };
+        if s.second.as_ref().is_some_and(|p| {
+            !p.name.is_empty()
+                && plain(&p.name) == plain(&s.parent.name)
+                && p.phone == s.parent.phone
+        }) {
+            r.wrong("parent2", "same_person");
+        }
         if !s.id.is_empty() && !ids.insert(s.id.clone()) {
             r.wrong("id", "twice_in_file");
         }
@@ -555,11 +633,11 @@ fn check_students(sheet: &Sheet) -> (Vec<NewStudent>, Vec<RowError>) {
     (students, errors)
 }
 
-/// Same phone and same name: the same parent, who gets one login for all their children. A phone alone
-/// is not enough. Schools put the office number where one is missing, and that must never show one
-/// family another family's child.
-fn parent_key(name: &str, phone: &Option<String>) -> Option<(String, String)> {
-    Some((plain(name), phone.clone()?))
+/// Same phone and same name: perhaps the same parent, and the office is asked. A phone alone does not
+/// even make a question: schools put the office number where one is missing.
+pub(crate) fn parent_key(name: &str, phone: &Option<String>) -> Option<ParentKey> {
+    let name = Some(plain(name)).filter(|n| !n.is_empty())?;
+    Some((name, phone.clone()?))
 }
 
 async fn taken_logins(db: &SchoolDb, ids: Vec<String>) -> Res<HashSet<String>> {
@@ -603,7 +681,7 @@ impl NewLogin {
     }
 }
 
-async fn add_logins(db: &SchoolDb, logins: &[NewLogin]) -> Res<HashMap<String, u64>> {
+pub(crate) async fn add_logins(db: &SchoolDb, logins: &[NewLogin]) -> Res<HashMap<String, u64>> {
     let passwords = logins.iter().filter_map(|l| l.password.clone()).collect();
     let mut hashes = crypto::hash_all(passwords).await?.into_iter();
     let rows = logins.iter().map(|l| users::ActiveModel {
@@ -629,16 +707,117 @@ async fn add_logins(db: &SchoolDb, logins: &[NewLogin]) -> Res<HashMap<String, u
     Ok(ids)
 }
 
+#[derive(Serialize, ToSchema)]
+pub struct MatchStudent {
+    /// Row number as Excel shows it.
+    pub row: usize,
+    pub name: String,
+    /// Class and section, such as `5-A`
+    pub class: String,
+}
+
+/// The same name and phone at more than one child, or of somebody who is here already
+#[derive(Serialize, ToSchema)]
+pub struct Match {
+    /// Goes back with the answer. Another one as soon as anything here is different, so that an answer
+    /// never counts for something the office has not seen
+    pub key: String,
+    pub name: String,
+    pub phone: Option<String>,
+    /// Those in the file
+    pub students: Vec<MatchStudent>,
+    /// Who is here already, with their children. Can be more than one
+    pub known: Vec<Person>,
+}
+
+/// Where a parent stands: the row in `Students::new`, and whether as the second parent.
+type Place = (usize, bool);
+
+/// Parents with one name and phone. Without a phone, a parent stands alone.
+struct Group {
+    places: Vec<Place>,
+    /// What to ask the office, when there is something
+    asked: Option<Match>,
+}
+
+/// Somebody who is linked to new students, with one login for all of these.
+pub(crate) struct Parent {
+    /// Empty for a new one
+    known: Option<Person>,
+    /// A new login is called after the first one, and has its name and password
+    places: Vec<Place>,
+}
+
+/// The user ID in the answer `known:7`.
+pub(crate) fn known_id(answer: &str) -> Option<u64> {
+    answer.strip_prefix("known:")?.parse().ok()
+}
+
+async fn group_parents(a: &Auth, new: &[NewStudent]) -> Res<Vec<Group>> {
+    let mut groups: Vec<(Option<ParentKey>, Vec<Place>)> = vec![];
+    let mut group_of: HashMap<ParentKey, usize> = HashMap::new();
+    for (i, s) in new.iter().enumerate() {
+        let both = std::iter::once((false, &s.parent)).chain(s.second.iter().map(|p| (true, p)));
+        for (second, p) in both {
+            let key = parent_key(&p.name, &p.phone);
+            match key.as_ref().and_then(|k| group_of.get(k)) {
+                Some(g) => groups[*g].1.push((i, second)),
+                None => {
+                    if let Some(k) = &key {
+                        group_of.insert(k.clone(), groups.len());
+                    }
+                    groups.push((key, vec![(i, second)]));
+                }
+            }
+        }
+    }
+    let mut known = same_people(a, &group_of.into_keys().collect()).await?;
+    let groups = groups.into_iter().map(|(key, places)| {
+        let known = key.and_then(|k| known.remove(&k)).unwrap_or_default();
+        let ask = places.len() > 1 || !known.is_empty();
+        Group {
+            asked: ask.then(|| ask_about(new, &places, known)),
+            places,
+        }
+    });
+    Ok(groups.collect())
+}
+
+fn ask_about(new: &[NewStudent], places: &[Place], known: Vec<Person>) -> Match {
+    let person = new[places[0].0].parent_at(places[0].1);
+    let class = |s: &NewStudent| format!("{}-{}", s.class, s.section);
+    let rows = places.iter().map(|(i, second)| {
+        let s = &new[*i];
+        json!([s.row, s.id, s.name, class(s), second])
+    });
+    let whole = json!([
+        rows.collect::<Vec<_>>(),
+        plain(&person.name),
+        person.phone,
+        known
+    ]);
+    let students = places.iter().map(|(i, _)| MatchStudent {
+        row: new[*i].row,
+        name: new[*i].name.clone(),
+        class: class(&new[*i]),
+    });
+    Match {
+        key: crypto::sha256(&whole.to_string())[..16].into(),
+        name: person.name.clone(),
+        phone: person.phone.clone(),
+        students: students.collect(),
+        known,
+    }
+}
+
 /// Rows that passed through every check, ready to save.
 pub(crate) struct Students {
     pub(crate) new: Vec<NewStudent>,
     pub(crate) errors: Vec<RowError>,
     /// Class and section pairs that the school does not have yet.
     pub(crate) added: Vec<(String, String)>,
-    /// The rows in `new` whose parent has no login yet.
-    new_parents: Vec<usize>,
-    /// Parents already in the school, by name and phone.
-    parents: HashMap<(String, String), u64>,
+    /// Every parent of these rows, by what name and phone tell.
+    groups: Vec<Group>,
     class_ids: HashMap<String, u64>,
     section_ids: HashMap<(u64, String), u64>,
 }
@@ -657,6 +836,57 @@ impl Students {
         let class = *self.class_ids.get(&class_key(&s.class))?;
         Some((class, *self.section_ids.get(&(class, s.section.clone()))?))
     }
+    pub(crate) fn matches(&self) -> impl Iterator<Item = &Match> {
+        self.groups.iter().filter_map(|g| g.asked.as_ref())
+    }
+
+    /// Every parent with the login they get, and how many matches `answer` leaves open. Nobody is
+    /// joined with anybody unless the answer says so.
+    pub(crate) fn parents<'a>(
+        &self,
+        answer: impl Fn(&Match) -> Option<&'a str>,
+    ) -> (Vec<Parent>, usize) {
+        let (mut parents, mut unanswered) = (vec![], 0);
+        // The same person can stand here under two names, but is linked to a child once
+        let mut linked: HashSet<(usize, u64)> = HashSet::new();
+        for g in &self.groups {
+            let said = g.asked.as_ref().map(|m| (m, answer(m).unwrap_or_default()));
+            match said {
+                None | Some((_, "apart")) => {
+                    parents.extend(g.places.iter().map(|place| Parent {
+                        known: None,
+                        places: vec![*place],
+                    }));
+                }
+                Some((_, "together")) if g.places.len() > 1 => {
+                    let mut places = g.places.clone();
+                    places.sort_by_key(|(_, second)| *second);
+                    parents.push(Parent {
+                        known: None,
+                        places,
+                    });
+                }
+                Some((m, text)) => {
+                    let id = known_id(text);
+                    let mut may = m.known.iter().filter(|p| !p.not_by_you);
+                    let person = may.find(|p| Some(p.user_id) == id);
+                    let person = person.filter(|p| {
+                        let mut rows = g.places.iter();
+                        rows.all(|(i, _)| linked.insert((*i, p.user_id)))
+                    });
+                    match person {
+                        Some(p) => parents.push(Parent {
+                            known: Some(p.clone()),
+                            places: g.places.clone(),
+                        }),
+                        None => unanswered += 1,
+                    }
+                }
+            }
+        }
+        (parents, unanswered)
+    }
+
     /// For those who may not change the classes: a new one is a mistake in its row.
     fn refuse_new_classes(&mut self) {
         let unknown = self.new.iter().filter_map(|s| {
@@ -678,11 +908,12 @@ impl Students {
 /// Every rule for a student, for the Excel file and for one typed by hand.
 /// `editing`: the student being changed, whose own ID, roll number and SRN are no clash.
 pub(crate) async fn check_against_school(
-    db: &SchoolDb,
+    a: &Auth,
     year: u64,
     sheet: &Sheet,
     editing: Option<u64>,
 ) -> Res<Students> {
+    let db = &a.db;
     let (new, mut errors) = check_students(sheet);
     let mut wrong = |row: usize, key: &str, code: &'static str, value: &str| {
         let column = STUDENT_COLUMNS.iter().find(|c| c.key == key);
@@ -694,54 +925,26 @@ pub(crate) async fn check_against_school(
         });
     };
 
-    // Parents already in the school, by name and phone
-    let mut parents: HashMap<(String, String), u64> = HashMap::new();
-    let phones: HashSet<String> = new.iter().filter_map(|s| s.phone.clone()).collect();
-    for part in phones.into_iter().collect::<Vec<_>>().chunks(1000) {
-        let q = guardians::Entity::find()
-            .filter(guardians::Column::Phone.is_in(part.to_vec()))
-            .filter(guardians::Column::UserId.is_not_null());
-        for g in db.all(q).await? {
-            if let Some(key) = parent_key(&g.name, &g.phone) {
-                parents.insert(key, g.id);
-            }
-        }
-    }
-    let mut first_child: HashMap<(String, String), String> = HashMap::new();
-    let mut new_parents: Vec<usize> = vec![];
-    for (i, s) in new.iter().enumerate() {
-        let key = parent_key(&s.parent, &s.phone);
-        if key
-            .as_ref()
-            .is_some_and(|k| parents.contains_key(k) || first_child.contains_key(k))
-        {
-            continue;
-        }
-        if let Some(k) = key {
-            first_child.insert(k, s.id.clone());
-        }
-        new_parents.push(i);
-    }
-
-    let wanted = new.iter().map(|s| s.id.clone());
-    let wanted = wanted.chain(new_parents.iter().map(|i| format!("P{}", new[*i].id)));
-    let taken = taken_logins(db, wanted.collect()).await?;
-    let own: HashSet<&String> = new.iter().map(|s| &s.id).collect();
+    let ids: Vec<String> = new.iter().map(|s| s.id.clone()).collect();
+    let mut groups = vec![];
     // A student who is being edited has these already
-    for s in new.iter().filter(|_| editing.is_none()) {
-        if taken.contains(&s.id) {
-            wrong(s.row, "id", "already_exists", &s.id);
-        }
-    }
-    for s in new_parents
-        .iter()
-        .map(|i| &new[*i])
-        .filter(|_| editing.is_none())
-    {
-        let p = format!("P{}", s.id);
-        // One message is enough when the student is already there
-        if !taken.contains(&s.id) && (taken.contains(&p) || own.contains(&p)) {
-            wrong(s.row, "id", "parent_id_taken", &p);
+    if editing.is_none() {
+        groups = group_parents(a, &new).await?;
+        let parent_ids = ids.iter().map(|id| format!("P{id}"));
+        let taken = taken_logins(db, ids.iter().cloned().chain(parent_ids).collect()).await?;
+        let for_parents = only_for_parents(db, &ids).await?;
+        let own: HashSet<&String> = ids.iter().collect();
+        for s in &new {
+            let p = format!("P{}", s.id);
+            // One message is enough when the student is already there
+            if taken.contains(&s.id) {
+                wrong(s.row, "id", "already_exists", &s.id);
+            } else if for_parents.contains(&s.id) {
+                wrong(s.row, "id", "parent_id_taken", &s.id);
+            } else if taken.contains(&p) || own.contains(&p) {
+                // Also when the parent has a login: this one would show them another child
+                wrong(s.row, "id", "parent_id_taken", &p);
+            }
         }
     }
 
@@ -814,49 +1017,59 @@ pub(crate) async fn check_against_school(
         new,
         errors,
         added,
-        new_parents,
-        parents,
+        groups,
         class_ids,
         section_ids,
     })
 }
 
+/// A parent of new students, saved.
+pub(crate) struct SavedParent {
+    user_id: u64,
+    pub(crate) login_id: String,
+    name: String,
+    /// Of a new login. Only this once
+    password: Option<String>,
+    places: Vec<Place>,
+}
+
+impl SavedParent {
+    /// To hand out. None for somebody who was here already.
+    pub(crate) fn new_password(self) -> Option<NewPassword> {
+        Some(NewPassword {
+            user_id: self.user_id,
+            name: self.name,
+            login_id: self.login_id,
+            password: self.password?,
+        })
+    }
+}
+
 /// What saving students has made.
 pub(crate) struct SavedStudents {
-    /// The new logins' user IDs, by login ID
-    pub(crate) users: HashMap<String, u64>,
+    pub(crate) parents: Vec<SavedParent>,
     /// By student ID
     pub(crate) codes: HashMap<String, Code>,
 }
 
-/// Saves rows without errors: classes, logins, students with their codes, parents.
+/// Saves rows without errors: classes, logins, students with their codes, parents. `parents` are
+/// those of `Students::parents`, the known ones held.
 pub(crate) async fn save_students(
     a: &Auth,
     key: &[u8; 32],
     year: u64,
     checked: &Students,
+    parents: Vec<Parent>,
 ) -> Res<SavedStudents> {
     let db = &a.db;
     let Students { new, added, .. } = checked;
-    let new_parents: Vec<&NewStudent> = checked.new_parents.iter().map(|i| &new[*i]).collect();
-    let (mut parents, mut class_ids, mut section_ids) = (
-        checked.parents.clone(),
-        checked.class_ids.clone(),
-        checked.section_ids.clone(),
-    );
+    let (mut class_ids, mut section_ids) = (checked.class_ids.clone(), checked.section_ids.clone());
 
+    let known = parents.iter().filter_map(|p| p.known.as_ref());
+    let known: Vec<u64> = known.map(|p| p.user_id).collect();
+    a.not_to_myself(&known)?;
+    a.must_cover(&known).await?;
     // A parent whose login was stopped when the last child left gets it back with a new child
-    let known: Vec<u64> = new
-        .iter()
-        .filter_map(|s| parents.get(&parent_key(&s.parent, &s.phone)?).copied())
-        .collect();
-    let q = guardians::Entity::find().filter(guardians::Column::Id.is_in(known));
-    let known: Vec<u64> = db
-        .all(q)
-        .await?
-        .into_iter()
-        .filter_map(|g| g.user_id)
-        .collect();
     let back = lonely_parents(db, &known).await?;
     set_logins(db, &back.into_iter().collect::<Vec<_>>(), true).await?;
 
@@ -898,15 +1111,42 @@ pub(crate) async fn save_students(
             roles: vec![Role::Student],
         })
         .collect();
-    logins.extend(new_parents.iter().map(|s| NewLogin {
-        login_id: format!("P{}", s.id),
-        name: s.parent.clone(),
-        phone: s.phone.clone(),
-        email: None,
-        password: Some(s.parent_password.clone()),
-        roles: vec![Role::Parent],
-    }));
+    let mut ids = ParentIds::load(db).await?;
+    ids.add_students(new.iter().map(|s| &s.id));
+    let mut saved = vec![];
+    for Parent { known, places } in parents {
+        let (user_id, login_id, name, password) = match known {
+            Some(p) => (p.user_id, p.login_id, p.name, None),
+            None => {
+                let children = places.iter();
+                let children = children.map(|(i, second)| (new[*i].id.as_str(), !second));
+                let login_id = ids.give(&children.collect::<Vec<_>>());
+                let p = new[places[0].0].parent_at(places[0].1);
+                logins.push(NewLogin {
+                    login_id: login_id.clone(),
+                    name: p.name.clone(),
+                    phone: p.phone.clone(),
+                    email: None,
+                    password: Some(p.password.clone()),
+                    roles: vec![Role::Parent],
+                });
+                (0, login_id, p.name.clone(), Some(p.password.text.clone()))
+            }
+        };
+        saved.push(SavedParent {
+            user_id,
+            login_id,
+            name,
+            password,
+            places,
+        });
+    }
     let users = add_logins(db, &logins).await?;
+    for p in saved.iter_mut().filter(|p| p.password.is_some()) {
+        p.user_id = users[&p.login_id];
+    }
+    let user_ids: Vec<u64> = saved.iter().map(|p| p.user_id).collect();
+    let guardian_of = make_parents(db, &user_ids).await?;
 
     let rows = new.iter().map(|s| students::ActiveModel {
         user_id: Set(Some(users[&s.id])),
@@ -925,27 +1165,13 @@ pub(crate) async fn save_students(
         ..Default::default()
     });
     db.insert_many(rows.collect()).await?;
-    let rows = new_parents.iter().map(|s| guardians::ActiveModel {
-        user_id: Set(Some(users[&format!("P{}", s.id)])),
-        name: Set(s.parent.clone()),
-        phone: Set(s.phone.clone()),
-        ..Default::default()
-    });
-    db.insert_many(rows.collect()).await?;
 
     // Look the new rows up by their login, which is unique in the school
     let logins: Vec<u64> = users.values().copied().collect();
-    let (mut student_of, mut guardian_of) = (HashMap::new(), HashMap::new());
+    let mut student_of = HashMap::new();
     for part in logins.chunks(1000) {
         let q = students::Entity::find().filter(students::Column::UserId.is_in(part.to_vec()));
         student_of.extend(db.all(q).await?.into_iter().map(|s| (s.admission_no, s.id)));
-        let q = guardians::Entity::find().filter(guardians::Column::UserId.is_in(part.to_vec()));
-        for g in db.all(q).await? {
-            if let Some(key) = parent_key(&g.name, &g.phone) {
-                parents.insert(key, g.id);
-            }
-            guardian_of.insert(g.user_id, g.id);
-        }
     }
     let ids: Vec<u64> = new.iter().map(|s| student_of[&s.id]).collect();
     let mut codes = codes::give(db, key, &ids, Some(a.user.id)).await?;
@@ -965,24 +1191,30 @@ pub(crate) async fn save_students(
         }
     });
     db.insert_many(rows.collect()).await?;
-    let guardian = |s: &NewStudent| match users.get(&format!("P{}", s.id)) {
-        Some(user) => guardian_of[&Some(*user)],
-        None => parent_key(&s.parent, &s.phone).map_or(0, |k| parents[&k]),
-    };
-    let rows = new.iter().map(|s| student_guardians::ActiveModel {
-        student_id: Set(student_of[&s.id]),
-        guardian_id: Set(guardian(s)),
-        relation: Set(s.relation.into()),
-        is_primary: Set(true),
-        ..Default::default()
+    let rows = saved.iter().flat_map(|p| {
+        p.places
+            .iter()
+            .map(|(i, second)| student_guardians::ActiveModel {
+                student_id: Set(student_of[&new[*i].id]),
+                guardian_id: Set(guardian_of[&p.user_id]),
+                relation: Set(new[*i].parent_at(*second).relation.into()),
+                is_primary: Set(!second),
+                ..Default::default()
+            })
     });
     db.insert_many(rows.collect()).await?;
-    Ok(SavedStudents { users, codes })
+    Ok(SavedStudents {
+        parents: saved,
+        codes,
+    })
 }
 
 /// Check or save an Excel file of students and parents
+///
+/// The same name and phone at more than one child, or of somebody who is here, is asked about in
+/// `matches`. The answers come with the file, and until each one is there nothing is saved.
 #[utoipa::path(post, path = "/imports/students", tag = "excel", params(ImportQuery),
-    request_body(content = ImportForm, content_type = "multipart/form-data"),
+    request_body(content = StudentImportForm, content_type = "multipart/form-data"),
     responses((status = 200, body = ImportResult), (status = 422, body = ApiError)))]
 pub async fn import_students(
     State(app): State<App>,
@@ -990,14 +1222,19 @@ pub async fn import_students(
     Query(q): Query<ImportQuery>,
     form: Multipart,
 ) -> Res<Json<ImportResult>> {
-    let (a, sheet) = sheet_of(a, &app, form, STUDENT_COLUMNS).await?;
+    let (a, sheet, answers) = sheet_of(a, &app, form, STUDENT_COLUMNS).await?;
     let db = &a.db;
     // Saving holds the year, so that no new one starts between the checks and the rows
     let year = match q.save {
         true => locked_year(db).await?.id,
         false => current_year(db).await?.id,
     };
-    let mut checked = check_against_school(db, year, &sheet, None).await?;
+    if q.save {
+        // Before the look at who is here, so that it still holds when they are linked
+        let known = answers.values().filter_map(|answer| known_id(answer));
+        lock_users(db, known.collect()).await?;
+    }
+    let mut checked = check_against_school(&a, year, &sheet, None).await?;
     if !a.rights.has(Permission::ChangeClasses) {
         checked.refuse_new_classes();
     }
@@ -1008,14 +1245,31 @@ pub async fn import_students(
         .iter()
         .map(|(c, s)| format!("{c}-{s}"))
         .collect();
-    out.new_parents = checked.new_parents.len();
-    if !q.save || out.error_count > 0 {
+    let answer = |m: &Match| answers.get(&m.key).map(String::as_str);
+    let (parents, unanswered) = checked.parents(answer);
+    out.new_parents = parents.iter().filter(|p| p.known.is_none()).count();
+    out.unanswered = unanswered;
+    if !q.save || out.error_count > 0 || unanswered > 0 {
+        let groups = std::mem::take(&mut checked.groups);
+        out.matches = groups.into_iter().filter_map(|g| g.asked).collect();
         return Ok(Json(out));
     }
 
-    let SavedStudents { users, codes } = save_students(&a, &app.data_key, year, &checked).await?;
+    let SavedStudents { parents, codes } =
+        save_students(&a, &app.data_key, year, &checked, parents).await?;
     let new = &checked.new;
-    let after = json!({ "students": new.len(), "parents": checked.new_parents.len(), "new_classes": out.new_classes });
+    // Who got a child more, by login ID with the student IDs
+    let linked = parents.iter().filter(|p| p.password.is_none());
+    let linked: BTreeMap<&String, Vec<&String>> = linked
+        .map(|p| {
+            (
+                &p.login_id,
+                p.places.iter().map(|(i, _)| &new[*i].id).collect(),
+            )
+        })
+        .collect();
+    let after = json!({ "students": new.len(), "parents": out.new_parents,
+        "new_classes": out.new_classes, "linked": linked });
     db.audit(
         &a.actor,
         "students_imported",
@@ -1026,22 +1280,39 @@ pub async fn import_students(
     )
     .await?;
 
-    let lines = new.iter().map(|s| {
-        let own_parent = users.contains_key(&format!("P{}", s.id));
-        vec![
+    let mut parent_of: HashMap<Place, &SavedParent> = HashMap::new();
+    for p in &parents {
+        parent_of.extend(p.places.iter().map(|place| (*place, p)));
+    }
+    let password = |place: Place| {
+        let p = parent_of[&place];
+        match &p.password {
+            Some(text) if p.places[0] == place => text.clone(),
+            Some(_) => "Same password as brother or sister".into(),
+            None => "Same password as before".into(),
+        }
+    };
+    let lines = new.iter().enumerate().map(|(i, s)| {
+        let mut line = vec![
             s.class.clone(),
             s.section.clone(),
             s.roll.map_or(String::new(), |r| r.to_string()),
             s.name.clone(),
             s.id.clone(),
             codes[&s.id].text().into(),
-            s.parent.clone(),
+            s.parent.name.clone(),
             format!("P{}", s.id),
-            match own_parent {
-                true => s.parent_password.text.clone(),
-                false => "Same password as brother or sister".into(),
-            },
-        ]
+            password((i, false)),
+        ];
+        if let Some(p) = &s.second {
+            let place = (i, true);
+            line.extend([
+                p.name.clone(),
+                parent_of[&place].login_id.clone(),
+                password(place),
+            ]);
+        }
+        line
     });
     let head = [
         "Class",
@@ -1053,6 +1324,9 @@ pub async fn import_students(
         "Parent name",
         "Parent ID",
         "Parent password",
+        "Second parent name",
+        "Second parent ID",
+        "Second parent password",
     ];
     out.logins_xlsx = Some(STANDARD.encode(write_sheet(&head, lines).map_err(internal)?));
     out.saved = true;
@@ -1134,13 +1408,21 @@ pub(crate) async fn check_staff_against_school(
     by: &Rights,
 ) -> Res<(Vec<NewStaff>, Vec<RowError>)> {
     let (new, mut errors) = check_staff(sheet);
-    let taken = taken_logins(db, new.iter().map(|s| s.login.login_id.clone()).collect()).await?;
-    for s in new.iter().filter(|s| taken.contains(&s.login.login_id)) {
+    let ids: Vec<String> = new.iter().map(|s| s.login.login_id.clone()).collect();
+    let taken = taken_logins(db, ids.clone()).await?;
+    let for_parents = only_for_parents(db, &ids).await?;
+    for s in &new {
+        let id = &s.login.login_id;
+        let code = match (taken.contains(id), for_parents.contains(id)) {
+            (true, _) => "already_exists",
+            (_, true) => "parent_id_taken",
+            _ => continue,
+        };
         errors.push(RowError {
             row: s.row,
             column: STAFF_COLUMNS[0].title,
-            code: "already_exists",
-            value: s.login.login_id.clone(),
+            code,
+            value: id.clone(),
         });
     }
     let changes = Changes::load(db, &[]).await?;
@@ -1193,8 +1475,12 @@ pub async fn import_staff(
     Query(q): Query<ImportQuery>,
     form: Multipart,
 ) -> Res<Json<ImportResult>> {
-    let (a, sheet) = sheet_of(a, &app, form, STAFF_COLUMNS).await?;
+    let (a, sheet, _) = sheet_of(a, &app, form, STAFF_COLUMNS).await?;
     let db = &a.db;
+    if q.save {
+        // As in `add_staff`
+        locked_year(db).await?;
+    }
     let (new, errors) = check_staff_against_school(db, &sheet, &a.rights).await?;
     let mut out = result(&sheet, errors);
     if !q.save || out.error_count > 0 {
@@ -1240,7 +1526,7 @@ pub async fn check_recipients(
     a: Auth,
     form: Multipart,
 ) -> Res<Json<Recipients>> {
-    let (a, sheet) = sheet_of(a, &app, form, LIST_COLUMNS).await?;
+    let (a, sheet, _) = sheet_of(a, &app, form, LIST_COLUMNS).await?;
     if sheet.rows.len() > IDS_MAX {
         return Err(bad("too_many_rows"));
     }
@@ -1487,7 +1773,7 @@ mod tests {
         let mut good = vec![""; STUDENT_COLUMNS.len()];
         (good[0], good[1], good[3], good[5], good[10]) = ("1", "Asha", "5", "1", "Sunita");
         let mut bad = good.clone();
-        (bad[1], bad[12], bad[17]) = ("", "123", "abc");
+        (bad[1], bad[12], bad[20]) = ("", "123", "abc");
         let sheet = read(student_file(&[good, bad]), STUDENT_COLUMNS).unwrap();
         let (_, errors) = check_students(&sheet);
         let found: Vec<_> = errors.iter().map(|e| (e.row, e.column, e.code)).collect();

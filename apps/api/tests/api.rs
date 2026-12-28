@@ -123,10 +123,25 @@ async fn login(app: &Router, school: &str, id: &str) -> String {
 }
 
 async fn upload(app: &Router, path: &str, token: &str, file: &[u8]) -> Answer {
+    upload_with(app, path, token, file, None).await
+}
+
+/// `answers`: what the office says about each match, by its key.
+async fn upload_with(
+    app: &Router,
+    path: &str,
+    token: &str,
+    file: &[u8],
+    answers: Option<&Value>,
+) -> Answer {
     let mut body =
         b"--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.xlsx\"\r\n\r\n"
             .to_vec();
     body.extend(file);
+    if let Some(answers) = answers {
+        body.extend(b"\r\n--x\r\nContent-Disposition: form-data; name=\"answers\"\r\n\r\n");
+        body.extend(answers.to_string().as_bytes());
+    }
     body.extend(b"\r\n--x--\r\n");
     let r = Request::post(format!("/api/v1{path}"))
         .header("authorization", format!("Bearer {token}"))
@@ -134,6 +149,48 @@ async fn upload(app: &Router, path: &str, token: &str, file: &[u8]) -> Answer {
         .body(body.into())
         .unwrap();
     raw(app, r).await
+}
+
+const STUDENTS: &str = "/imports/students?save=true";
+
+/// What an office says that knows its parents: whoever is here is meant, and otherwise the same name
+/// and phone is one new parent.
+fn one_person(m: &Value) -> String {
+    match m["known"].get(0) {
+        Some(p) => format!("known:{}", p["user_id"]),
+        None => "together".into(),
+    }
+}
+
+/// An answer to each match of a file that was checked or not saved.
+fn answers(result: &Value, answer: impl Fn(&Value) -> String) -> Value {
+    let matches = result["matches"].as_array().unwrap().iter();
+    let all = matches.map(|m| (m["key"].as_str().unwrap().to_string(), json!(answer(m))));
+    Value::Object(all.collect())
+}
+
+/// Checks a file of students, answers every match and saves it.
+async fn save_file(
+    app: &Router,
+    token: &str,
+    file: &[u8],
+    answer: impl Fn(&Value) -> String,
+) -> Value {
+    let check = upload(app, "/imports/students?save=false", token, file).await;
+    let answers = answers(&check.body, answer);
+    let a = upload_with(app, STUDENTS, token, file, Some(&answers)).await;
+    assert_eq!(a.body["saved"], true, "{}", a.body);
+    a.body
+}
+
+/// Adds a student by hand. The parent is the one who is here, when there is one.
+async fn save_student(app: &Router, token: &str, mut b: Value) -> Value {
+    let a = ok(app, "POST", "/students", token, b.clone()).await;
+    let Some(parent) = a["same"].get(0) else {
+        return a;
+    };
+    b["parent_is"] = json!(format!("known:{}", parent["user_id"]));
+    ok(app, "POST", "/students", token, b).await
 }
 
 fn totp_now(secret: &str) -> String {
@@ -148,7 +205,7 @@ fn students(rows: &[[&str; 8]]) -> Vec<u8> {
         .iter()
         .map(
             |[id, name, class, section, roll, parent, relation, phone]| {
-                let mut r = vec![""; 18];
+                let mut r = vec![""; 21];
                 (r[0], r[1], r[3], r[4], r[5]) = (id, name, class, section, roll);
                 (r[10], r[11], r[12]) = (parent, relation, phone);
                 r
@@ -170,8 +227,15 @@ fn passwords(result: &Value) -> BTreeMap<String, String> {
     sheet
         .rows()
         .skip(1)
-        .flat_map(|r| [(cell(r, 4), cell(r, 5)), (cell(r, 7), cell(r, 8))])
-        .collect()
+        .flat_map(|r| [4, 7, 10].map(|i| (cell(r, i), cell(r, i + 1))))
+        .filter(|(id, _)| !id.is_empty())
+        // A login of several children has its password in one row
+        .fold(BTreeMap::new(), |mut all, (id, password)| {
+            if !all.contains_key(&id) || !password.contains(' ') {
+                all.insert(id, password);
+            }
+            all
+        })
 }
 
 const ROLES: [(&str, &str); 7] = [
@@ -259,6 +323,23 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("PUT /users/{user_id}/active", "A", "MANAGE_LOGINS", ""),
     ("POST /users/reset-passwords", "A", "MANAGE_LOGINS", ""),
     ("GET /password-requests", "A", "MANAGE_LOGINS", ""),
+    ("GET /students/{id}/parents", "A", "LINK_PARENTS", ""),
+    ("POST /students/{id}/parents", "A", "LINK_PARENTS", ""),
+    (
+        "POST /students/{id}/parents/{guardian_id}/remove",
+        "A",
+        "LINK_PARENTS",
+        "",
+    ),
+    (
+        "POST /students/{id}/parents/{guardian_id}/first",
+        "A",
+        "LINK_PARENTS",
+        "",
+    ),
+    ("GET /parents", "A", "LINK_PARENTS", ""),
+    ("POST /parents/join", "A", "LINK_PARENTS", ""),
+    ("POST /parents/separate", "A", "LINK_PARENTS", ""),
     ("POST /student-codes/show", "AT", "STUDENT_CODES", ""),
     ("POST /student-codes/new", "AT", "STUDENT_CODES", ""),
     ("GET /notifications", "A", "SEND_NOTIFICATIONS", "NOTICES"),
@@ -372,6 +453,15 @@ const NEEDS: &[(&str, &[&str])] = &[
             "STUDENT_CODES",
         ],
     ),
+    (
+        "LINK_PARENTS",
+        &[
+            "SEE_STUDENTS",
+            "SEE_PARENT_PHONES",
+            "SEE_PRIVATE_DETAILS",
+            "SEE_STAFF",
+        ],
+    ),
     ("STUDENT_CODES", &[]),
     ("SEE_SCHOOL", &[]),
     (
@@ -422,6 +512,7 @@ async fn answer(app: &Router, route: &str, token: &str) -> Answer {
         .replace("{code}", "NONE")
         .replace("{id}", "0")
         .replace("{user_id}", "0")
+        .replace("{guardian_id}", "0")
         .replace("{role}", "TEACHER")
         .replace("{permission}", "SEE_LOG")
         .replace("{module}", "BUSES");
@@ -817,7 +908,11 @@ async fn excel_to_first_login() {
         "{check}"
     );
     assert_eq!(check["new_classes"], json!(["Nursery-A", "6-B"]));
-    assert_eq!(check["new_parents"], 2);
+    // Suresh. For Geeta and Sunita the office is asked
+    assert_eq!(
+        (&check["new_parents"], &check["unanswered"]),
+        (&json!(1), &json!(2))
+    );
     assert!(check["logins_xlsx"].is_null());
     assert_eq!(
         get(&app, "/students?search=2001", &admin).await["total"],
@@ -825,10 +920,15 @@ async fn excel_to_first_login() {
         "only checked"
     );
 
-    let saved = upload(&app, "/imports/students?save=true", &admin, &good)
-        .await
-        .body;
-    assert_eq!(saved["saved"], true, "{saved}");
+    let a = upload(&app, STUDENTS, &admin, &good).await.body;
+    assert_eq!(
+        (&a["saved"], &a["error_count"], &a["matches"]),
+        (&json!(false), &json!(0), &check["matches"]),
+        "nobody is joined silently"
+    );
+    assert_eq!(get(&app, "/students?search=2001", &admin).await["total"], 0);
+    let saved = save_file(&app, &admin, &good, one_person).await;
+    assert_eq!(saved["new_parents"], 2);
     let list = get(&app, "/students?search=200", &admin).await;
     assert_eq!(list["total"], 4);
     assert_eq!(list["rows"][0]["student_id"], "2003", "Nursery comes first");
@@ -912,9 +1012,7 @@ async fn excel_to_first_login() {
         ["2010", "Roll taken", "6", "B", "1", "X", "", ""],
         ["2011", "Fine", "6", "B", "11", "X", "", ""],
     ]);
-    let a = upload(&app, "/imports/students?save=true", &admin, &bad)
-        .await
-        .body;
+    let a = upload(&app, STUDENTS, &admin, &bad).await.body;
     let found: Vec<_> = a["errors"]
         .as_array()
         .unwrap()
@@ -939,13 +1037,12 @@ async fn excel_to_first_login() {
         (&json!(false), &Value::Null)
     );
     assert_eq!(get(&app, "/students?search=2011", &admin).await["total"], 0);
-    let a = upload(&app, "/imports/students?save=true", &admin, b"not excel").await;
+    let a = upload(&app, STUDENTS, &admin, b"not excel").await;
     assert_eq!(a.body["code"], "not_excel");
 
     // The same file is fine in the other school, and lands only there
     let xyz = login(&app, "XYZ01", "ADMIN1").await;
-    let a = upload(&app, "/imports/students?save=true", &xyz, &good).await;
-    assert_eq!(a.body["saved"], true, "{}", a.body);
+    save_file(&app, &xyz, &good, one_person).await;
     assert_eq!(get(&app, "/students?search=200", &admin).await["total"], 4);
     let log = get(&app, "/audit-logs", &admin).await.to_string();
     assert!(log.contains("students_imported") && !log.contains(&pw["2001"]));
@@ -1381,9 +1478,7 @@ async fn two_step_login() {
     let app = app(10).await;
     let admin = login(&app, "ABC01", "ADMIN1").await;
     let file = students(&[["2101", "Two Step", "6", "C", "1", "Parent", "", ""]]);
-    let saved = upload(&app, "/imports/students?save=true", &admin, &file)
-        .await
-        .body;
+    let saved = upload(&app, STUDENTS, &admin, &file).await.body;
     let pw = passwords(&saved)["P2101"].clone();
     let t = try_login(&app, "ABC01", "P2101", &pw).await.body["access_token"]
         .as_str()
@@ -1853,7 +1948,7 @@ async fn nothing_is_saved_into_a_year_that_is_being_closed() {
     assert_eq!(a.body["code"], "year_order", "by hand: {}", a.body);
 
     let file = students(&[["2", "Mohan", "5", "A", "", "Geeta", "", ""]]);
-    let call = upload(&app, "/imports/students?save=true", &t, &file);
+    let call = upload(&app, STUDENTS, &t, &file);
     let a = during_year_change("LOCK1", old, next, call).await;
     assert_eq!(a.body["code"], "year_order", "Excel: {}", a.body);
 
@@ -1975,7 +2070,7 @@ async fn add_student(
 ) -> Value {
     let b = json!({ "id": id, "name": format!("Child {id}"), "class": class,
         "parent": parent.0, "phone": parent.1 });
-    ok(app, "POST", "/students", token, b).await
+    save_student(app, token, b).await
 }
 
 /// Database ID of a student, by the student ID.
@@ -3446,7 +3541,7 @@ async fn excel_adds_classes_only_with_the_right_for_it() {
     }
     assert_eq!(get(&app, "/students", &admin).await["total"], 0);
     let only_known = students(&[["1", "Asha", "Class 5", "b", "", "Sunita", "", ""]]);
-    let path = "/imports/students?save=true";
+    let path = STUDENTS;
     let a = upload(&app, path, &office, &only_known).await.body;
     assert_eq!(a["saved"], true, "{a}");
 
@@ -4496,7 +4591,7 @@ async fn school_with_sections(app: &Router, code: &str) -> (String, u64, u64) {
 async fn child(app: &Router, admin: &str, id: &str, section: &str, parent: (&str, &str)) -> Value {
     let b = json!({ "id": id, "name": format!("Child {id}"), "class": "5", "section": section,
         "roll": id, "parent": parent.0, "phone": parent.1 });
-    let a = ok(app, "POST", "/students", admin, b).await;
+    let a = save_student(app, admin, b).await;
     assert_eq!(a["errors"], json!([]));
     a["code"].clone()
 }
@@ -5659,9 +5754,7 @@ async fn every_student_from_before_gets_a_code() {
         .iter()
         .map(|r| [&r[0], &r[1], "5", "A", "", "Geeta", "", "9000000001"])
         .collect();
-    let path = "/imports/students?save=true";
-    let a_file = upload(&app, path, &admin, &students(&rows)).await.body;
-    assert_eq!(a_file["saved"], true, "{a_file}");
+    save_file(&app, &admin, &students(&rows), one_person).await;
     let left = child(&app, &admin, "2001", "B", ("Kamla", "")).await;
     let status = format!("/students/{}/status", left["student"]["id"]);
     ok(&app, "PUT", &status, &admin, json!({ "status": "LEFT" })).await;
@@ -5756,7 +5849,7 @@ async fn an_old_file_with_student_passwords_still_loads() {
         sheet.write_string(1, c as u16, cell).unwrap();
     }
     let file = book.save_to_buffer().unwrap();
-    let a = upload(&app, "/imports/students?save=true", &admin, &file).await;
+    let a = upload(&app, STUDENTS, &admin, &file).await;
     // Too short for a password, which nobody looks at any more
     assert_eq!(
         (&a.body["errors"], &a.body["saved"]),
@@ -5783,9 +5876,7 @@ async fn an_old_file_with_student_passwords_still_loads() {
     let template = axum::body::to_bytes(r.into_body(), 1_000_000)
         .await
         .unwrap();
-    let back = upload(&app, "/imports/students?save=true", &admin, &template)
-        .await
-        .body;
+    let back = upload(&app, STUDENTS, &admin, &template).await.body;
     let back = STANDARD
         .decode(back["logins_xlsx"].as_str().unwrap())
         .unwrap();
@@ -5818,9 +5909,7 @@ async fn a_big_upload_stays_quick() {
         .collect();
     let file = students(&rows);
     let start = std::time::Instant::now();
-    let a = upload(&app, "/imports/students?save=true", &admin, &file)
-        .await
-        .body;
+    let a = upload(&app, STUDENTS, &admin, &file).await.body;
     let time = start.elapsed();
     assert_eq!(a["saved"], true, "{a}");
     println!("2,000 students in {time:?}");
@@ -5831,4 +5920,2459 @@ async fn a_big_upload_stays_quick() {
         code_login(&app, "CODE13", &json!({ "code": made["1999"] })).await,
         200
     );
+}
+
+// ── Parents and their children ──────────────────────────────────────────────
+
+const WHY: &str = "Asked at the office";
+
+/// A student in 5-A with this parent as the only one, typed by hand. The database ID, the code, and
+/// the parent's first login when it is a new one.
+async fn family(app: &Router, admin: &str, id: &str, parent: (&str, &str)) -> (u64, Value, Value) {
+    let b = json!({ "id": id, "name": format!("Child {id}"), "class": "5",
+        "parent": parent.0, "phone": parent.1 });
+    let a = save_student(app, admin, b).await;
+    assert_eq!((&a["errors"], &a["same"]), (&json!([]), &json!([])));
+    let code = a["code"].clone();
+    let id = code["student"]["id"].as_u64().unwrap();
+    (id, code, a["logins"][0].clone())
+}
+
+/// The body with which children every known login in it has now, as the panel sends it after the last
+/// look.
+async fn with_seen(token: &str, path: &str, mut b: Value) -> Value {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+    use vidya_api::models::{guardians as g, student_guardians as sg};
+    if path.ends_with("/first") || b["seen"].is_array() {
+        return b;
+    }
+    let claims = token.split('.').nth(1).unwrap();
+    let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(claims);
+    let claims: Value = serde_json::from_slice(&claims.unwrap()).unwrap();
+    let school = vidya_api::db::SchoolId::trusted(claims["school"].as_u64().unwrap());
+    let db = Settings::from_env().await.unwrap().db;
+    let db = db.school(school).await.unwrap();
+    let named = [&b["who"]["user_id"], &b["user_id"], &b["keep"], &b["close"]];
+    let mut users: Vec<u64> = named.iter().filter_map(|id| id.as_u64()).collect();
+    if let Some(path) = path.strip_suffix("/remove") {
+        let id: u64 = path.rsplit('/').next().unwrap().parse().unwrap();
+        let row = db.one(g::Entity::find_by_id(id)).await.unwrap();
+        users.extend(row.and_then(|g| g.user_id));
+    }
+    let mut seen = vec![];
+    for user in users {
+        let q = g::Entity::find().filter(g::Column::UserId.eq(user));
+        let rows = db.all(q).await.unwrap().into_iter().map(|g| g.id);
+        let q = sg::Entity::find().filter(sg::Column::GuardianId.is_in(rows));
+        let links = db.all(q).await.unwrap().into_iter();
+        let ids: Vec<u64> = links.map(|l| l.student_id).collect();
+        seen.push(json!({ "user_id": user, "student_ids": ids }));
+    }
+    b["seen"] = json!(seen);
+    b
+}
+
+/// A change of links that is saved.
+async fn changed(app: &Router, admin: &str, path: &str, b: Value) -> Value {
+    let mut b = with_seen(admin, path, b).await;
+    b["reason"] = json!(WHY);
+    let a = ok(app, "POST", path, admin, b).await;
+    assert_eq!((&a["errors"], &a["same"]), (&json!([]), &json!([])), "{a}");
+    a
+}
+
+/// A change of links that is refused, with this code or as not there.
+async fn not_changed(app: &Router, token: &str, path: &str, b: Value, code: &str) {
+    let mut b = with_seen(token, path, b).await;
+    b["reason"] = json!(WHY);
+    refused(app, "POST", path, token, b, code).await;
+}
+
+fn new_who(name: &str, phone: &str) -> Value {
+    json!({ "is": "NEW", "name": name, "phone": phone })
+}
+
+fn known_who(user: &Value) -> Value {
+    json!({ "is": "KNOWN", "user_id": user })
+}
+
+fn add(who: Value, relation: &str, first: bool) -> Value {
+    json!({ "who": who, "relation": relation, "first_contact": first })
+}
+
+async fn parents_of(app: &Router, admin: &str, child: u64) -> Vec<Value> {
+    let a = get(app, &format!("/students/{child}/parents"), admin).await;
+    a["parents"].as_array().unwrap().clone()
+}
+
+/// The login IDs of the parents of a student, first contact first.
+async fn parent_ids(app: &Router, admin: &str, child: u64) -> Vec<String> {
+    let parents = parents_of(app, admin, child).await.into_iter();
+    let ids = parents.map(|p| p["login_id"].as_str().unwrap().into());
+    ids.collect()
+}
+
+/// Logs in with a first password, chooses an own one and stays logged in. Access and refresh token.
+async fn settle(app: &Router, school: &str, login: &Value, password: &str) -> (String, String) {
+    let id = login["login_id"].as_str().unwrap();
+    let a = try_login(app, school, id, login["password"].as_str().unwrap()).await;
+    let token = token_of(&a);
+    let b = json!({ "old_password": login["password"], "new_password": password });
+    let a = ok(app, "POST", "/auth/change-password", &token, b).await;
+    let of = |key: &str| a[key].as_str().unwrap().to_string();
+    (of("access_token"), of("refresh_token"))
+}
+
+/// The student IDs that a login shows.
+async fn children_of(app: &Router, token: &str) -> Vec<String> {
+    let me = get(app, "/me", token).await;
+    let children = me["students"].as_array().unwrap().iter();
+    let mut ids: Vec<String> = children
+        .map(|s| s["student_id"].as_str().unwrap().into())
+        .collect();
+    ids.sort();
+    ids
+}
+
+/// What this ID and password open: the children, or nothing.
+async fn opens(app: &Router, school: &str, id: &str, password: &str) -> Option<Vec<String>> {
+    let a = try_login(app, school, id, password).await;
+    match a.status.as_u16() {
+        200 if a.body["must_change_password"] == true => Some(vec!["first password".into()]),
+        200 => Some(children_of(app, &token_of(&a)).await),
+        _ => None,
+    }
+}
+
+/// Both the phone in use and one that comes back later are out.
+async fn is_out(app: &Router, (access, refresh): &(String, String)) {
+    assert_eq!(status(app, "/me", access).await, 401);
+    let b = json!({ "refresh_token": refresh });
+    refused(app, "POST", "/auth/refresh", "", b, "signed_out").await;
+}
+
+/// The newest entry of the log that is no login.
+async fn last_log(app: &Router, admin: &str) -> Value {
+    let log = get(app, "/audit-logs", admin).await;
+    let mut rows = log.as_array().unwrap().iter();
+    let own = ["login", "password_changed"];
+    let row = rows.find(|r| !own.contains(&r["action"].as_str().unwrap()));
+    row.unwrap().clone()
+}
+
+/// No phone number in what the log of a school holds, and none of these.
+async fn log_is_clean(school: &str, secrets: &[&Value]) {
+    let log = whole_log(school).await;
+    assert!(!log.contains("90000000"), "a phone number is in the log");
+    for s in secrets {
+        assert!(!log.contains(s.as_str().unwrap()), "{s} is in the log");
+    }
+}
+
+#[tokio::test]
+async fn father_and_mother_have_a_login_each() {
+    let app = app(101).await;
+    let school = "PAR1";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let (id, code, mother) = family(&app, &admin, "1", ("Geeta", "9000000001")).await;
+    let path = format!("/students/{id}/parents");
+    // The whole answer, once
+    let father = changed(
+        &app,
+        &admin,
+        &path,
+        add(
+            new_who(" Ramesh Kumar ", "+91 90000 00002"),
+            "Father",
+            false,
+        ),
+    )
+    .await;
+    assert_eq!(father["renamed"], json!([]));
+    let father = father["logins"][0].clone();
+    assert_eq!(
+        (&father["login_id"], &father["name"]),
+        (&json!("P1-2"), &json!("Ramesh Kumar"))
+    );
+    let log = last_log(&app, &admin).await;
+    let parent = |id: &str, name: &str, relation: &str, first: bool| json!({ "login_id": id, "name": name, "relation": relation, "first_contact": first });
+    let (she, he) = (
+        parent("P1", "Geeta", "GUARDIAN", true),
+        parent("P1-2", "Ramesh Kumar", "FATHER", false),
+    );
+    assert_eq!(
+        (&log["action"], &log["reason"], &log["entity_id"]),
+        (&json!("parent_linked"), &json!(WHY), &json!(id))
+    );
+    assert_eq!(
+        (&log["before_data"], &log["after_data"]),
+        (
+            &json!({ "student_id": "1", "name": "Child 1", "parents": [she] }),
+            &json!({ "student_id": "1", "name": "Child 1", "parents": [she, he] })
+        )
+    );
+    log_is_clean(school, &[&father["password"]]).await;
+
+    // Each with the own password, and P + student ID is the first contact
+    let her = settle(&app, school, &mother, "mango tree 7").await;
+    let him = settle(&app, school, &father, "neem tree 88").await;
+    let one = Some(vec!["1".to_string()]);
+    assert_eq!(opens(&app, school, "P1", "mango tree 7").await, one);
+    assert_eq!(opens(&app, school, "P1-2", "neem tree 88").await, one);
+    assert_eq!(opens(&app, school, "P1", "neem tree 88").await, None);
+    assert_eq!(opens(&app, school, "P1-2", "mango tree 7").await, None);
+    assert_eq!(code_login(&app, school, &code).await, 200);
+
+    // Nothing that one can read or cause names the other
+    for (token, refresh, other) in [
+        (&her.0, &her.1, ["Ramesh", "9000000002", "P1-2"]),
+        (&him.0, &him.1, ["Geeta", "9000000001", "\"P1\""]),
+    ] {
+        assert_eq!(phone_messages(&app, token).await.len(), 1);
+        let mut texts = vec![];
+        for (route, ..) in RIGHTS.iter().filter(|r| r.1.contains('P')) {
+            if route.ends_with("logout-all") || route.ends_with("setup") {
+                continue;
+            }
+            let a = answer(&app, route, token).await;
+            texts.push(format!("{route} {}", a.body));
+        }
+        let b = json!({ "refresh_token": refresh });
+        texts.push(ok(&app, "POST", "/auth/refresh", "", b).await.to_string());
+        assert!(texts.iter().any(|t| t.contains("Child 1")));
+        for (text, name) in texts.iter().flat_map(|t| other.map(|o| (t, o))) {
+            assert!(!text.contains(name), "{name}: {text}");
+        }
+        for path in [&path[..], "/parents?search=00", "/students"] {
+            assert_eq!(status(&app, path, token).await, 403, "{path}");
+        }
+    }
+
+    // The office sees both, first contact first
+    let list = get(&app, "/students", &admin).await["rows"][0]["parents"].clone();
+    let detail = get(&app, &format!("/students/{id}"), &admin).await["parents"].clone();
+    let rows = get(&app, &path, &admin).await;
+    assert_eq!(rows["student"]["student_id"], "1");
+    for list in [&list, &detail, &rows["parents"]] {
+        let of = |n: usize| (&list[n]["name"], &list[n]["first_contact"]);
+        assert_eq!(of(0), (&json!("Geeta"), &json!(true)));
+        assert_eq!(of(1), (&json!("Ramesh Kumar"), &json!(false)));
+    }
+    let row = &rows["parents"][1];
+    assert_eq!(
+        *row,
+        json!({ "guardian_id": row["guardian_id"], "user_id": father["user_id"], "login_id": "P1-2",
+            "name": "Ramesh Kumar", "phone": "9000000002", "relation": "FATHER",
+            "first_contact": false, "is_active": true, "blocked_by_hand": false,
+            "has_logged_in": true, "works_here": false, "not_by_you": false,
+            "children": [rows["student"]] })
+    );
+
+    // The father becomes the first contact: no login changes, but P1 is still hers
+    let first = format!("{path}/{}/first", row["guardian_id"]);
+    changed(&app, &admin, &first, json!({})).await;
+    let log = last_log(&app, &admin).await;
+    assert_eq!(
+        (&log["action"], &log["reason"]),
+        (&json!("first_contact_changed"), &json!(WHY))
+    );
+    assert_eq!(log["after_data"]["parents"][0]["login_id"], "P1-2");
+    changed(&app, &admin, &first, json!({})).await;
+    assert_eq!(last_log(&app, &admin).await["id"], log["id"], "twice");
+    assert_eq!(parent_ids(&app, &admin, id).await, ["P1-2", "P1"]);
+    assert_eq!(opens(&app, school, "P1", "mango tree 7").await, one);
+    assert_eq!(status(&app, "/me", &her.0).await, 200);
+    // A sister has no login of her own ID yet, so there it is he who comes with it when he is first
+    let (sister, ..) = family(&app, &admin, "2", ("Geeta", "9000000001")).await;
+    assert_eq!(
+        opens(&app, school, "P2", "mango tree 7")
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+    let path = format!("/students/{sister}/parents");
+    changed(
+        &app,
+        &admin,
+        &path,
+        add(known_who(&father["user_id"]), "Father", true),
+    )
+    .await;
+    assert_eq!(opens(&app, school, "P2", "mango tree 7").await, None);
+    assert_eq!(
+        opens(&app, school, "P2", "neem tree 88")
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+    // While she is first, P3 opens her login, so another parent does not get this ID
+    let (brother, ..) = family(&app, &admin, "3", ("Geeta", "9000000001")).await;
+    let path = format!("/students/{brother}/parents");
+    let a = changed(
+        &app,
+        &admin,
+        &path,
+        add(new_who("Uncle", ""), "Guardian", false),
+    )
+    .await;
+    assert_eq!(a["logins"][0]["login_id"], "P3-2");
+    let a = changed(
+        &app,
+        &admin,
+        &path,
+        add(new_who("Aunt", ""), "Guardian", true),
+    )
+    .await;
+    assert_eq!(a["logins"][0]["login_id"], "P3");
+}
+
+#[tokio::test]
+async fn a_wrong_link_is_refused() {
+    use vidya_api::models::Role;
+    let app = app(102).await;
+    let school = "PAR2";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let (id, code, geeta) = family(&app, &admin, "1", ("Geeta", "9000000001")).await;
+    let (other, _, kamla) = family(&app, &admin, "2", ("Kamla", "9000000002")).await;
+    let (teacher, _) = person(&app, school, "T1", Role::Teacher).await;
+    let xyz = login(&app, "XYZ01", "ADMIN1").await;
+    let x_child = student_id(&app, &xyz, "1001").await;
+    let x_parent = parents_of(&app, &xyz, x_child).await[0].clone();
+    let child = get(&app, "/students?search=1", &admin).await["rows"][0]["user_id"].clone();
+    let path = format!("/students/{id}/parents");
+    let guardian = parents_of(&app, &admin, id).await[0]["guardian_id"].clone();
+    let others = parents_of(&app, &admin, other).await[0]["guardian_id"].clone();
+    let before = whole_log(school).await;
+
+    // Every change needs its reason
+    let calls = [
+        (path.clone(), add(new_who("Ramesh", ""), "", false)),
+        (format!("{path}/{guardian}/remove"), json!({})),
+        (format!("{path}/{guardian}/first"), json!({})),
+        (
+            "/parents/join".into(),
+            json!({ "keep": geeta["user_id"], "close": kamla["user_id"] }),
+        ),
+        (
+            "/parents/separate".into(),
+            json!({ "user_id": geeta["user_id"], "student_ids": [id], "who": new_who("X", "") }),
+        ),
+    ];
+    for (path, b) in &calls {
+        let b = &with_seen(&admin, path, b.clone()).await;
+        for reason in ["", " \n ", &"क".repeat(301)] {
+            let mut b = b.clone();
+            b["reason"] = json!(reason);
+            refused(&app, "POST", path, &admin, b, "reason_needed").await;
+        }
+        assert_eq!(
+            send(&app, "POST", path, &admin, Some(b.clone()))
+                .await
+                .status,
+            422
+        );
+    }
+
+    // By the rules of the Excel file
+    for (who, relation, field, code) in [
+        (new_who(" ", ""), "", "parent", "empty"),
+        (new_who("Ramesh", "12"), "", "phone", "not_understood"),
+        (new_who("Ramesh", ""), "Dog", "relation", "not_understood"),
+        (
+            known_who(&kamla["user_id"]),
+            "Dog",
+            "relation",
+            "not_understood",
+        ),
+    ] {
+        let mut b = with_seen(&admin, &path, add(who, relation, false)).await;
+        b["reason"] = json!(WHY);
+        let a = ok(&app, "POST", &path, &admin, b).await;
+        assert_eq!(a["errors"], json!([{ "field": field, "code": code }]));
+        assert_eq!((&a["logins"], &a["same"]), (&json!([]), &json!([])));
+    }
+    // Somebody with this name and phone is here
+    let mut b = add(new_who("KAMLA ", "9000000002"), "Mother", false);
+    (b["reason"], b["seen"]) = (json!(WHY), json!([]));
+    let a = ok(&app, "POST", &path, &admin, b.clone()).await;
+    assert_eq!(a["logins"], json!([]));
+    assert_eq!(
+        a["same"],
+        json!([{ "user_id": kamla["user_id"], "login_id": "P2", "name": "Kamla",
+            "phone": "9000000002", "is_active": true, "blocked_by_hand": false, "works_here": false,
+            "not_by_you": false, "children": [get(&app, &format!("/students/{other}/parents"), &admin).await["student"]] }])
+    );
+
+    let missing = json!(0);
+    for (who, code) in [
+        (&geeta["user_id"], "already_linked"),
+        (&child, "not_found"),
+        (&missing, "not_found"),
+        (&x_parent["user_id"], "not_found"),
+    ] {
+        not_changed(&app, &admin, &path, add(known_who(who), "", false), code).await;
+    }
+    let who = || add(known_who(&kamla["user_id"]), "", false);
+    let theirs = format!("/students/{x_child}/parents");
+    not_changed(&app, &admin, &theirs, who(), "not_found").await;
+    refused(&app, "GET", &theirs, &admin, json!({}), "not_found").await;
+    for (what, code) in [("remove", "last_parent"), ("first", "")] {
+        for wrong in [&others, &x_parent["guardian_id"], &missing] {
+            let path = format!("{path}/{wrong}/{what}");
+            not_changed(&app, &admin, &path, json!({}), "not_found").await;
+        }
+        let there = format!("{theirs}/{}/{what}", x_parent["guardian_id"]);
+        not_changed(&app, &admin, &there, json!({}), "not_found").await;
+        if !code.is_empty() {
+            let path = format!("{path}/{guardian}/{what}");
+            not_changed(&app, &admin, &path, json!({}), code).await;
+        }
+    }
+    let join = |keep: &Value, close: &Value| json!({ "keep": keep, "close": close });
+    let (one, two, teacher) = (&geeta["user_id"], &kamla["user_id"], &json!(teacher));
+    for (b, code) in [
+        (join(one, one), "same_login"),
+        (join(one, &missing), "not_found"),
+        (join(&child, one), "not_found"),
+        (join(one, &child), "not_found"),
+        (join(one, &x_parent["user_id"]), "not_found"),
+        (join(&x_parent["user_id"], one), "not_found"),
+        (join(one, teacher), "staff_login_stays"),
+    ] {
+        not_changed(&app, &admin, "/parents/join", b, code).await;
+    }
+    let block = format!("/users/{two}/active");
+    ok(&app, "PUT", &block, &admin, json!({ "is_active": false })).await;
+    not_changed(
+        &app,
+        &admin,
+        "/parents/join",
+        join(two, one),
+        "login_blocked",
+    )
+    .await;
+    ok(&app, "PUT", &block, &admin, json!({ "is_active": true })).await;
+    let separate = |user: &Value, ids: Value, who: Value| json!({ "user_id": user, "student_ids": ids, "who": who });
+    let new = || new_who("Ramesh", "");
+    for (b, code) in [
+        (separate(one, json!([]), new()), "not_understood"),
+        (separate(one, json!([id]), new()), "one_child_stays"),
+        (separate(one, json!([id]), known_who(one)), "same_login"),
+        (separate(one, json!([other]), new()), "not_found"),
+        (separate(one, json!([id, x_child]), new()), "not_found"),
+        (
+            separate(&x_parent["user_id"], json!([x_child]), new()),
+            "not_found",
+        ),
+        (
+            separate(one, json!([id]), known_who(&x_parent["user_id"])),
+            "not_found",
+        ),
+        (separate(one, json!([id]), known_who(&child)), "not_found"),
+    ] {
+        not_changed(&app, &admin, "/parents/separate", b, code).await;
+    }
+    // None of it has left a trace, but for the two blocks
+    let now = whole_log(school).await;
+    assert_eq!(
+        now.matches("Model {").count(),
+        before.matches("Model {").count() + 2
+    );
+    assert_eq!(parent_ids(&app, &admin, id).await, ["P1"]);
+    assert_eq!(parent_ids(&app, &admin, other).await, ["P2"]);
+    assert_eq!(parent_ids(&app, &xyz, x_child).await, ["P1001", "P1001-2"]);
+    for login in [&geeta, &kamla] {
+        assert_eq!(first_login(&app, school, login).await, 200);
+    }
+    assert_eq!(code_login(&app, school, &code).await, 200);
+
+    // The office is sure: another Kamla with the same phone
+    b["sure"] = json!(true);
+    let a = ok(&app, "POST", &path, &admin, b).await;
+    assert_eq!(a["logins"][0]["login_id"], "P1-2");
+    assert_eq!(parent_ids(&app, &admin, other).await, ["P2"]);
+}
+
+#[tokio::test]
+async fn one_who_is_removed_sees_nothing_any_more() {
+    let app = app(103).await;
+    let school = "PAR3";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let (one, code, mother) = family(&app, &admin, "1", ("Geeta", "9000000001")).await;
+    let (two, code2, _) = family(&app, &admin, "2", ("Geeta", "9000000001")).await;
+    let path = format!("/students/{one}/parents");
+    let b = add(new_who("Ramesh", "9000000002"), "Father", false);
+    let father = changed(&app, &admin, &path, b).await["logins"][0].clone();
+    let her = settle(&app, school, &mother, "mango tree 7").await;
+    let him = settle(&app, school, &father, "neem tree 88").await;
+    // Two new phones, and a message of the office
+    for code in [&code, &code2] {
+        assert_eq!(code_login(&app, school, code).await, 200);
+    }
+    let b = json!({ "title": "Holiday", "body": "On Monday", "audience": { "to": "SCHOOL" } });
+    ok(&app, "POST", "/notifications", &admin, b).await;
+    let titles = async |token: &str| {
+        let inbox = get(&app, "/me/notifications", token).await;
+        let rows = inbox["rows"].as_array().unwrap().iter();
+        let titles = rows.map(|r| {
+            r["title"]
+                .as_str()
+                .unwrap()
+                .split(" /")
+                .next()
+                .unwrap()
+                .into()
+        });
+        titles.collect::<Vec<String>>()
+    };
+    let (about1, about2) = ("New phone: Child 1", "New phone: Child 2");
+    assert_eq!(titles(&her.0).await, ["Holiday", about2, about1]);
+    assert_eq!(titles(&him.0).await, ["Holiday", about1]);
+
+    // She was the first contact, and her login is called after the child
+    let guardian = |rows: &[Value], n: usize| rows[n]["guardian_id"].clone();
+    let rows = parents_of(&app, &admin, one).await;
+    let remove = format!("{path}/{}/remove", guardian(&rows, 0));
+    let a = changed(&app, &admin, &remove, json!({})).await;
+    assert_eq!(
+        (&a["renamed"], &a["logins"]),
+        (
+            &json!([{ "user_id": mother["user_id"], "name": "Geeta", "from": "P1", "to": "P2" }]),
+            &json!([])
+        )
+    );
+    is_out(&app, &her).await;
+    assert_eq!(status(&app, "/me", &him.0).await, 200);
+    let rows = parents_of(&app, &admin, one).await;
+    assert_eq!(
+        (rows.len(), &rows[0]["login_id"], &rows[0]["first_contact"]),
+        (1, &json!("P1-2"), &json!(true))
+    );
+    // Her login stays for the other child, and the old ID is the father's now
+    assert_eq!(opens(&app, school, "P1", "mango tree 7").await, None);
+    assert_eq!(
+        opens(&app, school, "P2", "mango tree 7").await.unwrap(),
+        ["2"]
+    );
+    assert_eq!(
+        opens(&app, school, "P1", "neem tree 88").await.unwrap(),
+        ["1"]
+    );
+    let her = token_of(&try_login(&app, school, "P2", "mango tree 7").await);
+    assert_eq!(titles(&her).await, ["Holiday", about2]);
+    assert_eq!(titles(&him.0).await, ["Holiday", about1]);
+    let log = last_log(&app, &admin).await;
+    assert_eq!(
+        (&log["action"], &log["reason"]),
+        (&json!("parent_removed"), &json!(WHY))
+    );
+    assert_eq!(log["before_data"]["parents"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        log["after_data"]["renamed"],
+        json!({ "from": "P1", "to": "P2" })
+    );
+    log_is_clean(school, &[&father["password"], &mother["password"]]).await;
+
+    // The next one by age becomes the first contact, and one without any child is blocked
+    let b = add(known_who(&mother["user_id"]), "Mother", true);
+    changed(&app, &admin, &path, b).await;
+    let b = add(new_who("Uncle", ""), "Guardian", false);
+    let uncle = changed(&app, &admin, &path, b).await["logins"][0].clone();
+    assert_eq!(uncle["login_id"], "P1-3");
+    assert_eq!(parent_ids(&app, &admin, one).await, ["P2", "P1-2", "P1-3"]);
+    let rows = parents_of(&app, &admin, one).await;
+    let remove = format!("{path}/{}/remove", guardian(&rows, 1));
+    let a = changed(&app, &admin, &remove, json!({})).await;
+    assert_eq!(a["renamed"], json!([]), "P1-2 names nobody");
+    is_out(&app, &him).await;
+    assert_eq!(opens(&app, school, "P1-2", "neem tree 88").await, None);
+    let remove = format!("{path}/{}/remove", guardian(&rows, 0));
+    changed(&app, &admin, &remove, json!({})).await;
+    assert_eq!(parent_ids(&app, &admin, one).await, ["P1-3"]);
+    let remove = format!("{path}/{}/remove", guardian(&rows, 2));
+    not_changed(&app, &admin, &remove, json!({}), "last_parent").await;
+    // He comes back, and with him his login
+    let found = get(&app, "/parents?search=Ramesh", &admin).await;
+    assert_eq!(
+        (&found[0]["is_active"], &found[0]["children"]),
+        (&json!(false), &json!([]))
+    );
+    let b = add(known_who(&father["user_id"]), "Father", false);
+    changed(&app, &admin, &path, b.clone()).await;
+    assert_eq!(
+        opens(&app, school, "P1-2", "neem tree 88").await.unwrap(),
+        ["1"]
+    );
+    // One blocked by hand, who has another child, stays blocked
+    let path = format!("/students/{two}/parents");
+    let block = format!("/users/{}/active", father["user_id"]);
+    ok(&app, "PUT", &block, &admin, json!({ "is_active": false })).await;
+    changed(&app, &admin, &path, b).await;
+    assert_eq!(opens(&app, school, "P1-2", "neem tree 88").await, None);
+    assert_eq!(parents_of(&app, &admin, two).await[1]["is_active"], false);
+}
+
+/// The ID of a login that is called after a child it has no more is freed also when no other child is
+/// left, or somebody else gets a login with that ID.
+#[tokio::test]
+async fn a_blocked_login_does_not_keep_the_id_of_the_child() {
+    let app = app(104).await;
+    let school = "PAR4";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let (one, _, mother) = family(&app, &admin, "1", ("Geeta", "9000000001")).await;
+    let path = format!("/students/{one}/parents");
+    let b = add(new_who("Ramesh", ""), "Father", false);
+    let father = changed(&app, &admin, &path, b).await["logins"][0].clone();
+    settle(&app, school, &father, "neem tree 88").await;
+    let mother_row = parents_of(&app, &admin, one).await[0]["guardian_id"].clone();
+    let remove = format!("{path}/{mother_row}/remove");
+    let a = changed(&app, &admin, &remove, json!({})).await;
+    assert_eq!(a["renamed"][0]["to"], "P1-3");
+    assert_eq!(
+        opens(&app, school, "P1", "neem tree 88").await.unwrap(),
+        ["1"]
+    );
+    let new = mother["password"].as_str().unwrap();
+    for id in ["P1", "P1-3"] {
+        assert_eq!(opens(&app, school, id, new).await, None, "{id}");
+    }
+    // Asked for a new password under P1, it is the father who gets it
+    let b = json!({ "school_code": school, "login_id": "P1" });
+    ok(&app, "POST", "/auth/forgot", "", b).await;
+    let waiting = get(&app, "/password-requests", &admin).await;
+    assert_eq!(waiting["rows"][0]["user_id"], father["user_id"]);
+}
+
+#[tokio::test]
+async fn two_logins_of_one_person_are_joined() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+    use vidya_api::models as m;
+    let app = app(105).await;
+    let school = "PAR5";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    // One spelling mistake made two logins
+    let (one, code1, keep) = family(&app, &admin, "1", ("Geeta Devi", "9000000001")).await;
+    let (two, code2, close) = family(&app, &admin, "2", ("Gita Devi", "9000000001")).await;
+    let (three, ..) = family(&app, &admin, "3", ("Geeta Devi", "9000000001")).await;
+    let path = format!("/students/{three}/parents");
+    // Both have the third child: Gita as the first contact and as its mother
+    changed(
+        &app,
+        &admin,
+        &path,
+        add(known_who(&close["user_id"]), "Mother", true),
+    )
+    .await;
+    let her = settle(&app, school, &keep, "mango tree 7").await;
+    let old = settle(&app, school, &close, "neem tree 88").await;
+    for code in [&code1, &code2] {
+        assert_eq!(code_login(&app, school, code).await, 200);
+    }
+    let b = json!({ "title": "Holiday", "body": "On Monday", "audience": { "to": "SCHOOL" } });
+    ok(&app, "POST", "/notifications", &admin, b).await;
+    let b = json!({ "school_code": school, "login_id": "P2" });
+    ok(&app, "POST", "/auth/forgot", "", b).await;
+    assert_eq!(get(&app, "/password-requests", &admin).await["total"], 1);
+
+    let b = json!({ "keep": keep["user_id"], "close": close["user_id"] });
+    let a = changed(&app, &admin, "/parents/join", b.clone()).await;
+    assert_eq!(
+        a,
+        json!({ "errors": [], "same": [], "logins": [], "renamed": [], "instead": [] })
+    );
+    is_out(&app, &old).await;
+    assert_eq!(children_of(&app, &her.0).await, ["1", "2", "3"]);
+    // Every old ID opens the login that stays, with its password
+    for id in ["P1", "P2", "p2", "P3"] {
+        assert_eq!(
+            opens(&app, school, id, "mango tree 7").await.unwrap().len(),
+            3
+        );
+        assert_eq!(opens(&app, school, id, "neem tree 88").await, None);
+    }
+    let closed = format!("P2~{}", close["user_id"]);
+    assert_eq!(opens(&app, school, &closed, "neem tree 88").await, None);
+    // One link to the third child, with her relation and as first contact
+    let rows = parents_of(&app, &admin, three).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        (
+            &rows[0]["login_id"],
+            &rows[0]["relation"],
+            &rows[0]["first_contact"]
+        ),
+        (&json!("P1"), &json!("GUARDIAN"), &json!(true))
+    );
+    // The messages of both, each once
+    let inbox = get(&app, "/me/notifications", &her.0).await;
+    let mut titles: Vec<_> = inbox["rows"].as_array().unwrap().iter().collect();
+    titles.sort_by_key(|r| r["title"].to_string());
+    let titles: Vec<_> = titles
+        .iter()
+        .map(|r| r["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles.len(), 3, "{titles:?}");
+    assert!(
+        titles[0] == "Holiday" && titles[1].contains("Child 1") && titles[2].contains("Child 2")
+    );
+    assert_eq!(get(&app, "/password-requests", &admin).await["total"], 0);
+    // The closed one is nowhere any more, and a school has one parent less
+    assert_eq!(get(&app, "/dashboard", &admin).await["parents"], 1);
+    for text in ["Gita", "P2", &closed] {
+        let found = get(&app, &format!("/parents?search={text}"), &admin).await;
+        assert_eq!(found, json!([]), "{text}");
+    }
+    let path = format!("/students/{one}/parents");
+    let again = add(known_who(&close["user_id"]), "", false);
+    not_changed(&app, &admin, &path, again, "not_found").await;
+    not_changed(&app, &admin, "/parents/join", b, "not_found").await;
+    let db = school_db(school).await;
+    let q = m::guardians::Entity::find();
+    assert_eq!(db.count(q).await.unwrap(), 1);
+    let q = m::notification_deliveries::Entity::find()
+        .filter(m::notification_deliveries::Column::UserId.eq(close["user_id"].as_u64()));
+    assert_eq!(db.count(q).await.unwrap(), 0);
+    drop(db);
+    let log = last_log(&app, &admin).await;
+    assert_eq!(
+        (&log["action"], &log["reason"], &log["entity_id"]),
+        (&json!("parents_joined"), &json!(WHY), &keep["user_id"])
+    );
+    assert_eq!(log["before_data"]["close"]["login_id"], "P2");
+    let children = |side: &Value| side["children"].as_array().unwrap().len();
+    assert_eq!(children(&log["before_data"]["close"]), 2);
+    assert_eq!(children(&log["after_data"]["keep"]), 3);
+    assert_eq!(log["after_data"]["close"]["login_id"], closed);
+    log_is_clean(school, &[&keep["password"], &close["password"]]).await;
+    assert_eq!(parent_ids(&app, &admin, two).await, ["P1"]);
+
+    // The other way round with somebody who works here: that login stays, whatever it is called
+    use vidya_api::models::Role;
+    let (teacher, _) = person(&app, school, "T1", Role::Teacher).await;
+    let b = json!({ "keep": teacher, "close": keep["user_id"] });
+    changed(&app, &admin, "/parents/join", b).await;
+    is_out(&app, &her).await;
+    let t = opens(&app, school, "P1", seed::PASSWORD).await.unwrap();
+    assert_eq!(t, ["1", "2", "3"]);
+    let me = get(&app, "/me", &login(&app, school, "T1").await).await;
+    assert_eq!(
+        (&me["login_id"], me["roles"].as_array().unwrap().len()),
+        (&json!("T1"), 2)
+    );
+}
+
+#[tokio::test]
+async fn two_families_joined_by_mistake_are_separated() {
+    let app = app(106).await;
+    let school = "PAR6";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    // Two women with one name and the phone of a shop. The login is called after the child of the
+    // one, and the other uses it too
+    let (one, code1, both) = family(&app, &admin, "1", ("Sunita", "9000000001")).await;
+    let (two, code2, _) = family(&app, &admin, "2", ("Sunita", "9000000001")).await;
+    let phone_a = settle(&app, school, &both, "mango tree 7").await;
+    let a = try_login(&app, school, "P2", "mango tree 7").await;
+    let of = |key: &str| a.body[key].as_str().unwrap().to_string();
+    let phone_b = (of("access_token"), of("refresh_token"));
+    for code in [&code1, &code2] {
+        assert_eq!(code_login(&app, school, code).await, 200);
+    }
+    assert_eq!(children_of(&app, &phone_b.0).await, ["1", "2"]);
+
+    // One of them has asked for a new password. She gets one here
+    let forgot = json!({ "school_code": school, "login_id": "P1" });
+    ok(&app, "POST", "/auth/forgot", "", forgot).await;
+    let waiting = async || get(&app, "/password-requests", &admin).await["total"].clone();
+    assert_eq!(waiting().await, 1);
+
+    // The child that the login is called after goes away
+    let mut b = json!({ "user_id": both["user_id"], "student_ids": [one, one],
+        "who": new_who("Sunita", "9000000001"), "reason": WHY });
+    b = with_seen(&admin, "/parents/separate", b).await;
+    let a = ok(&app, "POST", "/parents/separate", &admin, b.clone()).await;
+    assert_eq!(a["same"][0]["user_id"], both["user_id"], "asked first");
+    assert_eq!(
+        status(&app, "/me", &phone_a.0).await,
+        200,
+        "nothing is saved"
+    );
+    b["sure"] = json!(true);
+    let a = changed(&app, &admin, "/parents/separate", b).await;
+    assert_eq!(
+        a["renamed"],
+        json!([{ "user_id": both["user_id"], "name": "Sunita", "from": "P1", "to": "P2" }])
+    );
+    let logins = a["logins"].as_array().unwrap();
+    assert_eq!(
+        (logins.len(), &logins[0]["login_id"], &logins[1]["login_id"]),
+        (2, &json!("P1"), &json!("P2"))
+    );
+    assert_eq!(logins[1]["user_id"], both["user_id"]);
+    assert_eq!(waiting().await, 0);
+    is_out(&app, &phone_a).await;
+    is_out(&app, &phone_b).await;
+    // The password that both knew opens nothing, under no ID
+    for id in ["P1", "P2", "P1-2", "P2-2"] {
+        for password in ["mango tree 7", both["password"].as_str().unwrap()] {
+            assert_eq!(opens(&app, school, id, password).await, None, "{id}");
+        }
+    }
+    let first = settle(&app, school, &logins[0], "peepal tree 1").await;
+    let second = settle(&app, school, &logins[1], "banyan tree 2").await;
+    for (id, password, child) in [("P1", "peepal tree 1", "1"), ("P2", "banyan tree 2", "2")] {
+        assert_eq!(opens(&app, school, id, password).await.unwrap(), [child]);
+    }
+    assert_eq!(opens(&app, school, "P1", "banyan tree 2").await, None);
+    assert_eq!(opens(&app, school, "P2", "peepal tree 1").await, None);
+    // Nor does an old message tell of the other family's child
+    assert!(phone_messages(&app, &first.0).await.is_empty());
+    let left = phone_messages(&app, &second.0).await;
+    assert_eq!(
+        (left.len(), &left[0]["title"]),
+        (1, &json!("New phone: Child 2 / नया फ़ोन"))
+    );
+    let log = last_log(&app, &admin).await;
+    assert_eq!(
+        (&log["action"], &log["reason"], &log["entity_id"]),
+        (&json!("parents_separated"), &json!(WHY), &both["user_id"])
+    );
+    let side = |id: &str, child: &str| {
+        json!({ "login_id": id, "name": "Sunita",
+        "children": [{ "student_id": child, "name": format!("Child {child}") }] })
+    };
+    assert_eq!(
+        log["after_data"],
+        json!({ "login": side("P2", "2"), "other": side("P1", "1") })
+    );
+    log_is_clean(school, &[&logins[0]["password"], &logins[1]["password"]]).await;
+
+    // Both have the same name and phone now. A brother of one of them: the office is asked which
+    let file = students(&[["3", "Mohan", "5", "A", "", "Sunita", "Mother", "9000000001"]]);
+    let check = upload(&app, "/imports/students?save=false", &admin, &file)
+        .await
+        .body;
+    let known: Vec<_> = check["matches"][0]["known"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .collect();
+    let ids: Vec<_> = known
+        .iter()
+        .map(|p| p["login_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["P2", "P1"]);
+    let mine = format!("known:{}", logins[0]["user_id"]);
+    save_file(&app, &admin, &file, |_| mine.clone()).await;
+    assert_eq!(
+        opens(&app, school, "P1", "peepal tree 1").await.unwrap(),
+        ["1", "3"]
+    );
+    assert_eq!(
+        opens(&app, school, "P2", "banyan tree 2").await.unwrap(),
+        ["2"]
+    );
+    let b = json!({ "id": "4", "name": "Child 4", "class": "5", "parent": "Sunita", "phone": "9000000001" });
+    let a = ok(&app, "POST", "/students", &admin, b).await;
+    assert_eq!(a["same"].as_array().unwrap().len(), 2);
+
+    // To somebody who is here: relation and first contact go along, and that login is not disturbed
+    let (_, _, kamla) = family(&app, &admin, "5", ("Kamla", "9000000005")).await;
+    let hers = settle(&app, school, &kamla, "neem tree 88").await;
+    let three = student_id(&app, &admin, "3").await;
+    let b = json!({ "user_id": logins[0]["user_id"], "student_ids": [three],
+        "who": known_who(&kamla["user_id"]) });
+    let a = changed(&app, &admin, "/parents/separate", b).await;
+    assert_eq!(a["logins"].as_array().unwrap().len(), 1, "of the old one");
+    assert_eq!(children_of(&app, &hers.0).await, ["3", "5"]);
+    let row = parents_of(&app, &admin, three).await[0].clone();
+    assert_eq!(
+        (&row["login_id"], &row["relation"], &row["first_contact"]),
+        (&json!("P5"), &json!("MOTHER"), &json!(true))
+    );
+    is_out(&app, &first).await;
+    assert_eq!(parent_ids(&app, &admin, two).await, ["P2"]);
+}
+
+#[tokio::test]
+async fn a_teacher_sees_work_and_child_with_one_login() {
+    use vidya_api::models::Role;
+    let app = app(107).await;
+    let school = "PAR7";
+    let (admin, _, b_section) = school_with_sections(&app, school).await;
+    let (one, _, mother) = family(&app, &admin, "1", ("Geeta", "9000000001")).await;
+    let (teacher, _) = person(&app, school, "T1", Role::Teacher).await;
+    let b = json!({ "class_teacher": teacher, "subjects": [] });
+    let path = format!("/sections/{b_section}/teachers");
+    ok(&app, "PUT", &path, &admin, b).await;
+    child(&app, &admin, "9", "B", ("Kamla", "9000000009")).await;
+    let found = get(&app, "/parents?search=T1", &admin).await;
+    assert_eq!(
+        (&found[0]["works_here"], &found[0]["children"]),
+        (&json!(true), &json!([]))
+    );
+    let token = login(&app, school, "T1").await;
+    let sees = async || {
+        let me = get(&app, "/me", &token).await;
+        let mut roles: Vec<_> = me["roles"].as_array().unwrap().iter().collect();
+        roles.sort_by_key(|r| r.to_string());
+        let roles: Vec<String> = roles.iter().map(|r| r.as_str().unwrap().into()).collect();
+        (roles, children_of(&app, &token).await)
+    };
+    let work = (vec!["TEACHER".to_string()], vec![]);
+    assert_eq!(sees().await, work);
+    let path = format!("/students/{one}/parents");
+    let link = || add(known_who(&json!(teacher)), "Father", false);
+    let a = changed(&app, &admin, &path, link()).await;
+    assert_eq!((&a["logins"], &a["renamed"]), (&json!([]), &json!([])));
+    assert_eq!(
+        sees().await,
+        (vec!["PARENT".into(), "TEACHER".into()], vec!["1".into()])
+    );
+    // Nothing wider on the side of the work: the own child is in another class
+    assert_eq!(listed(&app, "/students", &token).await, ["9"]);
+    assert_eq!(status(&app, &format!("/students/{one}"), &token).await, 404);
+    assert_eq!(status(&app, &path, &token).await, 403);
+    let ids = json!({ "of": "STUDENTS", "student_ids": [one] });
+    let a = send(&app, "POST", "/student-codes/show", &token, Some(ids)).await;
+    assert_eq!(a.status, 404);
+    // Other work, the same child
+    let roles = format!("/staff/{teacher}/roles");
+    let b = json!({ "roles": ["TEACHER", "DRIVER"] });
+    ok(&app, "PUT", &roles, &admin, b).await;
+    assert_eq!(sees().await.0, ["DRIVER", "PARENT", "TEACHER"]);
+    ok(&app, "PUT", &roles, &admin, json!({ "roles": ["TEACHER"] })).await;
+    // The mother goes, so P1 is the teacher, who keeps the own ID
+    let rows = parents_of(&app, &admin, one).await;
+    let remove = |n: usize| format!("{path}/{}/remove", rows[n]["guardian_id"]);
+    changed(&app, &admin, &remove(0), json!({})).await;
+    assert_eq!(first_login(&app, school, &mother).await, 401);
+    assert_eq!(
+        opens(&app, school, "P1", seed::PASSWORD).await.unwrap(),
+        ["1"]
+    );
+    // Removed: logged out, and only the work is left
+    changed(
+        &app,
+        &admin,
+        &path,
+        add(known_who(&mother["user_id"]), "", true),
+    )
+    .await;
+    let a = changed(&app, &admin, &remove(1), json!({})).await;
+    assert_eq!(a["renamed"], json!([]));
+    assert_eq!(status(&app, "/me", &token).await, 401);
+    let token = login(&app, school, "T1").await;
+    let me = get(&app, "/me", &token).await;
+    assert_eq!(
+        (&me["roles"], &me["students"], &me["login_id"]),
+        (&json!(["TEACHER"]), &json!([]), &json!("T1"))
+    );
+    assert_eq!(listed(&app, "/students", &token).await, ["9"]);
+    // And once more: still one row for the person
+    changed(&app, &admin, &path, link()).await;
+    assert_eq!(children_of(&app, &token).await, ["1"]);
+    let found = get(&app, "/parents?search=T1", &admin).await;
+    assert_eq!(found.as_array().unwrap().len(), 1);
+    // Separated from a login of the staff: the ID and the password stay, the phone is out
+    let two = child(&app, &admin, "2", "A", ("Geeta", "9000000001")).await;
+    let two = two["student"]["id"].as_u64().unwrap();
+    let path = format!("/students/{two}/parents");
+    changed(&app, &admin, &path, link()).await;
+    let b = json!({ "user_id": teacher, "student_ids": [two], "who": new_who("Ramesh", "") });
+    let a = changed(&app, &admin, "/parents/separate", b).await;
+    let logins = a["logins"].as_array().unwrap();
+    assert_eq!((logins.len(), &logins[0]["login_id"]), (1, &json!("P2-2")));
+    assert_eq!(status(&app, "/me", &token).await, 401);
+    assert_eq!(
+        opens(&app, school, "T1", seed::PASSWORD).await.unwrap(),
+        ["1"]
+    );
+}
+
+/// With LINK_PARENTS somebody of the office could give themself any child.
+#[tokio::test]
+async fn nobody_links_themself_or_somebody_with_more_rights() {
+    use vidya_api::models::Role;
+    let app = app(108).await;
+    let school = "PAR8";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let (one, _, geeta) = family(&app, &admin, "1", ("Geeta", "9000000001")).await;
+    let (two, _, kamla) = family(&app, &admin, "2", ("Kamla", "9000000002")).await;
+    let (user, office) = person(&app, school, "ACC1", Role::Accountant).await;
+    let (principal, _) = person(&app, school, "PRIN1", Role::Principal).await;
+    let path = format!("/students/{one}/parents");
+    let link = |who: &Value| add(known_who(who), "", false);
+    let (user_id, principal) = (json!(user), json!(principal));
+    not_changed(&app, &office, &path, link(&kamla["user_id"]), "forbidden").await;
+    give(&app, &admin, user, "LINK_PARENTS", "SCHOOL").await;
+    not_changed(&app, &office, &path, link(&user_id), "not_yourself").await;
+    let join = json!({ "keep": user, "close": geeta["user_id"] });
+    not_changed(&app, &office, "/parents/join", join, "not_yourself").await;
+    changed(&app, &office, &path, link(&kamla["user_id"])).await;
+    let separate = |who: &Value| json!({ "user_id": kamla["user_id"], "student_ids": [one], "who": known_who(who) });
+    not_changed(
+        &app,
+        &office,
+        "/parents/separate",
+        separate(&user_id),
+        "not_yourself",
+    )
+    .await;
+    let more = "more_rights_than_you";
+    not_changed(
+        &app,
+        &office,
+        "/parents/separate",
+        separate(&principal),
+        more,
+    )
+    .await;
+    not_changed(&app, &office, &path, link(&principal), more).await;
+    let join = json!({ "keep": principal, "close": geeta["user_id"] });
+    not_changed(&app, &office, "/parents/join", join, more).await;
+    // An admin may, and the office does not take the principal's child away
+    changed(&app, &admin, &path, link(&principal)).await;
+    let rows = parents_of(&app, &admin, one).await;
+    let row = rows.iter().find(|r| r["login_id"] == "PRIN1").unwrap();
+    let remove = format!("{path}/{}/remove", row["guardian_id"]);
+    not_changed(&app, &office, &remove, json!({}), more).await;
+    let me = get(&app, "/me", &admin).await["id"].clone();
+    changed(&app, &admin, &path, link(&me)).await;
+    assert_eq!(children_of(&app, &admin).await, ["1"]);
+    let separate = json!({ "user_id": me, "student_ids": [one], "who": new_who("X", "") });
+    not_changed(&app, &office, "/parents/separate", separate, more).await;
+
+    // The same by hand and from Excel, where the own name and phone are typed
+    for right in ["STUDENT_CODES", "CHANGE_STUDENTS", "CHANGE_STAFF"] {
+        give(&app, &admin, user, right, "SCHOOL").await;
+    }
+    for (id, name, phone) in [
+        (&user_id, "Me", "9000000007"),
+        (&principal, "Boss", "9000000008"),
+    ] {
+        let b = json!({ "name": name, "phone": phone });
+        ok(&app, "PUT", &format!("/staff/{id}"), &admin, b).await;
+        let answer = format!("known:{id}");
+        let b = json!({ "id": "7", "name": "Child", "class": "5", "parent": name, "phone": phone,
+            "parent_is": answer });
+        // Asked again, and the person is marked. An admin may have them
+        let a = ok(&app, "POST", "/students", &office, b).await;
+        assert_eq!(
+            (&a["code"], a["same"].as_array().unwrap().len()),
+            (&Value::Null, 1)
+        );
+        let find = format!("/parents?search={phone}");
+        let same = &a["same"][0];
+        assert_eq!((&same["user_id"], &same["not_by_you"]), (id, &json!(true)));
+        assert_eq!(get(&app, &find, &office).await[0], *same);
+        assert_eq!(get(&app, &find, &admin).await[0]["not_by_you"], false);
+        let file = students(&[["7", "Child", "5", "A", "", name, "", phone]]);
+        let check = upload(&app, "/imports/students?save=false", &office, &file).await;
+        assert_eq!(check.body["matches"][0]["known"], json!([same]));
+        let answers = answers(&check.body, |_| answer.clone());
+        let a = upload_with(&app, STUDENTS, &office, &file, Some(&answers)).await;
+        assert_eq!(
+            (&a.body["saved"], &a.body["unanswered"], &a.body["errors"]),
+            (&json!(false), &json!(1), &json!([]))
+        );
+        assert_eq!(a.body["matches"], check.body["matches"]);
+    }
+    assert_eq!(get(&app, "/students?search=7", &admin).await["total"], 0);
+    // Whoever is not marked can be chosen by the same person
+    let kamla_again = [["7", "Child", "5", "A", "", "Kamla", "", "9000000002"]];
+    let a = save_file(&app, &office, &students(&kamla_again), one_person).await;
+    assert_eq!(a["new_parents"], 0);
+
+    // Without one of the needed rights it does nothing
+    for right in [
+        "SEE_STUDENTS",
+        "SEE_PARENT_PHONES",
+        "SEE_PRIVATE_DETAILS",
+        "SEE_STAFF",
+    ] {
+        give(&app, &admin, user, right, "NONE").await;
+        assert_eq!(status(&app, &path, &office).await, 403, "{right}");
+        assert_eq!(status(&app, "/parents?search=Ge", &office).await, 403);
+        not_changed(&app, &office, &path, link(&kamla["user_id"]), "forbidden").await;
+        give(&app, &admin, user, right, "SCHOOL").await;
+        assert_eq!(status(&app, &path, &office).await, 200, "{right}");
+    }
+    assert_eq!(parent_ids(&app, &admin, two).await, ["P2"]);
+}
+
+/// A school may use IDs such as 1001-2. Then P1001-2 is the parent of that child, never the second
+/// parent of 1001.
+#[tokio::test]
+async fn a_numbered_id_is_never_that_of_another_childs_parent() {
+    let app = app(109).await;
+    for (n, by_excel, two_first) in [
+        (1, false, false),
+        (2, false, true),
+        (3, true, false),
+        (4, true, true),
+    ] {
+        let school = format!("PARN{n}");
+        let (admin, ..) = school_with_sections(&app, &school).await;
+        let save = async |id: &str, parent: &str| {
+            if by_excel {
+                let file = students(&[[id, "Child", "5", "A", "", parent, "", ""]]);
+                let a = upload(&app, STUDENTS, &admin, &file).await.body;
+                return a["errors"][0]["code"].clone();
+            }
+            let b = json!({ "id": id, "name": "Child", "class": "5", "parent": parent });
+            let a = ok(&app, "POST", "/students", &admin, b).await;
+            a["errors"][0]["code"].clone()
+        };
+        assert!(save("1001", "Geeta").await.is_null());
+        if two_first {
+            assert!(save("1001-2", "Kamla").await.is_null());
+        }
+        let one = student_id(&app, &admin, "1001").await;
+        let path = format!("/students/{one}/parents");
+        let b = add(new_who("Ramesh", ""), "Father", false);
+        let father = changed(&app, &admin, &path, b).await["logins"][0]["login_id"].clone();
+        if two_first {
+            assert_eq!(father, "P1001-3");
+            let two = student_id(&app, &admin, "1001-2").await;
+            assert_eq!(parent_ids(&app, &admin, two).await, ["P1001-2"]);
+        } else {
+            assert_eq!(father, "P1001-2");
+            assert_eq!(save("1001-2", "Kamla").await, "parent_id_taken");
+            // Also when the parent has a login already
+            assert_eq!(save("1001-2", "Geeta").await, "parent_id_taken");
+        }
+        assert_eq!(
+            get(&app, "/students", &admin).await["total"],
+            1 + two_first as u32
+        );
+    }
+
+    // Within one file, whichever row is first, and where the first parent is known
+    for (n, turned) in [(5, false), (6, true)] {
+        let school = format!("PARN{n}");
+        let (admin, ..) = school_with_sections(&app, &school).await;
+        let row = |id: &'static str, parent: &'static str, second: &'static str| {
+            let mut r = vec![""; 21];
+            (r[0], r[1], r[3], r[10], r[13]) = (id, "Child", "5", parent, second);
+            r
+        };
+        let mut rows = [
+            row("1001", "Geeta", "Ramesh"),
+            row("1001-2", "Kamla", "Suresh"),
+        ];
+        if turned {
+            rows.reverse();
+        }
+        let a = upload(&app, STUDENTS, &admin, &student_file(&rows))
+            .await
+            .body;
+        assert_eq!(a["saved"], true, "{a}");
+        let one = student_id(&app, &admin, "1001").await;
+        let two = student_id(&app, &admin, "1001-2").await;
+        assert_eq!(parent_ids(&app, &admin, one).await, ["P1001", "P1001-3"]);
+        assert_eq!(
+            parent_ids(&app, &admin, two).await,
+            ["P1001-2", "P1001-2-2"]
+        );
+        // A student or somebody of the staff cannot be called like a parent. Not even when no login
+        // has this ID: the child's parent has another one
+        let b = json!({ "id": "2", "name": "Child 2", "class": "5", "parent": "Geeta", "phone": "9000000001" });
+        ok(&app, "POST", "/students", &admin, b.clone()).await;
+        let (three, ..) = family(&app, &admin, "3", ("Geeta", "9000000001")).await;
+        assert_eq!(parent_ids(&app, &admin, three).await, ["P2"]);
+        let mut b = b;
+        (b["id"], b["parent"]) = (json!("P3"), json!("Kamla"));
+        let taken = json!([{ "field": "id", "code": "parent_id_taken" }]);
+        let a = ok(&app, "POST", "/students", &admin, b).await;
+        assert_eq!(a["errors"], taken);
+        let b = json!({ "id": "P3", "name": "Ravi", "role": "Driver" });
+        assert_eq!(ok(&app, "POST", "/staff", &admin, b).await["errors"], taken);
+        let file = staff_file(&[vec!["p3", "Ravi", "Driver"]]);
+        let a = upload(&app, "/imports/staff?save=true", &admin, &file)
+            .await
+            .body;
+        assert_eq!(a["errors"][0]["code"], "parent_id_taken");
+        let twice = students(&[
+            ["P9", "Child", "5", "A", "", "Geeta", "", ""],
+            ["9", "Child", "5", "A", "", "Kamla", "", ""],
+        ]);
+        let a = upload(&app, STUDENTS, &admin, &twice).await.body;
+        assert_eq!(
+            a["errors"],
+            json!([{ "row": 3, "column": "Student ID", "code": "parent_id_taken", "value": "P9" }])
+        );
+    }
+}
+
+/// The office removes a parent, or links one, at the moment in which the child logs in on a new phone.
+#[tokio::test]
+async fn a_parent_removed_in_this_moment_gets_no_message() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect, Set};
+    use vidya_api::{
+        auth::sign_out_everywhere,
+        models::{guardians as g, student_guardians as sg, students as st},
+    };
+    let app = app(110).await;
+    let school = "PAR10";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let (id, code, mother) = family(&app, &admin, "1", ("Geeta", "9000000001")).await;
+    let path = format!("/students/{id}/parents");
+    let b = add(new_who("Ramesh", ""), "Father", false);
+    let father = changed(&app, &admin, &path, b).await["logins"][0].clone();
+    let (_, _, aunt) = family(&app, &admin, "2", ("Aunt", "")).await;
+    let messages = async |login: &Value| {
+        let a = first_login_token(&app, school, login).await;
+        phone_messages(&app, &a).await.len()
+    };
+    let row = async |login: &Value| {
+        let db = school_db(school).await;
+        let q = g::Entity::find().filter(g::Column::UserId.eq(login["user_id"].as_u64()));
+        db.one(q).await.unwrap().unwrap().id
+    };
+    let (father_row, aunt_row) = (row(&father).await, row(&aunt).await);
+
+    let users = [&father, &aunt].map(|l| l["user_id"].as_u64().unwrap());
+    for removed in [true, false] {
+        let db = school_db(school).await;
+        if removed {
+            // Only the login is held, so the child's login reads who the parents are and then waits
+            sign_out_everywhere(&db, &users).await.ok().unwrap();
+        } else {
+            let q = st::Entity::find_by_id(id).lock_exclusive();
+            assert!(db.one(q).await.unwrap().is_some());
+        }
+        let (status, _) = tokio::join!(code_login(&app, school, &code), async {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let his = sg::Column::GuardianId.eq(father_row);
+            let of_child = sg::Column::StudentId.eq(id);
+            if removed {
+                let q = sg::Entity::delete_many().filter(his).filter(of_child);
+                assert_eq!(db.delete(q).await.unwrap(), 1);
+            } else {
+                db.insert(sg::ActiveModel {
+                    student_id: Set(id),
+                    guardian_id: Set(aunt_row),
+                    relation: Set("GUARDIAN".into()),
+                    is_primary: Set(false),
+                    ..Default::default()
+                })
+                .await
+                .unwrap();
+            }
+            db.commit().await.unwrap();
+        });
+        assert_eq!(status, 200);
+    }
+    assert_eq!(messages(&father).await, 0, "not linked any more");
+    assert_eq!(messages(&aunt).await, 1, "linked now");
+    assert_eq!(messages(&mother).await, 2);
+}
+
+/// A token for a first password. Enough for nothing but the own account, so the password is replaced.
+async fn first_login_token(app: &Router, school: &str, login: &Value) -> String {
+    settle(app, school, login, "mango tree 7").await.0
+}
+
+/// Many at once: the office adds and removes a parent of children who log in on new phones, and
+/// changes names. Nobody waits for each other in a circle, and the links are right at the end.
+#[tokio::test(flavor = "multi_thread")]
+async fn links_change_while_children_log_in() {
+    let app = busy_app(111).await;
+    let school = "PAR11";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let mut children = vec![];
+    for n in 1..=6 {
+        children.push(family(&app, &admin, &n.to_string(), ("Geeta", "9000000001")).await);
+    }
+    let mother = children[0].2["user_id"].clone();
+    let path = |id: u64| format!("/students/{id}/parents");
+    let b = add(new_who("Ramesh", "9000000002"), "Father", false);
+    let a = changed(&app, &admin, &path(children[0].0), b).await;
+    let father = a["logins"][0]["user_id"].clone();
+    for round in 0..5 {
+        let mut work = tokio::task::JoinSet::new();
+        for (id, code, _) in &children {
+            for _ in 0..4 {
+                let (app, code) = (app.clone(), code_text(code).to_string());
+                work.spawn(async move {
+                    let a = try_code(&app, "PAR11", &code, json!({})).await;
+                    assert!([200, 429].contains(&a.status.as_u16()), "{}", a.body);
+                });
+            }
+            let (app, admin, id) = (app.clone(), admin.clone(), *id);
+            let (mother, father) = (mother.clone(), father.clone());
+            work.spawn(async move {
+                let linked = parents_of(&app, &admin, id).await;
+                let his = linked.iter().find(|p| p["user_id"] == father);
+                let mut b = add(known_who(&father), "Father", round % 2 == 0);
+                let mut path = format!("/students/{id}/parents");
+                if let Some(row) = his {
+                    path += &format!("/{}/remove", row["guardian_id"]);
+                    b = json!({});
+                }
+                b["reason"] = json!(WHY);
+                // The father of all six changes at six places at once, so the office looks again
+                for look in 0.. {
+                    let b = with_seen(&admin, &path, b.clone()).await;
+                    let a = send(&app, "POST", &path, &admin, Some(b)).await;
+                    if a.body["code"] == "changed_meanwhile" && look < 100 {
+                        continue;
+                    }
+                    assert_eq!(a.status, 200, "{}", a.body);
+                    break;
+                }
+                let hers = linked.iter().find(|p| p["user_id"] == mother).unwrap();
+                let b = json!({ "name": format!("Child {round}"), "class": "5", "section": "A",
+                    "parents": [{ "guardian_id": hers["guardian_id"], "phone": "9000000001",
+                        "name": format!("Geeta {round}") }] });
+                let path = format!("/students/{id}");
+                let a = send(&app, "PUT", &path, &admin, Some(b)).await;
+                assert_eq!(a.status, 200, "{}", a.body);
+            });
+        }
+        while let Some(done) = work.join_next().await {
+            done.unwrap();
+        }
+        for (id, ..) in &children {
+            let rows = parents_of(&app, &admin, *id).await;
+            let firsts = rows.iter().filter(|r| r["first_contact"] == true).count();
+            assert_eq!(firsts, 1);
+        }
+        let five = json!({ "of": "STUDENTS", "student_ids": children.iter().map(|c| c.0).collect::<Vec<_>>() });
+        let new = ok(&app, "POST", "/student-codes/new", &admin, five).await;
+        for (c, new) in children.iter_mut().zip(new.as_array().unwrap()) {
+            c.1 = new.clone();
+        }
+    }
+    // Two admins at once: one adds, the other finds the parent linked. Never two links, and never none
+    let (id, ..) = children[0];
+    let rows = parents_of(&app, &admin, id).await;
+    if let Some(row) = rows.iter().find(|p| p["user_id"] == father) {
+        let path = format!("{}/{}/remove", path(id), row["guardian_id"]);
+        changed(&app, &admin, &path, json!({})).await;
+    }
+    let mut b = add(known_who(&father), "Father", false);
+    b["reason"] = json!(WHY);
+    let path = path(id);
+    let b = with_seen(&admin, &path, b).await;
+    let (x, y) = tokio::join!(
+        send(&app, "POST", &path, &admin, Some(b.clone())),
+        send(&app, "POST", &path, &admin, Some(b)),
+    );
+    let mut codes = [x.body["code"].clone(), y.body["code"].clone()];
+    codes.sort_by_key(|c| c.is_string());
+    assert_eq!(codes, [Value::Null, json!("changed_meanwhile")]);
+    let rows = parents_of(&app, &admin, id).await;
+    let remove = |n: usize| format!("{path}/{}/remove", rows[n]["guardian_id"]);
+    let (one, two) = (remove(0), remove(1));
+    let why = json!({ "reason": WHY });
+    let (x, y) = (
+        with_seen(&admin, &one, why.clone()).await,
+        with_seen(&admin, &two, why).await,
+    );
+    let (x, y) = tokio::join!(
+        send(&app, "POST", &one, &admin, Some(x)),
+        send(&app, "POST", &two, &admin, Some(y)),
+    );
+    let mut codes = [x.body["code"].clone(), y.body["code"].clone()];
+    codes.sort_by_key(|c| c.is_string());
+    assert_eq!(codes, [Value::Null, json!("last_parent")]);
+    assert_eq!(parents_of(&app, &admin, id).await.len(), 1);
+}
+
+/// Uploads and everything else that touches links hold the year, so these must take it too: otherwise
+/// two could give the same child's parent an ID at once. Seen here by who is refused when another
+/// admin starts the next year.
+#[tokio::test]
+async fn every_change_of_links_holds_the_year() {
+    let app = app(119).await;
+    let school = "PAR19";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let (one, _, geeta) = family(&app, &admin, "1", ("Geeta", "9000000001")).await;
+    family(&app, &admin, "2", ("Geeta", "9000000001")).await;
+    let path = format!("/students/{one}/parents");
+    let b = add(new_who("Ramesh", ""), "Father", false);
+    let father = changed(&app, &admin, &path, b).await["logins"][0].clone();
+    let his = parents_of(&app, &admin, one).await[1]["guardian_id"].clone();
+    let next = ok(&app, "POST", "/years", &admin, json!({})).await["id"].clone();
+    let old = get(&app, "/years", &admin).await[0]["id"].clone();
+    let calls = [
+        (path.clone(), add(new_who("Uncle", ""), "", false)),
+        (format!("{path}/{his}/remove"), json!({})),
+        (format!("{path}/{his}/first"), json!({})),
+        (
+            "/parents/join".into(),
+            json!({ "keep": geeta["user_id"], "close": father["user_id"] }),
+        ),
+        (
+            "/parents/separate".into(),
+            json!({ "user_id": geeta["user_id"], "student_ids": [one], "who": new_who("X", "") }),
+        ),
+        (
+            "/staff".into(),
+            json!({ "id": "P77", "name": "Ravi", "role": "Driver" }),
+        ),
+    ];
+    let (old, next) = (old.as_u64().unwrap(), next.as_u64().unwrap());
+    for (path, mut b) in calls {
+        if path != "/staff" {
+            b = with_seen(&admin, &path, b).await;
+            b["reason"] = json!(WHY);
+        }
+        let call = send(&app, "POST", &path, &admin, Some(b));
+        let a = during_year_change(school, old, next, call).await;
+        assert_eq!(a.body["code"], "year_order", "{path}: {}", a.body);
+    }
+    let file = staff_file(&[vec!["P77", "Ravi", "Driver"]]);
+    let call = upload(&app, "/imports/staff?save=true", &admin, &file);
+    let a = during_year_change(school, old, next, call).await;
+    assert_eq!(a.body["code"], "year_order", "{}", a.body);
+    assert_eq!(parent_ids(&app, &admin, one).await, ["P1", "P1-2"]);
+}
+
+/// A password found right just before the office gives a new one opens nothing.
+#[tokio::test]
+async fn a_login_ended_while_the_password_is_checked_opens_nothing() {
+    use vidya_api::auth::sign_out_everywhere;
+    let app = app(112).await;
+    let school = "PAR12";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let (_, _, mother) = family(&app, &admin, "1", ("Geeta", "9000000001")).await;
+    let (token, _) = settle(&app, school, &mother, "mango tree 7").await;
+    let user = mother["user_id"].as_u64().unwrap();
+    let change = json!({ "old_password": "mango tree 7", "new_password": "neem tree 88" });
+    for own in [true, false] {
+        let db = school_db(school).await;
+        sign_out_everywhere(&db, &[user]).await.ok().unwrap();
+        let call = async {
+            match own {
+                true => {
+                    let path = "/auth/change-password";
+                    send(&app, "POST", path, &token, Some(change.clone())).await
+                }
+                false => try_login(&app, school, "P1", "mango tree 7").await,
+            }
+        };
+        let (a, _) = tokio::join!(call, async {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            db.commit().await.unwrap();
+        });
+        assert_eq!(a.status, 401, "{own}: {}", a.body);
+        if !own {
+            let t = token_of(&try_login(&app, school, "P1", "mango tree 7").await);
+            assert_eq!(children_of(&app, &t).await, ["1"]);
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_office_answers_each_match_of_a_file() {
+    use vidya_api::models::Role;
+    let app = app(113).await;
+    let school = "PAR13";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let (_, _, geeta) = family(&app, &admin, "1", ("Geeta", "9000000001")).await;
+    let (teacher, _) = person(&app, school, "T1", Role::Teacher).await;
+    let b = json!({ "name": "Ravi", "phone": "9000000003" });
+    ok(&app, "PUT", &format!("/staff/{teacher}"), &admin, b).await;
+    let file = students(&[
+        ["11", "Asha", "5", "A", "", "geeta", "", "9000000001"],
+        ["12", "Rohan", "5", "B", "", "Sunita", "", "9000000002"],
+        ["13", "Mohan", "5", "A", "", "SUNITA", "", "9000000002"],
+        ["14", "Riya", "5", "A", "", "Ravi", "Father", "9000000003"],
+        // Nobody to ask about: another name, and no phone
+        ["15", "Nisha", "5", "A", "", "Suresh", "", "9000000002"],
+        ["16", "Aman", "5", "A", "", "Sunita", "", ""],
+    ]);
+    let check = async || {
+        upload(&app, "/imports/students?save=false", &admin, &file)
+            .await
+            .body
+    };
+    let first = check().await;
+    let of = |m: &Value| (m["name"].clone(), m["students"].clone(), m["known"].clone());
+    let found: Vec<_> = first["matches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(of)
+        .collect();
+    let row = |n: u32, name: &str, class: &str| json!({ "row": n, "name": name, "class": class });
+    let search = async |text: &str| get(&app, &format!("/parents?search={text}"), &admin).await;
+    assert_eq!(
+        found,
+        [
+            (
+                json!("geeta"),
+                json!([row(2, "Asha", "5-A")]),
+                search("P1").await
+            ),
+            (
+                json!("Sunita"),
+                json!([row(3, "Rohan", "5-B"), row(4, "Mohan", "5-A")]),
+                json!([])
+            ),
+            (
+                json!("Ravi"),
+                json!([row(5, "Riya", "5-A")]),
+                search("T1").await
+            ),
+        ]
+    );
+    assert_eq!(
+        (&first["unanswered"], &first["new_parents"], &first["saved"]),
+        (&json!(3), &json!(2), &json!(false))
+    );
+
+    // One answer missing or wrong, and nothing at all is saved
+    let good = answers(&first, one_person);
+    let key = |n: usize| first["matches"][n]["key"].as_str().unwrap();
+    let xyz = login(&app, "XYZ01", "ADMIN1").await;
+    let x_child = student_id(&app, &xyz, "1001").await;
+    let x_parent = parents_of(&app, &xyz, x_child).await[0]["user_id"].clone();
+    let tried = async |answers: Option<&Value>, open: u32| {
+        let a = upload_with(&app, STUDENTS, &admin, &file, answers)
+            .await
+            .body;
+        assert_eq!(
+            (&a["saved"], &a["unanswered"], &a["errors"]),
+            (&json!(false), &json!(open), &json!([])),
+            "{answers:?}"
+        );
+        assert_eq!(a["matches"].as_array().unwrap().len(), 3);
+        assert_eq!(get(&app, "/students", &admin).await["total"], 1);
+        a
+    };
+    tried(None, 3).await;
+    tried(Some(&json!({})), 3).await;
+    tried(Some(&json!({ "0123456789abcdef": "apart" })), 3).await;
+    for (n, wrong) in [
+        // Only one child, so there is nothing to put together
+        (0, "together".to_string()),
+        (0, format!("known:{teacher}")),
+        (0, format!("known:{x_parent}")),
+        (0, "known:0".into()),
+        (0, "known:".into()),
+        (0, "yes".into()),
+        (1, format!("known:{}", geeta["user_id"])),
+        (2, "".into()),
+    ] {
+        let mut answers = good.clone();
+        answers[key(n)] = json!(wrong);
+        tried(Some(&answers), 1).await;
+    }
+    let a = upload_with(&app, STUDENTS, &admin, &file, Some(&json!([1]))).await;
+    assert_eq!(a.body["code"], "not_understood");
+
+    // Geeta gets another child before the answer comes back: it no longer counts
+    family(&app, &admin, "2", ("Geeta", "9000000001")).await;
+    let a = upload_with(&app, STUDENTS, &admin, &file, Some(&good))
+        .await
+        .body;
+    assert_eq!((&a["saved"], &a["unanswered"]), (&json!(false), &json!(1)));
+    let now = check().await;
+    assert_ne!(now["matches"][0]["key"], first["matches"][0]["key"]);
+    assert_eq!(now["matches"][1]["key"], first["matches"][1]["key"]);
+    // Nor when another row of the file is meant
+    let other = students(&[
+        ["12", "Rohan", "5", "B", "", "Sunita", "", "9000000002"],
+        ["99", "Mohan", "5", "A", "", "SUNITA", "", "9000000002"],
+    ]);
+    let a = upload_with(&app, STUDENTS, &admin, &other, Some(&good))
+        .await
+        .body;
+    assert_eq!((&a["saved"], &a["unanswered"]), (&json!(false), &json!(1)));
+
+    // Together, and those who are here
+    let a = upload_with(
+        &app,
+        STUDENTS,
+        &admin,
+        &file,
+        Some(&answers(&now, one_person)),
+    )
+    .await;
+    let a = a.body;
+    assert_eq!(
+        (&a["saved"], &a["new_parents"], &a["matches"]),
+        (&json!(true), &json!(3), &json!([])),
+        "{a}"
+    );
+    let ids = async |id: &str| {
+        let id = student_id(&app, &admin, id).await;
+        parent_ids(&app, &admin, id).await
+    };
+    for (child, parent) in [
+        ("11", "P1"),
+        ("12", "P12"),
+        ("13", "P12"),
+        ("14", "T1"),
+        ("15", "P15"),
+        ("16", "P16"),
+    ] {
+        assert_eq!(ids(child).await, [parent], "{child}");
+    }
+    let me = get(&app, "/me", &login(&app, school, "T1").await).await;
+    assert_eq!(me["students"][0]["student_id"], "14");
+    assert_eq!(me["roles"].as_array().unwrap().len(), 2);
+    let made = passwords(&a);
+    assert_eq!(made["P11"], "Same password as before");
+    assert_eq!(made["P13"], "Same password as brother or sister");
+    assert_eq!(
+        opens(&app, school, "P13", &made["P12"])
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    let log = last_log(&app, &admin).await;
+    assert_eq!(
+        log["after_data"]["linked"],
+        json!({ "P1": ["11"], "T1": ["14"] })
+    );
+    log_is_clean(school, &[&json!(made["P12"])]).await;
+
+    // Apart: brothers in name only, and a parent who is here but is another one
+    let file = students(&[
+        ["21", "Asha", "5", "A", "", "Geeta", "", "9000000001"],
+        ["22", "Rohan", "5", "A", "", "Geeta", "", "9000000001"],
+    ]);
+    let a = save_file(&app, &admin, &file, |_| "apart".into()).await;
+    assert_eq!(a["new_parents"], 2);
+    assert_eq!(
+        (ids("21").await, ids("22").await),
+        (vec!["P21".into()], vec!["P22".into()])
+    );
+    // Three of that name now, and the file says which children are one family although she is here
+    let file = students(&[
+        ["31", "Asha", "5", "A", "", "Geeta", "", "9000000001"],
+        ["32", "Rohan", "5", "A", "", "Geeta", "", "9000000001"],
+    ]);
+    let check = upload(&app, "/imports/students?save=false", &admin, &file)
+        .await
+        .body;
+    assert_eq!(check["matches"][0]["known"].as_array().unwrap().len(), 3);
+    save_file(&app, &admin, &file, |_| "together".into()).await;
+    assert_eq!(
+        (ids("31").await, ids("32").await),
+        (vec!["P31".into()], vec!["P31".into()])
+    );
+}
+
+/// Student rows with the columns: ID, name, first parent with relation and phone, second parent with
+/// relation and phone.
+fn with_two(rows: &[[&str; 8]]) -> Vec<u8> {
+    let rows: Vec<Vec<&str>> = rows
+        .iter()
+        .map(|row| {
+            let mut r = vec![""; 21];
+            (r[0], r[1], r[3]) = (row[0], row[1], "5");
+            r[10..16].copy_from_slice(&row[2..]);
+            r
+        })
+        .collect();
+    student_file(&rows)
+}
+
+#[tokio::test]
+async fn a_file_brings_a_second_parent() {
+    let app = app(114).await;
+    let school = "PAR14";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let (g, r) = ("9000000001", "9000000002");
+    let wrong = with_two(&[
+        ["1", "Asha", "Geeta", "", g, "", "Father", ""],
+        ["2", "Asha", "Geeta", "", g, "", "", r],
+        ["3", "Asha", "Geeta", "", g, "Ramesh", "Dog", "12"],
+        ["4", "Asha", "Geeta", "", g, "geeta.", "", g],
+        ["5", "Asha", "Kamla", "", "", "Kamla", "", ""],
+        // A family has one phone
+        ["6", "Asha", "Lata", "", g, "Lalit", "", g],
+    ]);
+    let a = upload(&app, STUDENTS, &admin, &wrong).await.body;
+    let errors = a["errors"].as_array().unwrap().iter();
+    let errors: Vec<_> = errors
+        .map(|e| {
+            (
+                e["row"].as_u64().unwrap(),
+                e["column"].as_str().unwrap(),
+                e["code"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        errors,
+        [
+            (2, "Second parent name", "empty"),
+            (3, "Second parent name", "empty"),
+            (4, "Second parent relation", "not_understood"),
+            (4, "Second parent phone", "not_understood"),
+            (5, "Second parent name", "same_person"),
+            (6, "Second parent name", "same_person"),
+        ]
+    );
+
+    let file = with_two(&[
+        ["1", "Asha", "Geeta", "Mother", g, "Ramesh", "Father", r],
+        ["2", "Rohan", "Ramesh", "Father", r, "Geeta", "Mother", g],
+        ["3", "Mohan", "Kamla", "", "", "Suresh", "", ""],
+        // First parent here, second there: named after the child where he comes first
+        ["4", "Nisha", "Lata", "", "", "Lalit", "", "9000000004"],
+        ["5", "Aman", "Lalit", "", "9000000004", "", "", ""],
+    ]);
+    let a = save_file(&app, &admin, &file, one_person).await;
+    assert_eq!(a["new_parents"], 6);
+    let ids = async |id: &str| {
+        let id = student_id(&app, &admin, id).await;
+        parent_ids(&app, &admin, id).await
+    };
+    assert_eq!(ids("1").await, ["P1", "P2"]);
+    assert_eq!(ids("2").await, ["P2", "P1"]);
+    assert_eq!(ids("3").await, ["P3", "P3-2"]);
+    assert_eq!(ids("4").await, ["P4", "P5"]);
+    assert_eq!(ids("5").await, ["P5"]);
+    let rows = parents_of(&app, &admin, student_id(&app, &admin, "2").await).await;
+    assert_eq!(
+        (
+            &rows[0]["relation"],
+            &rows[1]["relation"],
+            &rows[1]["phone"]
+        ),
+        (&json!("FATHER"), &json!("MOTHER"), &json!(g))
+    );
+    // The sheet has a password for each new login, once
+    let made = passwords(&a);
+    for (id, children) in [
+        ("P1", 2),
+        ("P2", 2),
+        ("P3", 1),
+        ("P3-2", 1),
+        ("P4", 1),
+        ("P5", 2),
+    ] {
+        assert_eq!(made[id].len(), 8, "{id}: {}", made[id]);
+        let login = json!({ "login_id": id, "password": made[id] });
+        let (token, _) = settle(&app, school, &login, "mango tree 7").await;
+        assert_eq!(children_of(&app, &token).await.len(), children, "{id}");
+    }
+
+    // Apart: he is the first parent of one child and only has the name of the second of another
+    let file = with_two(&[
+        ["11", "Asha", "Usha", "", "", "Vijay", "", "9000000009"],
+        ["12", "Rohan", "Vijay", "", "9000000009", "", "", ""],
+    ]);
+    save_file(&app, &admin, &file, |_| "apart".into()).await;
+    assert_eq!(ids("11").await, ["P11", "P11-2"]);
+    assert_eq!(ids("12").await, ["P12"]);
+    // One person under two names cannot be both parents of a child
+    let (teacher, _) = person(&app, school, "T1", vidya_api::models::Role::Teacher).await;
+    let one = student_id(&app, &admin, "1").await;
+    let path = format!("/students/{one}/parents");
+    changed(
+        &app,
+        &admin,
+        &path,
+        add(known_who(&json!(teacher)), "", false),
+    )
+    .await;
+    {
+        use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, sea_query::Expr};
+        use vidya_api::models::{guardians as g, users as u};
+        let db = school_db(school).await;
+        let q = u::Entity::update_many()
+            .col_expr(u::Column::Name, Expr::value("Ravi"))
+            .col_expr(u::Column::Phone, Expr::value("9000000007"))
+            .filter(u::Column::Id.eq(teacher));
+        db.update(q).await.unwrap();
+        let q = g::Entity::update_many()
+            .col_expr(g::Column::Name, Expr::value("Ravi Sharma"))
+            .col_expr(g::Column::Phone, Expr::value("9000000008"))
+            .filter(g::Column::UserId.eq(teacher));
+        db.update(q).await.unwrap();
+        db.commit().await.unwrap();
+    }
+    let file = with_two(&[[
+        "21",
+        "Asha",
+        "Ravi",
+        "",
+        "9000000007",
+        "Ravi Sharma",
+        "",
+        "9000000008",
+    ]]);
+    let check = upload(&app, "/imports/students?save=false", &admin, &file)
+        .await
+        .body;
+    let both = answers(&check, one_person);
+    let a = upload_with(&app, STUDENTS, &admin, &file, Some(&both))
+        .await
+        .body;
+    assert_eq!((&a["saved"], &a["unanswered"]), (&json!(false), &json!(1)));
+}
+
+#[tokio::test]
+async fn a_parent_typed_by_hand_is_asked_about() {
+    let app = app(115).await;
+    let school = "PAR15";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let (_, _, geeta) = family(&app, &admin, "1", ("Geeta", "9000000001")).await;
+    let (_, _, kamla) = family(&app, &admin, "2", ("Kamla", "9000000002")).await;
+    let form = |id: &str, phone: &str, parent_is: Value| {
+        json!({ "id": id, "name": "Child", "class": "5", "parent": "Geeta", "phone": phone,
+            "parent_is": parent_is })
+    };
+    let wrong = [
+        Value::Null,
+        json!(""),
+        json!("together"),
+        json!("known:0"),
+        json!(format!("known:{}", kamla["user_id"])),
+    ];
+    for parent_is in wrong {
+        let a = ok(
+            &app,
+            "POST",
+            "/students",
+            &admin,
+            form("3", "9000000001", parent_is),
+        )
+        .await;
+        assert_eq!(
+            (&a["errors"], &a["logins"], &a["code"]),
+            (&json!([]), &json!([]), &Value::Null)
+        );
+        assert_eq!(a["same"], get(&app, "/parents?search=P1", &admin).await);
+    }
+    assert_eq!(get(&app, "/students", &admin).await["total"], 2);
+    let a = ok(
+        &app,
+        "POST",
+        "/students",
+        &admin,
+        form("3", "9000000001", json!("apart")),
+    )
+    .await;
+    assert_eq!(
+        (&a["same"], &a["logins"][0]["login_id"]),
+        (&json!([]), &json!("P3"))
+    );
+    let hers = json!(format!("known:{}", geeta["user_id"]));
+    let a = ok(
+        &app,
+        "POST",
+        "/students",
+        &admin,
+        form("4", "9000000001", hers.clone()),
+    )
+    .await;
+    assert_eq!((&a["same"], &a["logins"]), (&json!([]), &json!([])));
+    let log = last_log(&app, &admin).await;
+    assert_eq!(log["after_data"]["parents"], json!(["P1"]));
+    let four = student_id(&app, &admin, "4").await;
+    assert_eq!(parent_ids(&app, &admin, four).await, ["P1"]);
+    // Meant her, but typed another phone: neither linked nor made anew without a word
+    let a = send(
+        &app,
+        "POST",
+        "/students",
+        &admin,
+        Some(form("5", "9000000005", hers)),
+    )
+    .await;
+    assert_eq!(a.status, 404);
+    let a = ok(
+        &app,
+        "POST",
+        "/students",
+        &admin,
+        form("5", "9000000005", Value::Null),
+    )
+    .await;
+    assert_eq!(a["logins"][0]["login_id"], "P5");
+}
+
+#[tokio::test]
+async fn a_child_with_two_parents_leaves_and_comes_back() {
+    let app = app(116).await;
+    let school = "PAR16";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let (one, _, mother) = family(&app, &admin, "1", ("Geeta", "9000000001")).await;
+    let path = format!("/students/{one}/parents");
+    let b = add(new_who("Ramesh", ""), "Father", false);
+    let father = changed(&app, &admin, &path, b).await["logins"][0].clone();
+    // He has another child here
+    let (two, ..) = family(&app, &admin, "2", ("Kamla", "9000000002")).await;
+    let other = format!("/students/{two}/parents");
+    changed(
+        &app,
+        &admin,
+        &other,
+        add(known_who(&father["user_id"]), "", false),
+    )
+    .await;
+    let get_in = async || {
+        [
+            first_login(&app, school, &mother).await.as_u16(),
+            first_login(&app, school, &father).await.as_u16(),
+        ]
+    };
+    let status = format!("/students/{one}/status");
+    ok(&app, "PUT", &status, &admin, json!({ "status": "LEFT" })).await;
+    assert_eq!(get_in().await, [401, 200]);
+    // Somebody linked while the child is away gets in when it is back
+    let b = add(new_who("Uncle", ""), "Guardian", false);
+    let uncle = changed(&app, &admin, &path, b).await["logins"][0].clone();
+    assert_eq!(first_login(&app, school, &uncle).await, 401);
+    ok(&app, "PUT", &status, &admin, json!({ "status": "ACTIVE" })).await;
+    assert_eq!(get_in().await, [200, 200]);
+    assert_eq!(first_login(&app, school, &uncle).await, 200);
+    // Both children gone, both parents out
+    let status2 = format!("/students/{two}/status");
+    for status in [&status, &status2] {
+        ok(&app, "PUT", status, &admin, json!({ "status": "LEFT" })).await;
+    }
+    assert_eq!(get_in().await, [401, 401]);
+    ok(&app, "PUT", &status2, &admin, json!({ "status": "ACTIVE" })).await;
+    assert_eq!(get_in().await, [401, 200]);
+    // The child that is at the school goes to another parent: only one who has gone is left
+    let b =
+        json!({ "user_id": father["user_id"], "student_ids": [two], "who": new_who("Lalit", "") });
+    let a = changed(&app, &admin, "/parents/separate", b).await;
+    assert_eq!(first_login(&app, school, &a["logins"][0]).await, 200);
+    assert_eq!(first_login(&app, school, &a["logins"][1]).await, 401);
+}
+
+/// "No child here, no job" says only who is blocked when the last child leaves. Whom the office has
+/// blocked stays so, whatever happens to the links, until the office allows the login.
+#[tokio::test]
+async fn a_login_blocked_by_hand_is_opened_only_by_hand() {
+    let app = app(120).await;
+    let school = "PAR20";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let (one, code, mother) = family(&app, &admin, "1", ("Geeta", "9000000001")).await;
+    let path = format!("/students/{one}/parents");
+    let new = async |name: &str, phone: &str| {
+        let b = add(new_who(name, phone), "Guardian", false);
+        changed(&app, &admin, &path, b).await["logins"][0].clone()
+    };
+    let father = new("Ramesh", "9000000002").await;
+    let uncle = new("Uncle", "").await;
+    let allow = async |user: &Value, on: bool| {
+        let path = format!("/users/{user}/active");
+        ok(&app, "PUT", &path, &admin, json!({ "is_active": on })).await;
+    };
+    let moves = async |id: u64, status: &str| {
+        let path = format!("/students/{id}/status");
+        ok(&app, "PUT", &path, &admin, json!({ "status": status })).await;
+    };
+    let get_in = async |login: &Value| first_login(&app, school, login).await == 200;
+    let row = async |login: &Value| {
+        let rows = parents_of(&app, &admin, one).await.into_iter();
+        let mut rows = rows.filter(|r| r["user_id"] == login["user_id"]);
+        rows.next().unwrap()
+    };
+
+    // Removed, and linked again
+    allow(&father["user_id"], false).await;
+    let log = last_log(&app, &admin).await;
+    assert_eq!(
+        (&log["before_data"], &log["after_data"]),
+        (
+            &json!({ "is_active": true, "blocked_by_hand": false }),
+            &json!({ "is_active": false, "blocked_by_hand": true })
+        )
+    );
+    for (login, stays) in [(&father, true), (&uncle, false)] {
+        assert_eq!(row(login).await["blocked_by_hand"], stays);
+        let remove = format!("{path}/{}/remove", row(login).await["guardian_id"]);
+        changed(&app, &admin, &remove, json!({})).await;
+        assert!(!get_in(login).await);
+        let b = add(known_who(&login["user_id"]), "Guardian", false);
+        changed(&app, &admin, &path, b).await;
+        assert_eq!(get_in(login).await, !stays);
+    }
+    // Allowed by hand, the login goes with the children again
+    allow(&father["user_id"], true).await;
+    assert!(get_in(&father).await);
+
+    // Blocked by hand while it is blocked already. The child itself too, while it is here
+    moves(one, "LEFT").await;
+    let left = row(&father).await;
+    assert_eq!(
+        (&left["is_active"], &left["blocked_by_hand"]),
+        (&json!(false), &json!(false))
+    );
+    assert_eq!(left["children"][0]["at_school"], false);
+    allow(&father["user_id"], false).await;
+    assert_eq!(row(&father).await["blocked_by_hand"], true);
+    moves(one, "ACTIVE").await;
+    assert_eq!(row(&father).await["children"][0]["at_school"], true);
+    assert_eq!(
+        [
+            get_in(&mother).await,
+            get_in(&father).await,
+            get_in(&uncle).await
+        ],
+        [true, false, true]
+    );
+    let child = get(&app, "/students?search=1", &admin).await["rows"][0]["user_id"].clone();
+    allow(&child, false).await;
+    moves(one, "LEFT").await;
+    moves(one, "ACTIVE").await;
+    assert_eq!(code_login(&app, school, &code).await, 401);
+    allow(&child, true).await;
+    assert_eq!(code_login(&app, school, &code).await, 200);
+
+    // A brother, by hand and from Excel, while no child of theirs is here
+    allow(&mother["user_id"], false).await;
+    moves(one, "LEFT").await;
+    family(&app, &admin, "2", ("Geeta", "9000000001")).await;
+    let geeta = ["3", "Child", "5", "A", "", "Geeta", "", "9000000001"];
+    let check = "/imports/students?save=false";
+    let a = upload(&app, check, &admin, &students(&[geeta])).await.body;
+    assert_eq!(a["matches"][0]["known"][0]["blocked_by_hand"], true);
+    for id in ["3", "4"] {
+        // Of the first one a child is here meanwhile, of the second one not
+        if id == "4" {
+            for id in ["2", "3"] {
+                moves(student_id(&app, &admin, id).await, "LEFT").await;
+            }
+        }
+        let mut row = geeta;
+        row[0] = id;
+        save_file(&app, &admin, &students(&[row]), one_person).await;
+        assert!(!get_in(&mother).await, "{id}");
+    }
+    allow(&mother["user_id"], true).await;
+
+    // Children go over to somebody whose login is blocked: by the last child who left, or by hand
+    let (five, _, kamla) = family(&app, &admin, "5", ("Kamla", "9000000005")).await;
+    let (six, _, lalit) = family(&app, &admin, "6", ("Lalit", "9000000006")).await;
+    allow(&lalit["user_id"], false).await;
+    for id in [five, six] {
+        moves(id, "LEFT").await;
+    }
+    for (id, who, opens) in [("7", &kamla, true), ("8", &lalit, false)] {
+        let (id, ..) = family(&app, &admin, id, ("Geeta", "9000000001")).await;
+        assert!(!get_in(who).await);
+        let b = json!({ "user_id": mother["user_id"], "student_ids": [id], "who": known_who(&who["user_id"]) });
+        changed(&app, &admin, "/parents/separate", b).await;
+        assert_eq!(get_in(who).await, opens);
+    }
+}
+
+/// The sheet of an upload says "Parent ID P2" also when the login is called P1. Whoever used that and
+/// cannot any more has to hear of it.
+#[tokio::test]
+async fn whoever_loses_a_login_id_is_named() {
+    let app = app(121).await;
+    let school = "PAR21";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let mut ids = vec![];
+    let mut mother = Value::Null;
+    for id in ["1", "2", "3", "4"] {
+        let (child, _, login) = family(&app, &admin, id, ("Geeta", "9000000001")).await;
+        ids.push(child);
+        if id == "1" {
+            mother = login;
+        }
+    }
+    let path = |n: usize| format!("/students/{}/parents", ids[n - 1]);
+    let row = async |n: usize, login: &Value| {
+        let rows = parents_of(&app, &admin, ids[n - 1]).await.into_iter();
+        let mut rows = rows.filter(|r| r["user_id"] == login["user_id"]);
+        format!("{}/{}", path(n), rows.next().unwrap()["guardian_id"])
+    };
+    let tell = |login: &Value, old: &str, now: &str| json!([{ "user_id": login["user_id"], "name": login["name"], "old": old, "login_id": now }]);
+    let nobody = json!([]);
+
+    // A new first contact is called P2. She was that until now
+    let b = add(new_who("Ramesh", "9000000002"), "Father", true);
+    let a = changed(&app, &admin, &path(2), b).await;
+    let father = a["logins"][0].clone();
+    assert_eq!(father["login_id"], "P2");
+    assert_eq!(father["children"].as_array().unwrap().len(), 1);
+    assert_eq!(father["children"][0]["student_id"], "2");
+    assert_eq!(a["instead"], tell(&mother, "P2", "P1"));
+    // P2 is his, whoever is the first contact
+    let first = format!("{}/first", row(2, &mother).await);
+    let a = changed(&app, &admin, &first, json!({})).await;
+    assert_eq!(a["instead"], nobody);
+
+    // P3 goes with the first contact
+    let his = || known_who(&father["user_id"]);
+    let a = changed(&app, &admin, &path(3), add(his(), "Father", false)).await;
+    assert_eq!(a["instead"], nobody);
+    for (now, before, id) in [(&father, &mother, "P1"), (&mother, &father, "P2")] {
+        let first = format!("{}/first", row(3, now).await);
+        let a = changed(&app, &admin, &first, json!({})).await;
+        assert_eq!(a["instead"], tell(before, "P3", id));
+    }
+    let a = changed(&app, &admin, &path(4), add(his(), "Father", true)).await;
+    assert_eq!(a["instead"], tell(&mother, "P4", "P1"));
+    let remove = format!("{}/remove", row(4, &father).await);
+    let a = changed(&app, &admin, &remove, json!({})).await;
+    assert_eq!(a["instead"], tell(&father, "P4", "P2"));
+    assert_eq!(
+        opens(&app, school, "P4", father["password"].as_str().unwrap()).await,
+        None
+    );
+
+    // Somebody who cannot log in at all is not told
+    let block = format!("/users/{}/active", mother["user_id"]);
+    ok(&app, "PUT", &block, &admin, json!({ "is_active": false })).await;
+    let first = format!("{}/first", row(3, &father).await);
+    let a = changed(&app, &admin, &first, json!({})).await;
+    assert_eq!(a["instead"], nobody);
+    ok(&app, "PUT", &block, &admin, json!({ "is_active": true })).await;
+
+    // The ID that `renamed` names is not said twice, the other one is, with the new ID
+    let b = json!({ "user_id": mother["user_id"], "student_ids": [ids[0], ids[3]], "who": new_who("Sunita", "") });
+    let a = changed(&app, &admin, "/parents/separate", b).await;
+    assert_eq!(
+        (&a["renamed"][0]["from"], &a["renamed"][0]["to"]),
+        (&json!("P1"), &json!("P2-2"))
+    );
+    assert_eq!(a["instead"], tell(&mother, "P4", "P2-2"));
+    let shows = |n: usize| {
+        let children = a["logins"][n]["children"].as_array().unwrap().iter();
+        let ids: Vec<&Value> = children.map(|c| &c["student_id"]).collect();
+        (a["logins"][n]["login_id"].clone(), json!(ids))
+    };
+    assert_eq!(shows(0), (json!("P1"), json!(["1", "4"])));
+    assert_eq!(shows(1), (json!("P2-2"), json!(["2", "3"])));
+
+    // A closed login has nobody to tell
+    let b = json!({ "keep": mother["user_id"], "close": a["logins"][0]["user_id"] });
+    let a = changed(&app, &admin, "/parents/join", b).await;
+    assert_eq!(a["instead"], nobody);
+}
+
+/// Somebody else has changed the children of a login while the last look was on the screen.
+#[tokio::test]
+async fn links_change_only_as_the_office_has_seen_them() {
+    use vidya_api::models::Role;
+    let app = app(122).await;
+    let school = "PAR22";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let (one, _, geeta) = family(&app, &admin, "1", ("Geeta", "9000000001")).await;
+    let (two, ..) = family(&app, &admin, "2", ("Geeta", "9000000001")).await;
+    let (three, _, kamla) = family(&app, &admin, "3", ("Kamla", "9000000003")).await;
+    let (teacher, _) = person(&app, school, "T1", Role::Teacher).await;
+    let path = |id: u64| format!("/students/{id}/parents");
+    let b = add(known_who(&kamla["user_id"]), "", false);
+    changed(&app, &admin, &path(one), b).await;
+    let hers = parents_of(&app, &admin, one).await[1]["guardian_id"].clone();
+    let calls = [
+        (path(two), add(known_who(&kamla["user_id"]), "", false)),
+        (path(two), add(known_who(&json!(teacher)), "", false)),
+        (format!("{}/{hers}/remove", path(one)), json!({})),
+        (
+            "/parents/separate".into(),
+            json!({ "user_id": geeta["user_id"], "student_ids": [one], "who": known_who(&kamla["user_id"]) }),
+        ),
+        (
+            "/parents/join".into(),
+            json!({ "keep": geeta["user_id"], "close": kamla["user_id"] }),
+        ),
+    ];
+    let before = whole_log(school).await;
+    for (path, b) in &calls {
+        let right = with_seen(&admin, path, b.clone()).await;
+        let logins = right["seen"].as_array().unwrap().len();
+        assert_eq!(logins, 1 + path.starts_with("/parents/") as usize);
+        // Of each login that takes part: one child more, one less, another one, or nothing said
+        for n in 0..logins {
+            let now = right["seen"][n]["student_ids"].as_array().unwrap().clone();
+            let mut more = now.clone();
+            more.push(json!(0));
+            let mut other = now.clone();
+            other.pop();
+            let less = other.clone();
+            other.push(json!(0));
+            for wrong in [more, less, other] {
+                if wrong == now {
+                    continue;
+                }
+                let mut b = right.clone();
+                b["seen"][n]["student_ids"] = json!(wrong);
+                not_changed(&app, &admin, path, b, "changed_meanwhile").await;
+            }
+            let mut b = right.clone();
+            b["seen"][n]["user_id"] = json!(0);
+            not_changed(&app, &admin, path, b, "not_understood").await;
+        }
+    }
+    assert_eq!(whole_log(school).await, before);
+    assert_eq!(parent_ids(&app, &admin, two).await, ["P1"]);
+    assert_eq!(parent_ids(&app, &admin, three).await, ["P3"]);
+    // In any order
+    let (path, b) = &calls[4];
+    let mut b = with_seen(&admin, path, b.clone()).await;
+    b["seen"][1]["student_ids"] = json!([three, one, three]);
+    let a = changed(&app, &admin, path, b).await;
+    assert_eq!(a["errors"], json!([]));
+}
+
+/// What the office changes at one moment, while the child logs in on a new phone or an admin changes
+/// what a person may do: one waits for the other, and finds what that one has left.
+#[tokio::test]
+async fn a_change_of_links_waits_for_what_is_going_on() {
+    use sea_orm::{EntityTrait, QuerySelect, Set};
+    use vidya_api::models::{self as m, Role};
+    let app = app(123).await;
+    let school = "PAR23";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let mut ids = vec![];
+    let mut logins = vec![];
+    for (id, name) in [
+        ("1", "Geeta"),
+        ("2", "Geeta"),
+        ("3", "Gita"),
+        ("4", "Kamla"),
+    ] {
+        let (child, _, login) = family(&app, &admin, id, (name, "9000000001")).await;
+        ids.push(child);
+        logins.push(login);
+    }
+    let (geeta, gita) = (&logins[0]["user_id"], &logins[2]["user_id"]);
+    let mut hers = Value::Null;
+
+    // As a login with the code does it: the child is held, then its parents hear of the phone
+    let separate =
+        json!({ "user_id": geeta, "student_ids": [ids[1]], "who": new_who("Sunita", "") });
+    let join = json!({ "keep": geeta, "close": gita });
+    for (path, b, child, told) in [
+        ("/parents/separate", separate, ids[1], geeta),
+        ("/parents/join", join, ids[2], gita),
+    ] {
+        let mut b = with_seen(&admin, path, b).await;
+        b["reason"] = json!(WHY);
+        let db = school_db(school).await;
+        let q = m::students::Entity::find_by_id(child).lock_exclusive();
+        assert!(db.one(q).await.unwrap().is_some());
+        let (a, _) = tokio::join!(send(&app, "POST", path, &admin, Some(b)), async {
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            let message = m::notifications::ActiveModel {
+                kind: Set("new_phone".into()),
+                title: Set("New phone: x".into()),
+                body: Set("x".into()),
+                audience: Set("PEOPLE".into()),
+                about_student_id: Set(Some(child)),
+                status: Set("SENT".into()),
+                ..Default::default()
+            };
+            let id = db.insert(message).await.unwrap();
+            let row = m::notification_deliveries::ActiveModel {
+                notification_id: Set(id),
+                user_id: Set(told.as_u64().unwrap()),
+                channel: Set("IN_APP".into()),
+                status: Set("SENT".into()),
+                ..Default::default()
+            };
+            db.insert(row).await.unwrap();
+            db.commit().await.unwrap();
+        });
+        assert_eq!(a.status, 200, "{path}: {}", a.body);
+        if path == "/parents/separate" {
+            hers = a.body["logins"][1].clone();
+        }
+    }
+    // Nothing is left of the child that has gone, and what the closed login got came along
+    let (token, _) = settle(&app, school, &hers, "mango tree 7").await;
+    let q = m::notification_deliveries::Entity::find();
+    assert_eq!(phone_messages(&app, &token).await.len(), 1);
+    assert_eq!(school_db(school).await.count(q).await.unwrap(), 1);
+
+    // A driver becomes an admin at the moment in which the office links them
+    let (user, office) = person(&app, school, "ACC1", Role::Accountant).await;
+    give(&app, &admin, user, "LINK_PARENTS", "SCHOOL").await;
+    let (driver, _) = person(&app, school, "D1", Role::Driver).await;
+    let link = add(known_who(&json!(driver)), "", false);
+    let path = format!("/students/{}/parents", ids[2]);
+    changed(&app, &office, &path, link.clone()).await;
+    let path = format!("/students/{}/parents", ids[3]);
+    let mut b = with_seen(&office, &path, link).await;
+    b["reason"] = json!(WHY);
+    let db = school_db(school).await;
+    let q = m::users::Entity::find_by_id(driver).lock_exclusive();
+    assert!(db.one(q).await.unwrap().is_some());
+    let (a, _) = tokio::join!(send(&app, "POST", &path, &office, Some(b)), async {
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        let row = m::user_roles::ActiveModel {
+            user_id: Set(driver),
+            role: Set(Role::SchoolAdmin),
+            ..Default::default()
+        };
+        db.insert(row).await.unwrap();
+        db.commit().await.unwrap();
+    });
+    assert_eq!(a.body["code"], "more_rights_than_you", "{}", a.body);
+}
+
+/// The phone asks for a new token at the moment in which the office ends its login. Each holds what the
+/// other needs next, unless both begin with the login.
+#[tokio::test]
+async fn a_refresh_waits_for_a_change_of_the_login() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect, sea_query::Expr};
+    use vidya_api::{
+        auth::sign_out_everywhere,
+        models::{refresh_tokens as r, users as u},
+    };
+    let app = app(124).await;
+    let school = "PAR24";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let (_, _, mother) = family(&app, &admin, "1", ("Geeta", "9000000001")).await;
+    let user = mother["user_id"].as_u64().unwrap();
+    let phone = settle(&app, school, &mother, "mango tree 7").await;
+    let refresh = async |token: &str| {
+        let b = json!({ "refresh_token": token });
+        send(&app, "POST", "/auth/refresh", "", Some(b)).await
+    };
+    let db = school_db(school).await;
+    let q = u::Entity::find_by_id(user).lock_exclusive();
+    assert!(db.one(q).await.unwrap().is_some());
+    let (a, _) = tokio::join!(refresh(&phone.1), async {
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        sign_out_everywhere(&db, &[user]).await.ok().unwrap();
+        db.commit().await.unwrap();
+    });
+    assert_eq!(a.body, json!({ "code": "signed_out" }));
+
+    // A token used long ago is in the wrong hands, so nobody goes on with this login
+    let first = try_login(&app, school, "P1", "mango tree 7").await.body;
+    let other = try_login(&app, school, "P1", "mango tree 7").await.body;
+    let of = |a: &Value| a["refresh_token"].as_str().unwrap().to_string();
+    let second = refresh(&of(&first)).await.body;
+    let db = school_db(school).await;
+    let ago = chrono::Utc::now() - chrono::TimeDelta::minutes(1);
+    let q = r::Entity::update_many()
+        .col_expr(r::Column::UsedAt, Expr::value(ago))
+        .filter(r::Column::UsedAt.is_not_null());
+    assert_eq!(db.update(q).await.unwrap(), 1);
+    db.commit().await.unwrap();
+    for token in [&first, &second] {
+        assert_eq!(refresh(&of(token)).await.status, 401);
+    }
+    assert_eq!(refresh(&of(&other)).await.status, 200, "another phone");
+}
+
+/// The answer to a match holds only for exactly what the office has seen.
+#[tokio::test]
+async fn the_key_of_a_match_holds_everything_that_is_seen() {
+    let app = app(125).await;
+    let (admin, ..) = school_with_sections(&app, "PAR25").await;
+    family(&app, &admin, "1", ("Geeta", "9000000001")).await;
+    let key = async |row: [&str; 8]| {
+        let file = with_two(&[row]);
+        let a = upload(&app, "/imports/students?save=false", &admin, &file).await;
+        assert_eq!(a.body["matches"].as_array().unwrap().len(), 1, "{}", a.body);
+        a.body["matches"][0]["key"].clone()
+    };
+    let (geeta, ramesh) = ("9000000001", "9000000002");
+    let as_first = ["7", "Asha", "Geeta", "", geeta, "Ramesh", "", ramesh];
+    let mut other_child = as_first;
+    other_child[0] = "8";
+    let as_second = ["7", "Asha", "Ramesh", "", ramesh, "Geeta", "", geeta];
+    let seen = key(as_first).await;
+    assert_eq!(key(as_first).await, seen);
+    assert_ne!(key(other_child).await, seen, "another student ID");
+    assert_ne!(
+        key(as_second).await,
+        seen,
+        "the second parent, not the first"
+    );
+}
+
+#[tokio::test]
+async fn parents_and_staff_are_found() {
+    let app = app(117).await;
+    let abc = login(&app, "ABC01", "ADMIN1").await;
+    let found = async |text: &str| {
+        let list = get(&app, &format!("/parents?search={text}"), &abc).await;
+        assert!(!list.to_string().contains("(XYZ)"));
+        let ids = list.as_array().unwrap().iter();
+        ids.map(|p| p["login_id"].as_str().unwrap().to_string())
+            .filter(|id| ["P1001", "P1001-2", "T1", "PRIN1"].contains(&&id[..]))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(found("ramesh").await, ["P1001-2"]);
+    assert_eq!(found("p1001").await, ["P1001-2", "P1001"]);
+    assert_eq!(found("9000000001").await, ["P1001"]);
+    // By a child, whose own login is never there
+    assert_eq!(found("1002").await, ["P1001"]);
+    assert_eq!(found("1003").await, ["T1"]);
+    assert_eq!(found("Principal").await, ["PRIN1"]);
+    for nobody in ["Asha", "%25%25", "%5F%5F", "%E0%A4%86%E0%A4%B6%E0%A4%BE"] {
+        assert!(found(nobody).await.is_empty(), "{nobody}");
+    }
+    for short in ["", "1", "%20%201%20"] {
+        let path = format!("/parents?search={short}");
+        refused(&app, "GET", &path, &abc, json!({}), "search_short").await;
+    }
+    let (admin, ..) = school_with_sections(&app, "PAR17").await;
+    for n in 1..=23 {
+        family(
+            &app,
+            &admin,
+            &format!("7{n:02}"),
+            (&format!("Parent {n:02}"), ""),
+        )
+        .await;
+    }
+    let list = get(&app, "/parents?search=Parent", &admin).await;
+    assert_eq!(list.as_array().unwrap().len(), 20);
+    assert_eq!(list[0]["children"][0]["student_id"], "701");
+}
+
+#[tokio::test]
+async fn a_big_upload_with_many_matches_stays_quick() {
+    let app = app(118).await;
+    let (admin, ..) = school_with_sections(&app, "PAR18").await;
+    // 500 families are here. In the file each has a child, and there are 750 new pairs
+    let ids: Vec<[String; 4]> = (0..2500)
+        .map(|n| {
+            let family = if n < 1000 { n % 500 } else { 1000 + n / 2 };
+            let phone = 9_100_000_000u64 + family;
+            [
+                (n + 1).to_string(),
+                phone.to_string(),
+                format!("Father {n}"),
+                (phone + 100_000).to_string(),
+            ]
+        })
+        .collect();
+    let rows = |of: &[[String; 4]]| {
+        let rows = of.iter();
+        let rows = rows.map(|[id, phone, father, his]| {
+            [id, "Child", "Parent", "", phone, father, "Father", his]
+        });
+        with_two(&rows.collect::<Vec<_>>())
+    };
+    let a = upload(&app, STUDENTS, &admin, &rows(&ids[..500]))
+        .await
+        .body;
+    assert_eq!(a["saved"], true);
+    let file = rows(&ids[500..]);
+    let start = std::time::Instant::now();
+    let check = upload(&app, "/imports/students?save=false", &admin, &file).await;
+    let checked = start.elapsed();
+    assert_eq!(check.body["unanswered"], 500 + 750);
+    let answers = answers(&check.body, one_person);
+    let a = upload_with(&app, STUDENTS, &admin, &file, Some(&answers))
+        .await
+        .body;
+    let time = start.elapsed();
+    assert_eq!(a["saved"], true);
+    println!("2,000 students, 1,250 matches: checked in {checked:?}, all in {time:?}");
+    assert!(time < Duration::from_secs(25), "{time:?}");
+    assert_eq!(a["new_parents"], 750 + 2000);
+    let made = passwords(&a);
+    assert_eq!(made["P501"], "Same password as before");
+    assert_eq!(made["P501-2"].len(), 8);
+    let login = json!({ "login_id": "P1002", "password": made["P1001"] });
+    assert_eq!(first_login(&app, "PAR18", &login).await, 200);
 }
