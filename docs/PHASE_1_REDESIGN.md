@@ -17,6 +17,7 @@ How to read it:
 | 27/12/2026 | A staff member, or any user with the permission, can open the system as another user |
 | 27/12/2026 | Permissions are switches, not only fixed roles |
 | 27/12/2026 | The plan of a school switches its modules on and off. Some schools get a feature outside their plan |
+| 28/12/2026 | Modules have two levels. A plan has a whole group, such as LMS or Transport, or single parts of it. Student attendance and notices are in every plan |
 | 27/12/2026 | Each class has its own gradebook, each student their own report card |
 | 27/12/2026 | Linking subjects belongs to phase 2. Study content is an extra with its own price |
 | 27/12/2026 | You asked that people can go to an earlier school year and see it, read only |
@@ -294,32 +295,36 @@ The right for student codes came with step 3: admin for the school, class teache
 
 | Who | What they do |
 | --- | --- |
-| You | On the page "Plans": make plans, choose their modules and the number of students. At a school, "Plan": put it on a plan, or give or take one module for that school, with a last day and a reason, such as "buses free for 3 months" |
-| School admin | Sees the plan and what is included on the page "Plan". Can hide a module the school does not want. Cannot switch on one it does not have |
+| You | On the page "Plans": make plans, choose their groups and parts and the number of students. At a school, "Plan": put it on a plan, or give or take a group or one part for that school, with a last day and a reason, such as "buses free for 3 months" |
+| School admin | Sees the plan and what is included on the page "Plan". Can hide a whole group or one part the school does not want. Cannot switch on one it does not have |
 | Everybody else | Sees only what is on. No locked buttons, no advertising to parents |
 
-**Who wins, in this order:**
+**Two levels.** A module is a group, such as LMS, or a part of a group, such as its timetable. A plan can have a whole group, or only some parts of it. A whole group also gets the parts that are added to it later.
+
+**Who wins, for each part, in this order:**
 
 1. The base is always on.
-2. What you have set for this school, while its date is valid.
-3. The plan of the school.
-4. Otherwise off.
+2. What you have set for this school and this part, while its date is valid.
+3. What you have set for this school and its whole group, while its date is valid.
+4. The plan of the school: the part, or its whole group.
+5. Otherwise off.
 
-A module that the school hides is off too, whatever the plan says. A module that is not built yet is never on. In a plan it can already be named, and the pages say "Not built yet".
+So you can take LMS away from a school and still leave it the timetable, or give it all of Transport without one part. A part that the school hides, itself or with its whole group, is off too, whatever the plan says. A part that is not built yet is never on. In a plan it can already be named, and the pages say "Not built yet".
 
-**The modules.** The split between base and extra is your answer to number 9 below. Names and prices of the plans are yours:
+**The groups.** You said yes to them on 28/12/2026. Names and prices of the plans are yours:
 
-| Module | Content | Built | Meant for |
+| Group | Parts that are built | Parts that come later | Meant for |
 | --- | --- | --- | --- |
-| Base | Students, staff, classes, years, logins, permissions, activity log, receiving messages. Later also codes and parent links | yes | Always on, cannot be switched off |
-| Notices | Sending notifications, the school calendar with holidays | yes | Every plan |
-| Attendance | Attendance. Later leave | first part | Every plan |
-| Learning | Timetable, assignments (`homework` in the code) | yes | Every plan |
-| Exams | Gradebook and report cards, always together | steps 5 and 6 | Higher plan or extra |
-| Buses | Trips and live map | yes | Higher plan or extra |
-| Fees | Fees, online payment, receipts, autopay | no | Higher plan or extra |
-| Study | Chapter notes, question banks, tests: your own content | no | Extra with its own price, phase 2 |
+| Base | Students, staff, classes, years, logins, permissions, student codes, parent links, activity log, receiving messages | - | Always on, cannot be switched off |
+| Everyday | Attendance, notifications, calendar with holidays | - | In every plan. You can still take a part away from one school |
+| LMS | Timetable, assignments (`homework` in the code) | Exams and report cards, study content | Higher plan or extra |
+| Transport | Live bus | Stops and alerts | Higher plan or extra |
+| Fees | - | Fee records, receipts, online payment | Higher plan or extra |
+| Admissions | - | Enquiries, admission forms, applicant to student | Higher plan or extra |
+| Staff | - | Staff attendance, staff leave, payroll | Higher plan or extra |
 
+- **Leave of a student** comes with attendance, leave of the staff with the group Staff.
+- **The calendar** was part of the notices before. Now a school can hide one and keep the other.
 - **Receiving messages is part of the base.** The app also tells a person about their own account there, such as the message about a new phone that comes with step 3. Only sending is the module.
 - **An app with the school's own name** is not a module, because nothing in the program is switched by it. It stays an extra you sell.
 - **To begin with there is one plan, "Everything"**, and every school is on it, also each new one. So no school loses anything until you decide it.
@@ -337,7 +342,7 @@ A module that the school hides is off too, whatever the plan says. A module that
 
 **Where it stands**
 
-- **Data:** migration 0006 with `plan_features` (plan and module) and `school_hidden_features`. `school_features` has got an end date, a reason, and who set it. Prices may stay empty until you decide them.
+- **Data:** migration 0013 makes the two levels out of the first modules: homework and timetable became two parts, the calendar left the notices, and buses became the group Transport. Migration 0006 with `plan_features` (plan and module) and `school_hidden_features`. `school_features` has got an end date, a reason, and who set it. Prices may stay empty until you decide them.
 - **Server:** the modules stand in `modules.rs`. Each route names its module in `lib.rs`, next to its permission, and one function decides for all.
 - **Super Admin:** the page "Plans", and "Plan" at each school. What you change also stands in the school's own log.
 - **Panel and app:** menus and tiles follow `/me`.
@@ -352,7 +357,8 @@ A module that the school hides is off too, whatever the plan says. A module that
 
 **Done when** (each has a test in `tests/api.rs`)
 
-- For each module, a test school without it is refused on every route of it.
+- For each part, a test school without it is refused on every route of it.
+- Every mix of plan, group and part has its test, also with switches that end on different days.
 - "Outside the plan", "taken away", "ends on this day" and "plan changed" each have a test.
 - A module switched off and on again has all its data.
 - Schools that are there before the migration keep everything (in `scripts/test.sh`).
@@ -529,6 +535,6 @@ On 28/12/2026 you said to start, with the recommendations below. Numbers 4 to 7 
 | 6 | Is the person told that somebody opened their login? | Later. Recommended: yes, always. For students the parents |
 | 7 | May you as Super Admin open a user of a school? | Later. Recommended: not in the first version |
 | 8 | May schools make their own roles, such as "Receptionist"? | Later. Ready-made roles first, with the database prepared, so that nothing has to be redone |
-| 9 | Which modules are in every plan? | Base, notices, attendance, learning. Exams, buses and fees as a higher plan or as extras |
+| 9 | Which modules are in every plan? | Base, attendance, notices and calendar. All other groups are for higher plans or extras |
 | 10 | One gradebook for the class with a page for each section, or one for each section? | One for the class, so that all sections are measured the same way |
 | 11 | Who may correct an old year? | Only the school admin, with a reason that goes into the log |

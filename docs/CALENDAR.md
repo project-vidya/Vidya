@@ -40,7 +40,8 @@ When several hold for one day, an extra school day goes first, then a holiday, t
 ## Rights and module
 
 - **"Change the school calendar"** is a right of its own. At the start only the school admin has it. Looking needs no right.
-- It belongs to the module **Notifications**, as the plan says. Switched off, nobody sees the calendar and no day is closed: attendance then works as if there were none. Nothing is deleted.
+- It is a part of its own, **Calendar and holidays**, in the group Everyday, so every plan has it. Switched off, nobody sees the calendar and no day is closed: attendance then works as if there were none. Nothing is deleted.
+- The message about an entry is a notification. With the part Notifications off, the tick for it is not there.
 - Years that are over can be looked at by the office, and not changed.
 
 ## Where it stands

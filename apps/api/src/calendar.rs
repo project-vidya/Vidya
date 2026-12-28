@@ -1,6 +1,6 @@
 //! The school calendar: weekly days off, holidays, extra school days and events, for the whole
 //! school or for some classes. `Calendar` is the one place that says whether a class has school on
-//! a day. It belongs to the module Notices: without it nothing is ever closed.
+//! a day. It is the module Calendar: without it nothing is ever closed.
 
 use crate::{
     attendance::marked_registers,
@@ -136,7 +136,7 @@ pub struct Calendar {
 impl Calendar {
     pub async fn load(db: &SchoolDb, from: NaiveDate, to: NaiveDate) -> Res<Self> {
         use academic_years::Column as Y;
-        if !Modules::load(db).await?.on(Module::Notices) {
+        if !Modules::load(db).await?.on(Module::Calendar) {
             return Ok(Self::default());
         }
         let q = academic_years::Entity::find()
@@ -582,7 +582,8 @@ pub struct SaveEntry {
     to_date: NaiveDate,
     /// By `id`. Empty: the whole school
     classes: Vec<u64>,
-    /// Also send a message to everybody it concerns. Needs the right to send notifications
+    /// Also send a message to everybody it concerns. Needs the right to send notifications and the
+    /// module Notices
     tell: bool,
 }
 
@@ -716,6 +717,10 @@ async fn save(a: Auth, id: Option<u64>, b: SaveEntry) -> Res<Json<SavedEntry>> {
     let tell = b.tell;
     if tell && !a.rights.has(Permission::SendNotifications) {
         return Err(FORBIDDEN);
+    }
+    // A message of the office, whichever page sends it
+    if tell && !Modules::load(db).await?.on(Module::Notices) {
+        return Err(err(StatusCode::FORBIDDEN, "module_off"));
     }
     let current = hold(db).await?;
     let before = match id {

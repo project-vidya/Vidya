@@ -388,7 +388,8 @@ pub async fn subscribe_to_all(db: &PlatformDb, school: u64) -> Res<()> {
     subscribe(db, school, plan.id).await
 }
 
-/// The modules named in each plan. Of the one that includes everything nothing is stored.
+/// What each plan names: whole groups, and single parts of others. Of the plan that includes
+/// everything nothing is stored, and what is in every plan is not stored either.
 async fn modules_of_plans(db: &PlatformDb, plan: Option<u64>) -> Res<HashMap<u64, Vec<Module>>> {
     use plan_features::Column as F;
     // Only names this version knows: another one would fail
@@ -407,6 +408,8 @@ async fn modules_of_plans(db: &PlatformDb, plan: Option<u64>) -> Res<HashMap<u64
 #[derive(Serialize, ToSchema)]
 pub struct ModuleInfo {
     pub module: Module,
+    /// The group of a part. Empty for a group, which stands before its parts
+    pub group: Option<Module>,
     /// A plan can already name one that is not built, but no school has it yet
     pub built: bool,
 }
@@ -417,10 +420,11 @@ pub struct PlanRow {
     pub name: String,
     /// Empty: no limit
     pub max_students: Option<u32>,
-    /// Every module, also those of later versions. Cannot be changed or retired
+    /// Every group, also those of later versions. Cannot be changed or retired
     pub includes_all: bool,
     /// A retired plan stays with its schools and is not given to others
     pub is_active: bool,
+    /// Whole groups, also with parts added later, and single parts of other groups
     pub modules: Vec<Module>,
     /// How many schools are on it
     pub schools: u64,
@@ -461,8 +465,10 @@ pub async fn list_plans(a: SuperAuth) -> Res<Json<Plans>> {
             .collect();
     let plans = plans.into_iter().map(|p| PlanRow {
         modules: match p.includes_all {
-            true => Module::iter().collect(),
-            false => modules.remove(&p.id).unwrap_or_default(),
+            true => Module::groups().collect(),
+            false => std::iter::once(Module::Everyday)
+                .chain(modules.remove(&p.id).unwrap_or_default())
+                .collect(),
         },
         schools: counts.get(&p.id).map_or(0, |n| *n as u64),
         id: p.id,
@@ -473,6 +479,7 @@ pub async fn list_plans(a: SuperAuth) -> Res<Json<Plans>> {
     });
     let infos = Module::iter().map(|module| ModuleInfo {
         module,
+        group: module.group(),
         built: module.built(),
     });
     Ok(Json(Plans {
@@ -500,6 +507,7 @@ impl SavePlan {
         if self.max_students == Some(0) {
             return Err(bad("student_limit_wrong"));
         }
+        self.modules = tidy(&self.modules);
         Ok(())
     }
 
@@ -514,6 +522,18 @@ impl SavePlan {
     fn data(&self) -> serde_json::Value {
         plan_data(&self.name, self.max_students, &self.modules)
     }
+}
+
+/// How a plan is stored: a whole group under its own name, also when each of its parts was named, and
+/// nothing of what is in every plan.
+fn tidy(named: &BTreeSet<Module>) -> BTreeSet<Module> {
+    let whole =
+        |group: Module| named.contains(&group) || group.members().all(|part| named.contains(&part));
+    let modules = Module::iter().filter(|m| match m.group() {
+        None => whole(*m),
+        Some(group) => named.contains(m) && !whole(group),
+    });
+    modules.filter(|m| !m.in_every_plan()).collect()
 }
 
 fn plan_data(name: &str, limit: Option<u32>, modules: impl Serialize) -> serde_json::Value {
@@ -649,13 +669,17 @@ impl From<&school_features::Model> for Switch {
 #[derive(Serialize, ToSchema)]
 pub struct SchoolModule {
     pub module: Module,
+    /// The group of a part. Empty for a group, which stands before its parts
+    pub group: Option<Module>,
     pub built: bool,
+    /// The plan names it or its group. Of a group: all of it, also parts added later
     pub by_plan: bool,
-    /// Empty when nothing was set, or when it has ended
+    /// Set under exactly this name: that of a part goes before that of its group. Empty when nothing
+    /// was set, or when it has ended
     pub switch: Option<Switch>,
-    /// The school does not want to see it
+    /// The school does not want to see it, or not its group
     pub hidden: bool,
-    /// What holds now
+    /// What holds now. Of a group: at least one part is on
     pub on: bool,
 }
 
@@ -692,6 +716,7 @@ pub async fn school_plan(a: SuperAuth, Path(id): Path<u64>) -> Res<Json<SchoolPl
     let all = Modules::load(&db).await?;
     let modules = Module::iter().map(|module| SchoolModule {
         module,
+        group: module.group(),
         built: module.built(),
         by_plan: all.by_plan(module),
         switch: all.switch(module).map(Switch::from),
@@ -780,7 +805,8 @@ pub struct SetSwitch {
     reason: Option<String>,
 }
 
-/// Give one school a module outside its plan, or take one away
+/// Give one school a part or a whole group outside its plan, or take one away. What is set for a
+/// part goes before what is set for its group
 #[utoipa::path(put, path = "/super/schools/{id}/modules/{module}", tag = "super admin",
     params(("id" = u64, Path), ("module" = Module, Path)),
     responses((status = 204), (status = 404, body = ApiError), (status = 422, body = ApiError)))]

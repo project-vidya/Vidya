@@ -412,7 +412,7 @@ function EntryFields({ d, e, on = "" }: { d: Calendar; e?: Entry; on?: string })
           )}
         </div>
       )}
-      {may(me, "SEND_NOTIFICATIONS") && to >= d.today && (
+      {may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES") && to >= d.today && (
         <div className="grid gap-1.5 rounded-lg border border-input p-3">
           <label className="flex min-h-11 cursor-pointer items-center gap-3 font-semibold">
             <input type="checkbox" name="tell" className="size-5 shrink-0 accent-primary" aria-describedby="tell-help" disabled={nobody} /> {t("calendarPanel.tell")}

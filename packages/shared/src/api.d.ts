@@ -990,7 +990,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Hide a module the school does not want, or show it again. 404 for one it does not have */
+        /** Hide a part or a whole group the school does not want, or show it again. 404 for one it does not have */
         put: operations["hide_module"];
         post?: never;
         delete?: never;
@@ -1505,7 +1505,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Give one school a module outside its plan, or take one away */
+        /**
+         * Give one school a part or a whole group outside its plan, or take one away. What is set for a
+         *     part goes before what is set for its group
+         */
         put: operations["switch_module"];
         post?: never;
         delete?: never;
@@ -2366,11 +2369,16 @@ export interface components {
             students: components["schemas"]["MyStudent"][];
             two_step: boolean;
         };
-        /** @enum {string} */
-        Module: "NOTICES" | "ATTENDANCE" | "LEARNING" | "EXAMS" | "BUSES" | "FEES" | "STUDY";
+        /**
+         * @description Groups, and behind each its parts, in the order of the pages. Only a part has routes. Plans, the
+         *     switches of a school and what it hides can name both.
+         * @enum {string}
+         */
+        Module: "EVERYDAY" | "ATTENDANCE" | "NOTICES" | "CALENDAR" | "LMS" | "TIMETABLE" | "ASSIGNMENTS" | "EXAMS" | "STUDY" | "TRANSPORT" | "BUSES" | "BUS_STOPS" | "FEES" | "FEE_RECORDS" | "FEE_RECEIPTS" | "ONLINE_PAYMENT" | "ADMISSIONS" | "ENQUIRIES" | "ADMISSION_FORMS" | "ENROLMENT" | "STAFF" | "STAFF_ATTENDANCE" | "STAFF_LEAVE" | "PAYROLL";
         ModuleInfo: {
             /** @description A plan can already name one that is not built, but no school has it yet */
             built: boolean;
+            group?: components["schemas"]["Module"] | null;
             module: components["schemas"]["Module"];
         };
         Move: {
@@ -2441,7 +2449,10 @@ export interface components {
              * @description The last day the school has it, when it was given for some time
              */
             ends_on?: string | null;
-            /** @description The school has it and does not want to see it */
+            group?: components["schemas"]["Module"] | null;
+            /** @description The school has it now, hidden or not. Of a group: at least one part */
+            has: boolean;
+            /** @description The school has it and does not want to see it. A part can be off because its group is hidden */
             hidden: boolean;
             module: components["schemas"]["Module"];
             /** @description There is something to look at, also while it is off */
@@ -2471,7 +2482,7 @@ export interface components {
             year_starts_on: string;
         };
         MyPlan: {
-            /** @description What the school has, and what it had and can still look at */
+            /** @description What the school has, and what it had and can still look at. Each group with its parts */
             modules: components["schemas"]["MyModule"][];
             /** @description Empty when the school is on no plan */
             plan?: string | null;
@@ -2878,7 +2889,7 @@ export interface components {
         PlanRow: {
             /** Format: int64 */
             id: number;
-            /** @description Every module, also those of later versions. Cannot be changed or retired */
+            /** @description Every group, also those of later versions. Cannot be changed or retired */
             includes_all: boolean;
             /** @description A retired plan stays with its schools and is not given to others */
             is_active: boolean;
@@ -2887,6 +2898,7 @@ export interface components {
              * @description Empty: no limit
              */
             max_students?: number | null;
+            /** @description Whole groups, also with parts added later, and single parts of other groups */
             modules: components["schemas"]["Module"][];
             name: string;
             /**
@@ -3021,7 +3033,10 @@ export interface components {
             /** Format: date */
             from_date: string;
             kind: components["schemas"]["EntryKind"];
-            /** @description Also send a message to everybody it concerns. Needs the right to send notifications */
+            /**
+             * @description Also send a message to everybody it concerns. Needs the right to send notifications and the
+             *     module Notices
+             */
             tell: boolean;
             /** @description Up to 100 letters */
             title: string;
@@ -3209,11 +3224,13 @@ export interface components {
         };
         SchoolModule: {
             built: boolean;
+            /** @description The plan names it or its group. Of a group: all of it, also parts added later */
             by_plan: boolean;
-            /** @description The school does not want to see it */
+            group?: components["schemas"]["Module"] | null;
+            /** @description The school does not want to see it, or not its group */
             hidden: boolean;
             module: components["schemas"]["Module"];
-            /** @description What holds now */
+            /** @description What holds now. Of a group: at least one part is on */
             on: boolean;
             switch?: components["schemas"]["Switch"] | null;
         };

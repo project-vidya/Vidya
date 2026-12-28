@@ -1,6 +1,7 @@
 export * from "./attendance";
 export * from "./calendar";
 export * from "./client";
+export * from "./groups";
 export * from "./homework";
 export * from "./text";
 export * from "./timetable";

@@ -29,7 +29,7 @@ export function useNoSchool() {
   const q = useQuery({
     queryKey: ["admin", "calendar", "current"],
     queryFn: () => get(school.GET("/api/v1/calendar", { params: { query: { year: undefined } } })),
-    enabled: uses(useMe(), "NOTICES"),
+    enabled: uses(useMe(), "CALENDAR"),
   });
   return (on: string, classes: string[]) => {
     const d = q.data;

@@ -38,9 +38,9 @@ function Panel() {
     { show: seesCodes(me), path: "codes", icon: IdCard, text: "codes", page: <CodesPage /> },
     { show: may(me, "SEE_ATTENDANCE"), path: "attendance", icon: CalendarCheck, text: "attendance", page: <AttendancePage />, module: "ATTENDANCE" as const },
     // Everybody may look
-    { show: true, path: "calendar", icon: CalendarDays, text: "calendar", page: <CalendarPage />, module: "NOTICES" as const },
-    { show: may(me, "SEE_TIMETABLE"), path: "timetable", icon: Table2, text: "timetable", page: <TimetablePage />, module: "LEARNING" as const },
-    { show: may(me, "SEE_HOMEWORK"), path: "homework", icon: NotebookPen, text: "homework", page: <HomeworkPage />, module: "LEARNING" as const },
+    { show: true, path: "calendar", icon: CalendarDays, text: "calendar", page: <CalendarPage />, module: "CALENDAR" as const },
+    { show: may(me, "SEE_TIMETABLE"), path: "timetable", icon: Table2, text: "timetable", page: <TimetablePage />, module: "TIMETABLE" as const },
+    { show: may(me, "SEE_HOMEWORK"), path: "homework", icon: NotebookPen, text: "homework", page: <HomeworkPage />, module: "ASSIGNMENTS" as const },
     { show: may(me, "SEE_STAFF"), path: "staff", icon: UsersRound, text: "staff", page: <StaffPage /> },
     { show: may(me, "SEE_SCHOOL"), path: "setup", icon: School, text: "setup", page: <SetupPage /> },
     { show: may(me, "SEE_BUSES"), path: "buses", icon: Bus, text: "buses", page: <BusesPage />, module: "BUSES" as const },

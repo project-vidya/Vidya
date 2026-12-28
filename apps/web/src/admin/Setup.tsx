@@ -210,7 +210,7 @@ function Teachers({ sectionId, now, teachers, subjects, onDone }: {
       body: { class_teacher: Number(head) || null, subjects: rows.map((r) => ({ subject_id: Number(r.subject), user_id: Number(r.user) })) },
     })),
     onSuccess: ({ lessons_to_new_teacher: given, lessons_without_teacher: without }) => {
-      const tell = uses(me, "LEARNING");
+      const tell = uses(me, "TIMETABLE");
       toast.success(t("app.saved"), { description: tell && given ? t("setup.lessonsMoved", { n: number(given) }) : undefined });
       void reload();
       if (tell && without) setLeft(without);

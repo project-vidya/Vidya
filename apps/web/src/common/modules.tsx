@@ -1,23 +1,42 @@
-import { Award, Bell, BookOpen, Bus, CalendarCheck, CircleAlert, IndianRupee, NotebookPen, type LucideIcon } from "lucide-react";
+import {
+  Award, Banknote, Bell, BellRing, BookOpen, Bus, CalendarCheck, CalendarDays, CalendarOff, CircleAlert, ClipboardList, Clock, DoorOpen, GraduationCap,
+  IndianRupee, MapPinned, MessageCircleQuestionMark, NotebookPen, Receipt, ReceiptIndianRupee, Smartphone, Sun, UserRoundCheck, UserRoundPlus, UsersRound,
+  type LucideIcon,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { Schema } from "@/api";
 import { number } from "@/i18n";
 import { cn } from "@/lib/utils";
+import type { Module } from "@vidya/shared";
 
 // For the pages of plans, of the platform owner and of the school. Names and lines are in `modules` of the texts.
 
-export type Module = Schema["Module"];
-
 /** A new module on the server does not compile until it has one. */
 export const MODULE_ICON: Record<Module, LucideIcon> = {
-  NOTICES: Bell,
+  EVERYDAY: Sun,
   ATTENDANCE: CalendarCheck,
-  LEARNING: NotebookPen,
+  NOTICES: Bell,
+  CALENDAR: CalendarDays,
+  LMS: GraduationCap,
+  TIMETABLE: Clock,
+  ASSIGNMENTS: NotebookPen,
   EXAMS: Award,
-  BUSES: Bus,
-  FEES: IndianRupee,
   STUDY: BookOpen,
+  TRANSPORT: Bus,
+  BUSES: MapPinned,
+  BUS_STOPS: BellRing,
+  FEES: IndianRupee,
+  FEE_RECORDS: ReceiptIndianRupee,
+  FEE_RECEIPTS: Receipt,
+  ONLINE_PAYMENT: Smartphone,
+  ADMISSIONS: DoorOpen,
+  ENQUIRIES: MessageCircleQuestionMark,
+  ADMISSION_FORMS: ClipboardList,
+  ENROLMENT: UserRoundPlus,
+  STAFF: UsersRound,
+  STAFF_ATTENDANCE: UserRoundCheck,
+  STAFF_LEAVE: CalendarOff,
+  PAYROLL: Banknote,
 };
 
 /** 2027-03-31 as 31/03/2027 */

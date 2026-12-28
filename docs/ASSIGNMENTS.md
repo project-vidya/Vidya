@@ -41,7 +41,8 @@ You asked for them on 28/12/2026: "First we will build the calendar, holidays, t
 - Names of children show only where the person may also see the students.
 - Whoever may change classes and teachers, or give new passwords, needs both for the whole school, because naming a teacher or opening a teacher's login gives them. Whoever may change students, move them up, or link parents and children needs "See assignments".
 - **Rights you have changed before:** a right does nothing while one that it needs is missing. A person or role that has one of these rights without the new ones needs them too, on the page Rights. The start values of all roles are right already.
-- It belongs to the module **Assignments and timetable**. Switched off, nobody sets any and families see none. The office can still look at what is there. Nothing is deleted.
+- The message about an assignment belongs to this part, not to Notifications, like the one about an absent child belongs to attendance. So it still goes out at a school without Notifications.
+- It is the part **Assignments** in the group LMS. Switched off, nobody sets any and families see none. The office can still look at what is there. Nothing is deleted.
 
 ## Where it stands
 
