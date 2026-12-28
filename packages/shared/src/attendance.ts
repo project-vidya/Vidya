@@ -15,6 +15,8 @@ const utc = (on: string) => Date.parse(`${on}T00:00:00Z`);
 
 /** The day in India at this moment, in milliseconds */
 export const indiaDay = (at: number) => new Date(at + INDIA).toISOString().slice(0, 10);
+/** The time of day in India at this moment, such as 08:30 */
+export const indiaTime = (at: number) => new Date(at + INDIA).toISOString().slice(11, 16);
 /** How wrong the clock of a phone is: add it to the phone's time. `now` is the clock of the server, `phone` the phone's when the answer came. */
 export const clockError = (now: string, phone: number) => Date.parse(now) - phone;
 export const addDays = (on: string, days: number) => new Date(utc(on) + days * DAY).toISOString().slice(0, 10);

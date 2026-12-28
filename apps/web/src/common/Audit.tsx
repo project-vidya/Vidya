@@ -1,3 +1,4 @@
+import { weekdayName } from "@vidya/shared";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,8 @@ type Thing = Record<string, unknown>;
 
 const isThing = (v: unknown): v is Thing => !!v && typeof v === "object" && !Array.isArray(v);
 const isPerson = (v: unknown): v is Thing => isThing(v) && "name" in v && ("login_id" in v || "student_id" in v);
+/** One of a timetable */
+const isLesson = (v: unknown): v is Thing & { weekday: number } => isThing(v) && typeof v.weekday === "number" && "period" in v;
 /** Where one line would be too much: a family, or two logins */
 const isDeep = (data: unknown): data is Thing => isThing(data) && Object.values(data).some((v) => (isThing(v) && Object.keys(v).length > 0) || (Array.isArray(v) && v.some(isThing)));
 
@@ -33,10 +36,14 @@ function useWords() {
     ];
     return `${String(v.name)} (${more.filter(Boolean).join(", ")})`;
   };
+  /** Monday, Period 3: Maths, Ramesh Kumar, Room: 12 */
+  const lesson = ({ weekday, period, subject, teacher, room }: Thing & { weekday: number }) =>
+    `${weekdayName(weekday)}, ${String(period)}: ${[subject, teacher, room && t("timetablePanel.inRoom", { room })].filter(Boolean).join(", ")}`;
   const value = (v: unknown): string =>
     v == null ? "-"
       : Array.isArray(v) ? v.map(value).join(v.some(isThing) ? "; " : ", ") || "-"
       : isPerson(v) ? person(v)
+      : isLesson(v) ? lesson(v)
       : !isThing(v) ? String(v).replace(/^\d{4}-\d\d-\d\d$/, day)
       : typeof v.from === "string" && typeof v.to === "string" ? `${v.from} → ${v.to}`
       : lines(v).join("; ") || "-";

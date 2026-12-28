@@ -728,6 +728,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/timetable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The week of a child of mine, of myself as a student, or of myself as a teacher */
+        get: operations["my_timetable"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/two-step": {
         parameters: {
             query?: never;
@@ -965,7 +982,11 @@ export interface paths {
         };
         /** Who teaches a section this year */
         get: operations["section_teachers"];
-        /** Say who teaches a section this year. Replaces what was there. */
+        /**
+         * Say who teaches a section this year. Replaces what was there. Lessons whose teacher does not teach
+         *     the subject here any more get the new one, or nobody when that one is busy or there are several.
+         *     So do lessons without a teacher, of a subject that nobody taught here until now
+         */
         put: operations["set_section_teachers"];
         post?: never;
         delete?: never;
@@ -1415,6 +1436,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/timetable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The periods, and how many lessons each section and each teacher has this year */
+        get: operations["overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/timetable/periods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the periods of the day. One that is left out is removed. The answer is the new list */
+        put: operations["save_periods"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/timetable/sections/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The week of a section this year, and what can be chosen for it */
+        get: operations["of_section"];
+        /** Set the week of a section in the current year. Replaces what was there */
+        put: operations["save_section"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/timetable/teachers/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The week of a teacher this year. 404 for anybody who is not in the list of `/timetable` */
+        get: operations["of_teacher"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/reset-passwords": {
         parameters: {
             query?: never;
@@ -1602,6 +1692,17 @@ export interface components {
              */
             weekdays: number;
         };
+        /** @description A teacher has a lesson in another section */
+        Busy: {
+            class_name: string;
+            /** Format: int64 */
+            period_id: number;
+            section_name: string;
+            /** Format: int64 */
+            user_id: number;
+            /** Format: int32 */
+            weekday: number;
+        };
         CalendarEntry: {
             /** @description In their order. Empty: the whole school */
             classes: components["schemas"]["EntryClass"][];
@@ -1629,6 +1730,35 @@ export interface components {
             /** @description At least 8 letters or digits, and not the login ID. */
             new_password: string;
             old_password: string;
+        };
+        /** @description A subject, and who may be chosen for it in this section */
+        Choice: {
+            subject: string;
+            subject_hi?: string | null;
+            /** Format: int64 */
+            subject_id: number;
+            /** @description Those named for it in the school set-up, by name */
+            teachers: components["schemas"]["ChoiceTeacher"][];
+        };
+        ChoiceTeacher: {
+            /** @description The login is open. Nobody else is chosen without being asked for */
+            is_active: boolean;
+            name: string;
+            /** Format: int64 */
+            user_id: number;
+        };
+        /** @description The teacher already has a lesson in another section at this time */
+        Clash: {
+            /** @description The other section */
+            class_name: string;
+            /** Format: int64 */
+            period_id: number;
+            section_name: string;
+            teacher: string;
+            /** Format: int64 */
+            user_id: number;
+            /** Format: int32 */
+            weekday: number;
         };
         ClassRow: {
             /** Format: int64 */
@@ -1755,6 +1885,13 @@ export interface components {
              */
             parent?: number | null;
         };
+        /** @description What became of the lessons whose teacher did not fit any more, and of those that waited for one. */
+        Fitted: {
+            /** @description Got the new teacher of the subject */
+            lessons_to_new_teacher: number;
+            /** @description Nobody teaches them now: the new teacher is busy then, or there are several, or none */
+            lessons_without_teacher: number;
+        };
         Forgot: {
             login_id: string;
             school_code: string;
@@ -1864,6 +2001,31 @@ export interface components {
             by: string;
             /** @description The office has corrected it. Then a teacher cannot change it any more */
             corrected: boolean;
+        };
+        Lesson: {
+            class_name: string;
+            /** Format: int64 */
+            period_id: number;
+            room?: string | null;
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            subject: string;
+            subject_hi?: string | null;
+            /** Format: int64 */
+            subject_id: number;
+            /** @description Empty: nobody teaches it yet */
+            teacher?: string | null;
+            /**
+             * Format: int64
+             * @description The teacher. Families get only the name
+             */
+            user_id?: number | null;
+            /**
+             * Format: int32
+             * @description 1 for Monday, 7 for Sunday
+             */
+            weekday: number;
         };
         /** @description A child of a parent, or one who has left */
         LinkedChild: components["schemas"]["MyStudent"] & {
@@ -2108,6 +2270,25 @@ export interface components {
             section_name?: string | null;
             student_id: string;
         };
+        MyTimetable: {
+            closed_today?: components["schemas"]["Closed"] | null;
+            /** @description Weekdays with school, and any other with a lesson. 1 for Monday */
+            days: number[];
+            /** @description By weekday, then the time of the period */
+            lessons: components["schemas"]["Lesson"][];
+            /** @description By time */
+            periods: components["schemas"]["Period"][];
+            /**
+             * @description With `student`: the section of the child, or none. Otherwise those where I teach a subject or
+             *     am class teacher, which can be asked for
+             */
+            sections: components["schemas"]["SectionName"][];
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+        };
         Named: {
             name: string;
         };
@@ -2326,8 +2507,18 @@ export interface components {
             /** @description Here already with this name and phone: choose one of them, or send it again with `sure` */
             same: components["schemas"]["Person"][];
         };
+        Period: {
+            ends_at: string;
+            /** Format: int64 */
+            id: number;
+            /** @description Nobody has a lesson then */
+            is_break: boolean;
+            name: string;
+            /** @description Such as 08:30 */
+            starts_at: string;
+        };
         /** @enum {string} */
-        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "CHANGE_CALENDAR" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
+        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
         PermissionInfo: {
             /** @description Cannot be given to anybody but a school admin */
             admin_only: boolean;
@@ -2536,6 +2727,44 @@ export interface components {
              */
             to_date: string;
         };
+        SaveLesson: {
+            /** Format: int64 */
+            period_id: number;
+            /** @description Up to 20 letters */
+            room?: string | null;
+            /** Format: int64 */
+            subject_id: number;
+            /**
+             * Format: int64
+             * @description Named for this subject in this section in the school set-up. Empty: nobody teaches it yet
+             */
+            user_id?: number | null;
+            /**
+             * Format: int32
+             * @description 1 for Monday, 7 for Sunday
+             */
+            weekday: number;
+        };
+        SavePeriod: {
+            /** @description The next one may begin at this time */
+            ends_at: string;
+            /**
+             * Format: int64
+             * @description Empty for a new one
+             */
+            id?: number | null;
+            is_break: boolean;
+            /** @description Up to 30 letters */
+            name: string;
+            /** @description Such as 08:30 */
+            starts_at: string;
+        };
+        SavePeriods: {
+            /** @description The whole day, up to 20 */
+            periods: components["schemas"]["SavePeriod"][];
+            /** @description `periods_version` of what was changed. 409 `timetable_changed` when it is not the newest */
+            version: string;
+        };
         SavePlan: {
             /**
              * Format: int32
@@ -2573,6 +2802,12 @@ export interface components {
             code?: string | null;
             name: string;
             name_hi?: string | null;
+        };
+        SaveTimetable: {
+            /** @description The whole week, up to 140 */
+            lessons: components["schemas"]["SaveLesson"][];
+            /** @description That of the week that was changed. 409 `timetable_changed` when it is not the newest */
+            version: string;
         };
         SaveTrip: {
             /** @description Such as Bus 4 */
@@ -2624,6 +2859,11 @@ export interface components {
              */
             told: number;
         };
+        SavedPeriods: {
+            /** @description By time */
+            periods: components["schemas"]["Period"][];
+            periods_version: string;
+        };
         SavedRegister: {
             /**
              * @description Students whose mark was not taken: they are not in this section any more, or were marked in
@@ -2632,6 +2872,12 @@ export interface components {
             left_out: number[];
             /** Format: int64 */
             version: number;
+        };
+        SavedTimetable: {
+            /** @description Empty: it is saved. Otherwise nothing was saved */
+            clashes: components["schemas"]["Clash"][];
+            /** @description Of the week as it is now */
+            version: string;
         };
         SchoolCalendar: {
             /** @description Every day without school, oldest first: for the class of the student, or for all classes */
@@ -2707,6 +2953,28 @@ export interface components {
              */
             students: number;
         };
+        SectionLessons: {
+            class_name: string;
+            /**
+             * Format: int64
+             * @description In a week
+             */
+            lessons: number;
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            /**
+             * Format: int64
+             * @description Of these, those that nobody teaches yet
+             */
+            without_teacher: number;
+        };
+        SectionName: {
+            class_name: string;
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+        };
         SectionRow: {
             /** @description This person may see and renew the codes of its students */
             codes: boolean;
@@ -2719,6 +2987,24 @@ export interface components {
         SectionTeachers: {
             class_teacher?: components["schemas"]["ClassTeacher"] | null;
             subjects: components["schemas"]["Teaching"][];
+        };
+        SectionTimetable: {
+            /** @description Where the teachers of `choices` teach in other sections */
+            busy: components["schemas"]["Busy"][];
+            /** @description Every subject of the school, those with a teacher first */
+            choices: components["schemas"]["Choice"][];
+            class_name: string;
+            /** @description Weekdays with school, and any other with a lesson. 1 for Monday */
+            days: number[];
+            /** @description By weekday, then the time of the period */
+            lessons: components["schemas"]["Lesson"][];
+            /** @description By time */
+            periods: components["schemas"]["Period"][];
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            /** @description To send back with the changed week */
+            version: string;
         };
         Seen: {
             /**
@@ -3069,6 +3355,27 @@ export interface components {
             /** Format: int64 */
             section_id: number;
         };
+        TeacherLessons: {
+            /**
+             * Format: int64
+             * @description In a week
+             */
+            lessons: number;
+            name: string;
+            /** Format: int64 */
+            user_id: number;
+        };
+        TeacherTimetable: {
+            /** @description Weekdays with school, and any other with a lesson. 1 for Monday */
+            days: number[];
+            /** @description In every section, by weekday, then the time of the period */
+            lessons: components["schemas"]["Lesson"][];
+            name: string;
+            /** @description By time */
+            periods: components["schemas"]["Period"][];
+            /** Format: int64 */
+            user_id: number;
+        };
         Teaching: {
             subject: string;
             /** Format: int64 */
@@ -3076,6 +3383,18 @@ export interface components {
             teacher: string;
             /** Format: int64 */
             user_id: number;
+        };
+        TimetableOverview: {
+            /** @description Weekdays with school, and any other with a lesson. 1 for Monday */
+            days: number[];
+            /** @description By time */
+            periods: components["schemas"]["Period"][];
+            /** @description To send back with changed periods */
+            periods_version: string;
+            /** @description In the order of the classes */
+            sections: components["schemas"]["SectionLessons"][];
+            /** @description Who teaches and has an open login, and whoever still has lessons, by name */
+            teachers: components["schemas"]["TeacherLessons"][];
         };
         TripSaved: {
             /**
@@ -4591,6 +4910,49 @@ export interface operations {
             };
         };
     };
+    my_timetable: {
+        parameters: {
+            query?: {
+                /**
+                 * @description A child of mine, or myself as a student, by `id`: the week of the section. Empty: my own
+                 *     lessons as a teacher
+                 */
+                student?: number;
+                /** @description The whole week of a section where I teach. Not together with `student` */
+                section?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyTimetable"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     two_step: {
         parameters: {
             query?: never;
@@ -5145,11 +5507,13 @@ export interface operations {
             };
         };
         responses: {
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Fitted"];
+                };
             };
             404: {
                 headers: {
@@ -6412,6 +6776,179 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimetableOverview"];
+                };
+            };
+        };
+    };
+    save_periods: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavePeriods"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPeriods"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    of_section: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionTimetable"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    save_section: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveTimetable"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedTimetable"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    of_teacher: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeacherTimetable"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

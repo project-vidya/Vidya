@@ -10,6 +10,7 @@ use crate::{
     people::{active_enrolled, current_year},
     rights::Permission,
     superadmin::{today_in_india, year_of},
+    timetable,
 };
 use axum::{Json, extract::Path, http::StatusCode};
 use chrono::NaiveDate;
@@ -225,9 +226,10 @@ pub async fn start_year(a: Auth, Path(id): Path<u64>) -> Res<StatusCode> {
         });
         db.insert_many(rows.collect()).await?;
     }
+    let fitted = timetable::take_over(db, old.id, new.id).await?;
     let (before, after) = (
         json!({ "year": old.name }),
-        json!({ "year": new.name, "students_gone": gone.len() }),
+        fitted.noted(json!({ "year": new.name, "students_gone": gone.len() })),
     );
     db.audit(
         &a.actor,
@@ -702,14 +704,16 @@ pub struct SetTeachers {
     subjects: Vec<SubjectTeacher>,
 }
 
-/// Say who teaches a section this year. Replaces what was there.
+/// Say who teaches a section this year. Replaces what was there. Lessons whose teacher does not teach
+/// the subject here any more get the new one, or nobody when that one is busy or there are several.
+/// So do lessons without a teacher, of a subject that nobody taught here until now
 #[utoipa::path(put, path = "/sections/{id}/teachers", tag = "school set-up", params(("id" = u64, Path)),
-    responses((status = 204), (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError)))]
+    responses((status = 200, body = timetable::Fitted), (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn set_section_teachers(
     a: Auth,
     Path(id): Path<u64>,
     Json(b): Json<SetTeachers>,
-) -> Res<StatusCode> {
+) -> Res<Json<timetable::Fitted>> {
     let db = &a.db;
     // Also makes two admins who save the same section take turns
     let year = locked_year(db).await?.id;
@@ -764,6 +768,10 @@ pub async fn set_section_teachers(
             ..Default::default()
         });
     db.insert_many(rows.collect()).await?;
+    let had: HashSet<u64> = old.iter().filter_map(|r| r.subject_id).collect();
+    let first = b.subjects.iter().map(|s| s.subject_id);
+    let first = first.filter(|s| !had.contains(s)).collect();
+    let fitted = timetable::fit_teachers(db, year, Some(id), &first).await?;
     let before: Vec<_> = old.iter().map(|r| (r.subject_id, r.teacher_id)).collect();
     let after: Vec<_> = db
         .all(of_section())
@@ -777,11 +785,11 @@ pub async fn set_section_teachers(
         "section",
         Some(id),
         Some(json!({ "subject_and_teacher": before })),
-        Some(json!({ "subject_and_teacher": after })),
+        Some(fitted.noted(json!({ "subject_and_teacher": after }))),
     )
     .await?;
     a.db.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Json(fitted))
 }
 
 // ── Moving up ───────────────────────────────────────────────────────────────

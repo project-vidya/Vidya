@@ -18,6 +18,7 @@ pub mod rights;
 pub mod seed;
 pub mod setup;
 pub mod superadmin;
+pub mod timetable;
 
 use auth::{Allowed, BeforePasswordChange, Need};
 use axum::{
@@ -135,6 +136,10 @@ fn api() -> OpenApiRouter<App> {
             Module::Notices,
             new().routes(routes!(calendar::get_calendar)),
         ))
+        .merge(part_of(
+            Module::Learning,
+            new().routes(routes!(timetable::my_timetable)),
+        ))
         .layer(Extension(Allowed(Need::Anyone)));
     // A student has no password, and shows no bus: a code can be read by others
     let not_students = new()
@@ -235,6 +240,25 @@ fn api() -> OpenApiRouter<App> {
                     .routes(routes!(calendar::add_entry))
                     .routes(routes!(calendar::change_entry, calendar::delete_entry))
                     .routes(routes!(calendar::set_days_off)),
+            ),
+        ),
+        with(
+            &[SeeTimetable],
+            past_of(
+                Module::Learning,
+                new()
+                    .routes(routes!(timetable::overview))
+                    .routes(routes!(timetable::of_section))
+                    .routes(routes!(timetable::of_teacher)),
+            ),
+        ),
+        with(
+            &[ChangeTimetable],
+            part_of(
+                Module::Learning,
+                new()
+                    .routes(routes!(timetable::save_periods))
+                    .routes(routes!(timetable::save_section)),
             ),
         ),
         with(

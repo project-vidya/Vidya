@@ -63,6 +63,10 @@ pub enum Permission {
     CorrectAttendance,
     /// Holidays, events, and the weekly days off
     ChangeCalendar,
+    /// Of every section and every teacher. A teacher sees the own week without it
+    SeeTimetable,
+    /// Also the times of the periods
+    ChangeTimetable,
     SeeSchool,
     ChangeClasses,
     ManageYear,
@@ -174,6 +178,8 @@ impl Permission {
             ],
             // A correction is a register that is seen and saved
             CorrectAttendance => &[SeeStudents, SeeAttendance, MarkAttendance],
+            // Subjects and teachers are chosen from a list
+            ChangeTimetable => &[SeeTimetable, SeeSchool, SeeStaff],
             ChangeBuses => &[SeeBuses, SeeStaff],
             _ => &[],
         }
@@ -185,6 +191,7 @@ impl Permission {
             SendNotifications | ChangeCalendar => Some(Module::Notices),
             SeeBuses | ChangeBuses => Some(Module::Buses),
             SeeAttendance | MarkAttendance | CorrectAttendance => Some(Module::Attendance),
+            SeeTimetable | ChangeTimetable => Some(Module::Learning),
             _ => None,
         }
     }
@@ -203,7 +210,7 @@ impl Permission {
 fn start(role: Role, permission: Permission) -> Reach {
     match (role, permission) {
         (Role::SchoolAdmin, _) => Reach::School,
-        (Role::Principal, SeeLog | SeeAttendance) => Reach::School,
+        (Role::Principal, SeeLog | SeeAttendance | SeeTimetable) => Reach::School,
         (
             Role::Principal | Role::Accountant,
             SeeStudents | SeeParentPhones | SeePrivateDetails | SeeStaff | SeeSchool | SeeBuses,

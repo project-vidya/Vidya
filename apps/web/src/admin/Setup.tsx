@@ -9,11 +9,12 @@ import { AskDialog, type Ask } from "@/common/AskDialog";
 import { DataTable, Heading, type Columns } from "@/common/DataTable";
 import { Field, SelectField } from "@/common/fields";
 import { Empty, FormError, Load } from "@/common/states";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { NativeSelectOption } from "@/components/ui/native-select";
 import { number } from "@/i18n";
-import { may, useMe, useReload } from "./session";
+import { cn } from "@/lib/utils";
+import { may, useMe, useReload, uses } from "./session";
 import { YearPart } from "./Year";
 
 const PARTS = ["classes", "subjects", "year"] as const;
@@ -200,14 +201,31 @@ function Teachers({ sectionId, now, teachers, subjects, onDone }: {
   const { t } = useTranslation();
   const reload = useReload();
   const [head, setHead] = useState(String(now.class_teacher?.user_id ?? ""));
+  const [left, setLeft] = useState(0);
+  const me = useMe();
   const [rows, setRows] = useState(() => now.subjects.map((s, key) => ({ key, subject: String(s.subject_id), user: String(s.user_id) })));
   const m = useMutation({
     mutationFn: () => get(school.PUT("/api/v1/sections/{id}/teachers", {
       params: { path: { id: sectionId } },
       body: { class_teacher: Number(head) || null, subjects: rows.map((r) => ({ subject_id: Number(r.subject), user_id: Number(r.user) })) },
     })),
-    onSuccess: () => { toast.success(t("app.saved")); void reload(); onDone(); },
+    onSuccess: ({ lessons_to_new_teacher: given, lessons_without_teacher: without }) => {
+      const tell = uses(me, "LEARNING");
+      toast.success(t("app.saved"), { description: tell && given ? t("setup.lessonsMoved", { n: number(given) }) : undefined });
+      void reload();
+      if (tell && without) setLeft(without);
+      else onDone();
+    },
   });
+  if (left) return (
+    <div className="grid gap-4">
+      <p role="alert" className="rounded-xl bg-black p-5 text-white">{t("setup.lessonsLeft", { n: number(left) })}</p>
+      <div className="flex flex-wrap gap-2">
+        {may(me, "SEE_TIMETABLE") && <Link to={`/admin/timetable?section=${sectionId}`} state="opened" className={cn(buttonVariants(), "h-11")}>{t("setup.toTimetable")}</Link>}
+        <Button type="button" variant="outline" className="h-11" onClick={onDone}>{t("app.close")}</Button>
+      </div>
+    </div>
+  );
   // A teacher who is here now but blocked stays visible, so that saving cannot drop them unseen
   const people = new Map(teachers.map((x) => [x.user_id, x.name]));
   for (const x of now.subjects) if (!people.has(x.user_id)) people.set(x.user_id, x.teacher);
