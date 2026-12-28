@@ -13,7 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { number } from "@/i18n";
-import { may, useMe } from "./session";
+import { may, orNothing, useMe, uses } from "./session";
 
 // The map is big, so it loads only on this page
 const BusMap = lazy(() => import("./BusMap"));
@@ -21,9 +21,15 @@ type Trip = Schema["BusTrip"];
 
 export function BusesPage() {
   const { t } = useTranslation();
-  const changes = may(useMe(), "CHANGE_BUSES");
+  const me = useMe();
+  const off = !uses(me, "BUSES");
+  const changes = !off && may(me, "CHANGE_BUSES");
   const [open, setOpen] = useState<Trip | "new" | null>(null);
-  const q = useQuery({ queryKey: ["admin", "buses"], queryFn: () => get(school.GET("/api/v1/bus-trips")), refetchInterval: 10_000 });
+  const q = useQuery({
+    queryKey: ["admin", "buses", off],
+    queryFn: () => get(school.GET("/api/v1/bus-trips")).catch(orNothing<Trip[]>(off, [])),
+    refetchInterval: off ? false : 10_000,
+  });
   const onMap = useMemo(
     () => (q.data ?? []).flatMap((x) => (x.live?.lat != null && x.live.lng != null ? [{ id: x.id, name: x.bus_name, lat: x.live.lat, lng: x.live.lng }] : [])),
     [q.data],
@@ -50,13 +56,14 @@ export function BusesPage() {
   return (
     <>
       <Heading title={t("bus.title")}>{changes && <Button onClick={() => setOpen("new")}><Plus aria-hidden /> {t("bus.add")}</Button>}</Heading>
+      {off && <p className="rounded-xl bg-black p-5 text-white">{t("moduleOff.look")}</p>}
       <Load q={q}>
         {(rows) => rows.length ? (
           <>
             {onMap.length > 0 && <Suspense fallback={<Spinner />}><BusMap buses={onMap} /></Suspense>}
             <DataTable columns={columns} rows={rows} id={(r) => r.id} />
           </>
-        ) : <div className="rounded-xl border"><Empty title={t("bus.none")} text={t("bus.noneText")} /></div>}
+        ) : <div className="rounded-xl border"><Empty title={t("bus.none")} text={off ? undefined : t("bus.noneText")} /></div>}
       </Load>
       <Dialog open={!!open} onOpenChange={(x) => !x && setOpen(null)}>
         <DialogContent className="max-h-[92dvh] overflow-y-auto">

@@ -3,6 +3,7 @@
 
 use crate::{
     db::{Platform, SchoolId, Table},
+    modules::Module,
     rights::{Permission, Reach},
 };
 use sea_orm::{entity::prelude::*, sea_query::Condition};
@@ -93,7 +94,33 @@ table!(platform super_refresh_tokens "super_refresh_tokens" {
 table!(platform super_audit_logs "super_audit_logs" {
     #[sea_orm(primary_key)] id: u64,
     super_admin_id: Option<u64>, about_school_id: Option<u64>, action: String, entity: String,
-    entity_id: Option<u64>, after_data: Option<Json>, ip: Option<String>, created_at: DateTimeUtc,
+    entity_id: Option<u64>, before_data: Option<Json>, after_data: Option<Json>, ip: Option<String>,
+    created_at: DateTimeUtc,
+});
+// What a school has bought. Tables of the platform: a `SchoolDb` cannot write them, it does not
+// compile. `SchoolDb::bought` reads those of its own school.
+table!(platform plans "plans" {
+    #[sea_orm(primary_key)] id: u64,
+    name: String, max_students: Option<u32>, is_active: bool, includes_all: bool,
+});
+table!(platform plan_features "plan_features" {
+    #[sea_orm(primary_key, auto_increment = false)] plan_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] feature: Module,
+});
+table!(platform subscriptions "subscriptions" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    plan_id: u64, status: String, period_start: Date,
+});
+table!(platform school_features "school_features" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] feature: Module,
+    is_enabled: bool, ends_on: Option<Date>, reason: Option<String>, set_by: Option<u64>,
+    set_at: DateTimeUtc,
+});
+table!(school school_hidden_features "school_hidden_features" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] feature: Module,
+    hidden_by: u64, hidden_at: DateTimeUtc,
 });
 table!(platform login_attempts "login_attempts" {
     #[sea_orm(primary_key)] id: u64,

@@ -18,6 +18,9 @@ export function useMe(): Me {
 /** Whether this person has the right, for the whole school or only for the own classes. */
 export const may = (me: Me, permission: Me["rights"][number]["permission"]) => me.rights.some((r) => r.permission === permission);
 
+/** Whether the school has this part of the app now. */
+export const uses = (me: Me, module: Me["modules"][number]) => me.modules.includes(module);
+
 export function SessionProvider({ children }: { children: ReactNode }) {
   const client = useQueryClient();
   const q = useQuery({

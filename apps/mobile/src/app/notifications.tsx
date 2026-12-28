@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import { RefreshControl, StyleSheet, View } from "react-native";
 import { api } from "@/api";
 import { c } from "@/colors";
-import { may, useMe } from "@/session";
+import { may, useMe, uses } from "@/session";
 import { TopBar } from "@/TopBar";
 import { Box, Button, ErrorLine, Halo, Loading, Problem, Rise, Screen, T } from "@/ui";
 
@@ -17,7 +17,8 @@ const load = (before_id?: number) => get(api.GET("/api/v1/me/notifications", { p
 
 export default function NotificationsScreen() {
   const { t } = useTranslation();
-  const sends = may(useMe(), "SEND_NOTIFICATIONS");
+  const me = useMe();
+  const sends = may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES");
   const client = useQueryClient();
   const q = useInfiniteQuery({
     queryKey: ["notifications"],

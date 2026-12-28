@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Plus, UsersRound } from "lucide-react";
+import { KeyRound, Layers, Plus, UsersRound } from "lucide-react";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -13,6 +13,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { number } from "@/i18n";
+import { SchoolPlan } from "./Plans";
 
 type SchoolRow = Schema["SchoolRow"];
 
@@ -23,6 +25,7 @@ export function SchoolsPage() {
   const [search, setSearch] = useState("");
   const [adding, setAdding] = useState(false);
   const [admins, setAdmins] = useState<SchoolRow | null>(null);
+  const [plan, setPlan] = useState<SchoolRow | null>(null);
   const query = { page, size: PAGE_SIZE, search: search || undefined };
   const q = useQuery({
     queryKey: ["super", "schools", query],
@@ -35,6 +38,16 @@ export function SchoolsPage() {
     { id: "code", header: t("schools.code"), cell: ({ row }) => row.original.code },
     { id: "board", header: t("schools.board"), cell: ({ row }) => (row.original.board === "OTHER" ? t("schools.OTHER") : row.original.board) },
     { id: "district", header: t("schools.district"), cell: ({ row }) => row.original.district },
+    { id: "plan", header: t("schools.plan"), cell: ({ row }) => row.original.plan },
+    {
+      id: "students",
+      header: t("nav.students"),
+      cell: ({ row: { original: { students: n, student_limit: max } } }) => {
+        if (max == null) return <span className="tabular-nums">{number(n)}</span>;
+        const text = t("schools.ofMax", { n: number(n), max: number(max) });
+        return n >= max ? <Badge className="tabular-nums">{text}</Badge> : <span className="tabular-nums">{text}</span>;
+      },
+    },
     {
       id: "status",
       header: t("schools.status"),
@@ -43,7 +56,12 @@ export function SchoolsPage() {
     {
       id: "admins",
       header: "",
-      cell: ({ row }) => <Button variant="outline" onClick={() => setAdmins(row.original)}><UsersRound aria-hidden /> {t("schools.admins")}</Button>,
+      cell: ({ row }) => (
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => setAdmins(row.original)}><UsersRound aria-hidden /> {t("schools.admins")}</Button>
+          <Button variant="outline" onClick={() => setPlan(row.original)}><Layers aria-hidden /> {t("schools.plan")}<span className="sr-only">: {row.original.name}</span></Button>
+        </div>
+      ),
     },
   ];
   return (
@@ -65,6 +83,9 @@ export function SchoolsPage() {
       {adding && <AddSchool onClose={() => { setAdding(false); void client.invalidateQueries({ queryKey: ["super", "schools"] }); }} />}
       <Dialog open={!!admins} onOpenChange={(o) => !o && setAdmins(null)}>
         <DialogContent>{admins && <Admins school={admins} />}</DialogContent>
+      </Dialog>
+      <Dialog open={!!plan} onOpenChange={(o) => !o && setPlan(null)} disablePointerDismissal>
+        <DialogContent className="sm:max-w-2xl">{plan && <SchoolPlan key={plan.id} school={plan} />}</DialogContent>
       </Dialog>
     </>
   );

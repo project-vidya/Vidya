@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { History, School } from "lucide-react";
+import { History, Layers, School } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes } from "react-router";
@@ -10,6 +10,7 @@ import { CodeField, Field, PasswordField } from "@/common/fields";
 import { Front, Shell } from "@/common/Shell";
 import { FormError, Problem, Spinner } from "@/common/states";
 import { Button } from "@/components/ui/button";
+import { PlansPage } from "./Plans";
 import { SchoolsPage } from "./Schools";
 
 const loadAudit = (before_id?: number) => get(owner.GET("/api/v1/super/audit-logs", { params: { query: { before_id } } }));
@@ -43,11 +44,13 @@ export default function Super() {
       onLogout={() => void logout()}
       items={[
         { to: "/super", text: t("nav.schools"), icon: School },
+        { to: "/super/plans", text: t("nav.plans"), icon: Layers },
         { to: "/super/audit", text: t("nav.audit"), icon: History },
       ]}
     >
       <Routes>
         <Route path="" element={<SchoolsPage />} />
+        <Route path="plans" element={<PlansPage />} />
         <Route path="audit" element={<Audit area="super" load={loadAudit} />} />
         <Route path="*" element={<Navigate to="/super" replace />} />
       </Routes>

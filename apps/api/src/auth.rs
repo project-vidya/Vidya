@@ -5,9 +5,10 @@
 
 use crate::{
     App, crypto,
-    db::{Actor, PlatformDb, SchoolDb, SchoolId},
+    db::{Actor, Change, PlatformDb, SchoolDb, SchoolId},
     error::*,
     models::*,
+    modules::{self, InModule, Module, Modules},
     rights::{Changes, Permission, Right, Rights},
 };
 use axum::{
@@ -124,22 +125,46 @@ pub struct Auth {
     pub roles: Vec<Role>,
     pub rights: Rights,
     pub actor: Actor,
+    /// The module of this route is off, and it only shows what is left from before.
+    pub looking_back: bool,
     /// What the route asks, to check again after `away`.
-    need: Need,
+    asks: Asks,
 }
 
-/// The user, roles and rights as they are now: a right taken away or a blocked user stops at once.
-async fn signed_in(
-    db: &SchoolDb,
-    id: u64,
-    epoch: u32,
+/// What a route asks of the person, and the module it belongs to.
+#[derive(Clone, Copy)]
+struct Asks {
     need: Need,
-) -> Res<(users::Model, Vec<Role>, Rights)> {
+    module: Option<InModule>,
+    /// Open to someone who still has the first password
+    first_password: bool,
+}
+
+struct Who {
+    user: users::Model,
+    roles: Vec<Role>,
+    rights: Rights,
+    looking_back: bool,
+}
+
+/// The user, modules, roles and rights as they are now: a module or right taken away or a blocked
+/// user stops at once.
+async fn signed_in(db: &SchoolDb, id: u64, epoch: u32, asks: Asks) -> Res<Who> {
     let user = db
         .one(users::Entity::find_by_id(id))
         .await?
         .filter(|u| u.is_active && u.session_epoch == epoch)
         .ok_or(SIGNED_OUT)?;
+    if user.must_change_password && !asks.first_password {
+        return Err(err(
+            axum::http::StatusCode::FORBIDDEN,
+            "change_password_first",
+        ));
+    }
+    let looking_back = match asks.module {
+        Some(module) => modules::check(db, module).await?,
+        None => false,
+    };
     let roles = roles_of(db, user.id).await?;
     // Families have no rights here, so at eight in the morning they are not asked for
     let changes = match roles.iter().any(|r| STAFF.contains(r)) {
@@ -147,13 +172,30 @@ async fn signed_in(
         false => Changes::default(),
     };
     let rights = changes.rights(Some(user.id), &roles);
-    if !need.met(&roles, &rights) {
+    if !asks.need.met(&roles, &rights) {
         return Err(FORBIDDEN);
     }
-    Ok((user, roles, rights))
+    Ok(Who {
+        user,
+        roles,
+        rights,
+        looking_back,
+    })
 }
 
 impl Auth {
+    fn new(db: SchoolDb, who: Who, actor: Actor, asks: Asks) -> Self {
+        Auth {
+            db,
+            user: who.user,
+            roles: who.roles,
+            rights: who.rights,
+            actor,
+            looking_back: who.looking_back,
+            asks,
+        }
+    }
+
     /// Gives the database connection back while something slow runs, because there are only a few.
     /// Nothing may be written before: it would be undone. The user is checked again afterwards.
     pub async fn away<T>(self, app: &App, work: impl Future<Output = Res<T>>) -> Res<(Auth, T)> {
@@ -161,23 +203,15 @@ impl Auth {
             db,
             user,
             actor,
-            need,
+            asks,
             ..
         } = self;
         let school = SchoolId::trusted(db.school_id());
         drop(db);
         let done = work.await?;
         let db = app.db.school(school).await?;
-        let (user, roles, rights) = signed_in(&db, user.id, user.session_epoch, need).await?;
-        let auth = Auth {
-            db,
-            user,
-            roles,
-            rights,
-            actor,
-            need,
-        };
-        Ok((auth, done))
+        let who = signed_in(&db, user.id, user.session_epoch, asks).await?;
+        Ok((Auth::new(db, who, actor, asks), done))
     }
 }
 
@@ -191,22 +225,17 @@ impl FromRequestParts<App> for Auth {
             .map_err(|_| internal("route without rights"))?;
         let db = app.db.school(SchoolId::trusted(c.school)).await?;
         // Read again on every request
-        let (user, roles, rights) = signed_in(&db, c.sub, c.epoch, need).await?;
-        if user.must_change_password && parts.extensions.get::<BeforePasswordChange>().is_none() {
-            return Err(err(
-                axum::http::StatusCode::FORBIDDEN,
-                "change_password_first",
-            ));
-        }
-        let actor = Actor { id: user.id, ip };
-        Ok(Auth {
-            db,
-            user,
-            roles,
-            rights,
-            actor,
+        let asks = Asks {
             need,
-        })
+            module: parts.extensions.get::<InModule>().copied(),
+            first_password: parts.extensions.get::<BeforePasswordChange>().is_some(),
+        };
+        let who = signed_in(&db, c.sub, c.epoch, asks).await?;
+        let actor = Actor {
+            id: who.user.id,
+            ip,
+        };
+        Ok(Auth::new(db, who, actor, asks))
     }
 }
 
@@ -825,6 +854,10 @@ pub struct Me {
     pub roles: Vec<Role>,
     /// What this person may do now. Rights that are not there are not listed.
     pub rights: Vec<Right>,
+    /// The parts of the app that this school has now
+    pub modules: Vec<Module>,
+    /// The school will have these as soon as they are built
+    pub soon: Vec<Module>,
     pub must_change_password: bool,
     pub two_step: bool,
     pub school: Brand,
@@ -896,7 +929,10 @@ pub async fn my_students(a: &Auth) -> Res<sea_query::SimpleExpr> {
 pub async fn me(a: Auth) -> Res<Json<Me>> {
     let mine = my_students(&a).await?;
     let q = crate::people::with_class(&a.db, students::Entity::find().filter(mine)).await?;
+    let modules = Modules::load(&a.db).await?;
     Ok(Json(Me {
+        modules: modules.list(),
+        soon: modules.soon(),
         school: brand(&a.db).await?,
         students: a.db.rows(q).await?,
         id: a.user.id,
@@ -1150,8 +1186,16 @@ pub async fn super_login(
     let session = open_super_session(&app, &db, &admin, None).await?;
     forget_tries(&db, None, email, &ip).await?;
     let actor = Actor { id: admin.id, ip };
-    db.audit(&actor, "login", "super_admin", Some(admin.id), None, None)
-        .await?;
+    let nothing = Change::default();
+    db.audit(
+        &actor,
+        "login",
+        "super_admin",
+        Some(admin.id),
+        None,
+        nothing,
+    )
+    .await?;
     db.commit().await?;
     reply(&app, &h, SUPER_COOKIE, session, true)
 }

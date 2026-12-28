@@ -1,5 +1,5 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { retry } from "@vidya/shared";
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Failure, retry } from "@vidya/shared";
 import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
@@ -12,7 +12,13 @@ import "./index.css";
 const Admin = lazy(() => import("./admin"));
 const Super = lazy(() => import("./super"));
 
-const client = new QueryClient({
+/** A part of the app went off while the panel was open: ask again what the school has, and the menu follows. */
+const onError = (e: Error) => {
+  if (e instanceof Failure && e.code === "module_off") void client.invalidateQueries({ queryKey: ["admin", "me"] });
+};
+const client: QueryClient = new QueryClient({
+  queryCache: new QueryCache({ onError }),
+  mutationCache: new MutationCache({ onError }),
   defaultOptions: {
     queries: {
       staleTime: 30_000,

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, type ReactNode } from "react";
-import { get, logins, school, type Schema } from "@/api";
+import { Failure, get, logins, school, type Schema } from "@/api";
 import { Problem, Spinner } from "@/common/states";
 import { ChangePassword } from "./ChangePassword";
 import { LoginPage } from "./Login";
@@ -17,6 +17,14 @@ export function useMe(): Me {
 export const may = (me: Me, permission: Schema["Permission"], everywhere = false) =>
   me.rights.some((r) => r.permission === permission && (!everywhere || r.reach === "SCHOOL"));
 
+/** Whether the school has this part of the app now. */
+export const uses = (me: Me, module: Schema["Module"]) => me.modules.includes(module);
+/** For `catch`: a part that is `off` and left nothing behind has an empty page, not an error. When it went off just now, the error makes the panel ask again what the school has, see `main.tsx`. */
+export const orNothing = <T,>(off: boolean, nothing: T) => (e: unknown): T => {
+  if (off && e instanceof Failure && e.code === "module_off") return nothing;
+  throw e;
+};
+
 /** Everything of the school is read again, but not who is logged in. */
 export function useReload() {
   const client = useQueryClient();
@@ -29,6 +37,8 @@ export function SchoolSession({ children }: { children: ReactNode }) {
   const q = useQuery({
     queryKey: ["admin", "me"],
     staleTime: Infinity,
+    // Rights and parts of the app can change while the panel is open
+    refetchOnWindowFocus: "always",
     retry: false,
     queryFn: async () => {
       if (!logins.admin.token && !(await logins.admin.refresh())) return null;

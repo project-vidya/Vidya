@@ -14,7 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { cn } from "@/lib/utils";
 import { today } from "./PersonForm";
-import { useMe, useReload } from "./session";
+import { useMe, useReload, uses } from "./session";
 
 type Permission = Schema["Permission"];
 type Reach = Schema["Reach"];
@@ -74,6 +74,13 @@ function Note({ children }: { children: ReactNode }) {
       <CircleAlert className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden /> <span className="min-w-0">{children}</span>
     </p>
   );
+}
+
+/** For a right of a part that the school does not use now */
+function OffNote({ info }: { info: Info }) {
+  const { t } = useTranslation();
+  const me = useMe();
+  return info.module && !uses(me, info.module) && <Note>{t("moduleOff.right")}</Note>;
 }
 
 function TwoStepNotice() {
@@ -146,6 +153,7 @@ export function RightsPage() {
                         <div className="w-full min-w-0">
                           <h3 className="text-base font-semibold">{words.name(p.permission)}</h3>
                           <p className="max-w-prose text-muted-foreground">{words.line(p.permission)}</p>
+                          <OffNote info={p} />
                         </div>
                         {p.admin_only ? (
                           <p className="flex min-h-11 items-center font-semibold xl:col-span-3">{t("rights.adminOnly")}</p>
@@ -427,6 +435,7 @@ function PersonRight({ userId, teacher, info, right, lacks, locked }: {
           <Pencil aria-hidden /> {t("app.change")}<span className="sr-only"> {words.name(permission)}</span>
         </Button>
       </div>
+      <OffNote info={info} />
       {lacks && <Note>{t("rights.needs", { rights: lacks })}</Note>}
       {open && (
         <form

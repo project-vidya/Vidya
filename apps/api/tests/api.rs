@@ -196,104 +196,129 @@ async fn every_role_can_log_in_at_both_schools() {
 
 /// Who may call what, written down a second time so that a slip in `lib.rs` shows up here.
 /// `open` works without login, `super` only for the platform owner, otherwise the first letters of
-/// the roles: Admin, pRincipal, aCcountant, Teacher, Driver, Parent, Student. Last, the permission
-/// that opens it, one of several with a | between, and nothing where no permission is asked.
-const RIGHTS: &[(&str, &str, &str)] = &[
-    ("GET /health", "open", ""),
-    ("GET /ready", "open", ""),
-    ("GET /schools/{code}/branding", "open", ""),
-    ("POST /auth/login", "open", ""),
-    ("POST /auth/refresh", "open", ""),
-    ("POST /auth/logout", "open", ""),
-    ("POST /auth/forgot", "open", ""),
-    ("POST /super/auth/login", "open", ""),
-    ("POST /super/auth/refresh", "open", ""),
-    ("POST /super/auth/logout", "super", ""),
-    ("GET /super/schools", "super", ""),
-    ("POST /super/schools", "super", ""),
-    ("GET /super/schools/{id}/admins", "super", ""),
+/// the roles: Admin, pRincipal, aCcountant, Teacher, Driver, Parent, Student. Then the permission
+/// that opens it, one of several with a | between, and nothing where no permission is asked. Last,
+/// the module it belongs to, and nothing for what every school has.
+const RIGHTS: &[(&str, &str, &str, &str)] = &[
+    ("GET /health", "open", "", ""),
+    ("GET /ready", "open", "", ""),
+    ("GET /schools/{code}/branding", "open", "", ""),
+    ("POST /auth/login", "open", "", ""),
+    ("POST /auth/refresh", "open", "", ""),
+    ("POST /auth/logout", "open", "", ""),
+    ("POST /auth/forgot", "open", "", ""),
+    ("POST /super/auth/login", "open", "", ""),
+    ("POST /super/auth/refresh", "open", "", ""),
+    ("POST /super/auth/logout", "super", "", ""),
+    ("GET /super/schools", "super", "", ""),
+    ("POST /super/schools", "super", "", ""),
+    ("GET /super/schools/{id}/admins", "super", "", ""),
     (
         "POST /super/schools/{id}/admins/{user_id}/reset-password",
         "super",
         "",
+        "",
     ),
-    ("GET /super/audit-logs", "super", ""),
-    ("GET /me", "ARCTDPS", ""),
-    ("POST /auth/change-password", "ARCTDPS", ""),
-    ("POST /auth/logout-all", "ARCTDPS", ""),
-    ("POST /me/two-step/setup", "ARCTDPS", ""),
-    ("PUT /me/two-step", "ARCTDPS", ""),
-    ("GET /me/notifications", "ARCTDPS", ""),
-    ("PUT /me/notifications/seen", "ARCTDPS", ""),
-    ("GET /dashboard", "ARC", "SEE_SCHOOL"),
-    ("GET /classes", "ARCT", "SEE_STUDENTS|SEE_SCHOOL"),
-    ("GET /students", "ARCT", "SEE_STUDENTS"),
-    ("GET /staff", "ARC", "SEE_STAFF"),
-    ("GET /audit-logs", "AR", "SEE_LOG"),
-    ("PUT /staff/{user_id}/roles", "A", "CHANGE_PERMISSIONS"),
-    ("PUT /users/{user_id}/active", "A", "MANAGE_LOGINS"),
-    ("POST /users/reset-passwords", "A", "MANAGE_LOGINS"),
-    ("GET /password-requests", "A", "MANAGE_LOGINS"),
-    ("GET /notifications", "A", "SEND_NOTIFICATIONS"),
-    ("POST /notifications", "A", "SEND_NOTIFICATIONS"),
-    ("GET /imports/students/template", "A", "CHANGE_STUDENTS"),
-    ("GET /imports/staff/template", "A", "CHANGE_STAFF"),
-    ("POST /imports/students", "A", "CHANGE_STUDENTS"),
-    ("POST /imports/staff", "A", "CHANGE_STAFF"),
+    ("GET /super/audit-logs", "super", "", ""),
+    ("GET /me", "ARCTDPS", "", ""),
+    ("POST /auth/change-password", "ARCTDPS", "", ""),
+    ("POST /auth/logout-all", "ARCTDPS", "", ""),
+    ("POST /me/two-step/setup", "ARCTDPS", "", ""),
+    ("PUT /me/two-step", "ARCTDPS", "", ""),
+    ("GET /me/notifications", "ARCTDPS", "", ""),
+    ("PUT /me/notifications/seen", "ARCTDPS", "", ""),
+    ("GET /dashboard", "ARC", "SEE_SCHOOL", ""),
+    ("GET /classes", "ARCT", "SEE_STUDENTS|SEE_SCHOOL", ""),
+    ("GET /students", "ARCT", "SEE_STUDENTS", ""),
+    ("GET /staff", "ARC", "SEE_STAFF", ""),
+    ("GET /audit-logs", "AR", "SEE_LOG", ""),
+    ("PUT /staff/{user_id}/roles", "A", "CHANGE_PERMISSIONS", ""),
+    ("PUT /users/{user_id}/active", "A", "MANAGE_LOGINS", ""),
+    ("POST /users/reset-passwords", "A", "MANAGE_LOGINS", ""),
+    ("GET /password-requests", "A", "MANAGE_LOGINS", ""),
+    ("GET /notifications", "A", "SEND_NOTIFICATIONS", "NOTICES"),
+    ("POST /notifications", "A", "SEND_NOTIFICATIONS", "NOTICES"),
+    ("GET /imports/students/template", "A", "CHANGE_STUDENTS", ""),
+    ("GET /imports/staff/template", "A", "CHANGE_STAFF", ""),
+    ("POST /imports/students", "A", "CHANGE_STUDENTS", ""),
+    ("POST /imports/staff", "A", "CHANGE_STAFF", ""),
     (
         "GET /imports/recipients/template",
         "A",
         "SEND_NOTIFICATIONS",
+        "NOTICES",
     ),
-    ("POST /imports/recipients", "A", "SEND_NOTIFICATIONS"),
-    ("GET /bus-trips", "ARC", "SEE_BUSES"),
-    ("POST /bus-trips", "A", "CHANGE_BUSES"),
-    ("PUT /bus-trips/{id}", "A", "CHANGE_BUSES"),
-    ("GET /me/bus-trips", "ARCTDPS", ""),
-    ("POST /me/bus-trips/{id}/start", "D", ""),
-    ("POST /me/bus-trips/{id}/stop", "D", ""),
-    ("POST /me/bus-trips/{id}/place", "D", ""),
-    ("GET /years", "ARC", "SEE_SCHOOL"),
-    ("POST /years", "A", "MANAGE_YEAR"),
-    ("POST /years/{id}/start", "A", "MANAGE_YEAR"),
-    ("POST /classes", "A", "CHANGE_CLASSES"),
-    ("PUT /classes/{id}", "A", "CHANGE_CLASSES"),
-    ("DELETE /classes/{id}", "A", "CHANGE_CLASSES"),
-    ("POST /classes/{id}/sections", "A", "CHANGE_CLASSES"),
-    ("PUT /sections/{id}", "A", "CHANGE_CLASSES"),
-    ("DELETE /sections/{id}", "A", "CHANGE_CLASSES"),
-    ("GET /subjects", "ARC", "SEE_SCHOOL"),
-    ("POST /subjects", "A", "CHANGE_CLASSES"),
-    ("PUT /subjects/{id}", "A", "CHANGE_CLASSES"),
-    ("DELETE /subjects/{id}", "A", "CHANGE_CLASSES"),
-    ("GET /sections/{id}/teachers", "ARC", "SEE_SCHOOL"),
-    ("PUT /sections/{id}/teachers", "A", "CHANGE_CLASSES"),
-    ("GET /sections/{id}/move-up", "ARC", "SEE_SCHOOL"),
-    ("PUT /sections/{id}/move-up", "A", "MANAGE_YEAR"),
-    ("POST /students", "A", "CHANGE_STUDENTS"),
-    ("GET /students/{id}", "ARCT", "SEE_STUDENTS"),
-    ("PUT /students/{id}", "A", "CHANGE_STUDENTS"),
-    ("PUT /students/{id}/status", "A", "CHANGE_STUDENTS"),
-    ("POST /staff", "A", "CHANGE_STAFF"),
-    ("GET /staff/{user_id}", "ARC", "SEE_STAFF"),
-    ("PUT /staff/{user_id}", "A", "CHANGE_STAFF"),
-    ("GET /access", "A", "CHANGE_PERMISSIONS"),
+    (
+        "POST /imports/recipients",
+        "A",
+        "SEND_NOTIFICATIONS",
+        "NOTICES",
+    ),
+    ("GET /bus-trips", "ARC", "SEE_BUSES", "BUSES"),
+    ("POST /bus-trips", "A", "CHANGE_BUSES", "BUSES"),
+    ("PUT /bus-trips/{id}", "A", "CHANGE_BUSES", "BUSES"),
+    ("GET /me/bus-trips", "ARCTDPS", "", "BUSES"),
+    ("POST /me/bus-trips/{id}/start", "D", "", "BUSES"),
+    ("POST /me/bus-trips/{id}/stop", "D", "", ""),
+    ("POST /me/bus-trips/{id}/place", "D", "", "BUSES"),
+    ("GET /years", "ARC", "SEE_SCHOOL", ""),
+    ("POST /years", "A", "MANAGE_YEAR", ""),
+    ("POST /years/{id}/start", "A", "MANAGE_YEAR", ""),
+    ("POST /classes", "A", "CHANGE_CLASSES", ""),
+    ("PUT /classes/{id}", "A", "CHANGE_CLASSES", ""),
+    ("DELETE /classes/{id}", "A", "CHANGE_CLASSES", ""),
+    ("POST /classes/{id}/sections", "A", "CHANGE_CLASSES", ""),
+    ("PUT /sections/{id}", "A", "CHANGE_CLASSES", ""),
+    ("DELETE /sections/{id}", "A", "CHANGE_CLASSES", ""),
+    ("GET /subjects", "ARC", "SEE_SCHOOL", ""),
+    ("POST /subjects", "A", "CHANGE_CLASSES", ""),
+    ("PUT /subjects/{id}", "A", "CHANGE_CLASSES", ""),
+    ("DELETE /subjects/{id}", "A", "CHANGE_CLASSES", ""),
+    ("GET /sections/{id}/teachers", "ARC", "SEE_SCHOOL", ""),
+    ("PUT /sections/{id}/teachers", "A", "CHANGE_CLASSES", ""),
+    ("GET /sections/{id}/move-up", "ARC", "SEE_SCHOOL", ""),
+    ("PUT /sections/{id}/move-up", "A", "MANAGE_YEAR", ""),
+    ("POST /students", "A", "CHANGE_STUDENTS", ""),
+    ("GET /students/{id}", "ARCT", "SEE_STUDENTS", ""),
+    ("PUT /students/{id}", "A", "CHANGE_STUDENTS", ""),
+    ("PUT /students/{id}/status", "A", "CHANGE_STUDENTS", ""),
+    ("POST /staff", "A", "CHANGE_STAFF", ""),
+    ("GET /staff/{user_id}", "ARC", "SEE_STAFF", ""),
+    ("PUT /staff/{user_id}", "A", "CHANGE_STAFF", ""),
+    ("GET /access", "A", "CHANGE_PERMISSIONS", ""),
     (
         "PUT /access/roles/{role}/{permission}",
         "A",
         "CHANGE_PERMISSIONS",
+        "",
     ),
-    ("GET /access/people/{user_id}", "A", "CHANGE_PERMISSIONS"),
+    (
+        "GET /access/people/{user_id}",
+        "A",
+        "CHANGE_PERMISSIONS",
+        "",
+    ),
     (
         "PUT /access/people/{user_id}/{permission}",
         "A",
         "CHANGE_PERMISSIONS",
+        "",
     ),
     (
         "GET /access/permissions/{permission}/people",
         "A",
         "CHANGE_PERMISSIONS",
+        "",
     ),
+    ("GET /plan", "A", "CHANGE_PERMISSIONS", ""),
+    ("PUT /plan/modules/{module}", "A", "CHANGE_PERMISSIONS", ""),
+    ("GET /super/plans", "super", "", ""),
+    ("POST /super/plans", "super", "", ""),
+    ("PUT /super/plans/{id}", "super", "", ""),
+    ("PUT /super/plans/{id}/active", "super", "", ""),
+    ("GET /super/schools/{id}/plan", "super", "", ""),
+    ("PUT /super/schools/{id}/plan", "super", "", ""),
+    ("PUT /super/schools/{id}/modules/{module}", "super", "", ""),
 ];
 
 /// What does nothing without other rights for the whole school, written down a second time too.
@@ -346,6 +371,10 @@ const NEEDS: &[(&str, &[&str])] = &[
 /// Calls a route of `RIGHTS` with a harmless body: user 0 does not exist, and an empty or wrong one
 /// is refused after the rights have been checked.
 async fn call(app: &Router, route: &str, token: &str) -> StatusCode {
+    answer(app, route, token).await.status
+}
+
+async fn answer(app: &Router, route: &str, token: &str) -> Answer {
     let (method, path) = route.split_once(' ').unwrap();
     let body = match path {
         _ if method == "GET" => None,
@@ -360,8 +389,9 @@ async fn call(app: &Router, route: &str, token: &str) -> StatusCode {
         .replace("{id}", "0")
         .replace("{user_id}", "0")
         .replace("{role}", "TEACHER")
-        .replace("{permission}", "SEE_LOG");
-    send(app, method, &path, token, body).await.status
+        .replace("{permission}", "SEE_LOG")
+        .replace("{module}", "BUSES");
+    send(app, method, &path, token, body).await
 }
 
 #[tokio::test]
@@ -381,7 +411,7 @@ async fn every_route_refuses_the_wrong_role() {
                 .collect::<Vec<_>>()
         })
         .collect();
-    let rights: BTreeMap<_, _> = RIGHTS.iter().map(|(r, who, _)| (*r, *who)).collect();
+    let rights: BTreeMap<_, _> = RIGHTS.iter().map(|(r, who, ..)| (*r, *who)).collect();
     for r in &routes {
         assert!(
             rights.contains_key(r.as_str()),
@@ -399,7 +429,7 @@ async fn every_route_refuses_the_wrong_role() {
     for (role, id) in ROLES {
         tokens.push((role, login(&app, "XYZ01", id).await));
     }
-    for (route, who, _) in RIGHTS {
+    for (route, who, ..) in RIGHTS {
         let nobody = call(&app, route, "").await;
         if *who == "open" {
             assert_ne!(nobody, 403, "{route}");
@@ -1790,7 +1820,29 @@ async fn nothing_is_saved_into_a_year_that_is_being_closed() {
 }
 
 /// An empty school of its own, so that changing its year disturbs no other test. Its admin's token.
+/// It has every module, as a school added by the owner.
 async fn new_school(app: &Router, code: &str) -> String {
+    let token = school_without_plan(app, code).await;
+    let p = platform().await;
+    let school = school_id(code).await;
+    vidya_api::superadmin::subscribe_to_all(&p, school)
+        .await
+        .unwrap();
+    p.commit().await.unwrap();
+    token
+}
+
+/// The tables of the platform owner, past the API.
+async fn platform() -> vidya_api::db::PlatformDb {
+    let db = Settings::from_env().await.unwrap().db;
+    db.platform().await.unwrap()
+}
+
+async fn school_id(code: &str) -> u64 {
+    school_db(code).await.school_id()
+}
+
+async fn school_without_plan(app: &Router, code: &str) -> String {
     use sea_orm::Set;
     use vidya_api::{db::SchoolId, models::*, superadmin};
     let db = Settings::from_env().await.unwrap().db;
@@ -2619,7 +2671,10 @@ async fn each_permission_opens_only_its_routes() {
     let admin = school_with_rights(&app, "RIGHT1").await;
     let access = get(&app, "/access", &admin).await;
     let permissions = access["permissions"].as_array().unwrap();
-    let named: Vec<&str> = RIGHTS.iter().flat_map(|(_, _, p)| p.split('|')).collect();
+    let named: Vec<&str> = RIGHTS
+        .iter()
+        .flat_map(|(_, _, p, _)| p.split('|'))
+        .collect();
     let known: Vec<&str> = permissions
         .iter()
         .map(|p| p["permission"].as_str().unwrap())
@@ -2652,7 +2707,7 @@ async fn each_permission_opens_only_its_routes() {
         for right in &has {
             give(&app, &admin, user, right, "SCHOOL").await;
         }
-        for (route, who, opens) in RIGHTS {
+        for (route, who, opens, _) in RIGHTS {
             if *who == "open"
                 || ["POST /auth/logout-all", "POST /me/two-step/setup"].contains(route)
             {
@@ -3536,5 +3591,807 @@ async fn two_admins_cannot_remove_each_other() {
         .await
         .unwrap();
         db.commit().await.unwrap();
+    }
+}
+
+// ── Modules by plan ─────────────────────────────────────────────────────────
+
+/// A platform owner of its own, past the first login. The demo one is used by another test.
+async fn owner(app: &Router, email: &str) -> String {
+    use sea_orm::Set;
+    let p = platform().await;
+    let hash = vidya_api::crypto::hash(seed::PASSWORD.into())
+        .await
+        .unwrap();
+    p.insert(vidya_api::models::super_admins::ActiveModel {
+        email: Set(email.into()),
+        name: Set("Owner".into()),
+        password_hash: Set(hash),
+        is_active: Set(true),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    p.commit().await.unwrap();
+    let log_in = async |code: Option<String>| {
+        let b = json!({ "email": email, "password": seed::PASSWORD, "code": code });
+        send(app, "POST", "/super/auth/login", "", Some(b))
+            .await
+            .body
+    };
+    let setup = log_in(None).await;
+    let a = log_in(Some(totp_now(setup["secret"].as_str().unwrap()))).await;
+    a["access_token"].as_str().unwrap().into()
+}
+
+async fn add_plan(app: &Router, owner: &str, name: &str, modules: &[&str]) -> Value {
+    let b = json!({ "name": name, "max_students": 500, "modules": modules });
+    ok(app, "POST", "/super/plans", owner, b).await["id"].clone()
+}
+
+async fn put_on(app: &Router, owner: &str, school: u64, plan: &Value) {
+    let path = format!("/super/schools/{school}/plan");
+    ok(app, "PUT", &path, owner, json!({ "plan_id": plan })).await;
+}
+
+/// `on` empty: as the plan says.
+async fn switch(app: &Router, owner: &str, school: u64, module: &str, on: Value) {
+    let path = format!("/super/schools/{school}/modules/{module}");
+    ok(app, "PUT", &path, owner, json!({ "on": on })).await;
+}
+
+/// A switch with a last day, past the API, which refuses one that is over.
+async fn store_switch(school: u64, module: &str, on: bool, ends_on: chrono::NaiveDate) {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
+    use vidya_api::{models::school_features as f, modules::Module};
+    let module: Module = serde_json::from_value(json!(module)).unwrap();
+    let p = platform().await;
+    let q = f::Entity::delete_many()
+        .filter(f::Column::SchoolId.eq(school))
+        .filter(f::Column::Feature.eq(module));
+    p.delete(q).await.unwrap();
+    p.insert(f::ActiveModel {
+        school_id: Set(school),
+        feature: Set(module),
+        is_enabled: Set(on),
+        ends_on: Set(Some(ends_on)),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    p.commit().await.unwrap();
+}
+
+/// Every module that is built, from the last column of `RIGHTS`.
+fn built() -> Vec<&'static str> {
+    let mut all: Vec<_> = RIGHTS.iter().map(|r| r.3).collect();
+    all.retain(|m| !m.is_empty());
+    all.sort_unstable();
+    all.dedup();
+    all
+}
+
+/// The routes that these people cannot use because of `module_off`. The same for each of them.
+async fn module_off(app: &Router, tokens: &[&str]) -> Vec<&'static str> {
+    let mut off = vec![];
+    for (route, who, ..) in RIGHTS {
+        // Tested on their own, they end the login used here
+        if *who == "open" || ["POST /auth/logout-all", "POST /me/two-step/setup"].contains(route) {
+            continue;
+        }
+        let mut refused = vec![];
+        for token in tokens {
+            let a = answer(app, route, token).await;
+            assert_ne!(a.status, 500, "{route}");
+            refused.push(a.body["code"] == "module_off");
+            assert!(a.status == 403 || a.body["code"] != "module_off");
+        }
+        assert!(refused.iter().all(|r| *r == refused[0]), "{route}");
+        if refused[0] {
+            off.push(*route);
+        }
+    }
+    off
+}
+
+fn routes_of(module: &str) -> Vec<&'static str> {
+    let of = RIGHTS.iter().filter(|r| r.3 == module);
+    of.map(|r| r.0).collect()
+}
+
+#[tokio::test]
+async fn a_module_that_is_off_refuses_all_its_routes() {
+    use vidya_api::models::Role;
+    let app = app(60).await;
+    let owner = owner(&app, "modules1@example.com").await;
+    let all = get(&app, "/super/plans", &owner).await["modules"].clone();
+    let mut known: Vec<&str> = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["built"] == true)
+        .map(|m| m["module"].as_str().unwrap())
+        .collect();
+    known.sort_unstable();
+    assert_eq!(known, built(), "RIGHTS names the modules that are built");
+    for (i, module) in built().into_iter().enumerate() {
+        let code = format!("MOD1{i}");
+        let admin = school_without_plan(&app, &code).await;
+        let (_, driver) = person(&app, &code, "D1", Role::Driver).await;
+        let (_, parent) = person(&app, &code, "P1", Role::Parent).await;
+        let people = [admin.as_str(), &driver, &parent];
+        let mut others = built();
+        others.retain(|m| *m != module);
+        let plan = add_plan(&app, &owner, &format!("Without {module}"), &others).await;
+        let school = school_id(&code).await;
+        put_on(&app, &owner, school, &plan).await;
+        assert_eq!(module_off(&app, &people).await, routes_of(module));
+        switch(&app, &owner, school, module, json!(true)).await;
+        assert!(module_off(&app, &people).await.is_empty(), "{module} is on");
+    }
+}
+
+#[tokio::test]
+async fn the_switch_goes_before_the_plan_and_hiding_only_takes_away() {
+    let app = app(61).await;
+    let owner = owner(&app, "modules2@example.com").await;
+    let code = "MOD2";
+    let admin = school_without_plan(&app, code).await;
+    let school = school_id(code).await;
+    // What is on, the same for the person, for the routes and for the owner
+    let on = async || {
+        let me = get(&app, "/me", &admin).await["modules"].clone();
+        let path = format!("/super/schools/{school}/plan");
+        let page = get(&app, &path, &owner).await;
+        let rows = page["modules"].as_array().unwrap().iter();
+        let rows: Vec<_> = rows.filter(|m| m["on"] == true).collect();
+        let rows: Vec<_> = rows.iter().map(|m| m["module"].clone()).collect();
+        assert_eq!(me, json!(rows));
+        for (module, path) in [("NOTICES", "/notifications"), ("BUSES", "/bus-trips")] {
+            let a = send(&app, "GET", path, &admin, None).await;
+            let has = me.as_array().unwrap().contains(&json!(module));
+            assert_eq!(a.status == 200, has, "{path}: {}", a.body);
+        }
+        me
+    };
+    let (none, notices, both) = (json!([]), json!(["NOTICES"]), json!(["NOTICES", "BUSES"]));
+    let today = vidya_api::superadmin::today_in_india();
+    let yesterday = today.pred_opt().unwrap();
+
+    // No plan: nothing, also not by a switch
+    assert_eq!(on().await, none);
+    switch(&app, &owner, school, "BUSES", json!(true)).await;
+    assert_eq!(on().await, none);
+    assert_eq!(get(&app, "/plan", &admin).await["plan"], Value::Null);
+    switch(&app, &owner, school, "BUSES", Value::Null).await;
+
+    // By the plan
+    let small = add_plan(&app, &owner, "Small", &["NOTICES"]).await;
+    let big = add_plan(&app, &owner, "Big", &["NOTICES", "BUSES", "FEES"]).await;
+    put_on(&app, &owner, school, &small).await;
+    assert_eq!(on().await, notices);
+
+    // Outside the plan, until the end of the last day
+    switch(&app, &owner, school, "BUSES", json!(true)).await;
+    assert_eq!(on().await, both);
+    store_switch(school, "BUSES", true, today).await;
+    assert_eq!(on().await, both);
+    let page = get(&app, "/plan", &admin).await;
+    assert_eq!(
+        page["modules"],
+        json!([
+            { "module": "NOTICES", "on": true, "hidden": false, "ends_on": null, "old_data": false },
+            { "module": "BUSES", "on": true, "hidden": false, "ends_on": today, "old_data": false },
+        ])
+    );
+    store_switch(school, "BUSES", true, yesterday).await;
+    assert_eq!(on().await, notices);
+    // The school is not told what it does not have
+    let page = get(&app, "/plan", &admin).await;
+    assert_eq!(page["modules"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        (&page["plan"], &page["student_limit"], &page["students"]),
+        (&json!("Small"), &json!(500), &json!(0))
+    );
+    assert_eq!(get(&app, "/dashboard", &admin).await["student_limit"], 500);
+    let path = format!("/super/schools/{school}/plan");
+    let buses = async || get(&app, &path, &owner).await["modules"][4].clone();
+    assert_eq!(
+        buses().await,
+        json!({ "module": "BUSES", "built": true, "by_plan": false, "switch": null,
+            "hidden": false, "on": false })
+    );
+
+    // Taken away, until the end of the last day
+    store_switch(school, "NOTICES", false, today).await;
+    assert_eq!(on().await, none);
+    store_switch(school, "NOTICES", false, yesterday).await;
+    assert_eq!(on().await, notices);
+    switch(&app, &owner, school, "NOTICES", json!(false)).await;
+    assert_eq!(on().await, none);
+
+    // Another plan: it holds at once, and what was switched for this school stays
+    put_on(&app, &owner, school, &big).await;
+    assert_eq!(on().await, json!(["BUSES"]));
+    switch(&app, &owner, school, "NOTICES", Value::Null).await;
+    assert_eq!(on().await, both);
+
+    // Hidden by the school and shown again
+    let hide = async |module: &str, hidden: bool| {
+        let path = format!("/plan/modules/{module}");
+        let b = json!({ "hidden": hidden });
+        send(&app, "PUT", &path, &admin, Some(b)).await.status
+    };
+    assert_eq!(hide("BUSES", true).await, 204);
+    assert_eq!(hide("BUSES", true).await, 204, "twice is no mistake");
+    assert_eq!(on().await, notices);
+    let page = get(&app, "/plan", &admin).await;
+    let row = &page["modules"][1];
+    assert_eq!((&row["on"], &row["hidden"]), (&json!(false), &json!(true)));
+    // Neither hiding nor showing gives a school what it has not bought
+    switch(&app, &owner, school, "BUSES", json!(true)).await;
+    assert_eq!(on().await, notices, "the owner does not undo the hiding");
+    switch(&app, &owner, school, "BUSES", json!(false)).await;
+    assert_eq!(hide("BUSES", false).await, 404);
+    assert_eq!(on().await, notices);
+    switch(&app, &owner, school, "BUSES", Value::Null).await;
+    assert_eq!(on().await, notices, "still hidden");
+    assert_eq!(hide("BUSES", false).await, 204);
+    assert_eq!(on().await, both);
+
+    // Not built is never on: not by the plan, not by a switch. The school only hears "soon"
+    let soon = async || get(&app, "/me", &admin).await["soon"].clone();
+    assert_eq!(soon().await, json!(["FEES"]));
+    switch(&app, &owner, school, "EXAMS", json!(true)).await;
+    switch(&app, &owner, school, "FEES", json!(false)).await;
+    assert_eq!(soon().await, json!(["EXAMS"]));
+    assert_eq!(on().await, both);
+    assert_eq!(hide("EXAMS", true).await, 404);
+    assert_eq!(hide("STUDY", true).await, 404);
+    let page = get(&app, "/plan", &admin).await;
+    assert_eq!(page["modules"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_module_switched_off_and_on_again_has_all_its_data() {
+    use vidya_api::models::Role;
+    let app = app(62).await;
+    let owner = owner(&app, "modules3@example.com").await;
+    let code = "MOD3";
+    let admin = new_school(&app, code).await;
+    let school = school_id(code).await;
+    let class = json!({ "name": "5", "sections": ["A"] });
+    ok(&app, "POST", "/classes", &admin, class).await;
+    add_student(&app, &admin, "1", "5", ("Geeta", "")).await;
+    let (_, driver) = person(&app, code, "D1", Role::Driver).await;
+    let (family, parent) = person(&app, code, "P9", Role::Parent).await;
+    let trip = json!({ "bus_name": "Bus 1", "registration_no": "HR39A1", "direction": "PICKUP",
+        "driver_login_id": "D1", "weekdays": 127, "track_from": "00:00", "track_to": "23:59",
+        "is_active": true, "student_ids": ["1"] });
+    let id = ok(&app, "POST", "/bus-trips", &admin, trip).await["id"].clone();
+    let message =
+        |title: &str| json!({ "title": title, "body": "x", "audience": { "to": "SCHOOL" } });
+    ok(&app, "POST", "/notifications", &admin, message("Before")).await;
+    let act = async |what: &str| {
+        let b = json!({ "lat": 29.15, "lng": 75.72 });
+        let path = format!("/me/bus-trips/{id}/{what}");
+        send(&app, "POST", &path, &driver, Some(b)).await
+    };
+    assert_eq!(act("start").await.status, 204);
+    assert_eq!(act("place").await.status, 204);
+    let trips = get(&app, "/bus-trips", &admin).await;
+    let sent = get(&app, "/notifications", &admin).await;
+    assert_eq!(trips[0]["live"]["lat"], 29.15);
+    assert_eq!(sent["total"], 1);
+
+    for module in built() {
+        switch(&app, &owner, school, module, json!(false)).await;
+    }
+    // Only the two marked routes answer, and only for those with the right
+    let mut closed = [routes_of("NOTICES"), routes_of("BUSES")].concat();
+    closed.retain(|r| !["GET /notifications", "GET /bus-trips"].contains(r));
+    let mut off = module_off(&app, &[&admin, &driver, &parent]).await;
+    closed.sort_unstable();
+    off.sort_unstable();
+    assert_eq!(off, closed);
+    for path in ["/notifications", "/bus-trips"] {
+        let a = send(&app, "GET", path, &parent, None).await;
+        assert_eq!(a.body["code"], "forbidden", "{path}");
+    }
+    let old = get(&app, "/bus-trips", &admin).await;
+    let mut still = trips[0].clone();
+    (still["live"], still["open_now"]) = (Value::Null, json!(false));
+    assert_eq!(old[0], still);
+    assert_eq!(get(&app, "/notifications", &admin).await, sent);
+    let page = get(&app, "/plan", &admin).await["modules"].clone();
+    assert_eq!(page.as_array().unwrap().len(), 2);
+    for row in page.as_array().unwrap() {
+        assert_eq!(
+            (&row["on"], &row["old_data"]),
+            (&json!(false), &json!(true))
+        );
+    }
+
+    // Receiving is part of the base
+    let inbox = get(&app, "/me/notifications", &parent).await;
+    assert_eq!(
+        (&inbox["unseen"], inbox["rows"].as_array().unwrap().len()),
+        (&json!(1), 1)
+    );
+    let b = json!({ "up_to_id": inbox["rows"][0]["id"] });
+    ok(&app, "PUT", "/me/notifications/seen", &parent, b).await;
+    // The driver on the road can only end it
+    assert_eq!(act("place").await.body["code"], "module_off");
+    assert_eq!(act("stop").await.status, 204);
+    assert_eq!(act("start").await.body["code"], "module_off");
+    // Who still has the first password hears of that first
+    let first_password = async |is: bool| {
+        use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, sea_query::Expr};
+        use vidya_api::models::users::{Column, Entity};
+        let db = school_db(code).await;
+        let q = Entity::update_many()
+            .col_expr(Column::MustChangePassword, Expr::value(is))
+            .filter(Column::Id.eq(family));
+        db.update(q).await.unwrap();
+        db.commit().await.unwrap();
+        let a = send(&app, "GET", "/me/bus-trips", &parent, None).await;
+        a.body["code"].clone()
+    };
+    assert_eq!(first_password(true).await, "change_password_first");
+    assert_eq!(first_password(false).await, "module_off");
+
+    for module in built() {
+        switch(&app, &owner, school, module, Value::Null).await;
+    }
+    let after = get(&app, "/bus-trips", &admin).await;
+    assert_eq!(after[0]["live"], Value::Null, "stopped while it was off");
+    assert_eq!(after[0]["students"], trips[0]["students"]);
+    assert_eq!(after.as_array().unwrap().len(), 1);
+    let again = get(&app, "/notifications", &admin).await;
+    assert_eq!(again["rows"][0]["title"], "Before");
+    assert_eq!(act("start").await.status, 204);
+    ok(&app, "POST", "/notifications", &admin, message("After")).await;
+}
+
+#[tokio::test]
+async fn every_school_begins_with_everything() {
+    let app = app(63).await;
+    let owner = owner(&app, "modules4@example.com").await;
+    let all = json!(["NOTICES", "BUSES"]);
+    let soon = json!(["ATTENDANCE", "LEARNING", "EXAMS", "FEES", "STUDY"]);
+    let see = async |token: &str| {
+        let me = get(&app, "/me", token).await;
+        assert_eq!((&me["modules"], &me["soon"]), (&all, &soon));
+    };
+    for school in ["ABC01", "XYZ01"] {
+        for (_, id) in ROLES {
+            see(&login(&app, school, id).await).await;
+        }
+    }
+    // A school the owner adds without naming a plan, before the first password is changed
+    let new = |code: &str, plan: Value| {
+        json!({ "code": code, "slug": code.to_lowercase(), "name": code, "board": "HBSE",
+            "admin_name": "Admin", "admin_login_id": "A1", "plan_id": plan })
+    };
+    let made = ok(
+        &app,
+        "POST",
+        "/super/schools",
+        &owner,
+        new("MOD4A", Value::Null),
+    )
+    .await;
+    let password = made["admin"]["password"].as_str().unwrap();
+    let a = try_login(&app, "MOD4A", "A1", password).await;
+    see(a.body["access_token"].as_str().unwrap()).await;
+
+    // With a plan, and not with one that is not there or retired. Then no school is made
+    let plan = add_plan(&app, &owner, "Buses only", &["BUSES"]).await;
+    let made = ok(
+        &app,
+        "POST",
+        "/super/schools",
+        &owner,
+        new("MOD4B", plan.clone()),
+    )
+    .await;
+    let path = format!("/super/schools/{}/plan", made["id"]);
+    let page = get(&app, &path, &owner).await;
+    assert_eq!(
+        (&page["plan_id"], &page["plan"]),
+        (&plan, &json!("Buses only"))
+    );
+    let path = format!("/super/plans/{plan}/active");
+    ok(&app, "PUT", &path, &owner, json!({ "is_active": false })).await;
+    let post = async |b: Value, code: &str| {
+        refused(&app, "POST", "/super/schools", &owner, b, code).await;
+    };
+    post(new("MOD4C", plan), "plan_retired").await;
+    post(new("MOD4C", json!(0)), "not_found").await;
+    let list = get(&app, "/super/schools?search=MOD4", &owner).await;
+    assert_eq!(list["total"], 2);
+    // The numbers of the list
+    let list = get(&app, "/super/schools?search=ABC01", &owner).await;
+    let row = &list["rows"][0];
+    let abc = login(&app, "ABC01", "ADMIN1").await;
+    let dashboard = get(&app, "/dashboard", &abc).await;
+    assert_eq!(row["students"], dashboard["students"]);
+    assert_eq!(
+        (&row["plan"], &row["student_limit"]),
+        (&json!("Everything"), &Value::Null)
+    );
+    assert_eq!(dashboard["student_limit"], Value::Null);
+    let access = get(&app, "/access", &abc).await["permissions"].clone();
+    for p in access.as_array().unwrap() {
+        let module = match p["permission"].as_str().unwrap() {
+            "SEND_NOTIFICATIONS" => json!("NOTICES"),
+            "SEE_BUSES" | "CHANGE_BUSES" => json!("BUSES"),
+            _ => Value::Null,
+        };
+        assert_eq!(p["module"], module, "{p}");
+    }
+}
+
+#[tokio::test]
+async fn the_owner_makes_plans_and_both_logs_show_it() {
+    let app = app(64).await;
+    let owner = owner(&app, "modules5@example.com").await;
+    let admin = new_school(&app, "MOD5").await;
+    let school = school_id("MOD5").await;
+    let plan = async |id: &Value| {
+        let all = get(&app, "/super/plans", &owner).await["plans"].clone();
+        let all = all.as_array().unwrap().clone();
+        all.into_iter().find(|p| p["id"] == *id).unwrap()
+    };
+    let save = |name: &str, limit: Value, modules: Value| json!({ "name": name, "max_students": limit, "modules": modules });
+    let id = add_plan(&app, &owner, " Middle ", &["BUSES", "NOTICES", "BUSES"]).await;
+    let path = format!("/super/plans/{id}");
+    assert_eq!(
+        plan(&id).await,
+        json!({ "id": id, "name": "Middle", "max_students": 500, "includes_all": false,
+            "is_active": true, "modules": ["NOTICES", "BUSES"], "schools": 0 })
+    );
+    for (b, code) in [
+        (save(" ", json!(1), json!([])), "name_wrong"),
+        (save(&"x".repeat(81), json!(1), json!([])), "name_wrong"),
+        (save("Zero", json!(0), json!([])), "student_limit_wrong"),
+        (save("everything", json!(1), json!([])), "already_exists"),
+    ] {
+        refused(&app, "POST", "/super/plans", &owner, b.clone(), code).await;
+        refused(&app, "PUT", &path, &owner, b, code).await;
+    }
+    let wrong = save("Wrong", json!(1), json!(["NOPE"]));
+    let a = send(&app, "POST", "/super/plans", &owner, Some(wrong)).await;
+    assert_eq!(a.status, 422);
+
+    // Free to change while no school is on it
+    let b = save("Middle 2", Value::Null, json!(["NOTICES", "STUDY"]));
+    ok(&app, "PUT", &path, &owner, b.clone()).await;
+    let changed = plan(&id).await;
+    assert_eq!(changed["modules"], json!(["NOTICES", "STUDY"]));
+    assert_eq!(
+        (&changed["name"], &changed["max_students"]),
+        (&json!("Middle 2"), &Value::Null)
+    );
+    put_on(&app, &owner, school, &id).await;
+    refused(&app, "PUT", &path, &owner, b.clone(), "plan_in_use").await;
+    assert_eq!(plan(&id).await["schools"], 1);
+
+    // The one with everything stays as it is
+    let all = get(&app, "/super/plans", &owner).await["plans"].clone();
+    let all = all.as_array().unwrap().iter();
+    let everything: Vec<_> = all.filter(|p| p["includes_all"] == true).collect();
+    assert_eq!(everything.len(), 1);
+    assert_eq!(everything[0]["modules"].as_array().unwrap().len(), 7);
+    let fixed = format!("/super/plans/{}", everything[0]["id"]);
+    refused(&app, "PUT", &fixed, &owner, b.clone(), "plan_fixed").await;
+    let retire = json!({ "is_active": false });
+    let active = format!("{fixed}/active");
+    refused(&app, "PUT", &active, &owner, retire.clone(), "plan_fixed").await;
+
+    // Retired: its schools keep it, others do not get it
+    let active = format!("{path}/active");
+    ok(&app, "PUT", &active, &owner, retire).await;
+    assert_eq!(
+        get(&app, "/me", &admin).await["modules"],
+        json!(["NOTICES"])
+    );
+    put_on(&app, &owner, school, &id).await; // already there
+    let abc = format!("/super/schools/{}/plan", school_id("ABC01").await);
+    let to = json!({ "plan_id": id });
+    refused(&app, "PUT", &abc, &owner, to.clone(), "plan_retired").await;
+    ok(&app, "PUT", &active, &owner, json!({ "is_active": true })).await;
+
+    // Not there
+    let page = format!("/super/schools/{school}/plan");
+    let nobody = "/super/schools/0/plan";
+    refused(&app, "PUT", nobody, &owner, to.clone(), "not_found").await;
+    refused(
+        &app,
+        "PUT",
+        &page,
+        &owner,
+        json!({ "plan_id": 0 }),
+        "not_found",
+    )
+    .await;
+    refused(&app, "PUT", "/super/plans/0", &owner, b, "not_found").await;
+    assert_eq!(status(&app, nobody, &owner).await, 404);
+    let module = json!({ "on": true });
+    let path = "/super/schools/0/modules/BUSES";
+    refused(&app, "PUT", path, &owner, module.clone(), "not_found").await;
+
+    // A switch with its reason
+    let today = vidya_api::superadmin::today_in_india();
+    let path = format!("/super/schools/{school}/modules/BUSES");
+    let b = |day: Option<chrono::NaiveDate>, reason: &str| json!({ "on": true, "ends_on": day, "reason": reason });
+    let past = b(today.pred_opt(), "");
+    refused(&app, "PUT", &path, &owner, past, "date_past").await;
+    let long = b(None, &"ा".repeat(301));
+    refused(&app, "PUT", &path, &owner, long, "message_too_long").await;
+    let trial = b(Some(today), " Free for the first days ");
+    ok(&app, "PUT", &path, &owner, trial.clone()).await;
+    ok(&app, "PUT", &path, &owner, trial).await; // twice is one line in the log
+    let row = get(&app, &page, &owner).await["modules"][4].clone();
+    assert_eq!(
+        row["switch"],
+        json!({ "on": true, "ends_on": today, "reason": "Free for the first days" })
+    );
+
+    // Both logs, with what was there before. The school sees no address and nobody's name
+    let find = |log: &Value, action: &str, key: &str, value: &Value| {
+        let log = log.as_array().unwrap().iter();
+        let found = log.filter(|r| r["action"] == action && r[key] == *value);
+        found.cloned().collect::<Vec<_>>()
+    };
+    let mine = get(&app, "/audit-logs", &admin).await;
+    let all = get(&app, "/super/audit-logs", &owner).await;
+    for (action, before, after) in [
+        (
+            "plan_changed",
+            json!({ "plan": "Everything", "student_limit": null }),
+            json!({ "plan": "Middle 2", "student_limit": null }),
+        ),
+        (
+            "module_switched",
+            json!({ "module": "BUSES", "on": null, "ends_on": null, "reason": null }),
+            json!({ "module": "BUSES", "on": true, "ends_on": today, "reason": "Free for the first days" }),
+        ),
+    ] {
+        let (school_rows, owner_rows) = (
+            find(&mine, action, "action", &json!(action)),
+            find(&all, action, "about_school_id", &json!(school)),
+        );
+        assert_eq!((school_rows.len(), owner_rows.len()), (1, 1), "{action}");
+        for row in [&school_rows[0], &owner_rows[0]] {
+            assert_eq!((&row["before_data"], &row["after_data"]), (&before, &after));
+        }
+        assert_eq!(owner_rows[0]["ip"], "10.0.0.64");
+        let row = &school_rows[0];
+        assert_eq!((&row["ip"], &row["who"]), (&Value::Null, &Value::Null));
+    }
+    for (action, times) in [
+        ("plan_added", 1),
+        ("plan_edited", 1),
+        ("plan_retired_or_returned", 2),
+    ] {
+        assert_eq!(
+            find(&all, action, "entity_id", &id).len(),
+            times,
+            "{action}"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plan_does_not_change_under_a_school() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect, sea_query::Expr};
+    use vidya_api::models::{plans, subscriptions as s};
+    let app = busy_app(65).await;
+    let owner = owner(&app, "modules6@example.com").await;
+    new_school(&app, "MOD6").await;
+    let school = school_id("MOD6").await;
+    let everything = get(&app, &format!("/super/schools/{school}/plan"), &owner).await;
+    let everything = everything["plan_id"].clone();
+    let page = format!("/super/schools/{school}/plan");
+    let edit = |n: usize| json!({ "name": format!("Race {n}b"), "max_students": 7, "modules": [] });
+    let hold = async |plan: u64| {
+        let p = platform().await;
+        let q = plans::Entity::find_by_id(plan).lock_exclusive();
+        p.one(q).await.unwrap().unwrap();
+        p
+    };
+    let pause = || tokio::time::sleep(Duration::from_millis(300));
+
+    // The school is getting the plan at this moment: the plan stays as it is
+    let id = add_plan(&app, &owner, "Race 0", &["BUSES"]).await;
+    let path = format!("/super/plans/{id}");
+    let p = hold(id.as_u64().unwrap()).await;
+    let q = s::Entity::update_many()
+        .col_expr(s::Column::PlanId, Expr::value(id.as_u64().unwrap()))
+        .filter(s::Column::SchoolId.eq(school));
+    p.update(q).await.unwrap();
+    let (a, _) = tokio::join!(send(&app, "PUT", &path, &owner, Some(edit(0))), async {
+        pause().await;
+        p.commit().await.unwrap();
+    });
+    assert_eq!(a.body["code"], "plan_in_use");
+    put_on(&app, &owner, school, &everything).await;
+
+    // The plan is being retired at this moment: the school does not get it
+    let p = hold(id.as_u64().unwrap()).await;
+    let q = plans::Entity::update_many()
+        .col_expr(plans::Column::IsActive, Expr::value(false))
+        .filter(plans::Column::Id.eq(id.as_u64().unwrap()));
+    p.update(q).await.unwrap();
+    let to = json!({ "plan_id": id });
+    let (a, _) = tokio::join!(send(&app, "PUT", &page, &owner, Some(to)), async {
+        pause().await;
+        p.commit().await.unwrap();
+    });
+    assert_eq!(a.body["code"], "plan_retired");
+
+    // Both through the API and at once. Whoever is first, the school has the plan as it stands
+    // there when it gets it, and from then on the plan is not changed
+    for round in 1..5 {
+        let id = add_plan(&app, &owner, &format!("Race {round}"), &["BUSES"]).await;
+        let path = format!("/super/plans/{id}");
+        let p = hold(id.as_u64().unwrap()).await;
+        let wait = async |last: bool| {
+            if last {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        };
+        let (edited, moved, _) = tokio::join!(
+            async {
+                wait(round % 2 == 0).await;
+                send(&app, "PUT", &path, &owner, Some(edit(round))).await
+            },
+            async {
+                wait(round % 2 == 1).await;
+                send(&app, "PUT", &page, &owner, Some(json!({ "plan_id": id }))).await
+            },
+            async {
+                pause().await;
+                p.commit().await.unwrap();
+            }
+        );
+        assert_eq!(moved.status, 204, "{}", moved.body);
+        let log = get(&app, "/super/audit-logs", &owner).await;
+        let of_plan = |r: &&Value| r["action"] == "plan_edited" && r["entity_id"] == id;
+        let edits = log.as_array().unwrap().iter().filter(of_plan).count();
+        if edited.status == 204 {
+            // Changed first, then given to the school
+            assert_eq!(log[0]["action"], "plan_changed");
+            assert_eq!(log[0]["after_data"]["student_limit"], 7);
+            assert_eq!((&log[1]["action"], edits), (&json!("plan_edited"), 1));
+        } else {
+            assert_eq!((&edited.body["code"], edits), (&json!("plan_in_use"), 0));
+            assert_eq!(log[0]["after_data"]["student_limit"], 500);
+        }
+        put_on(&app, &owner, school, &everything).await;
+    }
+}
+
+#[tokio::test]
+async fn a_school_changes_only_what_it_hides_itself() {
+    let app = app(66).await;
+    let owner = owner(&app, "modules7@example.com").await;
+    let (abc, xyz) = (
+        new_school(&app, "MOD7A").await,
+        new_school(&app, "MOD7B").await,
+    );
+    let (id, other) = (school_id("MOD7A").await, school_id("MOD7B").await);
+    let hide = json!({ "hidden": true });
+    ok(&app, "PUT", "/plan/modules/NOTICES", &abc, hide.clone()).await;
+    let on = async |token: &str| get(&app, "/me", token).await["modules"].clone();
+    assert_eq!(on(&abc).await, json!(["BUSES"]));
+    assert_eq!(on(&xyz).await, json!(["NOTICES", "BUSES"]));
+    assert_eq!(status(&app, "/notifications", &xyz).await, 200);
+    let log = get(&app, "/audit-logs", &abc).await;
+    assert_eq!(
+        (&log[0]["action"], &log[0]["after_data"]),
+        (
+            &json!("module_hidden_or_shown"),
+            &json!({ "module": "NOTICES", "hidden": true })
+        )
+    );
+    assert_eq!(log[0]["who_login"], "ADMIN1");
+    assert!(
+        !get(&app, "/audit-logs", &xyz)
+            .await
+            .to_string()
+            .contains("module_")
+    );
+    // Naming the other school does not help
+    let b = json!({ "hidden": true, "school_id": other });
+    let a = send(&app, "PUT", "/plan/modules/NOTICES", &abc, Some(b)).await;
+    assert_eq!(a.status, 422);
+
+    // The owner sees who hides what, and one school's switch is not the other's
+    let page = get(&app, &format!("/super/schools/{id}/plan"), &owner).await;
+    let row = &page["modules"][0];
+    assert_eq!((&row["hidden"], &row["on"]), (&json!(true), &json!(false)));
+    switch(&app, &owner, id, "BUSES", json!(false)).await;
+    assert_eq!(on(&abc).await, json!([]));
+    assert_eq!(on(&xyz).await, json!(["NOTICES", "BUSES"]));
+
+    // Nothing a school may call changes what it has bought
+    let plan = get(&app, &format!("/super/schools/{other}/plan"), &owner).await;
+    for (method, path, body) in [
+        ("GET", "/super/plans".into(), json!({})),
+        (
+            "POST",
+            "/super/plans".into(),
+            json!({ "name": "Mine", "max_students": null, "modules": ["BUSES"] }),
+        ),
+        (
+            "PUT",
+            format!("/super/plans/{}/active", plan["plan_id"]),
+            json!({ "is_active": false }),
+        ),
+        ("GET", format!("/super/schools/{id}/plan"), json!({})),
+        (
+            "PUT",
+            format!("/super/schools/{id}/plan"),
+            json!({ "plan_id": plan["plan_id"] }),
+        ),
+        (
+            "PUT",
+            format!("/super/schools/{id}/modules/BUSES"),
+            json!({ "on": true }),
+        ),
+    ] {
+        let a = send(&app, method, &path, &abc, Some(body)).await;
+        assert_eq!(a.status, 401, "{method} {path}");
+    }
+    assert_eq!(on(&abc).await, json!([]));
+}
+
+/// As in `a_right_taken_away_while_a_file_is_read_refuses_it`: the one connection is handed out in
+/// the order of asking.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_module_taken_away_during_an_upload_refuses_it() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
+    use vidya_api::{models::school_features as f, modules::Module};
+    let db = connect(1).await;
+    let app = app_on(67, db.clone(), false).await;
+    let admin = new_school(&app, "MOD8").await;
+    let school = school_id("MOD8").await;
+    let file = list_file(&[vec!["ADMIN1", ""]]);
+    let turn = async || db.platform().await.unwrap();
+    // Taken away after the login was checked for the upload, or while the file is read
+    for taken in [None, Some(1), Some(2)] {
+        let mut mine = turn().await;
+        let call = tokio::spawn({
+            let (app, token, file) = (app.clone(), admin.clone(), file.clone());
+            async move { upload(&app, "/imports/recipients", &token, &file).await }
+        });
+        for _ in 0..taken.unwrap_or(2) {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            drop(mine);
+            mine = turn().await;
+        }
+        if taken.is_some() {
+            let row = f::ActiveModel {
+                school_id: Set(school),
+                feature: Set(Module::Notices),
+                is_enabled: Set(false),
+                ..Default::default()
+            };
+            mine.insert(row).await.unwrap();
+            mine.commit().await.unwrap();
+        } else {
+            drop(mine);
+        }
+        let a = call.await.unwrap();
+        match taken {
+            None => assert_eq!(a.status, 200, "{}", a.body),
+            Some(_) => assert_eq!(a.body["code"], "module_off"),
+        }
+        let p = turn().await;
+        let q = f::Entity::delete_many().filter(f::Column::SchoolId.eq(school));
+        p.delete(q).await.unwrap();
+        p.commit().await.unwrap();
     }
 }

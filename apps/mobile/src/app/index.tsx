@@ -10,25 +10,25 @@ import { ActivityIndicator, Image, Linking, RefreshControl, ScrollView, StyleShe
 import { api, type Me } from "@/api";
 import { c } from "@/colors";
 import { icons } from "@/icons";
-import { may, useMe } from "@/session";
+import { may, useMe, uses } from "@/session";
 import { Thought } from "@/Thought";
 import { TopBar } from "@/TopBar";
 import { Block, Blocks, Box, Button, Card, Heading, Rise, Screen, Shine, T, Tile } from "@/ui";
 
 const loadDashboard = () => get(api.GET("/api/v1/dashboard"));
 
-/** The parts of the app, the most important first. One with a page can be pressed, the others say "Soon" until they are built. By role, not by right: they are about what a person is, like the own children or driving a bus. */
-const parts: { key: keyof typeof icons; text?: string; to?: Href; roles: Me["roles"] }[] = [
-  { key: "bus", text: "trip", to: "/bus", roles: ["DRIVER"] },
-  { key: "attendance", roles: ["PARENT", "STUDENT", "TEACHER"] },
-  { key: "results", roles: ["PARENT", "STUDENT", "TEACHER"] },
-  { key: "homework", roles: ["PARENT", "STUDENT", "TEACHER"] },
+/** The parts of the app, the most important first. One with a page can be pressed, the others say "Soon" until they are built. By role, not by right: they are about what a person is, like the own children or driving a bus. With a module: only when the school has it, or gets it once it is built. */
+const parts: { key: keyof typeof icons; text?: string; to?: Href; roles: Me["roles"]; module?: Me["modules"][number] }[] = [
+  { key: "bus", text: "trip", to: "/bus", roles: ["DRIVER"], module: "BUSES" },
+  { key: "attendance", roles: ["PARENT", "STUDENT", "TEACHER"], module: "ATTENDANCE" },
+  { key: "results", roles: ["PARENT", "STUDENT", "TEACHER"], module: "EXAMS" },
+  { key: "homework", roles: ["PARENT", "STUDENT", "TEACHER"], module: "LEARNING" },
   { key: "notices", to: "/notifications", roles: ["PARENT", "STUDENT", "TEACHER", "DRIVER"] },
-  { key: "timetable", roles: ["PARENT", "STUDENT", "TEACHER"] },
-  { key: "fees", roles: ["PARENT", "STUDENT"] },
-  { key: "bus", to: "/bus", roles: ["PARENT", "STUDENT"] },
-  { key: "leave", roles: ["PARENT", "STUDENT", "TEACHER"] },
-  { key: "calendar", roles: ["PARENT", "STUDENT", "TEACHER"] },
+  { key: "timetable", roles: ["PARENT", "STUDENT", "TEACHER"], module: "LEARNING" },
+  { key: "fees", roles: ["PARENT", "STUDENT"], module: "FEES" },
+  { key: "bus", to: "/bus", roles: ["PARENT", "STUDENT"], module: "BUSES" },
+  { key: "leave", roles: ["PARENT", "STUDENT", "TEACHER"], module: "ATTENDANCE" },
+  { key: "calendar", roles: ["PARENT", "STUDENT", "TEACHER"], module: "NOTICES" },
   { key: "meetings", roles: ["PARENT", "TEACHER"] },
   { key: "complaints", roles: ["PARENT", "STUDENT"] },
 ];
@@ -54,7 +54,7 @@ export default function Home() {
     setPulled(false);
   };
   const phone = me.school.phone;
-  const tiles = parts.filter((x) => is(...x.roles));
+  const tiles = parts.filter((x) => is(...x.roles) && (!x.module || uses(me, x.module) || me.soon.includes(x.module)));
   return (
     <Screen
       row={<TopBar />}
@@ -64,9 +64,10 @@ export default function Home() {
     >
       {tiles.length > 0 && (
         <Rise style={s.tiles}>
-          {tiles.map(({ key, text = key, to }, i) => (
-            <Tile key={text} icon={icons[key]} text={t(`home.${text}`)} small={to ? undefined : t("home.soonTag")} big={i < 2} onPress={to ? () => router.push(to) : undefined} />
-          ))}
+          {tiles.map(({ key, text = key, to: page, module }, i) => {
+            const to = !module || uses(me, module) ? page : undefined;
+            return <Tile key={text} icon={icons[key]} text={t(`home.${text}`)} small={to ? undefined : t("home.soonTag")} big={i < 2} onPress={to ? () => router.push(to) : undefined} />;
+          })}
         </Rise>
       )}
       {office && <Office q={dashboard} />}
@@ -80,7 +81,7 @@ export default function Home() {
 
       <Rise at={2} style={s.part}>
         <Heading>{t("home.actions")}</Heading>
-        {may(me, "SEND_NOTIFICATIONS") && <Card icon={icons.send} text={t("notify.write")} onPress={() => router.push("/send")} />}
+        {may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES") && <Card icon={icons.send} text={t("notify.write")} onPress={() => router.push("/send")} />}
         <View style={s.pair}>
           {phone && <Card icon={icons.call} text={t("home.callSchool")} small={phone} onPress={() => void Linking.openURL(`tel:${phone.replace(/[^\d+]/g, "")}`)} />}
           <Card icon={icons.password} text={t("account.password")} onPress={() => router.push("/password")} />
