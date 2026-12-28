@@ -10,6 +10,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { number } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { may, useMe } from "./session";
 
 type Kind = "students" | "staff";
 type Result = Schema["ImportResult"];
@@ -29,12 +30,14 @@ function saveLogins(kind: Kind, base64: string) {
 
 export function ImportPage() {
   const { t } = useTranslation();
-  const [kind, setKind] = useState<Kind>("students");
+  const me = useMe();
+  const kinds = (["students", "staff"] as const).filter((k) => may(me, k === "students" ? "CHANGE_STUDENTS" : "CHANGE_STAFF"));
+  const [kind, setKind] = useState<Kind>(kinds[0] ?? "students");
   return (
     <>
       <Heading title={t("nav.import")} />
-      <div role="tablist" className="grid grid-cols-2 gap-1 rounded-xl border bg-secondary p-1 sm:w-fit">
-        {(["students", "staff"] as const).map((k) => (
+      <div role="tablist" className="grid auto-cols-fr grid-flow-col gap-1 rounded-xl border bg-secondary p-1 sm:w-fit">
+        {kinds.map((k) => (
           <button
             key={k}
             role="tab"

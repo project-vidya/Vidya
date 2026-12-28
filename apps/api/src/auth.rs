@@ -8,6 +8,7 @@ use crate::{
     db::{Actor, PlatformDb, SchoolDb, SchoolId},
     error::*,
     models::*,
+    rights::{Changes, Permission, Right, Rights},
 };
 use axum::{
     Extension, Json,
@@ -90,9 +91,28 @@ impl FromRequestParts<App> for Ip {
     }
 }
 
-/// The roles a route was given in `lib.rs`. `Auth` refuses a route that was given none.
+/// What a route asks of the person.
 #[derive(Clone, Copy)]
-pub struct Allowed(pub &'static [Role]);
+pub enum Need {
+    /// Any login with a role
+    Anyone,
+    Role(Role),
+    OneOf(&'static [Permission]),
+}
+
+impl Need {
+    fn met(self, roles: &[Role], rights: &Rights) -> bool {
+        match self {
+            Need::Anyone => !roles.is_empty(),
+            Need::Role(role) => roles.contains(&role),
+            Need::OneOf(any) => any.iter().any(|p| rights.has(*p)),
+        }
+    }
+}
+
+/// What a route was given in `lib.rs`. `Auth` refuses a route that was given nothing.
+#[derive(Clone, Copy)]
+pub struct Allowed(pub Need);
 /// Marks the few routes open to someone who still has to replace the first password.
 #[derive(Clone, Copy)]
 pub struct BeforePasswordChange;
@@ -102,28 +122,35 @@ pub struct Auth {
     pub db: SchoolDb,
     pub user: users::Model,
     pub roles: Vec<Role>,
+    pub rights: Rights,
     pub actor: Actor,
-    /// The roles of the route, to check again after `away`.
-    allowed: &'static [Role],
+    /// What the route asks, to check again after `away`.
+    need: Need,
 }
 
-/// The user and roles as they are now: a removed role or a blocked user stops at once.
+/// The user, roles and rights as they are now: a right taken away or a blocked user stops at once.
 async fn signed_in(
     db: &SchoolDb,
     id: u64,
     epoch: u32,
-    allowed: &[Role],
-) -> Res<(users::Model, Vec<Role>)> {
+    need: Need,
+) -> Res<(users::Model, Vec<Role>, Rights)> {
     let user = db
         .one(users::Entity::find_by_id(id))
         .await?
         .filter(|u| u.is_active && u.session_epoch == epoch)
         .ok_or(SIGNED_OUT)?;
     let roles = roles_of(db, user.id).await?;
-    if !roles.iter().any(|r| allowed.contains(r)) {
+    // Families have no rights here, so at eight in the morning they are not asked for
+    let changes = match roles.iter().any(|r| STAFF.contains(r)) {
+        true => Changes::load(db, &[user.id]).await?,
+        false => Changes::default(),
+    };
+    let rights = changes.rights(Some(user.id), &roles);
+    if !need.met(&roles, &rights) {
         return Err(FORBIDDEN);
     }
-    Ok((user, roles))
+    Ok((user, roles, rights))
 }
 
 impl Auth {
@@ -134,20 +161,21 @@ impl Auth {
             db,
             user,
             actor,
-            allowed,
+            need,
             ..
         } = self;
         let school = SchoolId::trusted(db.school_id());
         drop(db);
         let done = work.await?;
         let db = app.db.school(school).await?;
-        let (user, roles) = signed_in(&db, user.id, user.session_epoch, allowed).await?;
+        let (user, roles, rights) = signed_in(&db, user.id, user.session_epoch, need).await?;
         let auth = Auth {
             db,
             user,
             roles,
+            rights,
             actor,
-            allowed,
+            need,
         };
         Ok((auth, done))
     }
@@ -158,12 +186,12 @@ impl FromRequestParts<App> for Auth {
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Res<Self> {
         let c = claims(app, parts, "school")?;
         let Ip(ip) = Ip::from_request_parts(parts, app).await?;
-        let Extension(Allowed(allowed)) = Extension::from_request_parts(parts, app)
+        let Extension(Allowed(need)) = Extension::from_request_parts(parts, app)
             .await
-            .map_err(|_| internal("route without roles"))?;
+            .map_err(|_| internal("route without rights"))?;
         let db = app.db.school(SchoolId::trusted(c.school)).await?;
         // Read again on every request
-        let (user, roles) = signed_in(&db, c.sub, c.epoch, allowed).await?;
+        let (user, roles, rights) = signed_in(&db, c.sub, c.epoch, need).await?;
         if user.must_change_password && parts.extensions.get::<BeforePasswordChange>().is_none() {
             return Err(err(
                 axum::http::StatusCode::FORBIDDEN,
@@ -175,8 +203,9 @@ impl FromRequestParts<App> for Auth {
             db,
             user,
             roles,
+            rights,
             actor,
-            allowed,
+            need,
         })
     }
 }
@@ -794,6 +823,8 @@ pub struct Me {
     pub name: String,
     pub login_id: String,
     pub roles: Vec<Role>,
+    /// What this person may do now. Rights that are not there are not listed.
+    pub rights: Vec<Right>,
     pub must_change_password: bool,
     pub two_step: bool,
     pub school: Brand,
@@ -872,6 +903,7 @@ pub async fn me(a: Auth) -> Res<Json<Me>> {
         name: a.user.name,
         login_id: a.user.login_id,
         roles: a.roles,
+        rights: a.rights.list(),
         must_change_password: a.user.must_change_password,
         two_step: a.user.totp_enabled,
     }))

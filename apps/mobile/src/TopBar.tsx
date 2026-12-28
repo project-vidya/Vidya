@@ -20,18 +20,18 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { loadInbox } from "./alerts";
 import type { Me } from "./api";
 import { c } from "./colors";
-import { useMe } from "./session";
+import { may, useMe } from "./session";
 import { IconButton, T, black } from "./ui";
 
-/** All pages of the side menu. A new part of the app gets its line here when it is built. No roles: for everyone. */
-const pages = [
+/** All pages of the side menu. A new part of the app gets its line here when it is built. No roles: for everyone. One right instead of roles: for those who have it. */
+const pages: [Href, LucideIcon, string, (Me["roles"] | Me["rights"][number]["permission"])?][] = [
   ["/", House, "home.tab"],
   ["/notifications", Bell, "nav.notifications"],
-  ["/bus", Bus, "home.bus", "DRIVER", "PARENT", "STUDENT"],
-  ["/send", Send, "notify.write", "SCHOOL_ADMIN"],
+  ["/bus", Bus, "home.bus", ["DRIVER", "PARENT", "STUDENT"]],
+  ["/send", Send, "notify.write", "SEND_NOTIFICATIONS"],
   ["/account", UserRound, "nav.account"],
   ["/password", KeyRound, "account.password"],
-] satisfies [Href, LucideIcon, string, ...Me["roles"]][];
+];
 
 /** The top line of every page: back and the menu on the left, messages and the own account on the right. */
 export function TopBar({ look }: { look?: "black" }) {
@@ -70,11 +70,11 @@ export function TopBar({ look }: { look?: "black" }) {
               <T kind="heading" color={c.white} accessibilityRole="header">{localName(me.school)}</T>
             </View>
             <ScrollView contentContainerStyle={[s.list, { paddingBottom: insets.bottom + 20 }]}>
-              {pages.filter(([, , , ...roles]) => !roles.length || roles.some((r) => me.roles.includes(r))).map(([to, Icon, text]) => {
+              {pages.filter(([, , , who]) => !who || (typeof who === "string" ? may(me, who) : who.some((r) => me.roles.includes(r)))).map(([to, Icon, text]) => {
                 const on = to === path;
                 const color = on ? c.white : c.ink;
                 return (
-                  <Pressable key={to} accessibilityRole="menuitem" accessibilityState={{ selected: on }} onPress={() => go(to)} style={[s.item, on && black]}>
+                  <Pressable key={text} accessibilityRole="menuitem" accessibilityState={{ selected: on }} onPress={() => go(to)} style={[s.item, on && black]}>
                     <Icon size={22} color={color} />
                     <T kind="strong" color={color} style={s.fill}>{t(text)}</T>
                     {to === "/notifications" && !!inbox?.unseen && <T kind="strong" color={color}>{number(inbox.unseen)}</T>}

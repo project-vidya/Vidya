@@ -1,7 +1,10 @@
 //! Tables the code uses so far, matching `migrations/`. A table is added here in the phase that
 //! needs it. Columns that MySQL works out itself are left out.
 
-use crate::db::{Platform, SchoolId, Table};
+use crate::{
+    db::{Platform, SchoolId, Table},
+    rights::{Permission, Reach},
+};
 use sea_orm::{entity::prelude::*, sea_query::Condition};
 
 #[derive(
@@ -112,6 +115,22 @@ table!(school user_roles "user_roles" {
     #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
     #[sea_orm(primary_key, auto_increment = false)] user_id: u64,
     #[sea_orm(primary_key, auto_increment = false)] role: Role,
+});
+table!(school access_roles "access_roles" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, role: Option<Role>, name: Option<String>,
+});
+table!(school access_role_permissions "access_role_permissions" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] access_role_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] permission: Permission,
+    reach: Reach,
+});
+table!(school user_permissions "user_permissions" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] user_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] permission: Permission,
+    reach: Reach, ends_on: Option<Date>, given_by: u64, given_at: DateTimeUtc,
 });
 table!(school refresh_tokens "refresh_tokens" {
     #[sea_orm(primary_key)] id: u64,

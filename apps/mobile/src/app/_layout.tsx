@@ -9,7 +9,7 @@ import { AppState } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import "@/i18n";
 import { startAlerts } from "@/alerts";
-import { SessionProvider, useSession } from "@/session";
+import { SessionProvider, may, useSession } from "@/session";
 import { c } from "@/colors";
 
 void SplashScreen.preventAutoHideAsync();
@@ -49,7 +49,7 @@ function Screens() {
         <Stack.Screen name="notifications" />
         <Stack.Screen name="bus" />
       </Stack.Protected>
-      <Stack.Protected guard={ready && me.roles.includes("SCHOOL_ADMIN")}>
+      <Stack.Protected guard={ready && may(me, "SEND_NOTIFICATIONS")}>
         <Stack.Screen name="send" />
       </Stack.Protected>
     </Stack>

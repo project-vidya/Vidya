@@ -9,7 +9,7 @@ import { api } from "@/api";
 import { Box, Button, Choice, ErrorLine, Field, Popup, Rise, Screen, T } from "@/ui";
 import { TopBar } from "@/TopBar";
 
-/** For the school admin. The server checks that again. */
+/** For those who may send messages. The server checks that again. */
 export default function SendScreen() {
   const { t } = useTranslation();
   const [to, setTo] = useState<To>("SCHOOL");

@@ -1,12 +1,12 @@
 # Phase 1, redesign: the plan
 
-Written on 27/12/2026, checked against the code on `main` of that day. **Nothing here is built yet.** This is a plan to read, correct and approve. Code comes after your yes. The whole plan is in [PLAN.md](PLAN.md), questions for a lawyer are in [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md).
+Written on 27/12/2026, changed on 28/12/2026 with your answers. **Built so far: step 1, permissions as switches (change 4).** Everything else is still a plan. Each step is a pull request that you check, and the next one starts after your yes. The whole plan is in [PLAN.md](PLAN.md), questions for a lawyer are in [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md).
 
 How to read it:
 
 - **Decided** means you said it. See the list below.
 - **Proposal** means it is my suggestion, and you can change it. Everything under "How it works" and "What has to change" that is not in the list of decisions is a proposal.
-- The [open decisions](#open-decisions) are one short list near the end.
+- The [answers to the open decisions](#answers-to-the-open-decisions) are one short list near the end.
 
 ## What you decided
 
@@ -20,6 +20,11 @@ How to read it:
 | 27/12/2026 | Each class has its own gradebook, each student their own report card |
 | 27/12/2026 | Linking subjects belongs to phase 2. Study content is an extra with its own price |
 | 27/12/2026 | You asked that people can go to an earlier school year and see it, read only |
+| 28/12/2026 | Start with step 1. My recommendations for the open decisions hold, with the changes in the next lines |
+| 28/12/2026 | "Open as another user" comes last, after the six others. It has to be safe on every screen, so the screens come first |
+| 28/12/2026 | Ready-made roles first. Schools make their own roles later, and the database is ready for it |
+| 28/12/2026 | When a student's code is used on a new phone, the parents get a message |
+| 28/12/2026 | New student codes by a button for a class, not automatically every year |
 
 The first line replaces the decision of 25/12/2026, "ID and password for everybody", for students only.
 
@@ -29,13 +34,13 @@ The first line replaces the decision of 25/12/2026, "ID and password for everybo
 | --- | --- | --- | --- |
 | 1 | [Student code](#1-students-log-in-with-a-code) | Student ID and password | The code, and a guessing limit that fits it |
 | 2 | [Parents linked to students](#2-parents-and-staff-as-today-parents-linked-to-students) | One parent per child, linked by the Excel file | Adding, joining and separating by hand |
-| 3 | [Open as another user](#3-open-as-another-user) | Nothing | All of it |
-| 4 | [Permission switches](#4-permissions-as-switches) | 7 fixed roles in the code | Switches, and "only my classes" for teachers |
+| 3 | [Open as another user](#3-open-as-another-user) | Nothing | All of it. Comes last |
+| 4 | [Permission switches](#4-permissions-as-switches) | **Built**: switches for each role and person, teachers open only their classes | Own roles of a school, later |
 | 5 | [Modules by plan](#5-modules-by-plan) | Empty tables | Which plan has which module, and the check |
 | 6 | [Gradebook per class](#6-a-gradebook-for-each-class) | Empty tables | Subjects per class, screens |
 | 7 | [Report card per student](#7-a-report-card-for-each-student) | Empty tables | A card for the whole year, screens |
 
-One question is asked on every request, in this order. Changes 4 and 5 build it, all others use it:
+One question is asked on every request, in this order. Change 4 has built "may this person do this" and "is it their class", change 5 adds the module, all others use it:
 
 ```mermaid
 flowchart LR
@@ -59,13 +64,14 @@ The server asks. The panel and the app only hide what would be refused.
 | Who | What they do |
 | --- | --- |
 | Student | Types the code once in the school's app and stays logged in, as today. Lost it: ask the class teacher or the office |
-| Class teacher | Sees the codes of their own section and can print them as a list or as slips |
-| School office | Sees every code, makes new ones |
+| Class teacher | Sees the codes of their own section, can print them as a list or as slips, and makes new ones |
+| School office | Sees every code, makes new ones, for one child or with one button for a class |
 | Parent, other staff | See no codes |
 
 - The code uses 30 signs: capital letters without I, L, O and S, and the digits 2 to 9. Small letters, spaces and hyphens are accepted when typing.
 - It is unique within the school. The app knows its school. A code that was replaced is never given to another child of the school, because an old slip would open the wrong account.
-- It stays the same from year to year. **New code** makes the old one useless and logs out every phone of that student at once.
+- It stays the same from year to year. **New code** makes the old one useless and logs out every phone of that student at once. **New codes for the class** does the same for everybody in it. Nothing changes by itself in April: that would log out every child in the busiest month.
+- When a code is used on a phone it was not used on before, the parents get a message in the app: which child, when, and what kind of phone. Otherwise somebody who may look up a code could log in as that child and nobody would notice.
 - Students have no first password, no "forgot password" and no two-step login.
 
 **What exists today.** Students log in with student ID and password (`auth.rs`). The Excel file has a column "Student password", and saving gives back a sheet with IDs and passwords. The server keeps only a hash of a password, so nobody can look one up.
@@ -91,6 +97,7 @@ The server asks. The panel and the app only hide what would be refused.
 - 1,000 wrong codes sent at the same moment do not pass the limit, and a real student still gets in with code and ID.
 - A class teacher sees the codes of 5-A and is refused for 5-B. Each look-up stands in the log.
 - After "New code", the old code and the old phone are both out.
+- The first login on a second phone sends the parents one message, the next login on the same phone none.
 
 ---
 
@@ -147,6 +154,8 @@ The server asks. The panel and the app only hide what would be refused.
 ## 3. Open as another user
 
 **What it does.** Somebody in the office sees the system exactly as a parent, student or colleague sees it, to help them: "my child's marks are missing". Without asking for their password or code.
+
+**Postponed on 28/12/2026: the last step.** Its rules below are put to you again before any code.
 
 This is the most sensitive part of the redesign, because one person acts under the name of another, with children's data. **You decided that it exists and that it needs a permission. All rules below are proposals.**
 
@@ -210,7 +219,7 @@ Nobody can open: a school admin, the principal, themselves, a blocked login, or 
 
 ## 4. Permissions as switches
 
-**What it does.** Today a role decides everything, and the roles stand in the code. In future each right is a switch with a name, such as "enter marks" or "see student codes". A role is a set of switches. The school admin can change the set, and give one person one right more or less.
+**Built on 28/12/2026.** Until then a role decided everything, and the roles stood in the code. Now each right is a switch with a name. A role is a set of switches. The school admin can change the set of a role, and give one person more or less, with a last day if wanted.
 
 Two kinds of switches are easy to mix up:
 
@@ -220,56 +229,56 @@ Two kinds of switches are easy to mix up:
 | Who switches | You, by plan or as an extra | The school admin |
 | Both are needed | A permission for a module that is off does nothing | |
 
-**How it works for each kind of user.** The start values are what people can do today, plus the new parts:
+**The switches, and what each role has at the start.** Admin, principal, accountant and driver can do exactly what they could before. Only teachers get something new.
 
-| Permission | School admin | Principal | Accountant | Class teacher | Subject teacher |
-| --- | --- | --- | --- | --- | --- |
-| See students | all | all | all | own section | own sections |
-| Change students, staff, classes | yes | | | | |
-| See parents' phone numbers | all | all | all | own section | |
-| Look up student codes | all | all | | own section | |
-| Make a new student code | all | | | own section | |
-| Link parents | yes | | | | |
-| Open as another user | yes | | | | |
-| Send notifications | all | | | | |
-| See the activity log | yes | yes | | | |
-| See the gradebook | all | all | | own section | own subject |
-| Enter marks | all | | | subjects they teach | own subject |
-| Check and lock marks | all | all | | own section | |
-| Publish report cards | yes | yes | | | |
-| Correct an old year, with a reason | yes | | | | |
-| Change permissions | yes | | | | |
+| Permission | School admin | Principal | Accountant | Teacher |
+| --- | --- | --- | --- | --- |
+| See students | all | all | all | sections they teach |
+| See parents' phone numbers | all | all | all | own section, as class teacher |
+| See address, blood group and government numbers | all | all | all | |
+| Add and change students | yes | | | |
+| See staff | yes | yes | yes | |
+| Add and change staff | yes | | | |
+| Give new passwords, block logins | yes | | | |
+| See classes and numbers of the school | yes | yes | yes | |
+| Change classes, subjects and teachers | yes | | | |
+| Move students up, start a new year | yes | | | |
+| Send notifications | yes | | | |
+| See buses | yes | yes | yes | |
+| Add and change buses | yes | | | |
+| See the activity log | yes | yes | | |
+| Change permissions | always, and nobody else | | | |
 
-- **Class teacher and subject teacher are not roles.** They come from "who teaches what" in the school set-up, for each year. Change the teacher of 5-A, and the access moves with it.
-- **Own roles:** the school can add a role such as "Receptionist" or "Exam in-charge", copy the switches of another role and change them.
-- **One person:** a right can be given or taken for one person, with an end date if wanted, for example for a substitute teacher.
-- **Parents and students** always see only their own. They have no switches, and no staff right can be given to them.
-- **Drivers** keep what they have: their own trips.
+The rights for student codes, parent links, gradebook, report cards, old years and "open as" are added by the step that builds them, because each one needs code that checks it.
 
-**What exists today**
+**How it works**
 
-- Seven roles in `models.rs`. Each route in `lib.rs` belongs to a group of roles. Changing that needs a programmer.
-- Good and kept: roles are read again on each request, a route without rights answers with an error and never with data, and a test lists every route.
-- `teacher_assignments` says who teaches what, per year. Nothing uses it for access yet, so a teacher cannot open any class.
+- **Class teacher and subject teacher are not roles.** They come from "who teaches what" in the school set-up, for each year. Change the teacher of 5-A, and the access moves with it, on the next request.
+- The three rights about students can be given for the own class, for all classes somebody teaches, or for the whole school. All others are yes or no.
+- **One person:** a right set for a person replaces what the role says for it, up or down. After the last day the role decides again.
+- **Some rights need others.** Changing a student needs seeing everything about them, because the form writes every field back. Without the needed ones the right does nothing, and the page says so.
+- **Parents and students** always see only their own. They have no switches, and no staff right can be given to them. A teacher whose child studies here sees the child as a parent, and their classes as a teacher. Neither makes the other wider.
+- **Drivers** keep what they have: their own trips. A single driver can be given a right.
+- **Own roles** such as "Receptionist" come later. The tables are ready: `access_roles` has a name for them, and what is new then is only who has such a role.
 
-**What has to change**
+**Where it stands**
 
-- **Data:** `access_roles` (the seven, plus the school's own), `access_role_permissions`, `user_access_roles`, and `user_permissions` for one person, with an end date and who gave it. The existing `user_roles` stays and says what a person *is*: teacher, driver, parent, student. It gets one new value, office staff, for a receptionist. The list of permissions itself stands in the code, because each one needs code that checks it.
-- **Server:** each route names a permission in place of roles. One shared function answers "which sections may this person see in this year", and every list uses it. `/me` tells the panel and app what to show.
-- **Panel:** a page "Roles and permissions", in plain words, with "who has this right?" for each switch.
-- **App:** the tiles on the home page follow `/me`, not the role.
+- **Data:** `access_roles`, `access_role_permissions` and `user_permissions` hold only what a school has changed. The start values stand in the code (`rights.rs`), so a new right has a value in every school at once. Migration 0005, because the branch `photos-in-s3` uses 0004.
+- **Server:** each route names a permission in `lib.rs`. One function (`Auth::sections`) says for which sections of a year a person has a right, and every list uses it. `/me` tells the panel and the app what to show.
+- **Panel:** the page "Rights", and the rights of one person on their staff page. "Who has this?" stands at each right. A teacher finds their students in the panel.
+- **App:** what the office sees follows the rights. A page with the classes of a teacher is not in the app yet.
 
 **Safety**
 
-1. Nobody can give a right they do not have, and only a school admin can change permissions.
-2. There is always at least one active school admin.
-3. The sensitive rights need two-step login: open as, change permissions, publish report cards, correct an old year. Making it a duty for every school admin is sensible too.
+1. Only a school admin changes permissions, and needs two-step login for it. An admin's own rights cannot be made smaller. Giving roles to staff works without two-step login, as before.
+2. Whoever may give new passwords, block logins or change staff cannot do it to somebody with more rights, and cannot add staff with more rights, by hand or by Excel. Otherwise one right would open all others.
+3. There is always at least one active school admin, also when two admins remove each other at the same moment.
 4. Every change is in the log, before and after. It works on the next request.
-5. When it is switched on, nobody may have more rights than the day before.
+5. Phone numbers, addresses and government numbers that somebody may not see are never sent to the panel, not only hidden there.
 
-**Done when**
+**Done when** (each has a test in `tests/api.rs`)
 
-- The test list names a permission for each route, and checks each start role against it.
+- The test list names a permission for each route, checks each start role against it, and checks that a person with only one right opens only its routes.
 - After the change, all seven roles can do exactly what they could before.
 - A teacher sees 5-A and is refused 5-B, also with the address typed by hand.
 - A right with an end date is gone on the next day without anybody doing something.
@@ -471,44 +480,47 @@ You asked for it, and the gradebook and report card need it, so it belongs in th
 
 ```mermaid
 flowchart TD
-  S1["Step 1<br/>Permissions, modules,<br/>only my classes (4, 5)"] --> S2["Step 2<br/>Student codes (1)"]
-  S1 --> S3["Step 3<br/>Parent links (2)"]
-  S2 --> S4["Step 4<br/>Open as (3)"]
-  S3 --> S4
-  S1 --> S5["Step 5<br/>Earlier years,<br/>subjects of class and student"]
-  S5 --> S6["Step 6<br/>Gradebook (6)"]
-  S6 --> S7["Step 7<br/>Report card (7)"]
-  P["Photos and files,<br/>background work"] -.->|"PDF and logo only"| S7
+  S1["Step 1, built<br/>Permissions,<br/>only my classes (4)"] --> S2["Step 2<br/>Modules by plan (5)"]
+  S2 --> S3["Step 3<br/>Student codes (1)"]
+  S2 --> S4["Step 4<br/>Parent links (2)"]
+  S2 --> S5["Step 5<br/>Earlier years, subjects of class<br/>and student, gradebook (6)"]
+  S5 --> S6["Step 6<br/>Report card (7)"]
+  S3 --> S7["Step 7, last<br/>Open as (3)"]
+  S4 --> S7
+  S6 --> S7
+  P["Photos and files,<br/>background work"] -.->|"PDF and logo only"| S6
 ```
 
 | Step | Why here |
 | --- | --- |
-| 1. Permissions and modules | Every route is touched once. Done later, everything built before it is touched twice |
-| 2. Student codes | Class teachers may look up only their own section, which needs step 1. Do it before a real school starts, so that nobody has to change over |
-| 3. Parent links | Also before a real school starts, because it is about children's data |
-| 4. Open as | Needs the permissions, the correct links, and a log with two names. Showing a wrong link through it would make things worse |
-| 5. Years and subjects | From phase 2, brought forward, because the gradebook stands on it |
-| 6. Gradebook | Needs the subjects and "only my classes" |
-| 7. Report card | Made from the gradebook, and shown to the linked parents |
+| 1. Permissions | Every route is touched once. Done later, everything built before it is touched twice |
+| 2. Modules by plan | Stands next to the permission at each route |
+| 3. Student codes | Class teachers may look up only their own section, which needs step 1. Do it before a real school starts, so that nobody has to change over |
+| 4. Parent links | Also before a real school starts, because it is about children's data |
+| 5. Gradebook, with earlier years and subjects | Years and subjects are from phase 2, brought forward, because the gradebook stands on them. It needs "only my classes" too |
+| 6. Report card | Made from the gradebook, and shown to the linked parents |
+| 7. Open as | Last, as you decided. It needs the permissions, the correct links, a log with two names, and has to be safe on every screen, so the screens come first |
 
-Each step is a pull request of its own, with its tests, that you check. Migrations: the branch `photos-in-s3` already uses number 0004, so whichever is merged second takes the next free one.
+Each step is a pull request of its own, with its tests, that you check. Migrations: the branch `photos-in-s3` already uses number 0004, so step 1 took 0005. The two do not touch the same tables, and either may be merged first.
 
 **What moves:** marks and report cards were in phase 7 and come forward. Complaints and meetings stay there. Subjects of a class stay in phase 2, as you decided, and that part of phase 2 is built before the gradebook. Plans were open in phase 2 and are now here, without the prices.
 
 **Not in this redesign:** attendance, homework, fees and online payment, study content, one login for a group of schools, invitations by link.
 
-## Open decisions
+## Answers to the open decisions
 
-| # | Question | My recommendation |
+On 28/12/2026 you said to start, with the recommendations below. Numbers 4 to 7 belong to "open as", which comes last: they are put to you again before that step.
+
+| # | Question | Answer |
 | --- | --- | --- |
-| 1 | Code with 6 signs, or 8? | 6, as you said, together with the rule that the student ID is asked too after many wrong tries. Without that rule, 8 |
-| 2 | Who may look up codes? | The office for all, class teachers for their own section. I read "support" as the school's office, not your own team |
+| 1 | Code with 6 signs, or 8? | 6, together with the rule that the student ID is asked too after many wrong tries |
+| 2 | Who may look up codes? | The office for all, class teachers for their own section. "Support" is the school's office, not your own team. The parents get a message when a code is used on a new phone |
 | 3 | What does a student login not show? | Fees, address, parents' details, the live bus and the driver's phone. These only for parents |
-| 4 | "Open as": only looking, or also acting? | Only looking |
-| 5 | Can only staff get the "open as" permission, and never an admin or principal be opened? | Yes to both |
-| 6 | Is the person told that somebody opened their login? | Yes, always. For students the parents |
-| 7 | May you as Super Admin open a user of a school? | Not in the first version. Later only when the school allows it for some hours |
-| 8 | May schools make their own roles, such as "Receptionist"? | Yes, from the start. Adding it later changes the same tables again |
-| 9 | Which modules are in every plan? | Base, notices, attendance, learning. Sell exams, buses and fees as a higher plan or as extras |
+| 4 | "Open as": only looking, or also acting? | Later. Recommended: only looking |
+| 5 | Can only staff get the "open as" permission, and never an admin or principal be opened? | Later. Recommended: yes to both |
+| 6 | Is the person told that somebody opened their login? | Later. Recommended: yes, always. For students the parents |
+| 7 | May you as Super Admin open a user of a school? | Later. Recommended: not in the first version |
+| 8 | May schools make their own roles, such as "Receptionist"? | Later. Ready-made roles first, with the database prepared, so that nothing has to be redone |
+| 9 | Which modules are in every plan? | Base, notices, attendance, learning. Exams, buses and fees as a higher plan or as extras |
 | 10 | One gradebook for the class with a page for each section, or one for each section? | One for the class, so that all sections are measured the same way |
 | 11 | Who may correct an old year? | Only the school admin, with a reason that goes into the log |

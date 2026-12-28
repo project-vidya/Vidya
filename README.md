@@ -2,7 +2,7 @@
 
 White-label school management for India: one server, many schools, each school with its own app name and colours. Rust server, React web panels, React Native apps, MySQL.
 
-Now ready: Phase 1 (server, panels), the first part of Phase 2 (school set-up), the base of the mobile app, notifications and the live school bus. What comes next is in [docs/PLAN.md](docs/PLAN.md), first the 7 changes in [docs/PHASE_1_REDESIGN.md](docs/PHASE_1_REDESIGN.md), which are planned and not built. Services, costs and accounts you need are in [docs/RESOURCES.md](docs/RESOURCES.md).
+Now ready: Phase 1 (server, panels), the first part of Phase 2 (school set-up), the base of the mobile app, notifications and the live school bus. What comes next is in [docs/PLAN.md](docs/PLAN.md), first the 7 changes in [docs/PHASE_1_REDESIGN.md](docs/PHASE_1_REDESIGN.md), of which the first, permissions as switches, is built. Services, costs and accounts you need are in [docs/RESOURCES.md](docs/RESOURCES.md).
 
 ## Run it
 
@@ -56,6 +56,8 @@ This takes the names from the server, draws the icon, and stops when something i
 - School set-up: classes and sections, subjects, and for each section the class teacher and who teaches what.
 - Students, Staff: "Add" for one person, press a name to change it. "Has left the school" blocks the logins; "Has come back" allows them again.
 - At the end of the year, School set-up, School year: add the next year, choose for every section who goes up, stays, has passed out or leaves, then start the new year. Until then nothing changes. **After the start there is no way back.** Roll numbers are empty in the new year.
+
+**Decide who may do what:** as school admin on the panel, switch on two-step login under My account, then open Rights. There stands what principal, accountant and teachers may do, and "Who has this?" at each right. For one person open Staff and press the name; a right can have a last day. A teacher sees only the students of the sections they are named for under School set-up.
 
 **See a bus live:**
 

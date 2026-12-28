@@ -1,0 +1,855 @@
+//! What a person may do. A route names a permission, a role is a set of permissions, and the school
+//! admin can change that set, or give one person more or less.
+
+use crate::{
+    auth::Auth,
+    db::{Page, SchoolDb},
+    error::*,
+    models::*,
+    people::PageQuery,
+    superadmin::today_in_india,
+};
+use axum::{
+    Json,
+    extract::{Path, Query},
+    http::StatusCode,
+};
+use chrono::NaiveDate;
+use sea_orm::{prelude::StringLen, *};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::collections::{BTreeMap, HashMap};
+use utoipa::ToSchema;
+
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    Serialize,
+    Deserialize,
+    ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(40))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Permission {
+    SeeStudents,
+    SeeParentPhones,
+    /// Address, blood group and government numbers of students
+    SeePrivateDetails,
+    ChangeStudents,
+    SeeStaff,
+    ChangeStaff,
+    ManageLogins,
+    SeeSchool,
+    ChangeClasses,
+    ManageYear,
+    SendNotifications,
+    SeeBuses,
+    ChangeBuses,
+    SeeLog,
+    ChangePermissions,
+}
+use Permission::*;
+
+/// How far a right goes. Ordered: a later one includes the earlier ones.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    EnumIter,
+    DeriveActiveEnum,
+    Serialize,
+    Deserialize,
+    ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Reach {
+    None,
+    /// The sections where this person is class teacher
+    Class,
+    /// Every section they teach
+    Taught,
+    School,
+}
+
+impl Permission {
+    /// Can be given for some sections only. All others are for the whole school or not at all.
+    fn by_section(self) -> bool {
+        matches!(self, SeeStudents | SeeParentPhones | SeePrivateDetails)
+    }
+
+    /// Rights without which this one does nothing, each for the whole school.
+    fn needs(self) -> &'static [Permission] {
+        match self {
+            // The form writes every field back, so one that was not seen would be wiped
+            ChangeStudents => &[SeeStudents, SeeParentPhones, SeePrivateDetails],
+            ChangeStaff => &[SeeStaff],
+            // Whoever can give a new password can also read what that login shows
+            ManageLogins => &[SeeStudents, SeeParentPhones, SeePrivateDetails, SeeStaff],
+            // Naming a teacher gives that teacher rights for the section
+            ChangeClasses => &[
+                SeeSchool,
+                SeeStudents,
+                SeeParentPhones,
+                SeePrivateDetails,
+                SeeStaff,
+            ],
+            // Moving a student into the own section would show the rest
+            ManageYear => &[SeeSchool, SeeStudents, SeeParentPhones, SeePrivateDetails],
+            ChangeBuses => &[SeeBuses, SeeStaff],
+            _ => &[],
+        }
+    }
+
+    /// Belongs to the school admin only, whatever is stored.
+    fn admin_only(self) -> bool {
+        self == ChangePermissions
+    }
+
+    fn takes(self, reach: Reach) -> bool {
+        self.by_section() || matches!(reach, Reach::None | Reach::School)
+    }
+}
+
+/// What a role may do until the school changes it.
+fn start(role: Role, permission: Permission) -> Reach {
+    match (role, permission) {
+        (Role::SchoolAdmin, _) => Reach::School,
+        (Role::Principal, SeeLog) => Reach::School,
+        (
+            Role::Principal | Role::Accountant,
+            SeeStudents | SeeParentPhones | SeePrivateDetails | SeeStaff | SeeSchool | SeeBuses,
+        ) => Reach::School,
+        (Role::Teacher, SeeStudents) => Reach::Taught,
+        (Role::Teacher, SeeParentPhones) => Reach::Class,
+        _ => Reach::None,
+    }
+}
+
+// ── What somebody has now ───────────────────────────────────────────────────
+
+/// The rights of one person as they are now. Rights they do not have are left out.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Rights(BTreeMap<Permission, Reach>);
+
+impl Rights {
+    pub fn reach(&self, permission: Permission) -> Reach {
+        self.0.get(&permission).copied().unwrap_or(Reach::None)
+    }
+
+    pub fn has(&self, permission: Permission) -> bool {
+        self.reach(permission) > Reach::None
+    }
+
+    /// Everything the other one has, at least as far.
+    pub fn covers(&self, other: &Rights) -> bool {
+        other.0.iter().all(|(p, reach)| self.reach(*p) >= *reach)
+    }
+
+    pub fn list(&self) -> Vec<Right> {
+        let all = self.0.iter();
+        all.map(|(&permission, &reach)| Right { permission, reach })
+            .collect()
+    }
+}
+
+/// What a school has changed: for its roles, and for the people asked about.
+#[derive(Default)]
+pub struct Changes {
+    roles: HashMap<(Role, Permission), Reach>,
+    own: HashMap<(u64, Permission), OwnRight>,
+}
+
+impl Changes {
+    pub async fn load(db: &SchoolDb, user_ids: &[u64]) -> Res<Self> {
+        use access_role_permissions::Column as P;
+        #[derive(FromQueryResult)]
+        struct OfRole {
+            role: Role,
+            permission: Permission,
+            reach: Reach,
+        }
+        let access_role: RelationDef =
+            access_role_permissions::Entity::belongs_to(access_roles::Entity)
+                .from((P::SchoolId, P::AccessRoleId))
+                .to((access_roles::Column::SchoolId, access_roles::Column::Id))
+                .into();
+        // Only names this version knows: another one would fail, and lock everybody out
+        let q = access_role_permissions::Entity::find()
+            .filter(P::Permission.is_in(Permission::iter()))
+            .join(JoinType::InnerJoin, access_role)
+            .filter(access_roles::Column::Role.is_not_null())
+            .select_only()
+            .column(access_roles::Column::Role)
+            .columns([P::Permission, P::Reach]);
+        let roles = db.rows::<_, OfRole>(q).await?.into_iter();
+        let mut own = HashMap::new();
+        for part in user_ids.chunks(1000) {
+            let q = user_permissions::Entity::find()
+                .filter(user_permissions::Column::UserId.is_in(part.to_vec()))
+                .filter(user_permissions::Column::Permission.is_in(Permission::iter()));
+            own.extend(db.all(q).await?.into_iter().map(|r| {
+                let right = OwnRight {
+                    reach: r.reach,
+                    ends_on: r.ends_on,
+                };
+                ((r.user_id, r.permission), right)
+            }));
+        }
+        Ok(Self {
+            roles: roles.map(|r| ((r.role, r.permission), r.reach)).collect(),
+            own,
+        })
+    }
+
+    fn of_role(&self, role: Role, permission: Permission) -> Reach {
+        if role == Role::SchoolAdmin || permission.admin_only() {
+            return start(role, permission);
+        }
+        let changed = self.roles.get(&(role, permission)).copied();
+        changed.unwrap_or(start(role, permission))
+    }
+
+    /// The highest of these roles.
+    fn of_roles(&self, roles: &[Role], permission: Permission) -> Reach {
+        let all = roles.iter().map(|r| self.of_role(*r, permission));
+        all.max().unwrap_or(Reach::None)
+    }
+
+    /// What was set for this one person, unless it has ended.
+    fn own(&self, user_id: u64, permission: Permission) -> Option<OwnRight> {
+        let own = self.own.get(&(user_id, permission)).copied();
+        own.filter(|o| o.ends_on.is_none_or(|day| day >= today_in_india()))
+    }
+
+    /// `own`, where it counts: nothing set for a person changes an admin or an admin's right.
+    fn own_reach(&self, user_id: Option<u64>, roles: &[Role], p: Permission) -> Option<Reach> {
+        if roles.contains(&Role::SchoolAdmin) || p.admin_only() {
+            return None;
+        }
+        Some(self.own(user_id?, p)?.reach)
+    }
+
+    /// The one calculation of what a person with these roles may do. `user_id` must have been
+    /// loaded; without one it says what the roles alone give.
+    pub fn rights(&self, user_id: Option<u64>, roles: &[Role]) -> Rights {
+        // A parent or student never has a right here, whatever is stored
+        if !roles.iter().any(|r| STAFF.contains(r)) {
+            return Rights::default();
+        }
+        let set = |p: Permission| {
+            let own = self.own_reach(user_id, roles, p);
+            own.unwrap_or_else(|| self.of_roles(roles, p))
+        };
+        let works = |p: &Permission| p.needs().iter().all(|n| set(*n) == Reach::School);
+        let having = Permission::iter().filter(works).map(|p| (p, set(p)));
+        Rights(having.filter(|(_, reach)| *reach > Reach::None).collect())
+    }
+
+    /// The most this person can have without anybody giving them more: less than the role can end
+    /// by itself, and a right that does nothing works as soon as the needed one is there.
+    pub fn most(&self, user_id: Option<u64>, roles: &[Role]) -> Rights {
+        if !roles.iter().any(|r| STAFF.contains(r)) {
+            return Rights::default();
+        }
+        let most = Permission::iter().map(|p| {
+            let own = self.own_reach(user_id, roles, p).unwrap_or(Reach::None);
+            (p, std::cmp::max(own, self.of_roles(roles, p)))
+        });
+        Rights(most.filter(|(_, reach)| *reach > Reach::None).collect())
+    }
+}
+
+async fn roles_by_user(db: &SchoolDb, user_ids: &[u64]) -> Res<HashMap<u64, Vec<Role>>> {
+    let mut all: HashMap<u64, Vec<Role>> = HashMap::new();
+    for part in user_ids.chunks(1000) {
+        let q = user_roles::Entity::find()
+            .filter(user_roles::Column::UserId.is_in(part.to_vec()))
+            .order_by_asc(user_roles::Column::Role);
+        for r in db.all(q).await? {
+            all.entry(r.user_id).or_default().push(r.role);
+        }
+    }
+    Ok(all)
+}
+
+/// The sections whose students somebody may see.
+#[derive(Debug, PartialEq)]
+pub enum Sections {
+    /// Also of students who are in no section
+    All,
+    Only(Vec<u64>),
+}
+
+impl Sections {
+    pub fn has(&self, section: Option<u64>) -> bool {
+        match self {
+            Sections::All => true,
+            Sections::Only(ids) => section.is_some_and(|s| ids.contains(&s)),
+        }
+    }
+}
+
+impl Auth {
+    /// The one place that says for which sections of a year this person has a right.
+    pub async fn sections(&self, permission: Permission, year: u64) -> Res<Sections> {
+        use teacher_assignments::Column as Ta;
+        let reach = self.rights.reach(permission);
+        if reach == Reach::School {
+            return Ok(Sections::All);
+        }
+        if reach == Reach::None || !self.roles.contains(&Role::Teacher) {
+            return Ok(Sections::Only(vec![]));
+        }
+        let q = teachers::Entity::find().filter(teachers::Column::UserId.eq(self.user.id));
+        let Some(teacher) = self.db.one(q).await? else {
+            return Ok(Sections::Only(vec![]));
+        };
+        let mut q = teacher_assignments::Entity::find()
+            .filter(Ta::TeacherId.eq(teacher.id))
+            .filter(Ta::AcademicYearId.eq(year));
+        if reach == Reach::Class {
+            q = q.filter(Ta::SubjectId.is_null());
+        }
+        let rows = self.db.all(q).await?.into_iter();
+        Ok(Sections::Only(rows.map(|r| r.section_id).collect()))
+    }
+
+    /// Refuses when one of these people may do something, now or later, that this person may not:
+    /// whoever can block them or give them a new password could otherwise act as them.
+    pub async fn must_cover(&self, user_ids: &[u64]) -> Res<()> {
+        let roles = roles_by_user(&self.db, user_ids).await?;
+        let changes = Changes::load(&self.db, user_ids).await?;
+        let mut theirs = roles.iter().map(|(id, r)| changes.most(Some(*id), r));
+        match theirs.all(|r| self.rights.covers(&r)) {
+            true => Ok(()),
+            false => Err(err(StatusCode::FORBIDDEN, "more_rights_than_you")),
+        }
+    }
+}
+
+// ── There is always an admin ────────────────────────────────────────────────
+
+/// The user IDs of the school's admins, held until the end of the transaction. Whoever blocks a
+/// login, takes a role or changes rights takes them first, so all of these take turns in a school.
+pub(crate) async fn locked_admins(db: &SchoolDb) -> Res<Vec<u64>> {
+    let q = user_roles::Entity::find()
+        .filter(user_roles::Column::Role.eq(Role::SchoolAdmin))
+        .lock_exclusive();
+    Ok(db.all(q).await?.into_iter().map(|r| r.user_id).collect())
+}
+
+/// Call before `user_id` is blocked or stops being an admin. `admins` are the locked ones.
+pub(crate) async fn not_the_last_admin(db: &SchoolDb, admins: &[u64], user_id: u64) -> Res<()> {
+    if !admins.contains(&user_id) {
+        return Ok(());
+    }
+    let others = admins.iter().copied().filter(|id| *id != user_id);
+    let others = users::Entity::find()
+        .filter(users::Column::Id.is_in(others))
+        .filter(users::Column::IsActive.eq(true));
+    match db.count(others).await? {
+        0 => Err(bad("last_admin")),
+        _ => Ok(()),
+    }
+}
+
+// ── Looking at rights ───────────────────────────────────────────────────────
+
+#[derive(Serialize, ToSchema)]
+pub struct Right {
+    pub permission: Permission,
+    pub reach: Reach,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct PermissionInfo {
+    pub permission: Permission,
+    /// Can also be given for the own class (CLASS) or for all sections taught (TAUGHT)
+    pub by_section: bool,
+    /// Cannot be given to anybody but a school admin
+    pub admin_only: bool,
+    /// Does nothing without these, each for the whole school
+    pub needs: &'static [Permission],
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct RoleRights {
+    pub role: Role,
+    /// As set, also those that do nothing because a needed one is missing
+    pub rights: Vec<Right>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct Access {
+    pub permissions: Vec<PermissionInfo>,
+    pub roles: Vec<RoleRights>,
+}
+
+/// Roles whose rights can be seen here. A driver has none of these, a parent or student never.
+const ROLES: [Role; 4] = [
+    Role::SchoolAdmin,
+    Role::Principal,
+    Role::Accountant,
+    Role::Teacher,
+];
+
+/// All permissions, and what each role may do in this school
+#[utoipa::path(get, path = "/access", tag = "permissions", responses((status = 200, body = Access)))]
+pub async fn get_access(a: Auth) -> Res<Json<Access>> {
+    let changes = Changes::load(&a.db, &[]).await?;
+    let permissions = Permission::iter().map(|permission| PermissionInfo {
+        permission,
+        by_section: permission.by_section(),
+        admin_only: permission.admin_only(),
+        needs: permission.needs(),
+    });
+    let roles = ROLES.into_iter().map(|role| {
+        let rights = Permission::iter().map(|permission| Right {
+            permission,
+            reach: changes.of_role(role, permission),
+        });
+        RoleRights {
+            role,
+            rights: rights.collect(),
+        }
+    });
+    Ok(Json(Access {
+        permissions: permissions.collect(),
+        roles: roles.collect(),
+    }))
+}
+
+/// Set for one person, in place of what the roles say
+#[derive(Clone, Copy, PartialEq, Serialize, ToSchema)]
+pub struct OwnRight {
+    pub reach: Reach,
+    /// The last day it holds
+    pub ends_on: Option<NaiveDate>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct PersonRight {
+    pub permission: Permission,
+    pub by_role: Reach,
+    /// Empty when nothing was set, or when it has ended
+    pub own: Option<OwnRight>,
+    /// What holds now. NONE also when a needed right is missing
+    pub now: Reach,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct PersonAccess {
+    pub user_id: u64,
+    pub name: String,
+    pub login_id: String,
+    pub roles: Vec<Role>,
+    pub rights: Vec<PersonRight>,
+}
+
+/// The roles of a staff member. 404 for anybody who does not work here.
+async fn staff_roles(db: &SchoolDb, user_id: u64) -> Res<Vec<Role>> {
+    let roles = roles_by_user(db, &[user_id]).await?.remove(&user_id);
+    roles
+        .filter(|roles| roles.iter().any(|r| STAFF.contains(r)))
+        .ok_or(NOT_FOUND)
+}
+
+/// What one staff member may do, and why
+#[utoipa::path(get, path = "/access/people/{user_id}", tag = "permissions", params(("user_id" = u64, Path)),
+    responses((status = 200, body = PersonAccess), (status = 404, body = ApiError)))]
+pub async fn get_person(a: Auth, Path(user_id): Path<u64>) -> Res<Json<PersonAccess>> {
+    let db = &a.db;
+    let roles = staff_roles(db, user_id).await?;
+    let user = db
+        .one(users::Entity::find_by_id(user_id))
+        .await?
+        .ok_or(NOT_FOUND)?;
+    let changes = Changes::load(db, &[user_id]).await?;
+    let now = changes.rights(Some(user_id), &roles);
+    let rights = Permission::iter().map(|permission| PersonRight {
+        permission,
+        by_role: changes.of_roles(&roles, permission),
+        own: changes.own(user_id, permission),
+        now: now.reach(permission),
+    });
+    Ok(Json(PersonAccess {
+        user_id,
+        name: user.name,
+        login_id: user.login_id,
+        rights: rights.collect(),
+        roles,
+    }))
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct Holder {
+    pub user_id: u64,
+    pub name: String,
+    pub login_id: String,
+    pub roles: Vec<Role>,
+    pub reach: Reach,
+    /// Set for this person, not by the role
+    pub own: bool,
+    pub ends_on: Option<NaiveDate>,
+}
+
+/// Who has this right now, by name. Without blocked logins.
+#[utoipa::path(get, path = "/access/permissions/{permission}/people", tag = "permissions",
+    params(("permission" = Permission, Path), PageQuery), responses((status = 200, body = Page<Holder>)))]
+pub async fn list_holders(
+    a: Auth,
+    Path(permission): Path<Permission>,
+    Query(q): Query<PageQuery>,
+) -> Res<Json<Page<Holder>>> {
+    use users::Column as U;
+    #[derive(FromQueryResult)]
+    struct Person {
+        id: u64,
+        name: String,
+        login_id: String,
+    }
+    let db = &a.db;
+    let staff =
+        user_roles::Entity::find().filter(user_roles::Column::Role.is_in(STAFF.iter().copied()));
+    let mut ids: Vec<u64> = db
+        .all(staff)
+        .await?
+        .into_iter()
+        .map(|r| r.user_id)
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let roles = roles_by_user(db, &ids).await?;
+    let changes = Changes::load(db, &ids).await?;
+    let reach: HashMap<u64, Reach> = roles
+        .iter()
+        .map(|(id, roles)| (*id, changes.rights(Some(*id), roles).reach(permission)))
+        .filter(|(_, reach)| *reach > Reach::None)
+        .collect();
+    let holders = users::Entity::find()
+        .filter(U::Id.is_in(reach.keys().copied()))
+        .filter(U::IsActive.eq(true))
+        .order_by_asc(U::Name)
+        .order_by_asc(U::Id);
+    let page: Page<Person> = db
+        .page(holders, q.page.unwrap_or(1), q.size.unwrap_or(25))
+        .await?;
+    let rows = page.rows.into_iter().map(|u| {
+        let roles = roles[&u.id].clone();
+        // Nothing set for an admin has any effect
+        let own = changes
+            .own(u.id, permission)
+            .filter(|_| !roles.contains(&Role::SchoolAdmin));
+        Holder {
+            user_id: u.id,
+            name: u.name,
+            login_id: u.login_id,
+            reach: reach[&u.id],
+            own: own.is_some(),
+            ends_on: own.and_then(|o| o.ends_on),
+            roles,
+        }
+    });
+    Ok(Json(Page {
+        rows: rows.collect(),
+        total: page.total,
+    }))
+}
+
+// ── Changing rights ─────────────────────────────────────────────────────────
+
+impl Auth {
+    fn needs_two_step(&self) -> Res<()> {
+        match self.user.totp_enabled {
+            true => Ok(()),
+            false => Err(err(StatusCode::FORBIDDEN, "two_step_needed")),
+        }
+    }
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetRoleRight {
+    reach: Reach,
+}
+
+/// Change what a role may do in this school
+#[utoipa::path(put, path = "/access/roles/{role}/{permission}", tag = "permissions",
+    params(("role" = Role, Path), ("permission" = Permission, Path)),
+    responses((status = 204), (status = 403, body = ApiError), (status = 422, body = ApiError)))]
+pub async fn set_role_right(
+    a: Auth,
+    Path((role, permission)): Path<(Role, Permission)>,
+    Json(b): Json<SetRoleRight>,
+) -> Res<StatusCode> {
+    use access_role_permissions::Column as P;
+    a.needs_two_step()?;
+    if role == Role::SchoolAdmin {
+        return Err(bad("admin_has_all"));
+    }
+    if !ROLES.contains(&role) {
+        return Err(bad("not_a_staff_role"));
+    }
+    if permission.admin_only() {
+        return Err(bad("only_admins"));
+    }
+    if !permission.takes(b.reach) {
+        return Err(bad("not_understood"));
+    }
+    let db = &a.db;
+    locked_admins(db).await?;
+    let old = Changes::load(db, &[]).await?.of_role(role, permission);
+    // Twice is no mistake
+    if old == b.reach {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    let q = access_roles::Entity::find().filter(access_roles::Column::Role.eq(role));
+    let id = match db.one(q).await? {
+        Some(r) => r.id,
+        None => {
+            let row = access_roles::ActiveModel {
+                role: Set(Some(role)),
+                ..Default::default()
+            };
+            db.insert(row).await?
+        }
+    };
+    let q = access_role_permissions::Entity::delete_many()
+        .filter(P::AccessRoleId.eq(id))
+        .filter(P::Permission.eq(permission));
+    db.delete(q).await?;
+    // Back at the start value there is nothing to keep
+    if b.reach != start(role, permission) {
+        db.insert(access_role_permissions::ActiveModel {
+            access_role_id: Set(id),
+            permission: Set(permission),
+            reach: Set(b.reach),
+            ..Default::default()
+        })
+        .await?;
+    }
+    let data = |reach| json!({ "role": role, "permission": permission, "reach": reach });
+    db.audit(
+        &a.actor,
+        "role_rights_changed",
+        "access_role",
+        Some(id),
+        Some(data(old)),
+        Some(data(b.reach)),
+    )
+    .await?;
+    a.db.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetPersonRight {
+    /// Empty: as the role says again
+    reach: Option<Reach>,
+    /// The last day it holds. Empty: without an end
+    ends_on: Option<NaiveDate>,
+}
+
+/// Give one staff member more or less than the role
+#[utoipa::path(put, path = "/access/people/{user_id}/{permission}", tag = "permissions",
+    params(("user_id" = u64, Path), ("permission" = Permission, Path)),
+    responses((status = 204), (status = 403, body = ApiError), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
+pub async fn set_person_right(
+    a: Auth,
+    Path((user_id, permission)): Path<(u64, Permission)>,
+    Json(b): Json<SetPersonRight>,
+) -> Res<StatusCode> {
+    use user_permissions::Column as P;
+    a.needs_two_step()?;
+    let db = &a.db;
+    locked_admins(db).await?;
+    if staff_roles(db, user_id).await?.contains(&Role::SchoolAdmin) {
+        return Err(bad("admin_has_all"));
+    }
+    if permission.admin_only() {
+        return Err(bad("only_admins"));
+    }
+    if b.reach.is_some_and(|r| !permission.takes(r)) {
+        return Err(bad("not_understood"));
+    }
+    if b.ends_on.is_some_and(|day| day < today_in_india()) {
+        return Err(bad("date_past"));
+    }
+    let new = b.reach.map(|reach| OwnRight {
+        reach,
+        ends_on: b.ends_on,
+    });
+    let changes = Changes::load(db, &[user_id]).await?;
+    // As stored, also when it has ended
+    let old = changes.own.get(&(user_id, permission)).copied();
+    if old == new {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    let q = user_permissions::Entity::delete_many()
+        .filter(P::UserId.eq(user_id))
+        .filter(P::Permission.eq(permission));
+    db.delete(q).await?;
+    if let Some(right) = new {
+        db.insert(user_permissions::ActiveModel {
+            user_id: Set(user_id),
+            permission: Set(permission),
+            reach: Set(right.reach),
+            ends_on: Set(right.ends_on),
+            given_by: Set(a.user.id),
+            ..Default::default()
+        })
+        .await?;
+    }
+    let data = |right: Option<OwnRight>| {
+        json!({ "permission": permission, "reach": right.map(|r| r.reach),
+            "ends_on": right.and_then(|r| r.ends_on) })
+    };
+    db.audit(
+        &a.actor,
+        "person_rights_changed",
+        "user",
+        Some(user_id),
+        Some(data(old)),
+        Some(data(new)),
+    )
+    .await?;
+    a.db.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn role(role: Role, permission: Permission, reach: Reach) -> Changes {
+        Changes {
+            roles: HashMap::from([((role, permission), reach)]),
+            ..Default::default()
+        }
+    }
+
+    fn own(permission: Permission, reach: Reach, ends_on: Option<NaiveDate>) -> Changes {
+        Changes {
+            own: HashMap::from([((1, permission), OwnRight { reach, ends_on })]),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_needed_right_needs_no_other() {
+        for p in Permission::iter() {
+            for n in p.needs() {
+                assert!(n.needs().is_empty(), "{p:?} needs {n:?}");
+            }
+        }
+        // And every start value works by itself
+        for r in Role::iter() {
+            let rights = Changes::default().rights(None, &[r]);
+            for p in Permission::iter() {
+                assert_eq!(rights.reach(p), start(r, p), "{r:?} {p:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_highest_role_counts_and_the_own_right_replaces_it() {
+        let both = [Role::Teacher, Role::Accountant];
+        let none = Changes::default();
+        assert_eq!(none.rights(None, &both).reach(SeeStudents), Reach::School);
+        let less = own(SeeStudents, Reach::Class, None);
+        assert_eq!(less.rights(Some(1), &both).reach(SeeStudents), Reach::Class);
+        assert_eq!(
+            less.rights(Some(2), &both).reach(SeeStudents),
+            Reach::School
+        );
+        let today = today_in_india();
+        let more = own(SeeLog, Reach::School, Some(today));
+        assert!(more.rights(Some(1), &both).has(SeeLog));
+        let ended = own(SeeLog, Reach::School, today.pred_opt());
+        assert!(!ended.rights(Some(1), &both).has(SeeLog));
+    }
+
+    #[test]
+    fn a_right_falls_with_the_one_it_needs() {
+        let c = own(ChangeBuses, Reach::School, None);
+        assert!(c.rights(Some(1), &[Role::Accountant]).has(ChangeBuses));
+        assert!(!c.rights(Some(1), &[Role::Driver]).has(ChangeBuses));
+        // Needed for the whole school, not for some sections
+        let c = role(Role::Teacher, ManageLogins, Reach::School);
+        assert!(!c.rights(None, &[Role::Teacher]).has(ManageLogins));
+    }
+
+    #[test]
+    fn the_most_counts_what_rests_today() {
+        let today = today_in_india();
+        let principal = [Role::Principal];
+        let less = own(SeeLog, Reach::None, Some(today));
+        assert!(!less.rights(Some(1), &principal).has(SeeLog));
+        assert!(less.most(Some(1), &principal).has(SeeLog));
+        let resting = own(ChangeStaff, Reach::School, None);
+        assert!(!resting.rights(Some(1), &[Role::Driver]).has(ChangeStaff));
+        assert!(resting.most(Some(1), &[Role::Driver]).has(ChangeStaff));
+        assert!(!resting.most(Some(2), &[Role::Driver]).has(ChangeStaff));
+        // What has ended does not come back
+        let ended = own(SeeLog, Reach::School, today.pred_opt());
+        assert_eq!(ended.most(Some(1), &[Role::Driver]), Rights::default());
+        let resting = role(Role::Teacher, ManageLogins, Reach::School);
+        assert!(resting.most(None, &[Role::Teacher]).has(ManageLogins));
+        // The rest is as in `rights`
+        let c = own(ChangePermissions, Reach::School, None);
+        assert!(!c.most(Some(1), &principal).has(ChangePermissions));
+        assert_eq!(c.most(Some(1), &[Role::Parent]), Rights::default());
+        let admin = [Role::SchoolAdmin];
+        assert_eq!(less.most(Some(1), &admin), less.rights(Some(1), &admin));
+    }
+
+    #[test]
+    fn nothing_stored_touches_admins_parents_and_students() {
+        let everything = Changes::default().rights(None, &[Role::SchoolAdmin]);
+        assert_eq!(everything.0.len(), Permission::iter().count());
+        let less = own(SeeStudents, Reach::None, None);
+        assert_eq!(less.rights(Some(1), &[Role::SchoolAdmin]), everything);
+        let less = role(Role::SchoolAdmin, SeeStudents, Reach::None);
+        assert_eq!(less.rights(None, &[Role::SchoolAdmin]), everything);
+        for c in [
+            own(ChangePermissions, Reach::School, None),
+            role(Role::Principal, ChangePermissions, Reach::School),
+        ] {
+            assert!(!c.rights(Some(1), &[Role::Principal]).has(ChangePermissions));
+        }
+        let more = own(SeeLog, Reach::School, None);
+        let family = [Role::Parent, Role::Student];
+        assert_eq!(more.rights(Some(1), &family), Rights::default());
+    }
+
+    #[test]
+    fn more_is_covered_by_no_less() {
+        let of = |r| Changes::default().rights(None, &[r]);
+        let (principal, teacher) = (of(Role::Principal), of(Role::Teacher));
+        assert!(of(Role::SchoolAdmin).covers(&principal) && principal.covers(&teacher));
+        assert!(principal.covers(&principal) && teacher.covers(&of(Role::Driver)));
+        assert!(!of(Role::Accountant).covers(&principal) && !teacher.covers(&principal));
+    }
+}

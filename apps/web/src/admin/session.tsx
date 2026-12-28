@@ -6,7 +6,6 @@ import { ChangePassword } from "./ChangePassword";
 import { LoginPage } from "./Login";
 
 export type Me = Schema["Me"];
-type Role = Schema["Role"];
 const Context = createContext<Me | null>(null);
 
 export function useMe(): Me {
@@ -14,7 +13,9 @@ export function useMe(): Me {
   if (!me) throw new Error("useMe outside of a login");
   return me;
 }
-export const can = (me: Me, ...roles: Role[]) => me.roles.some((r) => roles.includes(r));
+/** Whether this person has the right. `everywhere`: for the whole school, not only for the own classes. */
+export const may = (me: Me, permission: Schema["Permission"], everywhere = false) =>
+  me.rights.some((r) => r.permission === permission && (!everywhere || r.reach === "SCHOOL"));
 
 /** Everything of the school is read again, but not who is logged in. */
 export function useReload() {

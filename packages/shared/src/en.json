@@ -39,7 +39,8 @@
     "schools": "Schools",
     "notifications": "Notifications",
     "buses": "Buses",
-    "setup": "School set-up"
+    "setup": "School set-up",
+    "rights": "Rights"
   },
   "login": {
     "title": "Log in",
@@ -114,6 +115,8 @@
     "blocked": "Blocked",
     "none": "Nobody found",
     "noneText": "Try another name, or clear the filters.",
+    "noOwnClass": "You have no class yet",
+    "noOwnClassText": "When the school office names you as a teacher of a class, its students appear here.",
     "selected": "{{n}} selected",
     "newForStudents": "New passwords for students",
     "newForParents": "New passwords for parents",
@@ -262,7 +265,9 @@
       "student_left": "Marked a student as left",
       "student_returned": "Took a student back",
       "staff_added": "Added a staff member",
-      "staff_changed": "Changed a staff member"
+      "staff_changed": "Changed a staff member",
+      "role_rights_changed": "Changed what a role may do",
+      "person_rights_changed": "Changed what a person may do"
     }
   },
   "account": {
@@ -365,7 +370,13 @@
     "move_up_wrong": "This choice does not fit. The next class must be another class, and repeating stays in the same class.",
     "class_needed": "Choose the class and section for this student",
     "already_gone": "This student has already passed out",
-    "teachers_only": "Only for teachers. Leave it empty."
+    "teachers_only": "Only for teachers. Leave it empty.",
+    "more_rights_than_you": "This person or role may do more than you. Ask a school admin.",
+    "last_admin": "The school needs at least one admin whose login is not blocked",
+    "two_step_needed": "First switch on two-step login in My account",
+    "admin_has_all": "A school admin may always do everything",
+    "only_admins": "Only a school admin can have this right",
+    "date_past": "This date is already over"
   },
   "home": {
     "soonTag": "Soon",
@@ -580,5 +591,110 @@
     "early": "The new year begins only on {{date}}.",
     "startText": "From then on all lists show the new classes. Those who passed out or left can no longer log in. This cannot be undone.",
     "started": "{{year}} has started"
+  },
+  "rights": {
+    "title": "Roles and rights",
+    "text": "Decide what each role may do. Every change is saved at once.",
+    "lookOnly": "You can look, but not change",
+    "lookOnlyText": "Rights protect the data of children. So first switch on two-step login for your own login.",
+    "toAccount": "Go to My account",
+    "admin": "Admin: always everything",
+    "adminText": "A school admin can do all of this. That cannot be changed.",
+    "others": "Drivers have none of these rights, unless you give one to a person. Parents and students see only what is theirs and can never get these rights.",
+    "show": "Show the rights of",
+    "right": "Right",
+    "reachHelp": "Own class: where the teacher is class teacher. Classes they teach: also every class where they teach a subject.",
+    "adminOnly": "Only the admin. Nobody else can get this right.",
+    "who": "Who has this?",
+    "whoText": "These people have this right now. Press a name to see or change what that person may do.",
+    "nobody": "Nobody has this right",
+    "needs": "Does nothing yet. First switch these on for the whole school: {{rights}}.",
+    "ask": "{{role}}: allow “{{right}}”?",
+    "askText": "Everybody with this role gets it at once.",
+    "allow": "Allow",
+    "saving": "Saving",
+    "person": "What this person may do now",
+    "personAdmin": "This person is an admin and may always do everything.",
+    "byRole": "As the role says",
+    "own": "Set for this person",
+    "more": "More than the role",
+    "less": "Less than the role",
+    "until": "last day {{date}}",
+    "may": "For this person",
+    "lastDay": "Last day",
+    "lastDayHelp": "After this day the role decides again. Leave it empty if there is no end.",
+    "group": {
+      "families": "Students and families",
+      "staff": "Staff and logins",
+      "school": "School set-up",
+      "messages": "Messages and buses",
+      "safety": "Safety"
+    },
+    "reach": {
+      "NONE": "No",
+      "CLASS": "Own class",
+      "TAUGHT": "Classes they teach",
+      "SCHOOL": "Whole school"
+    },
+    "SEE_STUDENTS": {
+      "name": "See students",
+      "line": "Name, class, date of birth, student ID and the names of the parents."
+    },
+    "SEE_PARENT_PHONES": {
+      "name": "See phone numbers of parents",
+      "line": "Only for students they may see. These are private numbers."
+    },
+    "SEE_PRIVATE_DETAILS": {
+      "name": "See address and government numbers",
+      "line": "Address, blood group, Family ID, SRN, PEN and APAAR ID of students. Very private: allow it only where the work needs it."
+    },
+    "CHANGE_STUDENTS": {
+      "name": "Add and change students",
+      "line": "Also from Excel (new classes there need “Change classes and teachers” too), and marking who has left. Whoever adds a student sees the first passwords. A student who comes back can log in again, and so can the parents."
+    },
+    "SEE_STAFF": {
+      "name": "See staff",
+      "line": "Name, phone, email, role and last login of everybody who works here."
+    },
+    "CHANGE_STAFF": {
+      "name": "Add and change staff",
+      "line": "Also from Excel. Whoever adds a person sees their first password. It does not work for people with more rights."
+    },
+    "MANAGE_LOGINS": {
+      "name": "Give new passwords and block logins",
+      "line": "Sensitive: whoever makes a new password can log in as that person. It does not work for people with more rights."
+    },
+    "SEE_SCHOOL": {
+      "name": "See classes and numbers",
+      "line": "Dashboard, school years, classes, subjects, and who teaches what."
+    },
+    "CHANGE_CLASSES": {
+      "name": "Change classes and teachers",
+      "line": "Classes, sections, subjects, and who teaches what. A teacher who is given a class may then see its students."
+    },
+    "MANAGE_YEAR": {
+      "name": "Start a new school year",
+      "line": "Add the next year, move the students up and start it. Starting a new year cannot be undone."
+    },
+    "SEND_NOTIFICATIONS": {
+      "name": "Send notifications",
+      "line": "To the whole school or to some people, in the name of the school. What has been sent cannot be taken back. It also shows the name behind an ID."
+    },
+    "SEE_BUSES": {
+      "name": "See buses",
+      "line": "Trips, the children on each bus, the phone number of the driver, and where the bus is now."
+    },
+    "CHANGE_BUSES": {
+      "name": "Add and change buses",
+      "line": "Bus, driver, days, times and the children on it."
+    },
+    "SEE_LOG": {
+      "name": "See the activity log",
+      "line": "Who did what and when, in the whole school."
+    },
+    "CHANGE_PERMISSIONS": {
+      "name": "Change rights",
+      "line": "This page, and the roles of the staff."
+    }
   }
 }

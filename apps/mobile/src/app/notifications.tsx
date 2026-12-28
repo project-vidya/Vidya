@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import { RefreshControl, StyleSheet, View } from "react-native";
 import { api } from "@/api";
 import { c } from "@/colors";
-import { useMe } from "@/session";
+import { may, useMe } from "@/session";
 import { TopBar } from "@/TopBar";
 import { Box, Button, ErrorLine, Halo, Loading, Problem, Rise, Screen, T } from "@/ui";
 
@@ -17,7 +17,7 @@ const load = (before_id?: number) => get(api.GET("/api/v1/me/notifications", { p
 
 export default function NotificationsScreen() {
   const { t } = useTranslation();
-  const admin = useMe().roles.includes("SCHOOL_ADMIN");
+  const sends = may(useMe(), "SEND_NOTIFICATIONS");
   const client = useQueryClient();
   const q = useInfiniteQuery({
     queryKey: ["notifications"],
@@ -41,7 +41,7 @@ export default function NotificationsScreen() {
       title={t("nav.notifications")}
       refreshControl={<RefreshControl refreshing={q.isRefetching && !q.isFetchingNextPage} onRefresh={() => void q.refetch()} colors={[c.white]} progressBackgroundColor={c.ink} tintColor={c.white} />}
     >
-      {admin && <Button icon={Send} text={t("notify.write")} onPress={() => router.push("/send")} />}
+      {sends && <Button icon={Send} text={t("notify.write")} onPress={() => router.push("/send")} />}
       {q.isPending ? <Loading /> : !q.data ? <Problem error={q.error} retry={() => void q.refetch()} /> : rows.length === 0 ? (
         <View style={s.empty}>
           <Halo icon={BellRing} size={64} />

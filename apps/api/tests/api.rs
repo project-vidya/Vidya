@@ -13,7 +13,7 @@ use tower::ServiceExt;
 use vidya_api::{
     Settings,
     db::Db,
-    import::{list_file, student_file},
+    import::{list_file, staff_file, student_file},
     openapi, router, seed,
 };
 
@@ -29,10 +29,18 @@ async fn busy_app(ip: u8) -> Router {
 }
 
 async fn app_with(ip: u8, connections: u32, trust_proxy: bool) -> Router {
+    app_on(ip, connect(connections).await, trust_proxy).await
+}
+
+async fn connect(connections: u32) -> Db {
+    let url = std::env::var("DATABASE_URL").unwrap();
+    Db::connect(&url, connections).await.unwrap()
+}
+
+async fn app_on(ip: u8, db: Db, trust_proxy: bool) -> Router {
     tracing_subscriber::fmt().with_test_writer().try_init().ok();
     let mut s = Settings::from_env().await.expect("run this with npm test");
-    let url = std::env::var("DATABASE_URL").unwrap();
-    s.db = Db::connect(&url, connections).await.unwrap();
+    s.db = db;
     s.trust_proxy = trust_proxy;
     router(Arc::new(s)).layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, ip], 1))))
 }
@@ -188,82 +196,173 @@ async fn every_role_can_log_in_at_both_schools() {
 
 /// Who may call what, written down a second time so that a slip in `lib.rs` shows up here.
 /// `open` works without login, `super` only for the platform owner, otherwise the first letters of
-/// the roles: Admin, pRincipal, aCcountant, Teacher, Driver, Parent, Student.
-const RIGHTS: &[(&str, &str)] = &[
-    ("GET /health", "open"),
-    ("GET /ready", "open"),
-    ("GET /schools/{code}/branding", "open"),
-    ("POST /auth/login", "open"),
-    ("POST /auth/refresh", "open"),
-    ("POST /auth/logout", "open"),
-    ("POST /auth/forgot", "open"),
-    ("POST /super/auth/login", "open"),
-    ("POST /super/auth/refresh", "open"),
-    ("POST /super/auth/logout", "super"),
-    ("GET /super/schools", "super"),
-    ("POST /super/schools", "super"),
-    ("GET /super/schools/{id}/admins", "super"),
+/// the roles: Admin, pRincipal, aCcountant, Teacher, Driver, Parent, Student. Last, the permission
+/// that opens it, one of several with a | between, and nothing where no permission is asked.
+const RIGHTS: &[(&str, &str, &str)] = &[
+    ("GET /health", "open", ""),
+    ("GET /ready", "open", ""),
+    ("GET /schools/{code}/branding", "open", ""),
+    ("POST /auth/login", "open", ""),
+    ("POST /auth/refresh", "open", ""),
+    ("POST /auth/logout", "open", ""),
+    ("POST /auth/forgot", "open", ""),
+    ("POST /super/auth/login", "open", ""),
+    ("POST /super/auth/refresh", "open", ""),
+    ("POST /super/auth/logout", "super", ""),
+    ("GET /super/schools", "super", ""),
+    ("POST /super/schools", "super", ""),
+    ("GET /super/schools/{id}/admins", "super", ""),
     (
         "POST /super/schools/{id}/admins/{user_id}/reset-password",
         "super",
+        "",
     ),
-    ("GET /super/audit-logs", "super"),
-    ("GET /me", "ARCTDPS"),
-    ("POST /auth/change-password", "ARCTDPS"),
-    ("POST /auth/logout-all", "ARCTDPS"),
-    ("POST /me/two-step/setup", "ARCTDPS"),
-    ("PUT /me/two-step", "ARCTDPS"),
-    ("GET /me/notifications", "ARCTDPS"),
-    ("PUT /me/notifications/seen", "ARCTDPS"),
-    ("GET /dashboard", "ARC"),
-    ("GET /classes", "ARC"),
-    ("GET /students", "ARC"),
-    ("GET /staff", "ARC"),
-    ("GET /audit-logs", "AR"),
-    ("PUT /staff/{user_id}/roles", "A"),
-    ("PUT /users/{user_id}/active", "A"),
-    ("POST /users/reset-passwords", "A"),
-    ("GET /password-requests", "A"),
-    ("GET /notifications", "A"),
-    ("POST /notifications", "A"),
-    ("GET /imports/students/template", "A"),
-    ("GET /imports/staff/template", "A"),
-    ("POST /imports/students", "A"),
-    ("POST /imports/staff", "A"),
-    ("GET /imports/recipients/template", "A"),
-    ("POST /imports/recipients", "A"),
-    ("GET /bus-trips", "ARC"),
-    ("POST /bus-trips", "A"),
-    ("PUT /bus-trips/{id}", "A"),
-    ("GET /me/bus-trips", "ARCTDPS"),
-    ("POST /me/bus-trips/{id}/start", "D"),
-    ("POST /me/bus-trips/{id}/stop", "D"),
-    ("POST /me/bus-trips/{id}/place", "D"),
-    ("GET /years", "ARC"),
-    ("POST /years", "A"),
-    ("POST /years/{id}/start", "A"),
-    ("POST /classes", "A"),
-    ("PUT /classes/{id}", "A"),
-    ("DELETE /classes/{id}", "A"),
-    ("POST /classes/{id}/sections", "A"),
-    ("PUT /sections/{id}", "A"),
-    ("DELETE /sections/{id}", "A"),
-    ("GET /subjects", "ARC"),
-    ("POST /subjects", "A"),
-    ("PUT /subjects/{id}", "A"),
-    ("DELETE /subjects/{id}", "A"),
-    ("GET /sections/{id}/teachers", "ARC"),
-    ("PUT /sections/{id}/teachers", "A"),
-    ("GET /sections/{id}/move-up", "ARC"),
-    ("PUT /sections/{id}/move-up", "A"),
-    ("POST /students", "A"),
-    ("GET /students/{id}", "ARC"),
-    ("PUT /students/{id}", "A"),
-    ("PUT /students/{id}/status", "A"),
-    ("POST /staff", "A"),
-    ("GET /staff/{user_id}", "ARC"),
-    ("PUT /staff/{user_id}", "A"),
+    ("GET /super/audit-logs", "super", ""),
+    ("GET /me", "ARCTDPS", ""),
+    ("POST /auth/change-password", "ARCTDPS", ""),
+    ("POST /auth/logout-all", "ARCTDPS", ""),
+    ("POST /me/two-step/setup", "ARCTDPS", ""),
+    ("PUT /me/two-step", "ARCTDPS", ""),
+    ("GET /me/notifications", "ARCTDPS", ""),
+    ("PUT /me/notifications/seen", "ARCTDPS", ""),
+    ("GET /dashboard", "ARC", "SEE_SCHOOL"),
+    ("GET /classes", "ARCT", "SEE_STUDENTS|SEE_SCHOOL"),
+    ("GET /students", "ARCT", "SEE_STUDENTS"),
+    ("GET /staff", "ARC", "SEE_STAFF"),
+    ("GET /audit-logs", "AR", "SEE_LOG"),
+    ("PUT /staff/{user_id}/roles", "A", "CHANGE_PERMISSIONS"),
+    ("PUT /users/{user_id}/active", "A", "MANAGE_LOGINS"),
+    ("POST /users/reset-passwords", "A", "MANAGE_LOGINS"),
+    ("GET /password-requests", "A", "MANAGE_LOGINS"),
+    ("GET /notifications", "A", "SEND_NOTIFICATIONS"),
+    ("POST /notifications", "A", "SEND_NOTIFICATIONS"),
+    ("GET /imports/students/template", "A", "CHANGE_STUDENTS"),
+    ("GET /imports/staff/template", "A", "CHANGE_STAFF"),
+    ("POST /imports/students", "A", "CHANGE_STUDENTS"),
+    ("POST /imports/staff", "A", "CHANGE_STAFF"),
+    (
+        "GET /imports/recipients/template",
+        "A",
+        "SEND_NOTIFICATIONS",
+    ),
+    ("POST /imports/recipients", "A", "SEND_NOTIFICATIONS"),
+    ("GET /bus-trips", "ARC", "SEE_BUSES"),
+    ("POST /bus-trips", "A", "CHANGE_BUSES"),
+    ("PUT /bus-trips/{id}", "A", "CHANGE_BUSES"),
+    ("GET /me/bus-trips", "ARCTDPS", ""),
+    ("POST /me/bus-trips/{id}/start", "D", ""),
+    ("POST /me/bus-trips/{id}/stop", "D", ""),
+    ("POST /me/bus-trips/{id}/place", "D", ""),
+    ("GET /years", "ARC", "SEE_SCHOOL"),
+    ("POST /years", "A", "MANAGE_YEAR"),
+    ("POST /years/{id}/start", "A", "MANAGE_YEAR"),
+    ("POST /classes", "A", "CHANGE_CLASSES"),
+    ("PUT /classes/{id}", "A", "CHANGE_CLASSES"),
+    ("DELETE /classes/{id}", "A", "CHANGE_CLASSES"),
+    ("POST /classes/{id}/sections", "A", "CHANGE_CLASSES"),
+    ("PUT /sections/{id}", "A", "CHANGE_CLASSES"),
+    ("DELETE /sections/{id}", "A", "CHANGE_CLASSES"),
+    ("GET /subjects", "ARC", "SEE_SCHOOL"),
+    ("POST /subjects", "A", "CHANGE_CLASSES"),
+    ("PUT /subjects/{id}", "A", "CHANGE_CLASSES"),
+    ("DELETE /subjects/{id}", "A", "CHANGE_CLASSES"),
+    ("GET /sections/{id}/teachers", "ARC", "SEE_SCHOOL"),
+    ("PUT /sections/{id}/teachers", "A", "CHANGE_CLASSES"),
+    ("GET /sections/{id}/move-up", "ARC", "SEE_SCHOOL"),
+    ("PUT /sections/{id}/move-up", "A", "MANAGE_YEAR"),
+    ("POST /students", "A", "CHANGE_STUDENTS"),
+    ("GET /students/{id}", "ARCT", "SEE_STUDENTS"),
+    ("PUT /students/{id}", "A", "CHANGE_STUDENTS"),
+    ("PUT /students/{id}/status", "A", "CHANGE_STUDENTS"),
+    ("POST /staff", "A", "CHANGE_STAFF"),
+    ("GET /staff/{user_id}", "ARC", "SEE_STAFF"),
+    ("PUT /staff/{user_id}", "A", "CHANGE_STAFF"),
+    ("GET /access", "A", "CHANGE_PERMISSIONS"),
+    (
+        "PUT /access/roles/{role}/{permission}",
+        "A",
+        "CHANGE_PERMISSIONS",
+    ),
+    ("GET /access/people/{user_id}", "A", "CHANGE_PERMISSIONS"),
+    (
+        "PUT /access/people/{user_id}/{permission}",
+        "A",
+        "CHANGE_PERMISSIONS",
+    ),
+    (
+        "GET /access/permissions/{permission}/people",
+        "A",
+        "CHANGE_PERMISSIONS",
+    ),
 ];
+
+/// What does nothing without other rights for the whole school, written down a second time too.
+const NEEDS: &[(&str, &[&str])] = &[
+    ("SEE_STUDENTS", &[]),
+    ("SEE_PARENT_PHONES", &[]),
+    ("SEE_PRIVATE_DETAILS", &[]),
+    (
+        "CHANGE_STUDENTS",
+        &["SEE_STUDENTS", "SEE_PARENT_PHONES", "SEE_PRIVATE_DETAILS"],
+    ),
+    ("SEE_STAFF", &[]),
+    ("CHANGE_STAFF", &["SEE_STAFF"]),
+    (
+        "MANAGE_LOGINS",
+        &[
+            "SEE_STUDENTS",
+            "SEE_PARENT_PHONES",
+            "SEE_PRIVATE_DETAILS",
+            "SEE_STAFF",
+        ],
+    ),
+    ("SEE_SCHOOL", &[]),
+    (
+        "CHANGE_CLASSES",
+        &[
+            "SEE_SCHOOL",
+            "SEE_STUDENTS",
+            "SEE_PARENT_PHONES",
+            "SEE_PRIVATE_DETAILS",
+            "SEE_STAFF",
+        ],
+    ),
+    (
+        "MANAGE_YEAR",
+        &[
+            "SEE_SCHOOL",
+            "SEE_STUDENTS",
+            "SEE_PARENT_PHONES",
+            "SEE_PRIVATE_DETAILS",
+        ],
+    ),
+    ("SEND_NOTIFICATIONS", &[]),
+    ("SEE_BUSES", &[]),
+    ("CHANGE_BUSES", &["SEE_BUSES", "SEE_STAFF"]),
+    ("SEE_LOG", &[]),
+    ("CHANGE_PERMISSIONS", &[]),
+];
+
+/// Calls a route of `RIGHTS` with a harmless body: user 0 does not exist, and an empty or wrong one
+/// is refused after the rights have been checked.
+async fn call(app: &Router, route: &str, token: &str) -> StatusCode {
+    let (method, path) = route.split_once(' ').unwrap();
+    let body = match path {
+        _ if method == "GET" => None,
+        p if p.ends_with("/roles") => Some(json!({ "roles": ["TEACHER"] })),
+        p if p.ends_with("/active") => Some(json!({ "is_active": true })),
+        p if p.ends_with("reset-passwords") => Some(json!({ "user_ids": [0] })),
+        p if p.starts_with("/access") => Some(json!({ "reach": "WRONG" })),
+        _ => Some(json!({})),
+    };
+    let path = path
+        .replace("{code}", "NONE")
+        .replace("{id}", "0")
+        .replace("{user_id}", "0")
+        .replace("{role}", "TEACHER")
+        .replace("{permission}", "SEE_LOG");
+    send(app, method, &path, token, body).await.status
+}
 
 #[tokio::test]
 async fn every_route_refuses_the_wrong_role() {
@@ -282,7 +381,7 @@ async fn every_route_refuses_the_wrong_role() {
                 .collect::<Vec<_>>()
         })
         .collect();
-    let rights: BTreeMap<_, _> = RIGHTS.iter().copied().collect();
+    let rights: BTreeMap<_, _> = RIGHTS.iter().map(|(r, who, _)| (*r, *who)).collect();
     for r in &routes {
         assert!(
             rights.contains_key(r.as_str()),
@@ -300,21 +399,8 @@ async fn every_route_refuses_the_wrong_role() {
     for (role, id) in ROLES {
         tokens.push((role, login(&app, "XYZ01", id).await));
     }
-    // Harmless bodies: user 0 does not exist, and an empty one is refused after the role check
-    let body = |route: &str| match route {
-        r if r.starts_with("GET") => None,
-        r if r.ends_with("/roles") => Some(json!({ "roles": ["TEACHER"] })),
-        r if r.ends_with("/active") => Some(json!({ "is_active": true })),
-        r if r.ends_with("reset-passwords") => Some(json!({ "user_ids": [0] })),
-        _ => Some(json!({})),
-    };
-    for (route, who) in RIGHTS {
-        let (method, path) = route.split_once(' ').unwrap();
-        let path = path
-            .replace("{code}", "NONE")
-            .replace("{id}", "0")
-            .replace("{user_id}", "0");
-        let nobody = send(&app, method, &path, "", body(route)).await.status;
+    for (route, who, _) in RIGHTS {
+        let nobody = call(&app, route, "").await;
         if *who == "open" {
             assert_ne!(nobody, 403, "{route}");
             continue;
@@ -333,7 +419,7 @@ async fn every_route_refuses_the_wrong_role() {
             if may && ["POST /auth/logout-all", "POST /me/two-step/setup"].contains(route) {
                 continue; // tested on their own, they change the login used here
             }
-            let s = send(&app, method, &path, token, body(route)).await.status;
+            let s = call(&app, route, token).await;
             let refused = s == 403 || s == 401;
             assert_eq!(refused, !may, "{route} as {role}: {s}");
             assert_ne!(s, 500, "{route} as {role}");
@@ -469,7 +555,11 @@ async fn abc_cannot_reach_xyz() {
         get(&app, &format!("/students/{x_id}"), &xyz).await,
         get(&app, &format!("/staff/{staff}"), &xyz).await,
         get(&app, &format!("/sections/{section}/teachers"), &xyz).await,
+        get(&app, &format!("/access/people/{staff}"), &xyz).await,
+        get(&app, "/access", &xyz).await,
     ];
+    // Without it, changing rights is refused before anybody is looked up
+    two_step("ABC01", true).await;
     // ABC needs a next year before anybody can be moved up
     send(&app, "POST", "/years", &abc, None).await;
     let own_section = get(&app, "/classes", &abc).await[0]["sections"][0]["id"].clone();
@@ -531,6 +621,17 @@ async fn abc_cannot_reach_xyz() {
         ),
         ("GET", format!("/staff/{staff}"), json!({})),
         ("PUT", format!("/staff/{staff}"), json!({ "name": "Taken" })),
+        ("GET", format!("/access/people/{staff}"), json!({})),
+        (
+            "PUT",
+            format!("/access/people/{staff}/SEE_LOG"),
+            json!({ "reach": "NONE" }),
+        ),
+        (
+            "PUT",
+            format!("/access/people/{staff}/SEE_LOG"),
+            json!({ "reach": null }),
+        ),
     ] {
         let body = (method != "GET").then_some(body);
         let a = send(&app, method, &path, &abc, body).await;
@@ -542,13 +643,24 @@ async fn abc_cannot_reach_xyz() {
     let path = format!("/sections/{own_section}/teachers");
     let a = send(&app, "PUT", &path, &abc, Some(body)).await;
     assert_eq!(a.body["code"], "not_a_teacher");
+    // A role changed at ABC stays as it was at XYZ
+    let log = "/access/roles/PRINCIPAL/SEE_LOG";
+    ok(&app, "PUT", log, &abc, json!({ "reach": "NONE" })).await;
+    let holders = get(&app, "/access/permissions/SEE_STAFF/people", &abc).await;
+    assert!(holders["total"].as_u64() > Some(0) && !holders.to_string().contains("(XYZ)"));
+    let x_principal = login(&app, "XYZ01", "PRIN1").await;
+    get(&app, "/audit-logs", &x_principal).await;
     let after = [
         get(&app, "/classes", &xyz).await,
         get(&app, "/subjects", &xyz).await,
         get(&app, &format!("/students/{x_id}"), &xyz).await,
         get(&app, &format!("/staff/{staff}"), &xyz).await,
         get(&app, &format!("/sections/{section}/teachers"), &xyz).await,
+        get(&app, &format!("/access/people/{staff}"), &xyz).await,
+        get(&app, "/access", &xyz).await,
     ];
+    ok(&app, "PUT", log, &abc, json!({ "reach": "SCHOOL" })).await;
+    two_step("ABC01", false).await;
     assert_eq!(before, after);
     assert!(
         !get(&app, "/subjects", &abc)
@@ -2396,4 +2508,1033 @@ async fn the_school_moves_to_the_next_year() {
         (&a["next_year"], &a["students"][0]["outcome"]),
         (&Value::Null, &json!("STUDYING"))
     );
+}
+
+// ── Rights ──────────────────────────────────────────────────────────────────
+
+/// Two-step login of ADMIN1, switched past the API. Tokens go on working.
+async fn two_step(school: &str, on: bool) {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, sea_query::Expr};
+    use vidya_api::models::users as u;
+    let db = school_db(school).await;
+    let q = u::Entity::update_many()
+        .col_expr(u::Column::TotpEnabled, Expr::value(on))
+        .filter(u::Column::LoginId.eq("ADMIN1"));
+    assert_eq!(db.update(q).await.unwrap(), 1);
+    db.commit().await.unwrap();
+}
+
+/// A school whose admin may change rights.
+async fn school_with_rights(app: &Router, code: &str) -> String {
+    let token = new_school(app, code).await;
+    two_step(code, true).await;
+    token
+}
+
+/// A login past its first password, with the password of ADMIN1. User ID and token.
+async fn person(
+    app: &Router,
+    school: &str,
+    id: &str,
+    role: vidya_api::models::Role,
+) -> (u64, String) {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
+    use vidya_api::models::*;
+    let db = school_db(school).await;
+    let admin = users::Entity::find().filter(users::Column::LoginId.eq("ADMIN1"));
+    let hash = db.one(admin).await.unwrap().unwrap().password_hash;
+    let user = users::ActiveModel {
+        name: Set(format!("Person {id}")),
+        login_id: Set(id.into()),
+        password_hash: Set(hash),
+        must_change_password: Set(false),
+        is_active: Set(true),
+        ..Default::default()
+    };
+    let user_id = db.insert(user).await.unwrap();
+    let row = user_roles::ActiveModel {
+        user_id: Set(user_id),
+        role: Set(role),
+        ..Default::default()
+    };
+    db.insert(row).await.unwrap();
+    if role == Role::Teacher {
+        let row = teachers::ActiveModel {
+            user_id: Set(user_id),
+            employee_no: Set(id.into()),
+            ..Default::default()
+        };
+        db.insert(row).await.unwrap();
+    }
+    db.commit().await.unwrap();
+    (user_id, login(app, school, id).await)
+}
+
+/// Gives one person a right, without an end.
+async fn give(app: &Router, admin: &str, user: u64, permission: &str, reach: &str) {
+    let path = format!("/access/people/{user}/{permission}");
+    ok(app, "PUT", &path, admin, json!({ "reach": reach })).await;
+}
+
+/// Writes a personal right past the API, which refuses such a row.
+async fn store(
+    school: &str,
+    user: u64,
+    permission: &str,
+    reach: &str,
+    ends_on: Option<chrono::NaiveDate>,
+) {
+    use sea_orm::Set;
+    use vidya_api::models::user_permissions as up;
+    let db = school_db(school).await;
+    let row = up::ActiveModel {
+        user_id: Set(user),
+        permission: Set(serde_json::from_value(json!(permission)).unwrap()),
+        reach: Set(serde_json::from_value(json!(reach)).unwrap()),
+        ends_on: Set(ends_on),
+        given_by: Set(user),
+        ..Default::default()
+    };
+    db.insert(row).await.unwrap();
+    db.commit().await.unwrap();
+}
+
+async fn status(app: &Router, path: &str, token: &str) -> u16 {
+    send(app, "GET", path, token, None).await.status.as_u16()
+}
+
+/// The student IDs of a list, in its order.
+async fn listed(app: &Router, path: &str, token: &str) -> Vec<String> {
+    let list = get(app, path, token).await;
+    let rows = list["rows"].as_array().unwrap();
+    assert_eq!(list["total"], rows.len());
+    rows.iter()
+        .map(|r| r["student_id"].as_str().unwrap().into())
+        .collect()
+}
+
+#[tokio::test]
+async fn each_permission_opens_only_its_routes() {
+    let app = app(40).await;
+    let admin = school_with_rights(&app, "RIGHT1").await;
+    let access = get(&app, "/access", &admin).await;
+    let permissions = access["permissions"].as_array().unwrap();
+    let named: Vec<&str> = RIGHTS.iter().flat_map(|(_, _, p)| p.split('|')).collect();
+    let known: Vec<&str> = permissions
+        .iter()
+        .map(|p| p["permission"].as_str().unwrap())
+        .collect();
+    for p in named.iter().filter(|p| !p.is_empty()) {
+        assert!(known.contains(p), "{p} is no permission");
+    }
+    let needs: Vec<_> = permissions
+        .iter()
+        .map(|p| json!([p["permission"], p["needs"]]))
+        .collect();
+    assert_eq!(json!(needs), json!(NEEDS));
+    for (i, p) in permissions.iter().enumerate() {
+        let name = p["permission"].as_str().unwrap();
+        // These two show more on the routes of SEE_STUDENTS and open none
+        let shows_more = ["SEE_PARENT_PHONES", "SEE_PRIVATE_DETAILS"].contains(&name);
+        assert_ne!(named.contains(&name), shows_more, "{name}");
+        if p["admin_only"] == true {
+            continue; // no other person can have it, and RIGHTS says so for each role
+        }
+        let driver = vidya_api::models::Role::Driver;
+        let (user, token) = person(&app, "RIGHT1", &format!("D{i}"), driver).await;
+        let mut has: Vec<&str> = p["needs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n.as_str().unwrap())
+            .collect();
+        has.push(name);
+        for right in &has {
+            give(&app, &admin, user, right, "SCHOOL").await;
+        }
+        for (route, who, opens) in RIGHTS {
+            if *who == "open"
+                || ["POST /auth/logout-all", "POST /me/two-step/setup"].contains(route)
+            {
+                continue;
+            }
+            let may = who.contains('D') || opens.split('|').any(|p| has.contains(&p));
+            let s = call(&app, route, &token).await;
+            let refused = s == 403 || s == 401;
+            assert_eq!(refused, !may, "{route} with {name}: {s}");
+            assert_ne!(s, 500, "{route} with {name}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_teacher_sees_only_the_own_sections() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set, sea_query::Expr};
+    use vidya_api::models::{self, Role};
+    let app = app(41).await;
+    let code = "RIGHT2";
+    let admin = school_with_rights(&app, code).await;
+    let b = json!({ "name": "5", "sections": ["A", "B"] });
+    ok(&app, "POST", "/classes", &admin, b).await;
+    let b = json!({ "name": "6", "sections": ["A"] });
+    ok(&app, "POST", "/classes", &admin, b).await;
+    let classes = get(&app, "/classes", &admin).await;
+    let five = &classes[0]["id"];
+    let a = &classes[0]["sections"][0]["id"];
+    let b = &classes[0]["sections"][1]["id"];
+    let maths = ok(
+        &app,
+        "POST",
+        "/subjects",
+        &admin,
+        json!({ "name": "Maths" }),
+    )
+    .await["id"]
+        .clone();
+    let (u1, t1) = person(&app, code, "T1", Role::Teacher).await;
+    let (u2, t2) = person(&app, code, "T2", Role::Teacher).await;
+    let (u3, t3) = person(&app, code, "T3", Role::Teacher).await;
+    let (_, office) = person(&app, code, "ACC1", Role::Accountant).await;
+
+    // 1 and 2 are in 5-A, 3 and 4 in 5-B. 2 and 4 have left
+    let mut ids = vec![];
+    for (n, section) in [(1, "A"), (2, "A"), (3, "B"), (4, "B")] {
+        let b = json!({ "id": format!("S{n}"), "name": format!("Child {n}"), "class": "5",
+            "section": section, "parent": format!("Parent {n}"), "phone": format!("900000000{n}"),
+            "address": "Street 1", "blood": "B+", "srn": format!("SRN{n}"), "ppp": format!("PPP{n}"),
+            "pen": format!("PEN{n}"), "apaar": format!("AP{n}") });
+        let saved = ok(&app, "POST", "/students", &admin, b).await;
+        assert_eq!(saved["errors"], json!([]));
+        ids.push(student_id(&app, &admin, &format!("S{n}")).await);
+    }
+    for id in [ids[1], ids[3]] {
+        let path = format!("/students/{id}/status");
+        ok(&app, "PUT", &path, &admin, json!({ "status": "LEFT" })).await;
+    }
+    let set = async |section: &Value, class_teacher: Option<u64>, maths_teacher: Option<u64>| {
+        let lessons: Vec<_> = maths_teacher
+            .iter()
+            .map(|u| json!({ "subject_id": maths, "user_id": u }))
+            .collect();
+        let body = json!({ "class_teacher": class_teacher, "subjects": lessons });
+        let path = format!("/sections/{section}/teachers");
+        ok(&app, "PUT", &path, &admin, body).await;
+    };
+    let detail = |n: usize| format!("/students/{}", ids[n - 1]);
+
+    // Without a section: nobody, and no error
+    assert!(listed(&app, "/students", &t1).await.is_empty());
+    assert_eq!(get(&app, "/classes", &t1).await, json!([]));
+    set(a, Some(u1), Some(u2)).await;
+    set(b, Some(u2), None).await;
+
+    // The class teacher of 5-A, and nothing of 5-B in any way
+    assert_eq!(listed(&app, "/students", &t1).await, ["S1"]);
+    assert_eq!(listed(&app, "/students?left=true", &t1).await, ["S2"]);
+    assert_eq!(
+        listed(&app, &format!("/students?class_id={five}"), &t1).await,
+        ["S1"]
+    );
+    for path in [
+        format!("/students?section_id={b}"),
+        format!("/students?section_id={b}&left=true"),
+        "/students?search=S3".into(),
+        "/students?search=Child 4&left=true".replace(' ', "%20"),
+    ] {
+        assert!(listed(&app, &path, &t1).await.is_empty(), "{path}");
+    }
+    assert_eq!(status(&app, &detail(3), &t1).await, 404);
+    assert_eq!(status(&app, &detail(4), &t1).await, 404);
+    let own = get(&app, "/classes", &t1).await;
+    assert_eq!(own.as_array().unwrap().len(), 1);
+    assert_eq!(
+        own[0]["sections"],
+        json!([{ "id": a, "name": "A", "students": 1 }])
+    );
+
+    // Phones: the class teacher yes, the subject teacher no. Private details: neither
+    let phone = async |token: &str, n: usize| {
+        let list = get(&app, &format!("/students?search=S{n}"), token).await;
+        let in_list = list["rows"][0]["parents"][0]["phone"].clone();
+        let one = get(&app, &detail(n), token).await;
+        assert_eq!(one["parents"][0]["name"], format!("Parent {n}"));
+        assert_eq!(one["parents"][0]["phone"], in_list);
+        in_list
+    };
+    let private = async |token: &str, n: usize| {
+        let one = get(&app, &detail(n), token).await;
+        let shown = ["address", "blood", "srn", "ppp", "pen", "apaar"].map(|k| one[k].is_string());
+        assert!(shown.iter().all(|s| *s == shown[0]), "{one}");
+        shown[0]
+    };
+    assert_eq!(phone(&t1, 1).await, "9000000001");
+    assert_eq!(phone(&t2, 1).await, Value::Null);
+    assert_eq!(phone(&t2, 3).await, "9000000003");
+    assert!(!private(&t1, 1).await && !private(&t2, 3).await);
+    assert_eq!(listed(&app, "/students", &t2).await, ["S1", "S3"]);
+    assert!(private(&office, 1).await && private(&admin, 3).await);
+    let path = "/access/roles/TEACHER/SEE_PRIVATE_DETAILS";
+    ok(&app, "PUT", path, &admin, json!({ "reach": "CLASS" })).await;
+    assert!(private(&t2, 3).await && !private(&t2, 1).await);
+    ok(&app, "PUT", path, &admin, json!({ "reach": "TAUGHT" })).await;
+    assert!(private(&t2, 1).await);
+
+    // With SEE_SCHOOL: all classes, but the students of a section only where they are allowed
+    give(&app, &admin, u1, "SEE_SCHOOL", "SCHOOL").await;
+    assert_eq!(
+        get(&app, "/classes", &t1).await,
+        get(&app, "/classes", &admin).await
+    );
+    assert_eq!(
+        status(&app, &format!("/sections/{a}/move-up"), &t1).await,
+        200
+    );
+    assert_eq!(
+        status(&app, &format!("/sections/{b}/move-up"), &t1).await,
+        404
+    );
+
+    // The own child in a section they do not teach is on their page, not in the list
+    let db = school_db(code).await;
+    let q = models::guardians::Entity::update_many()
+        .col_expr(models::guardians::Column::UserId, Expr::value(u1))
+        .filter(models::guardians::Column::Name.eq("Parent 3"));
+    assert_eq!(db.update(q).await.unwrap(), 1);
+    db.commit().await.unwrap();
+    let me = get(&app, "/me", &t1).await;
+    assert_eq!(me["students"][0]["student_id"], "S3");
+    assert_eq!(listed(&app, "/students", &t1).await, ["S1"]);
+    assert_eq!(status(&app, &detail(3), &t1).await, 404);
+
+    // What they taught last year gives nothing
+    let db = school_db(code).await;
+    let day = |s: &str| s.parse::<chrono::NaiveDate>().unwrap();
+    let year = models::academic_years::ActiveModel {
+        name: Set("2001-02".into()),
+        starts_on: Set(day("2001-04-01")),
+        ends_on: Set(day("2002-03-31")),
+        is_current: Set(false),
+        ..Default::default()
+    };
+    let year = db.insert(year).await.unwrap();
+    let q = models::teachers::Entity::find().filter(models::teachers::Column::UserId.eq(u3));
+    let teacher = db.one(q).await.unwrap().unwrap().id;
+    let row = models::teacher_assignments::ActiveModel {
+        academic_year_id: Set(year),
+        teacher_id: Set(teacher),
+        section_id: Set(a.as_u64().unwrap()),
+        subject_id: Set(None),
+        ..Default::default()
+    };
+    db.insert(row).await.unwrap();
+    db.commit().await.unwrap();
+    assert!(listed(&app, "/students", &t3).await.is_empty());
+    assert_eq!(status(&app, &detail(1), &t3).await, 404);
+
+    // Another teacher for 5-A: the access has moved with the next request
+    set(a, Some(u3), None).await;
+    assert!(listed(&app, "/students", &t1).await.is_empty());
+    assert_eq!(status(&app, &detail(1), &t1).await, 404);
+    assert_eq!(listed(&app, "/students", &t3).await, ["S1"]);
+    assert_eq!(phone(&t3, 1).await, "9000000001");
+
+    // No teacher any more: nothing by the role, and a right by section finds no section
+    let path = format!("/staff/{u3}/roles");
+    ok(&app, "PUT", &path, &admin, json!({ "roles": ["DRIVER"] })).await;
+    assert_eq!(status(&app, "/students", &t3).await, 403);
+    give(&app, &admin, u3, "SEE_STUDENTS", "TAUGHT").await;
+    assert!(listed(&app, "/students", &t3).await.is_empty());
+    assert_eq!(status(&app, &detail(1), &t3).await, 404);
+
+    // Who sees the whole school also sees those without a class, with everything
+    let db = school_db(code).await;
+    let q = models::student_enrollments::Entity::delete_many()
+        .filter(models::student_enrollments::Column::StudentId.eq(ids[2]));
+    assert_eq!(db.delete(q).await.unwrap(), 1);
+    db.commit().await.unwrap();
+    assert_eq!(phone(&office, 3).await, "9000000003");
+    assert!(private(&office, 3).await);
+    assert_eq!(status(&app, &detail(3), &t2).await, 404);
+}
+
+#[tokio::test]
+async fn rights_are_switched_for_a_role_or_a_person() {
+    use vidya_api::{models::Role, superadmin::today_in_india};
+    let app = app(42).await;
+    let code = "RIGHT3";
+    let admin = new_school(&app, code).await;
+    let (principal, p) = person(&app, code, "PRIN1", Role::Principal).await;
+    let (accountant, c) = person(&app, code, "ACC1", Role::Accountant).await;
+    let (driver, d) = person(&app, code, "D1", Role::Driver).await;
+    let (parent, _) = person(&app, code, "P1", Role::Parent).await;
+    let me = get(&app, "/me", &admin).await;
+    let everything = me["rights"].as_array().unwrap().len();
+    assert_eq!(
+        everything,
+        get(&app, "/access", &admin).await["permissions"]
+            .as_array()
+            .unwrap()
+            .len()
+    );
+    let set = |reach: Value| json!({ "reach": reach });
+    let person_path = |user: u64, permission: &str| format!("/access/people/{user}/{permission}");
+
+    // Two-step login first, for both ways
+    let role_log = "/access/roles/PRINCIPAL/SEE_LOG";
+    let own_log = person_path(accountant, "SEE_LOG");
+    for path in [role_log, &own_log] {
+        let a = send(&app, "PUT", path, &admin, Some(set(json!("SCHOOL")))).await;
+        assert_eq!(
+            (a.status.as_u16(), &a.body["code"]),
+            (403, &json!("two_step_needed"))
+        );
+    }
+    two_step(code, true).await;
+
+    // A role, with the next request, and back
+    assert_eq!(status(&app, "/audit-logs", &p).await, 200);
+    ok(&app, "PUT", role_log, &admin, set(json!("NONE"))).await;
+    assert_eq!(status(&app, "/audit-logs", &p).await, 403);
+    assert!(
+        !get(&app, "/me", &p).await["rights"]
+            .to_string()
+            .contains("SEE_LOG")
+    );
+    let access = get(&app, "/access", &admin).await;
+    let of = |access: &Value, role: usize| {
+        let rights = access["roles"][role]["rights"].as_array().unwrap().clone();
+        assert_eq!(rights.len(), everything);
+        rights
+            .iter()
+            .find(|r| r["permission"] == "SEE_LOG")
+            .unwrap()["reach"]
+            .clone()
+    };
+    assert_eq!(
+        (of(&access, 0), of(&access, 1)),
+        (json!("SCHOOL"), json!("NONE"))
+    );
+    ok(&app, "PUT", role_log, &admin, set(json!("SCHOOL"))).await;
+    assert_eq!(status(&app, "/audit-logs", &p).await, 200);
+
+    // One person: more, and less than the role
+    let today = today_in_india();
+    let b = json!({ "reach": "SCHOOL", "ends_on": today });
+    ok(&app, "PUT", &own_log, &admin, b).await;
+    assert_eq!(status(&app, "/audit-logs", &c).await, 200);
+    let holders = get(&app, "/access/permissions/SEE_LOG/people", &admin).await;
+    let names: Vec<_> = holders["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| {
+            (
+                h["login_id"].as_str().unwrap(),
+                h["own"].as_bool().unwrap(),
+                h["ends_on"].is_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("ADMIN1", false, false),
+            ("ACC1", true, true),
+            ("PRIN1", false, false)
+        ]
+    );
+    let second = get(
+        &app,
+        "/access/permissions/SEE_LOG/people?page=2&size=1",
+        &admin,
+    )
+    .await;
+    assert_eq!(
+        (&second["total"], &second["rows"][0]["login_id"]),
+        (&json!(3), &json!("ACC1"))
+    );
+    let block = format!("/users/{accountant}/active");
+    ok(&app, "PUT", &block, &admin, json!({ "is_active": false })).await;
+    assert_eq!(
+        get(&app, "/access/permissions/SEE_LOG/people", &admin).await["total"],
+        2
+    );
+    ok(&app, "PUT", &block, &admin, json!({ "is_active": true })).await;
+    let c = login(&app, code, "ACC1").await;
+    ok(&app, "PUT", &own_log, &admin, set(Value::Null)).await;
+    assert_eq!(status(&app, "/audit-logs", &c).await, 403);
+    give(&app, &admin, accountant, "SEE_BUSES", "NONE").await;
+    assert_eq!(status(&app, "/bus-trips", &c).await, 403);
+    let right = async |user: u64, permission: &str| {
+        let person = get(&app, &format!("/access/people/{user}"), &admin).await;
+        let rights = person["rights"].as_array().unwrap().clone();
+        let right = rights
+            .into_iter()
+            .find(|r| r["permission"] == permission)
+            .unwrap();
+        (
+            right["by_role"].clone(),
+            right["own"].clone(),
+            right["now"].clone(),
+        )
+    };
+    assert_eq!(
+        right(accountant, "SEE_BUSES").await,
+        (
+            json!("SCHOOL"),
+            json!({ "reach": "NONE", "ends_on": null }),
+            json!("NONE")
+        )
+    );
+
+    // Yesterday was the last day
+    let b = json!({ "reach": "SCHOOL", "ends_on": today.pred_opt() });
+    refused(&app, "PUT", &own_log, &admin, b, "date_past").await;
+    store(code, accountant, "SEE_LOG", "SCHOOL", today.pred_opt()).await;
+    assert_eq!(status(&app, "/audit-logs", &c).await, 403);
+    assert_eq!(
+        right(accountant, "SEE_LOG").await,
+        (json!("NONE"), Value::Null, json!("NONE"))
+    );
+
+    // A right stops with the one it needs, and comes back with it
+    for permission in ["SEE_STAFF", "CHANGE_STAFF"] {
+        give(&app, &admin, driver, permission, "SCHOOL").await;
+    }
+    assert_eq!(status(&app, "/imports/staff/template", &d).await, 200);
+    give(&app, &admin, driver, "SEE_STAFF", "NONE").await;
+    assert_eq!(status(&app, "/imports/staff/template", &d).await, 403);
+    assert_eq!(right(driver, "CHANGE_STAFF").await.2, "NONE");
+    give(&app, &admin, driver, "SEE_STAFF", "SCHOOL").await;
+    assert_eq!(status(&app, "/imports/staff/template", &d).await, 200);
+
+    // What cannot be set
+    let me = me["id"].as_u64().unwrap();
+    for (path, reach, code) in [
+        (
+            "/access/roles/SCHOOL_ADMIN/SEE_LOG".to_string(),
+            "NONE",
+            "admin_has_all",
+        ),
+        (person_path(me, "SEE_LOG"), "NONE", "admin_has_all"),
+        (
+            "/access/roles/PRINCIPAL/CHANGE_PERMISSIONS".into(),
+            "SCHOOL",
+            "only_admins",
+        ),
+        (
+            person_path(principal, "CHANGE_PERMISSIONS"),
+            "SCHOOL",
+            "only_admins",
+        ),
+        (
+            "/access/roles/TEACHER/SEE_STAFF".into(),
+            "TAUGHT",
+            "not_understood",
+        ),
+        (person_path(principal, "SEE_LOG"), "CLASS", "not_understood"),
+        (
+            "/access/roles/DRIVER/SEE_LOG".into(),
+            "SCHOOL",
+            "not_a_staff_role",
+        ),
+        (
+            "/access/roles/PARENT/SEE_LOG".into(),
+            "SCHOOL",
+            "not_a_staff_role",
+        ),
+        (person_path(parent, "SEE_STUDENTS"), "SCHOOL", "not_found"),
+    ] {
+        refused(&app, "PUT", &path, &admin, set(json!(reach)), code).await;
+    }
+    assert_eq!(
+        status(&app, &format!("/access/people/{parent}"), &admin).await,
+        404
+    );
+
+    // Not even a row in the database changes an admin, or lets another one change rights
+    store(code, me, "SEE_STUDENTS", "NONE", None).await;
+    store(code, principal, "CHANGE_PERMISSIONS", "SCHOOL", None).await;
+    assert_eq!(status(&app, "/students", &admin).await, 200);
+    assert_eq!(status(&app, "/access", &p).await, 403);
+
+    let log = get(&app, "/audit-logs", &admin).await;
+    let of = |action: &str| {
+        let rows = log.as_array().unwrap().iter();
+        rows.filter(|r| r["action"] == action)
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let role = &of("role_rights_changed")[1];
+    assert_eq!(
+        (&role["entity"], &role["before_data"], &role["after_data"]),
+        (
+            &json!("access_role"),
+            &json!({ "role": "PRINCIPAL", "permission": "SEE_LOG", "reach": "SCHOOL" }),
+            &json!({ "role": "PRINCIPAL", "permission": "SEE_LOG", "reach": "NONE" })
+        )
+    );
+    let first = of("person_rights_changed").pop().unwrap();
+    assert_eq!(
+        (
+            &first["entity_id"],
+            &first["before_data"],
+            &first["after_data"]
+        ),
+        (
+            &json!(accountant),
+            &json!({ "permission": "SEE_LOG", "reach": null, "ends_on": null }),
+            &json!({ "permission": "SEE_LOG", "reach": "SCHOOL", "ends_on": today })
+        )
+    );
+}
+
+#[tokio::test]
+async fn nobody_gets_more_rights_through_somebody_else() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, sea_query::Expr};
+    use vidya_api::models::Role;
+    let app = app(43).await;
+    let code = "RIGHT4";
+    let admin = school_with_rights(&app, code).await;
+    let admin_id = get(&app, "/me", &admin).await["id"].as_u64().unwrap();
+    let (user, office) = person(&app, code, "ACC1", Role::Accountant).await;
+    let (principal, _) = person(&app, code, "PRIN1", Role::Principal).await;
+    let (teacher, _) = person(&app, code, "T1", Role::Teacher).await;
+    let (parent, _) = person(&app, code, "P1", Role::Parent).await;
+    give(&app, &admin, user, "MANAGE_LOGINS", "SCHOOL").await;
+    give(&app, &admin, user, "CHANGE_STAFF", "SCHOOL").await;
+    let more = "more_rights_than_you";
+
+    // The principal may see the log, which an accountant may not
+    for other in [admin_id, principal] {
+        for on in [false, true] {
+            let path = format!("/users/{other}/active");
+            refused(
+                &app,
+                "PUT",
+                &path,
+                &office,
+                json!({ "is_active": on }),
+                more,
+            )
+            .await;
+        }
+        let path = format!("/staff/{other}");
+        refused(
+            &app,
+            "PUT",
+            &path,
+            &office,
+            json!({ "name": "Taken" }),
+            more,
+        )
+        .await;
+        // Together with one they may reset: nothing happens to either
+        let b = json!({ "user_ids": [parent, other] });
+        let a = send(&app, "POST", "/users/reset-passwords", &office, Some(b)).await;
+        assert_eq!((a.status.as_u16(), &a.body["code"]), (403, &json!(more)));
+    }
+    for id in ["ADMIN1", "PRIN1", "P1"] {
+        // ADMIN1 has two-step login, so the right password asks for the code
+        let status = try_login(&app, code, id, seed::PASSWORD).await.body["status"].clone();
+        assert_eq!(status, if id == "ADMIN1" { "code_needed" } else { "ok" });
+    }
+    assert_eq!(
+        get(&app, &format!("/staff/{principal}"), &admin).await["name"],
+        "Person PRIN1"
+    );
+    let b = json!({ "user_ids": [parent, teacher] });
+    ok(&app, "POST", "/users/reset-passwords", &office, b).await;
+    let path = format!("/users/{teacher}/active");
+    ok(&app, "PUT", &path, &office, json!({ "is_active": false })).await;
+    ok(&app, "PUT", &path, &office, json!({ "is_active": true })).await;
+    let path = format!("/staff/{teacher}");
+    ok(&app, "PUT", &path, &office, json!({ "name": "Teacher" })).await;
+
+    // The principal's own child studies here: the student form does not change the principal
+    give(&app, &admin, user, "CHANGE_STUDENTS", "SCHOOL").await;
+    ok(
+        &app,
+        "POST",
+        "/classes",
+        &admin,
+        json!({ "name": "5", "sections": ["A"] }),
+    )
+    .await;
+    let child = json!({ "id": "S1", "name": "Child", "class": "5", "section": "A",
+        "parent": "Person PRIN1", "phone": "9000000001" });
+    assert_eq!(
+        ok(&app, "POST", "/students", &admin, child).await["errors"],
+        json!([])
+    );
+    let db = school_db(code).await;
+    let q = vidya_api::models::guardians::Entity::update_many()
+        .col_expr(
+            vidya_api::models::guardians::Column::UserId,
+            Expr::value(principal),
+        )
+        .filter(vidya_api::models::guardians::Column::Name.eq("Person PRIN1"));
+    assert_eq!(db.update(q).await.unwrap(), 1);
+    db.commit().await.unwrap();
+    let path = format!("/students/{}", student_id(&app, &admin, "S1").await);
+    let guardian = get(&app, &path, &office).await["parents"][0]["guardian_id"].clone();
+    let form = |name: &str| {
+        json!({ "name": "Child", "class": "5", "section": "A",
+            "parents": [{ "guardian_id": guardian, "name": name, "phone": "9000000001" }] })
+    };
+    refused(&app, "PUT", &path, &office, form("Taken"), more).await;
+    ok(&app, "PUT", &path, &office, form("Person PRIN1")).await;
+
+    // No admin or principal by the form or by Excel
+    let form = |id: &str, role: &str| json!({ "id": id, "name": "New", "role": role });
+    for role in ["Admin", "Principal", "Teacher, Admin"] {
+        let a = ok(&app, "POST", "/staff", &office, form("N1", role)).await;
+        assert_eq!(
+            a["errors"],
+            json!([{ "field": "role", "code": more }]),
+            "{role}"
+        );
+    }
+    let file = staff_file(&[vec!["N1", "New", "Teacher"], vec!["N2", "New", "Admin"]]);
+    for save in [false, true] {
+        let path = format!("/imports/staff?save={save}");
+        let a = upload(&app, &path, &office, &file).await.body;
+        assert_eq!(a["saved"], false);
+        assert_eq!(
+            a["errors"],
+            json!([{ "row": 3, "column": "Role", "code": more, "value": "Admin" }])
+        );
+        assert_eq!(upload(&app, &path, &admin, &file).await.body["saved"], save);
+    }
+    let a = ok(
+        &app,
+        "POST",
+        "/staff",
+        &office,
+        form("N3", "Teacher, Driver"),
+    )
+    .await;
+    assert_eq!(a["errors"], json!([]));
+    // It is about what the role may do in this school now
+    give(&app, &admin, user, "SEE_LOG", "SCHOOL").await;
+    let a = ok(&app, "POST", "/staff", &office, form("N4", "Principal")).await;
+    assert_eq!(a["errors"], json!([]));
+    let path = "/access/roles/TEACHER/SEND_NOTIFICATIONS";
+    ok(&app, "PUT", path, &admin, json!({ "reach": "SCHOOL" })).await;
+    let a = ok(&app, "POST", "/staff", &office, form("N5", "Teacher")).await;
+    assert_eq!(a["errors"][0]["code"], more);
+}
+
+/// Less until a date, or a right that waits for another one, can be back tomorrow. Then a password
+/// given today would open more than its giver has.
+#[tokio::test]
+async fn rights_that_rest_today_protect_a_login_too() {
+    use vidya_api::{models::Role, superadmin::today_in_india};
+    let app = app(45).await;
+    let code = "RIGHT6";
+    let admin = school_with_rights(&app, code).await;
+    let (user, office) = person(&app, code, "ACC1", Role::Accountant).await;
+    let (principal, p) = person(&app, code, "PRIN1", Role::Principal).await;
+    let (driver, d) = person(&app, code, "D1", Role::Driver).await;
+    give(&app, &admin, user, "MANAGE_LOGINS", "SCHOOL").await;
+    give(&app, &admin, user, "CHANGE_STAFF", "SCHOOL").await;
+    let more = "more_rights_than_you";
+    let form = json!({ "name": "Taken" });
+    let block = json!({ "is_active": false });
+    let refuses_logins = async |other: u64| {
+        let b = json!({ "user_ids": [other] });
+        refused(&app, "POST", "/users/reset-passwords", &office, b, more).await;
+        let path = format!("/users/{other}/active");
+        refused(&app, "PUT", &path, &office, block.clone(), more).await;
+    };
+
+    // Today the principal has no more than the office
+    let b = json!({ "reach": "NONE", "ends_on": today_in_india() });
+    let path = format!("/access/people/{principal}/SEE_LOG");
+    ok(&app, "PUT", &path, &admin, b).await;
+    assert_eq!(status(&app, "/audit-logs", &p).await, 403);
+    refuses_logins(principal).await;
+    let path = format!("/staff/{principal}");
+    refused(&app, "PUT", &path, &office, form.clone(), more).await;
+
+    // The driver's right does nothing without SEE_STAFF
+    give(&app, &admin, driver, "CHANGE_STAFF", "SCHOOL").await;
+    assert_eq!(status(&app, "/imports/staff/template", &d).await, 403);
+    let path = format!("/access/people/{user}/CHANGE_STAFF");
+    ok(&app, "PUT", &path, &admin, json!({ "reach": null })).await;
+    refuses_logins(driver).await;
+    ok(&app, "PUT", &path, &admin, json!({ "reach": "SCHOOL" })).await;
+    ok(&app, "PUT", &format!("/staff/{driver}"), &office, form).await;
+
+    // Nor does this one of every teacher, without SEE_BUSES and SEE_STAFF
+    let teacher = |id: &str| json!({ "id": id, "name": "New", "role": "Teacher" });
+    let a = ok(&app, "POST", "/staff", &office, teacher("N1")).await;
+    assert_eq!(a["errors"], json!([]));
+    let path = "/access/roles/TEACHER/CHANGE_BUSES";
+    ok(&app, "PUT", path, &admin, json!({ "reach": "SCHOOL" })).await;
+    let a = ok(&app, "POST", "/staff", &office, teacher("N2")).await;
+    assert_eq!(a["errors"], json!([{ "field": "role", "code": more }]));
+}
+
+#[tokio::test]
+async fn excel_adds_classes_only_with_the_right_for_it() {
+    use vidya_api::models::Role;
+    let app = app(46).await;
+    let code = "RIGHT7";
+    let admin = school_with_rights(&app, code).await;
+    let b = json!({ "name": "5", "sections": ["B"] });
+    ok(&app, "POST", "/classes", &admin, b).await;
+    let (user, office) = person(&app, code, "ACC1", Role::Accountant).await;
+    give(&app, &admin, user, "CHANGE_STUDENTS", "SCHOOL").await;
+    let file = students(&[
+        ["1", "Asha", "Class 5", "b", "", "Sunita", "", ""],
+        ["2", "Meena", "6", "A", "", "Geeta", "", ""],
+        // Without a section it is A, which this class does not have
+        ["3", "Mohan", "5", "", "", "Kamla", "", ""],
+    ]);
+    for save in [false, true] {
+        let path = format!("/imports/students?save={save}");
+        let a = upload(&app, &path, &office, &file).await.body;
+        assert_eq!(
+            a["errors"],
+            json!([
+                { "row": 3, "column": "Class", "code": "not_found", "value": "6" },
+                { "row": 4, "column": "Section", "code": "not_found", "value": "A" }
+            ])
+        );
+        assert_eq!(
+            (&a["saved"], &a["new_classes"]),
+            (&json!(false), &json!([]))
+        );
+    }
+    assert_eq!(get(&app, "/students", &admin).await["total"], 0);
+    let only_known = students(&[["1", "Asha", "Class 5", "b", "", "Sunita", "", ""]]);
+    let path = "/imports/students?save=true";
+    let a = upload(&app, path, &office, &only_known).await.body;
+    assert_eq!(a["saved"], true, "{a}");
+
+    for right in ["SEE_SCHOOL", "CHANGE_CLASSES"] {
+        give(&app, &admin, user, right, "SCHOOL").await;
+    }
+    let file = students(&[
+        ["2", "Meena", "6", "A", "", "Geeta", "", ""],
+        ["3", "Mohan", "5", "", "", "Kamla", "", ""],
+    ]);
+    let a = upload(&app, path, &office, &file).await.body;
+    assert_eq!(
+        (&a["saved"], &a["new_classes"]),
+        (&json!(true), &json!(["5-A", "6-A"])),
+        "{a}"
+    );
+}
+
+#[tokio::test]
+async fn becoming_admin_ends_what_was_set_for_the_person() {
+    use vidya_api::models::Role;
+    let app = app(47).await;
+    let code = "RIGHT8";
+    let admin = school_with_rights(&app, code).await;
+    let (user, _) = person(&app, code, "PRIN1", Role::Principal).await;
+    let (other, _) = person(&app, code, "ACC1", Role::Accountant).await;
+    for u in [user, other] {
+        give(&app, &admin, u, "SEND_NOTIFICATIONS", "SCHOOL").await;
+        give(&app, &admin, u, "SEE_BUSES", "NONE").await;
+    }
+    let own = async |user: u64| {
+        let person = get(&app, &format!("/access/people/{user}"), &admin).await;
+        let rights = person["rights"].as_array().unwrap().clone();
+        rights.iter().filter(|r| !r["own"].is_null()).count()
+    };
+    let path = format!("/staff/{user}/roles");
+    let set = async |roles: Value| ok(&app, "PUT", &path, &admin, json!({ "roles": roles })).await;
+    // Another role alone changes nothing about them
+    set(json!(["ACCOUNTANT"])).await;
+    assert_eq!(own(user).await, 2);
+    set(json!(["PRINCIPAL", "SCHOOL_ADMIN"])).await;
+    assert_eq!(own(user).await, 0);
+    set(json!(["PRINCIPAL"])).await;
+    assert_eq!(own(user).await, 0);
+    assert_eq!(own(other).await, 2);
+}
+
+#[tokio::test]
+async fn a_needed_right_for_some_sections_is_not_enough() {
+    use vidya_api::models::Role;
+    let app = app(48).await;
+    let code = "RIGHT9";
+    let admin = school_with_rights(&app, code).await;
+    let (teacher, t) = person(&app, code, "T1", Role::Teacher).await;
+    for right in [
+        "MANAGE_LOGINS",
+        "SEE_PARENT_PHONES",
+        "SEE_PRIVATE_DETAILS",
+        "SEE_STAFF",
+    ] {
+        give(&app, &admin, teacher, right, "SCHOOL").await;
+    }
+    // By the role a teacher sees the students of the sections they teach
+    assert_eq!(status(&app, "/students", &t).await, 200);
+    assert_eq!(status(&app, "/password-requests", &t).await, 403);
+    give(&app, &admin, teacher, "SEE_STUDENTS", "TAUGHT").await;
+    assert_eq!(status(&app, "/password-requests", &t).await, 403);
+    give(&app, &admin, teacher, "SEE_STUDENTS", "SCHOOL").await;
+    assert_eq!(status(&app, "/password-requests", &t).await, 200);
+}
+
+/// Takes every personal right in the school away, past the API.
+async fn take_all(db: vidya_api::db::SchoolDb) {
+    use sea_orm::EntityTrait;
+    let q = vidya_api::models::user_permissions::Entity::delete_many();
+    assert_eq!(db.delete(q).await.unwrap(), 1);
+    db.commit().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_right_taken_away_during_an_upload_refuses_it() {
+    use std::io::{Read, Write};
+    use vidya_api::models::Role;
+    let app = app(49).await;
+    let code = "RIGHT10";
+    let admin = school_with_rights(&app, code).await;
+    let (user, token) = person(&app, code, "D1", Role::Driver).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(axum::serve(listener, app.clone()).into_future());
+    let mut body =
+        b"--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.xlsx\"\r\n\r\n"
+            .to_vec();
+    body.extend(list_file(&[vec!["D1", ""]]));
+    body.extend(b"\r\n--x--\r\n");
+    for (taken, answer) in [(false, b"HTTP/1.1 200"), (true, b"HTTP/1.1 403")] {
+        give(&app, &admin, user, "SEND_NOTIFICATIONS", "SCHOOL").await;
+        let mut call = std::net::TcpStream::connect(address).unwrap();
+        call.set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        write!(
+            call,
+            "POST /api/v1/imports/recipients HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {token}\r\n\
+             Content-Type: multipart/form-data; boundary=x\r\nContent-Length: {}\r\n\
+             Expect: 100-continue\r\n\r\n",
+            body.len()
+        )
+        .unwrap();
+        // The server asks for the file only after it has let this person in
+        let mut go = [0; 25];
+        call.read_exact(&mut go).unwrap();
+        assert_eq!(&go, b"HTTP/1.1 100 Continue\r\n\r\n");
+        if taken {
+            take_all(school_db(code).await).await;
+        }
+        call.write_all(&body).unwrap();
+        let mut start = [0; 12];
+        call.read_exact(&mut start).unwrap();
+        assert_eq!(&start, answer);
+    }
+    server.abort();
+}
+
+/// The server has one connection, handed out in the order of asking. The test asks for it too, so
+/// it gets its turn while the request is `away`. A turn that came early would refuse the request
+/// as well, so a slow machine never makes this fail.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_right_taken_away_while_a_file_is_read_refuses_it() {
+    use vidya_api::{db::SchoolId, models::Role};
+    let db = connect(1).await;
+    let app = app_on(50, db.clone(), false).await;
+    let code = "RIGHT11";
+    let admin = school_with_rights(&app, code).await;
+    let (user, token) = person(&app, code, "D1", Role::Driver).await;
+    give(&app, &admin, user, "SEND_NOTIFICATIONS", "SCHOOL").await;
+    let school = db.school_by_code(code).await.unwrap().unwrap().id;
+    let turn = async || db.school(SchoolId::trusted(school)).await.unwrap();
+    let file = list_file(&[vec!["D1", ""]]);
+    for (taken, answer) in [(false, 200), (true, 403)] {
+        let mut mine = turn().await;
+        let call = tokio::spawn({
+            let (app, token, file) = (app.clone(), token.clone(), file.clone());
+            async move { upload(&app, "/imports/recipients", &token, &file).await }
+        });
+        // Its first turn is before the file is taken in, its second when the handler starts
+        for _ in 0..2 {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            drop(mine);
+            mine = turn().await;
+        }
+        match taken {
+            true => take_all(mine).await,
+            false => drop(mine),
+        }
+        assert_eq!(call.await.unwrap().status, answer);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_admins_cannot_remove_each_other() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect, sea_query::Expr};
+    use vidya_api::models::{Role, user_roles as ur, users as u};
+    let app = busy_app(44).await;
+    let code = "RIGHT5";
+    new_school(&app, code).await;
+    person(&app, code, "ADMIN2", Role::SchoolAdmin).await;
+    let block = |id: &Value| (format!("/users/{id}/active"), json!({ "is_active": false }));
+    let demote = |id: &Value| {
+        (
+            format!("/staff/{id}/roles"),
+            json!({ "roles": ["PRINCIPAL"] }),
+        )
+    };
+    for round in 0..4 {
+        let tokens = [
+            login(&app, code, "ADMIN1").await,
+            login(&app, code, "ADMIN2").await,
+        ];
+        let ids = [
+            get(&app, "/me", &tokens[0]).await["id"].clone(),
+            get(&app, "/me", &tokens[1]).await["id"].clone(),
+        ];
+        let one = if round & 1 == 0 {
+            block(&ids[1])
+        } else {
+            demote(&ids[1])
+        };
+        let two = if round & 2 == 0 {
+            block(&ids[0])
+        } else {
+            demote(&ids[0])
+        };
+        // Hold both back until each has been let in as an admin
+        let db = school_db(code).await;
+        let q = ur::Entity::find().filter(ur::Column::Role.eq(Role::SchoolAdmin));
+        assert_eq!(db.all(q.lock_exclusive()).await.unwrap().len(), 2);
+        let (a, b, _) = tokio::join!(
+            send(&app, "PUT", &one.0, &tokens[0], Some(one.1)),
+            send(&app, "PUT", &two.0, &tokens[1], Some(two.1)),
+            async {
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                db.commit().await.unwrap();
+            }
+        );
+        let mut answers = [
+            (a.status.as_u16(), a.body["code"].clone()),
+            (b.status.as_u16(), b.body["code"].clone()),
+        ];
+        answers.sort_by_key(|a| a.0);
+        assert_eq!(
+            answers,
+            [(204, Value::Null), (422, json!("last_admin"))],
+            "round {round}"
+        );
+
+        // Both are admins again
+        let db = school_db(code).await;
+        db.update(u::Entity::update_many().col_expr(u::Column::IsActive, Expr::value(true)))
+            .await
+            .unwrap();
+        db.update(
+            ur::Entity::update_many().col_expr(ur::Column::Role, Expr::value(Role::SchoolAdmin)),
+        )
+        .await
+        .unwrap();
+        db.commit().await.unwrap();
+    }
 }

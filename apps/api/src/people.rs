@@ -7,6 +7,7 @@ use crate::{
     db::{Page, SchoolDb},
     error::*,
     models::*,
+    rights::{Permission, Sections, locked_admins, not_the_last_admin},
 };
 use axum::{
     Json,
@@ -132,6 +133,7 @@ pub struct StudentRow {
 #[derive(Clone, Serialize, ToSchema)]
 pub struct ParentRow {
     pub name: String,
+    /// Empty also for those who may not see it
     pub phone: Option<String>,
     pub relation: String,
     pub user_id: Option<u64>,
@@ -140,7 +142,7 @@ pub struct ParentRow {
     pub has_logged_in: bool,
 }
 
-/// Students, with class and parents
+/// Students, with class and parents. A teacher sees those of the own sections.
 #[utoipa::path(get, path = "/students", tag = "people", params(StudentQuery),
     responses((status = 200, body = Page<StudentRow>)))]
 pub async fn list_students(a: Auth, Query(q): Query<StudentQuery>) -> Res<Json<Page<StudentRow>>> {
@@ -163,6 +165,10 @@ pub async fn list_students(a: Auth, Query(q): Query<StudentQuery>) -> Res<Json<P
     if let Some(id) = q.section_id {
         s = s.filter(student_enrollments::Column::SectionId.eq(id));
     }
+    let year = current_year(&a.db).await?.id;
+    if let Sections::Only(ids) = a.sections(Permission::SeeStudents, year).await? {
+        s = s.filter(student_enrollments::Column::SectionId.is_in(ids));
+    }
     let s = with_class(&a.db, s).await?;
     let page: Page<MyStudent> =
         a.db.page(s, q.page.unwrap_or(1), q.size.unwrap_or(25))
@@ -175,6 +181,15 @@ pub async fn list_students(a: Auth, Query(q): Query<StudentQuery>) -> Res<Json<P
     let people = guardians::Entity::find()
         .filter(guardians::Column::Id.is_in(links.iter().map(|l| l.guardian_id)));
     let people = by_id(a.db.all(people).await?, |g| g.id);
+    let phones = a.sections(Permission::SeeParentPhones, year).await?;
+    let mut section_of = HashMap::new();
+    if phones != Sections::All {
+        let q = student_enrollments::Entity::find()
+            .filter(student_enrollments::Column::AcademicYearId.eq(year))
+            .filter(student_enrollments::Column::StudentId.is_in(ids.clone()));
+        let rows = a.db.all(q).await?.into_iter();
+        section_of = rows.map(|e| (e.student_id, e.section_id)).collect();
+    }
     let own = students::Entity::find().filter(students::Column::Id.is_in(ids));
     let own = by_id(a.db.all(own).await?, |s| s.id);
     let logins = own
@@ -186,6 +201,7 @@ pub async fn list_students(a: Auth, Query(q): Query<StudentQuery>) -> Res<Json<P
 
     let rows = page.rows.into_iter().map(|student| {
         let user = own.get(&student.id).and_then(|s| logins.get(&s.user_id?));
+        let with_phone = phones.has(section_of.get(&student.id).copied());
         let parents = links
             .iter()
             .filter(|l| l.student_id == student.id)
@@ -194,7 +210,7 @@ pub async fn list_students(a: Auth, Query(q): Query<StudentQuery>) -> Res<Json<P
                 let u = g.user_id.and_then(|id| logins.get(&id));
                 Some(ParentRow {
                     name: g.name.clone(),
-                    phone: g.phone.clone(),
+                    phone: g.phone.clone().filter(|_| with_phone),
                     relation: l.relation.clone(),
                     user_id: g.user_id,
                     login_id: u.map(|u| u.login_id.clone()),
@@ -336,6 +352,8 @@ pub async fn set_roles(
     if user_id == a.user.id && !new.contains(&Role::SchoolAdmin) {
         return Err(bad("not_yourself"));
     }
+    // First, so that what is read below is what the one before has left
+    let admins = locked_admins(&a.db).await?;
     let user =
         a.db.one(users::Entity::find_by_id(user_id))
             .await?
@@ -344,6 +362,9 @@ pub async fn set_roles(
     // Only between staff roles: a parent or student does not become staff from here
     if !old.iter().any(|r| STAFF.contains(r)) {
         return Err(NOT_FOUND);
+    }
+    if !new.contains(&Role::SchoolAdmin) {
+        not_the_last_admin(&a.db, &admins, user_id).await?;
     }
     let staff_only = user_roles::Entity::delete_many()
         .filter(user_roles::Column::UserId.eq(user_id))
@@ -355,6 +376,12 @@ pub async fn set_roles(
         ..Default::default()
     });
     a.db.insert_many(rows.collect()).await?;
+    // An admin has everything, and what was set for this person before would come back unseen
+    if new.contains(&Role::SchoolAdmin) && !old.contains(&Role::SchoolAdmin) {
+        let q = user_permissions::Entity::delete_many()
+            .filter(user_permissions::Column::UserId.eq(user_id));
+        a.db.delete(q).await?;
+    }
     let is_teacher = teachers::Entity::find().filter(teachers::Column::UserId.eq(user_id));
     if new.contains(&Role::Teacher) && a.db.one(is_teacher).await?.is_none() {
         a.db.insert(teachers::ActiveModel {
@@ -388,7 +415,7 @@ pub struct SetActive {
 
 /// Block or allow a login
 #[utoipa::path(put, path = "/users/{user_id}/active", tag = "people", params(("user_id" = u64, Path)),
-    responses((status = 204), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
+    responses((status = 204), (status = 403, body = ApiError), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn set_active(
     a: Auth,
     Path(user_id): Path<u64>,
@@ -397,10 +424,15 @@ pub async fn set_active(
     if user_id == a.user.id {
         return Err(bad("not_yourself"));
     }
+    let admins = locked_admins(&a.db).await?;
     let user =
         a.db.one(users::Entity::find_by_id(user_id))
             .await?
             .ok_or(NOT_FOUND)?;
+    a.must_cover(&[user_id]).await?;
+    if !b.is_active {
+        not_the_last_admin(&a.db, &admins, user_id).await?;
+    }
     a.db.update(
         users::Entity::update_many()
             .col_expr(users::Column::IsActive, Expr::value(b.is_active))
@@ -481,7 +513,7 @@ pub async fn new_passwords(db: &SchoolDb, ids: &[u64]) -> Res<Vec<NewPassword>> 
 
 /// Give new first passwords
 #[utoipa::path(post, path = "/users/reset-passwords", tag = "people",
-    responses((status = 200, body = Vec<NewPassword>), (status = 404, body = ApiError)))]
+    responses((status = 200, body = Vec<NewPassword>), (status = 403, body = ApiError), (status = 404, body = ApiError)))]
 pub async fn reset_passwords(
     a: Auth,
     Json(b): Json<ResetPasswords>,
@@ -492,6 +524,7 @@ pub async fn reset_passwords(
     if b.user_ids.contains(&a.user.id) {
         return Err(bad("not_yourself"));
     }
+    a.must_cover(&b.user_ids).await?;
     let new = new_passwords(&a.db, &b.user_ids).await?;
     let ids = b.user_ids.iter().copied();
     a.db.update(
@@ -572,14 +605,14 @@ pub struct SectionRow {
     pub students: u64,
 }
 
-async fn classes_of(db: &SchoolDb) -> Res<Vec<ClassRow>> {
+/// With `Sections::Only`, a class shows only those, and only when it has one.
+async fn classes_of(db: &SchoolDb, year: u64, only: &Sections) -> Res<Vec<ClassRow>> {
     #[derive(FromQueryResult)]
     struct Count {
         section_id: u64,
         n: i64,
     }
     use student_enrollments::Column as En;
-    let year = current_year(db).await?.id;
     let counts = active_enrolled(year)
         .select_only()
         .column(En::SectionId)
@@ -604,7 +637,7 @@ async fn classes_of(db: &SchoolDb) -> Res<Vec<ClassRow>> {
         .map(|c| ClassRow {
             sections: sections
                 .iter()
-                .filter(|s| s.class_id == c.id)
+                .filter(|s| s.class_id == c.id && only.has(Some(s.id)))
                 .map(|s| SectionRow {
                     id: s.id,
                     name: s.name.clone(),
@@ -614,13 +647,19 @@ async fn classes_of(db: &SchoolDb) -> Res<Vec<ClassRow>> {
             id: c.id,
             name: c.name,
         })
+        .filter(|c: &ClassRow| *only == Sections::All || !c.sections.is_empty())
         .collect())
 }
 
-/// Classes and sections, with the number of students this year
+/// Classes and sections, with the number of students this year. A teacher sees the own ones.
 #[utoipa::path(get, path = "/classes", tag = "people", responses((status = 200, body = Vec<ClassRow>)))]
 pub async fn list_classes(a: Auth) -> Res<Json<Vec<ClassRow>>> {
-    Ok(Json(classes_of(&a.db).await?))
+    let year = current_year(&a.db).await?.id;
+    let sections = match a.rights.has(Permission::SeeSchool) {
+        true => Sections::All,
+        false => a.sections(Permission::SeeStudents, year).await?,
+    };
+    Ok(Json(classes_of(&a.db, year, &sections).await?))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -653,15 +692,16 @@ pub async fn dashboard(a: Auth) -> Res<Json<Dashboard>> {
         .filter(users::Column::IsActive.eq(true));
     let waiting =
         password_requests::Entity::find().filter(password_requests::Column::DoneAt.is_null());
+    let year = current_year(db).await?;
     Ok(Json(Dashboard {
-        year: current_year(db).await?.name,
         students: db.count(active).await?,
         teachers: db.count(role(Role::Teacher)).await?,
         staff: db.count(office).await?,
         parents: db.count(role(Role::Parent)).await?,
         never_logged_in: db.count(fresh).await?,
         password_requests: db.count(waiting).await?,
-        classes: classes_of(db).await?,
+        classes: classes_of(db, year.id, &Sections::All).await?,
+        year: year.name,
     }))
 }
 

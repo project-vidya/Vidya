@@ -13,6 +13,7 @@ use crate::{
     models::*,
     notify::IDS_MAX,
     people::current_year,
+    rights::{Changes, Permission, Rights},
     setup::locked_year,
 };
 use axum::{
@@ -638,13 +639,34 @@ pub(crate) struct Students {
 }
 
 impl Students {
-    pub(crate) fn has_class(&self, name: &str) -> bool {
-        self.class_ids.contains_key(&class_key(name))
+    /// The column of a row that names a class or section the school does not have.
+    pub(crate) fn unknown_class(&self, s: &NewStudent) -> Option<&'static str> {
+        if s.class.is_empty() || self.section_of(s).is_some() {
+            return None;
+        }
+        let has_class = self.class_ids.contains_key(&class_key(&s.class));
+        Some(if has_class { "section" } else { "class" })
     }
     /// Class and section ID of a row, when the school has them.
     pub(crate) fn section_of(&self, s: &NewStudent) -> Option<(u64, u64)> {
         let class = *self.class_ids.get(&class_key(&s.class))?;
         Some((class, *self.section_ids.get(&(class, s.section.clone()))?))
+    }
+    /// For those who may not change the classes: a new one is a mistake in its row.
+    fn refuse_new_classes(&mut self) {
+        let unknown = self.new.iter().filter_map(|s| {
+            let key = self.unknown_class(s)?;
+            let value = if key == "class" { &s.class } else { &s.section };
+            Some(RowError {
+                row: s.row,
+                column: STUDENT_COLUMNS.iter().find(|c| c.key == key)?.title,
+                code: "not_found",
+                value: value.clone(),
+            })
+        });
+        let unknown: Vec<_> = unknown.collect();
+        self.errors.extend(unknown);
+        self.added.clear();
     }
 }
 
@@ -954,7 +976,10 @@ pub async fn import_students(
         true => locked_year(db).await?.id,
         false => current_year(db).await?.id,
     };
-    let checked = check_against_school(db, year, &sheet, None).await?;
+    let mut checked = check_against_school(db, year, &sheet, None).await?;
+    if !a.rights.has(Permission::ChangeClasses) {
+        checked.refuse_new_classes();
+    }
 
     let mut out = result(&sheet, checked.errors.clone());
     out.new_classes = checked
@@ -1081,10 +1106,11 @@ pub(crate) fn check_staff(sheet: &Sheet) -> (Vec<NewStaff>, Vec<RowError>) {
     (staff, errors)
 }
 
-/// `check_staff`, and that the IDs are free.
+/// `check_staff`, that the IDs are free, and that nobody can get more rights than `by` has.
 pub(crate) async fn check_staff_against_school(
     db: &SchoolDb,
     sheet: &Sheet,
+    by: &Rights,
 ) -> Res<(Vec<NewStaff>, Vec<RowError>)> {
     let (new, mut errors) = check_staff(sheet);
     let taken = taken_logins(db, new.iter().map(|s| s.login.login_id.clone()).collect()).await?;
@@ -1095,6 +1121,18 @@ pub(crate) async fn check_staff_against_school(
             code: "already_exists",
             value: s.login.login_id.clone(),
         });
+    }
+    let changes = Changes::load(db, &[]).await?;
+    for ((number, cells), s) in sheet.rows.iter().zip(&new) {
+        if !by.covers(&changes.most(None, &s.login.roles)) {
+            let mut r = Row {
+                number: *number,
+                cells,
+                columns: STAFF_COLUMNS,
+                errors: &mut errors,
+            };
+            r.wrong("role", "more_rights_than_you");
+        }
     }
     Ok((new, errors))
 }
@@ -1136,7 +1174,7 @@ pub async fn import_staff(
 ) -> Res<Json<ImportResult>> {
     let (a, sheet) = sheet_of(a, &app, form, STAFF_COLUMNS).await?;
     let db = &a.db;
-    let (new, errors) = check_staff_against_school(db, &sheet).await?;
+    let (new, errors) = check_staff_against_school(db, &sheet, &a.rights).await?;
     let mut out = result(&sheet, errors);
     if !q.save || out.error_count > 0 {
         return Ok(Json(out));
@@ -1284,6 +1322,9 @@ pub async fn staff_template(_a: Auth) -> Res<impl IntoResponse> {
 /// Builds a file in tests, with the same titles as the template.
 pub fn student_file(rows: &[Vec<&str>]) -> Vec<u8> {
     test_file(STUDENT_COLUMNS, rows)
+}
+pub fn staff_file(rows: &[Vec<&str>]) -> Vec<u8> {
+    test_file(STAFF_COLUMNS, rows)
 }
 pub fn list_file(rows: &[Vec<&str>]) -> Vec<u8> {
     test_file(LIST_COLUMNS, rows)

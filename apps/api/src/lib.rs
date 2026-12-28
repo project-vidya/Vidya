@@ -9,11 +9,12 @@ mod limits;
 pub mod models;
 pub mod notify;
 pub mod people;
+pub mod rights;
 pub mod seed;
 pub mod setup;
 pub mod superadmin;
 
-use auth::{Allowed, BeforePasswordChange};
+use auth::{Allowed, BeforePasswordChange, Need};
 use axum::{
     Extension, Router,
     extract::DefaultBodyLimit,
@@ -21,12 +22,13 @@ use axum::{
     middleware::from_fn,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
-use models::Role::{self, *};
+use models::Role;
+use rights::Permission::{self, *};
 use std::sync::Arc;
 use tower_http::set_header::SetResponseHeaderLayer;
 use utoipa::openapi::security::{Http, HttpAuthScheme, SecurityRequirement, SecurityScheme};
 use utoipa_axum::{
-    router::{OpenApiRouter, UtoipaMethodRouterExt as _},
+    router::{OpenApiRouter, UtoipaMethodRouter, UtoipaMethodRouterExt as _},
     routes,
 };
 
@@ -74,89 +76,134 @@ impl Settings {
     }
 }
 
-const EVERYONE: &[Role] = &[
-    SchoolAdmin,
-    Principal,
-    Accountant,
-    Teacher,
-    Driver,
-    Parent,
-    Student,
-];
-const ADMIN: &[Role] = &[SchoolAdmin];
-const HEADS: &[Role] = &[SchoolAdmin, Principal];
-const OFFICE: &[Role] = &[SchoolAdmin, Principal, Accountant];
+/// These routes, for those who have one of these permissions.
+fn with(any: &'static [Permission], routes: OpenApiRouter<App>) -> OpenApiRouter<App> {
+    routes.layer(Extension(Allowed(Need::OneOf(any))))
+}
+
+/// A route that takes a file. It has its own limits, which look at `Allowed` too.
+fn file(any: &'static [Permission], route: UtoipaMethodRouter<App>) -> OpenApiRouter<App> {
+    let route = route.layer(DefaultBodyLimit::max(import::MAX_FILE));
+    with(
+        any,
+        OpenApiRouter::new()
+            .routes(route)
+            .layer(from_fn(limits::files)),
+    )
+}
 
 /// Every route and who may use it. A school route without `Allowed` answers 500, never data.
 fn api() -> OpenApiRouter<App> {
-    let first = OpenApiRouter::new()
+    let new = OpenApiRouter::new;
+    let first = new()
         .routes(routes!(auth::me))
         .routes(routes!(auth::change_password))
         .routes(routes!(auth::logout_all))
-        .layer(Extension(Allowed(EVERYONE)))
+        .layer(Extension(Allowed(Need::Anyone)))
         .layer(Extension(BeforePasswordChange));
-    let everyone = OpenApiRouter::new()
+    let everyone = new()
         .routes(routes!(auth::two_step_setup))
         .routes(routes!(auth::two_step))
         .routes(routes!(notify::inbox))
         .routes(routes!(notify::seen))
         .routes(routes!(bus::my_trips))
-        .layer(Extension(Allowed(EVERYONE)));
-    let office = OpenApiRouter::new()
-        .routes(routes!(people::dashboard))
-        .routes(routes!(people::list_classes))
-        .routes(routes!(people::list_students))
-        .routes(routes!(people::list_staff))
-        .routes(routes!(bus::list_trips))
-        .routes(routes!(setup::list_years))
-        .routes(routes!(setup::list_subjects))
-        .routes(routes!(setup::section_teachers))
-        .routes(routes!(setup::move_up_plan))
-        .routes(routes!(byhand::get_student))
-        .routes(routes!(byhand::get_staff))
-        .layer(Extension(Allowed(OFFICE)));
-    let heads = OpenApiRouter::new()
-        .routes(routes!(people::list_audit))
-        .layer(Extension(Allowed(HEADS)));
-    let admin = OpenApiRouter::new()
-        .routes(routes!(people::set_roles))
-        .routes(routes!(people::set_active))
-        .routes(routes!(people::reset_passwords))
-        .routes(routes!(people::list_requests))
-        .routes(routes!(notify::list_sent, notify::send))
-        .routes(routes!(bus::add_trip))
-        .routes(routes!(bus::change_trip))
-        .routes(routes!(setup::add_year))
-        .routes(routes!(setup::start_year))
-        .routes(routes!(setup::add_class))
-        .routes(routes!(setup::rename_class, setup::delete_class))
-        .routes(routes!(setup::add_section))
-        .routes(routes!(setup::rename_section, setup::delete_section))
-        .routes(routes!(setup::add_subject))
-        .routes(routes!(setup::change_subject, setup::delete_subject))
-        .routes(routes!(setup::set_section_teachers))
-        .routes(routes!(setup::move_up))
-        .routes(routes!(byhand::add_student))
-        .routes(routes!(byhand::change_student))
-        .routes(routes!(byhand::set_status))
-        .routes(routes!(byhand::add_staff))
-        .routes(routes!(byhand::change_staff))
-        .routes(routes!(import::student_template))
-        .routes(routes!(import::staff_template))
-        .routes(routes!(import::list_template))
-        .layer(Extension(Allowed(ADMIN)));
-    // Routes that take a file have their own limits, which look at `Allowed` too
-    let files = OpenApiRouter::new()
-        .routes(routes!(import::check_recipients).layer(DefaultBodyLimit::max(import::MAX_FILE)))
-        .routes(routes!(import::import_students).layer(DefaultBodyLimit::max(import::MAX_FILE)))
-        .routes(routes!(import::import_staff).layer(DefaultBodyLimit::max(import::MAX_FILE)))
-        .layer(from_fn(limits::files))
-        .layer(Extension(Allowed(ADMIN)));
-    let driver = OpenApiRouter::new()
+        .layer(Extension(Allowed(Need::Anyone)));
+    let driver = new()
         .routes(routes!(bus::start))
         .routes(routes!(bus::stop))
         .routes(routes!(bus::place))
-        .layer(Extension(Allowed(&[Driver])));
+        .layer(Extension(Allowed(Need::Role(Role::Driver))));
+    let groups = [
+        with(
+            &[SeeStudents],
+            new()
+                .routes(routes!(people::list_students))
+                .routes(routes!(byhand::get_student)),
+        ),
+        with(
+            &[SeeStudents, SeeSchool],
+            new().routes(routes!(people::list_classes)),
+        ),
+        with(
+            &[ChangeStudents],
+            new()
+                .routes(routes!(byhand::add_student))
+                .routes(routes!(byhand::change_student))
+                .routes(routes!(byhand::set_status))
+                .routes(routes!(import::student_template)),
+        ),
+        with(
+            &[SeeStaff],
+            new()
+                .routes(routes!(people::list_staff))
+                .routes(routes!(byhand::get_staff)),
+        ),
+        with(
+            &[ChangeStaff],
+            new()
+                .routes(routes!(byhand::add_staff))
+                .routes(routes!(byhand::change_staff))
+                .routes(routes!(import::staff_template)),
+        ),
+        with(
+            &[ManageLogins],
+            new()
+                .routes(routes!(people::set_active))
+                .routes(routes!(people::reset_passwords))
+                .routes(routes!(people::list_requests)),
+        ),
+        with(
+            &[SeeSchool],
+            new()
+                .routes(routes!(people::dashboard))
+                .routes(routes!(setup::list_years))
+                .routes(routes!(setup::list_subjects))
+                .routes(routes!(setup::section_teachers))
+                .routes(routes!(setup::move_up_plan)),
+        ),
+        with(
+            &[ChangeClasses],
+            new()
+                .routes(routes!(setup::add_class))
+                .routes(routes!(setup::rename_class, setup::delete_class))
+                .routes(routes!(setup::add_section))
+                .routes(routes!(setup::rename_section, setup::delete_section))
+                .routes(routes!(setup::add_subject))
+                .routes(routes!(setup::change_subject, setup::delete_subject))
+                .routes(routes!(setup::set_section_teachers)),
+        ),
+        with(
+            &[ManageYear],
+            new()
+                .routes(routes!(setup::add_year))
+                .routes(routes!(setup::start_year))
+                .routes(routes!(setup::move_up)),
+        ),
+        with(
+            &[SendNotifications],
+            new()
+                .routes(routes!(notify::list_sent, notify::send))
+                .routes(routes!(import::list_template)),
+        ),
+        with(&[SeeBuses], new().routes(routes!(bus::list_trips))),
+        with(
+            &[ChangeBuses],
+            new()
+                .routes(routes!(bus::add_trip))
+                .routes(routes!(bus::change_trip)),
+        ),
+        with(&[SeeLog], new().routes(routes!(people::list_audit))),
+        with(
+            &[ChangePermissions],
+            new()
+                .routes(routes!(people::set_roles))
+                .routes(routes!(rights::get_access))
+                .routes(routes!(rights::set_role_right))
+                .routes(routes!(rights::get_person))
+                .routes(routes!(rights::set_person_right))
+                .routes(routes!(rights::list_holders)),
+        ),
+    ];
     // Before login
     let open = OpenApiRouter::new()
         .routes(routes!(people::health))
@@ -175,16 +222,20 @@ fn api() -> OpenApiRouter<App> {
         .routes(routes!(superadmin::list_admins))
         .routes(routes!(superadmin::reset_admin))
         .routes(routes!(superadmin::list_audit));
-    let v1 = first
+    let v1 = groups
+        .into_iter()
+        .fold(first, OpenApiRouter::merge)
         .merge(everyone)
-        .merge(office)
-        .merge(heads)
-        .merge(admin)
         .merge(driver)
         .merge(open)
         .merge(owner)
         .layer(from_fn(limits::small))
-        .merge(files);
+        .merge(file(
+            &[SendNotifications],
+            routes!(import::check_recipients),
+        ))
+        .merge(file(&[ChangeStudents], routes!(import::import_students)))
+        .merge(file(&[ChangeStaff], routes!(import::import_staff)));
     OpenApiRouter::new().nest("/api/v1", v1)
 }
 
