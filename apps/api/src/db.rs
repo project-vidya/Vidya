@@ -4,11 +4,11 @@
 //! every read, change, insert and delete through it is limited to that school here, not in the
 //! handler. Without a school there is no `SchoolDb`, so forgetting it does not compile.
 
-use crate::{error::Res, models::*};
+use crate::{error::Res, models::*, modules::Module};
 use sea_orm::{sea_query::Condition, *};
 use serde::Serialize;
 use serde_json::Value as Json;
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 /// A school the server itself has established. It cannot be read from a request.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -215,6 +215,18 @@ pub struct Actor {
     pub ip: String,
 }
 
+/// The plan of a school and what the platform owner set for that school alone. `Modules` in
+/// `modules.rs` works out what the school has.
+pub struct Bought {
+    pub plan_id: u64,
+    pub plan: String,
+    pub student_limit: Option<u32>,
+    pub includes_all: bool,
+    pub of_plan: Vec<Module>,
+    /// As stored, also those that have ended
+    pub switches: Vec<school_features::Model>,
+}
+
 impl SchoolDb {
     pub fn school_id(&self) -> u64 {
         self.scope.0
@@ -225,6 +237,70 @@ impl SchoolDb {
         schools::Entity::find_by_id(self.scope.0)
             .one(&self.tx)
             .await
+    }
+
+    /// What this school has bought. The only way from a school to these tables, and it only reads.
+    /// Two queries, because a bus asks every 10 seconds. Nothing without a subscription.
+    pub async fn bought(&self) -> Result<Option<Bought>, DbErr> {
+        use {plan_features::Column as F, plans::Column as P, subscriptions::Column as S};
+        #[derive(FromQueryResult)]
+        struct Row {
+            id: u64,
+            name: String,
+            max_students: Option<u32>,
+            includes_all: bool,
+            feature: Option<String>,
+        }
+        let plan: RelationDef = subscriptions::Entity::belongs_to(plans::Entity)
+            .from(S::PlanId)
+            .to(P::Id)
+            .into();
+        let features: RelationDef = plans::Entity::belongs_to(plan_features::Entity)
+            .from(P::Id)
+            .to(F::PlanId)
+            .into();
+        let rows = subscriptions::Entity::find_by_id(self.scope.0)
+            .join(JoinType::InnerJoin, plan)
+            .join(JoinType::LeftJoin, features)
+            .select_only()
+            .columns([P::Id, P::Name, P::MaxStudents, P::IncludesAll])
+            .column(F::Feature)
+            .into_model::<Row>()
+            .all(&self.tx)
+            .await?;
+        // A name this version does not know is left out
+        let known = rows.iter().filter_map(|r| r.feature.as_ref());
+        let of_plan = known.filter_map(|f| Module::try_from_value(f).ok());
+        let of_plan = of_plan.collect();
+        let Some(plan) = rows.into_iter().next() else {
+            return Ok(None);
+        };
+        let switches = school_features::Entity::find()
+            .filter(school_features::Column::SchoolId.eq(self.scope.0))
+            .filter(school_features::Column::Feature.is_in(Module::iter()))
+            .all(&self.tx)
+            .await?;
+        Ok(Some(Bought {
+            plan_id: plan.id,
+            plan: plan.name,
+            student_limit: plan.max_students,
+            includes_all: plan.includes_all,
+            of_plan,
+            switches,
+        }))
+    }
+
+    /// Something the platform owner did to this school. The school sees neither who nor from where.
+    pub async fn audit_of_owner(&self, action: &str, entity: &str, change: Change) -> Res<()> {
+        self.insert(audit_logs::ActiveModel {
+            action: Set(action.into()),
+            entity: Set(entity.into()),
+            before_data: Set(change.before),
+            after_data: Set(change.after),
+            ..Default::default()
+        })
+        .await?;
+        Ok(())
     }
 
     /// Never pass a password, a token or a full ID number in `before` or `after`.
@@ -252,7 +328,37 @@ impl SchoolDb {
     }
 }
 
+/// For the log: what stood there and what stands there now.
+#[derive(Clone, Default)]
+pub struct Change {
+    pub before: Option<Json>,
+    pub after: Option<Json>,
+}
+
 impl PlatformDb {
+    /// How many active students each of these schools has. Numbers only: the platform owner sees
+    /// no student.
+    pub async fn students_by_school(&self, schools: Vec<u64>) -> Result<HashMap<u64, u64>, DbErr> {
+        use students::Column as S;
+        #[derive(FromQueryResult)]
+        struct Count {
+            school_id: u64,
+            students: i64,
+        }
+        let counts = students::Entity::find()
+            .filter(S::SchoolId.is_in(schools))
+            .filter(S::Status.eq("ACTIVE"))
+            .select_only()
+            .column(S::SchoolId)
+            .column_as(S::Id.count(), "students")
+            .group_by(S::SchoolId)
+            .into_model::<Count>()
+            .all(&self.tx)
+            .await?;
+        let counts = counts.into_iter();
+        Ok(counts.map(|c| (c.school_id, c.students as u64)).collect())
+    }
+
     /// Goes on in the same transaction, inside a school just created.
     pub fn into_school(self, id: SchoolId) -> SchoolDb {
         Scoped {
@@ -268,7 +374,7 @@ impl PlatformDb {
         entity: &str,
         entity_id: Option<u64>,
         about_school: Option<u64>,
-        after: Option<Json>,
+        change: Change,
     ) -> Res<()> {
         self.insert(super_audit_logs::ActiveModel {
             super_admin_id: Set(Some(by.id)),
@@ -276,7 +382,8 @@ impl PlatformDb {
             action: Set(action.into()),
             entity: Set(entity.into()),
             entity_id: Set(entity_id),
-            after_data: Set(after),
+            before_data: Set(change.before),
+            after_data: Set(change.after),
             ip: Set(Some(by.ip.clone())),
             ..Default::default()
         })

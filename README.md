@@ -2,7 +2,7 @@
 
 White-label school management for India: one server, many schools, each school with its own app name and colours. Rust server, React web panels, React Native apps, MySQL.
 
-Now ready: Phase 1 (server, panels), the first part of Phase 2 (school set-up), the base of the mobile app, notifications and the live school bus. What comes next is in [docs/PLAN.md](docs/PLAN.md), first the 7 changes in [docs/PHASE_1_REDESIGN.md](docs/PHASE_1_REDESIGN.md), of which the first, permissions as switches, is built. Services, costs and accounts you need are in [docs/RESOURCES.md](docs/RESOURCES.md).
+Now ready: Phase 1 (server, panels), the first part of Phase 2 (school set-up), the base of the mobile app, notifications and the live school bus. What comes next is in [docs/PLAN.md](docs/PLAN.md), first the 7 changes in [docs/PHASE_1_REDESIGN.md](docs/PHASE_1_REDESIGN.md), of which the first two, permissions as switches and modules by plan, are built. Services, costs and accounts you need are in [docs/RESOURCES.md](docs/RESOURCES.md).
 
 ## Run it
 
@@ -58,6 +58,8 @@ This takes the names from the server, draws the icon, and stops when something i
 - At the end of the year, School set-up, School year: add the next year, choose for every section who goes up, stays, has passed out or leaves, then start the new year. Until then nothing changes. **After the start there is no way back.** Roll numbers are empty in the new year.
 
 **Decide who may do what:** as school admin on the panel, switch on two-step login under My account, then open Rights. There stands what principal, accountant and teachers may do, and "Who has this?" at each right. For one person open Staff and press the name; a right can have a last day. A teacher sees only the students of the sections they are named for under School set-up.
+
+**Sell parts of the app:** in the Super Admin panel open Plans and make a plan with the parts and the number of students you want. Then open Schools and press "Plan" at a school to put it on a plan, or to give or take one part for that school alone, with a last day if you like. Every school starts on "Everything". The admin of a school sees its plan on the page Plan, and can hide a part there.
 
 **See a bus live:**
 

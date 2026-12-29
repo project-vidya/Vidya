@@ -18,7 +18,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { when } from "@/i18n";
 import { AddDialog, EditStaff, EditStudent, STAFF, StaffForm, StudentForm } from "./PersonForm";
 import { day, PersonRights } from "./Rights";
-import { may, useMe, useReload } from "./session";
+import { may, useMe, useReload, uses } from "./session";
 
 type Student = Schema["StudentRow"];
 type Staff = Schema["StaffRow"];
@@ -54,7 +54,7 @@ export function StudentsPage() {
   const me = useMe();
   const changes = may(me, "CHANGE_STUDENTS");
   const givesLogins = may(me, "MANAGE_LOGINS");
-  const sends = may(me, "SEND_NOTIFICATIONS");
+  const sends = may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES");
   const reload = useReload();
   const go = useNavigate();
   const { params, set, onSearch, page } = useFilters();

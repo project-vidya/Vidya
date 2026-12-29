@@ -7,6 +7,7 @@ use crate::{
     db::{Page, SchoolDb},
     error::*,
     models::*,
+    modules::active_students,
     rights::{Permission, Sections, locked_admins, not_the_last_admin},
 };
 use axum::{
@@ -666,6 +667,8 @@ pub async fn list_classes(a: Auth) -> Res<Json<Vec<ClassRow>>> {
 pub struct Dashboard {
     pub year: String,
     pub students: u64,
+    /// How many the plan of the school is for. Empty: no limit. Nobody is refused above it
+    pub student_limit: Option<u32>,
     pub teachers: u64,
     pub staff: u64,
     pub parents: u64,
@@ -686,15 +689,16 @@ pub async fn dashboard(a: Auth) -> Res<Json<Dashboard>> {
         .select_only()
         .column(user_roles::Column::UserId)
         .distinct();
-    let active = students::Entity::find().filter(students::Column::Status.eq("ACTIVE"));
     let fresh = users::Entity::find()
         .filter(users::Column::MustChangePassword.eq(true))
         .filter(users::Column::IsActive.eq(true));
     let waiting =
         password_requests::Entity::find().filter(password_requests::Column::DoneAt.is_null());
     let year = current_year(db).await?;
+    let plan = db.bought().await?;
     Ok(Json(Dashboard {
-        students: db.count(active).await?,
+        students: active_students(db).await?,
+        student_limit: plan.and_then(|p| p.student_limit),
         teachers: db.count(role(Role::Teacher)).await?,
         staff: db.count(office).await?,
         parents: db.count(role(Role::Parent)).await?,

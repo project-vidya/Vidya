@@ -26,7 +26,10 @@ TaskManager.defineTask<{ locations?: Location.LocationObject[] }>(TASK, async ({
     if (!login.token && !(await login.refresh())) return;
     await get(api.POST("/api/v1/me/bus-trips/{id}/place", { ...path(id), body: { lat: now.latitude, lng: now.longitude } }));
   } catch (e) {
-    if (e instanceof Failure && OVER.includes(e.code)) await stopSending();
+    if (!(e instanceof Failure)) return;
+    // The school has no buses in its app now. The server still has the last place, and forgets it only on Stop
+    if (e.code === "module_off") await endTrip().catch(() => undefined);
+    else if (OVER.includes(e.code)) await stopSending();
   }
 });
 

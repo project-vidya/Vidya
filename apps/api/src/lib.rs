@@ -7,6 +7,7 @@ pub mod error;
 pub mod import;
 mod limits;
 pub mod models;
+pub mod modules;
 pub mod notify;
 pub mod people;
 pub mod rights;
@@ -23,6 +24,7 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use models::Role;
+use modules::{InModule, Module};
 use rights::Permission::{self, *};
 use std::sync::Arc;
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -81,6 +83,19 @@ fn with(any: &'static [Permission], routes: OpenApiRouter<App>) -> OpenApiRouter
     routes.layer(Extension(Allowed(Need::OneOf(any))))
 }
 
+/// These routes belong to a module: `module_off` while the school does not have it.
+fn part_of(module: Module, routes: OpenApiRouter<App>) -> OpenApiRouter<App> {
+    let look_back = false;
+    routes.layer(Extension(InModule { module, look_back }))
+}
+
+/// The same for routes that only show: they also answer when the module went off and left
+/// something behind. The handler sees that in `Auth::looking_back`.
+fn past_of(module: Module, routes: OpenApiRouter<App>) -> OpenApiRouter<App> {
+    let look_back = true;
+    routes.layer(Extension(InModule { module, look_back }))
+}
+
 /// A route that takes a file. It has its own limits, which look at `Allowed` too.
 fn file(any: &'static [Permission], route: UtoipaMethodRouter<App>) -> OpenApiRouter<App> {
     let route = route.layer(DefaultBodyLimit::max(import::MAX_FILE));
@@ -92,7 +107,7 @@ fn file(any: &'static [Permission], route: UtoipaMethodRouter<App>) -> OpenApiRo
     )
 }
 
-/// Every route and who may use it. A school route without `Allowed` answers 500, never data.
+/// Every route, who may use it, and its module when it has one. A school route without `Allowed` answers 500, never data.
 fn api() -> OpenApiRouter<App> {
     let new = OpenApiRouter::new;
     let first = new()
@@ -106,12 +121,17 @@ fn api() -> OpenApiRouter<App> {
         .routes(routes!(auth::two_step))
         .routes(routes!(notify::inbox))
         .routes(routes!(notify::seen))
-        .routes(routes!(bus::my_trips))
+        .merge(part_of(Module::Buses, new().routes(routes!(bus::my_trips))))
         .layer(Extension(Allowed(Need::Anyone)));
     let driver = new()
-        .routes(routes!(bus::start))
+        // Of no module: it only forgets the place, and a driver on the road must be able to end it
         .routes(routes!(bus::stop))
-        .routes(routes!(bus::place))
+        .merge(part_of(
+            Module::Buses,
+            new()
+                .routes(routes!(bus::start))
+                .routes(routes!(bus::place)),
+        ))
         .layer(Extension(Allowed(Need::Role(Role::Driver))));
     let groups = [
         with(
@@ -181,16 +201,29 @@ fn api() -> OpenApiRouter<App> {
         ),
         with(
             &[SendNotifications],
-            new()
-                .routes(routes!(notify::list_sent, notify::send))
-                .routes(routes!(import::list_template)),
+            part_of(
+                Module::Notices,
+                new()
+                    .routes(routes!(notify::send))
+                    .routes(routes!(import::list_template)),
+            ),
         ),
-        with(&[SeeBuses], new().routes(routes!(bus::list_trips))),
+        with(
+            &[SendNotifications],
+            past_of(Module::Notices, new().routes(routes!(notify::list_sent))),
+        ),
+        with(
+            &[SeeBuses],
+            past_of(Module::Buses, new().routes(routes!(bus::list_trips))),
+        ),
         with(
             &[ChangeBuses],
-            new()
-                .routes(routes!(bus::add_trip))
-                .routes(routes!(bus::change_trip)),
+            part_of(
+                Module::Buses,
+                new()
+                    .routes(routes!(bus::add_trip))
+                    .routes(routes!(bus::change_trip)),
+            ),
         ),
         with(&[SeeLog], new().routes(routes!(people::list_audit))),
         with(
@@ -201,7 +234,9 @@ fn api() -> OpenApiRouter<App> {
                 .routes(routes!(rights::set_role_right))
                 .routes(routes!(rights::get_person))
                 .routes(routes!(rights::set_person_right))
-                .routes(routes!(rights::list_holders)),
+                .routes(routes!(rights::list_holders))
+                .routes(routes!(modules::get_plan))
+                .routes(routes!(modules::hide_module)),
         ),
     ];
     // Before login
@@ -221,6 +256,11 @@ fn api() -> OpenApiRouter<App> {
         .routes(routes!(superadmin::list_schools, superadmin::create_school))
         .routes(routes!(superadmin::list_admins))
         .routes(routes!(superadmin::reset_admin))
+        .routes(routes!(superadmin::list_plans, superadmin::add_plan))
+        .routes(routes!(superadmin::change_plan))
+        .routes(routes!(superadmin::retire_plan))
+        .routes(routes!(superadmin::school_plan, superadmin::move_school))
+        .routes(routes!(superadmin::switch_module))
         .routes(routes!(superadmin::list_audit));
     let v1 = groups
         .into_iter()
@@ -230,9 +270,9 @@ fn api() -> OpenApiRouter<App> {
         .merge(open)
         .merge(owner)
         .layer(from_fn(limits::small))
-        .merge(file(
-            &[SendNotifications],
-            routes!(import::check_recipients),
+        .merge(part_of(
+            Module::Notices,
+            file(&[SendNotifications], routes!(import::check_recipients)),
         ))
         .merge(file(&[ChangeStudents], routes!(import::import_students)))
         .merge(file(&[ChangeStaff], routes!(import::import_staff)));

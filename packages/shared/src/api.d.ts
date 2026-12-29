@@ -623,6 +623,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The plan of the school and its modules */
+        get: operations["get_plan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plan/modules/{module}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Hide a module the school does not want, or show it again. 404 for one it does not have */
+        put: operations["hide_module"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ready": {
         parameters: {
             query?: never;
@@ -921,6 +955,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/super/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All plans, and the modules they can have */
+        get: operations["list_plans"];
+        put?: never;
+        /** Add a plan */
+        post: operations["add_plan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/super/plans/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a plan that no school uses. For the others make a new one and move the schools */
+        put: operations["change_plan"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/super/plans/{id}/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Retire a plan, or offer it again. Schools that are on it stay on it */
+        put: operations["retire_plan"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/super/schools": {
         parameters: {
             query?: never;
@@ -967,6 +1053,41 @@ export interface paths {
         put?: never;
         /** New first password for a school admin who is locked out */
         post: operations["reset_admin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/super/schools/{id}/modules/{module}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Give one school a module outside its plan, or take one away */
+        put: operations["switch_module"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/super/schools/{id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The plan of a school, and what each module is there and why */
+        get: operations["school_plan"];
+        /** Put a school on another plan. What was switched for this school alone stays */
+        put: operations["move_school"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1154,6 +1275,11 @@ export interface components {
             password_requests: number;
             /** Format: int64 */
             staff: number;
+            /**
+             * Format: int32
+             * @description How many the plan of the school is for. Empty: no limit. Nobody is refused above it
+             */
+            student_limit?: number | null;
             /** Format: int64 */
             students: number;
             /** Format: int64 */
@@ -1184,6 +1310,9 @@ export interface components {
             phone?: string | null;
             /** @description MOTHER, FATHER or GUARDIAN */
             relation: string;
+        };
+        HideModule: {
+            hidden: boolean;
         };
         Holder: {
             /** Format: date */
@@ -1274,15 +1403,26 @@ export interface components {
             /** Format: int64 */
             id: number;
             login_id: string;
+            /** @description The parts of the app that this school has now */
+            modules: components["schemas"]["Module"][];
             must_change_password: boolean;
             name: string;
             /** @description What this person may do now. Rights that are not there are not listed. */
             rights: components["schemas"]["Right"][];
             roles: components["schemas"]["Role"][];
             school: components["schemas"]["Brand"];
+            /** @description The school will have these as soon as they are built */
+            soon: components["schemas"]["Module"][];
             /** @description A parent's children, or the student themself. */
             students: components["schemas"]["MyStudent"][];
             two_step: boolean;
+        };
+        /** @enum {string} */
+        Module: "NOTICES" | "ATTENDANCE" | "LEARNING" | "EXAMS" | "BUSES" | "FEES" | "STUDY";
+        ModuleInfo: {
+            /** @description A plan can already name one that is not built, but no school has it yet */
+            built: boolean;
+            module: components["schemas"]["Module"];
         };
         Move: {
             /**
@@ -1296,6 +1436,10 @@ export interface components {
              * @description Where to, for PROMOTED and REPEATED only
              */
             section_id?: number | null;
+        };
+        MoveSchool: {
+            /** Format: int64 */
+            plan_id: number;
         };
         MoveUp: {
             /** @description Up to 200 */
@@ -1319,6 +1463,35 @@ export interface components {
             to_section?: string | null;
             /** Format: int64 */
             to_section_id?: number | null;
+        };
+        MyModule: {
+            /**
+             * Format: date
+             * @description The last day the school has it, when it was given for some time
+             */
+            ends_on?: string | null;
+            /** @description The school has it and does not want to see it */
+            hidden: boolean;
+            module: components["schemas"]["Module"];
+            /** @description There is something to look at, also while it is off */
+            old_data: boolean;
+            on: boolean;
+        };
+        MyPlan: {
+            /** @description What the school has, and what it had and can still look at */
+            modules: components["schemas"]["MyModule"][];
+            /** @description Empty when the school is on no plan */
+            plan?: string | null;
+            /**
+             * Format: int32
+             * @description Empty: no limit. Nobody is refused above it
+             */
+            student_limit?: number | null;
+            /**
+             * Format: int64
+             * @description Without those who have left
+             */
+            students: number;
         };
         MyStudent: {
             class_name?: string | null;
@@ -1364,6 +1537,11 @@ export interface components {
             district?: string | null;
             name: string;
             name_hi?: string | null;
+            /**
+             * Format: int64
+             * @description Leave out for the plan that includes everything
+             */
+            plan_id?: number | null;
             /**
              * @description Small letters, digits and hyphens. Names the folder of the school's app.
              * @example abc-school
@@ -1423,8 +1601,20 @@ export interface components {
                 /** Format: int64 */
                 id: number;
                 name: string;
+                /** @description Empty when the school is on no plan */
+                plan?: string | null;
                 slug: string;
                 status: string;
+                /**
+                 * Format: int32
+                 * @description Empty: no limit
+                 */
+                student_limit?: number | null;
+                /**
+                 * Format: int64
+                 * @description Without those who have left
+                 */
+                students: number;
             }[];
             /** Format: int64 */
             total: number;
@@ -1505,6 +1695,7 @@ export interface components {
             admin_only: boolean;
             /** @description Can also be given for the own class (CLASS) or for all sections taught (TAUGHT) */
             by_section: boolean;
+            module?: components["schemas"]["Module"] | null;
             /** @description Does nothing without these, each for the whole school */
             needs: components["schemas"]["Permission"][];
             permission: components["schemas"]["Permission"];
@@ -1529,6 +1720,30 @@ export interface components {
             lat: number;
             /** Format: double */
             lng: number;
+        };
+        PlanRow: {
+            /** Format: int64 */
+            id: number;
+            /** @description Every module, also those of later versions. Cannot be changed or retired */
+            includes_all: boolean;
+            /** @description A retired plan stays with its schools and is not given to others */
+            is_active: boolean;
+            /**
+             * Format: int32
+             * @description Empty: no limit
+             */
+            max_students?: number | null;
+            modules: components["schemas"]["Module"][];
+            name: string;
+            /**
+             * Format: int64
+             * @description How many schools are on it
+             */
+            schools: number;
+        };
+        Plans: {
+            modules: components["schemas"]["ModuleInfo"][];
+            plans: components["schemas"]["PlanRow"][];
         };
         /**
          * @description How far a right goes. Ordered: a later one includes the earlier ones.
@@ -1565,6 +1780,9 @@ export interface components {
             /** @description Up to 200 at a time. */
             user_ids: number[];
         };
+        RetirePlan: {
+            is_active: boolean;
+        };
         Rider: {
             name: string;
             name_hi?: string | null;
@@ -1587,6 +1805,16 @@ export interface components {
             /** @description Row number as Excel shows it. */
             row: number;
             value: string;
+        };
+        SavePlan: {
+            /**
+             * Format: int32
+             * @description At least 1. Empty: no limit
+             */
+            max_students?: number | null;
+            modules: components["schemas"]["Module"][];
+            /** @description Up to 80 letters */
+            name: string;
         };
         SaveSubject: {
             /** @description Up to 20 characters */
@@ -1624,6 +1852,35 @@ export interface components {
             /** Format: int64 */
             id: number;
         };
+        SchoolModule: {
+            built: boolean;
+            by_plan: boolean;
+            /** @description The school does not want to see it */
+            hidden: boolean;
+            module: components["schemas"]["Module"];
+            /** @description What holds now */
+            on: boolean;
+            switch?: components["schemas"]["Switch"] | null;
+        };
+        SchoolPlan: {
+            modules: components["schemas"]["SchoolModule"][];
+            plan?: string | null;
+            /**
+             * Format: int64
+             * @description Empty when the school is on no plan. Then it has no module either
+             */
+            plan_id?: number | null;
+            /**
+             * Format: int32
+             * @description Empty: no limit
+             */
+            student_limit?: number | null;
+            /**
+             * Format: int64
+             * @description Without those who have left
+             */
+            students: number;
+        };
         SchoolRow: {
             board: string;
             code: string;
@@ -1631,8 +1888,20 @@ export interface components {
             /** Format: int64 */
             id: number;
             name: string;
+            /** @description Empty when the school is on no plan */
+            plan?: string | null;
             slug: string;
             status: string;
+            /**
+             * Format: int32
+             * @description Empty: no limit
+             */
+            student_limit?: number | null;
+            /**
+             * Format: int64
+             * @description Without those who have left
+             */
+            students: number;
         };
         SectionRow: {
             /** Format: int64 */
@@ -1706,6 +1975,17 @@ export interface components {
              */
             section_id?: number | null;
             status: components["schemas"]["StudentStatus"];
+        };
+        SetSwitch: {
+            /**
+             * Format: date
+             * @description The last day it holds. Empty: without an end
+             */
+            ends_on?: string | null;
+            /** @description Empty: as the plan says again */
+            on?: boolean | null;
+            /** @description Up to 300 letters. The school can read it in its log */
+            reason?: string | null;
         };
         SetTeachers: {
             /** Format: int64 */
@@ -1862,6 +2142,7 @@ export interface components {
             about_school_id?: number | null;
             action: string;
             after_data?: Record<string, never> | null;
+            before_data?: Record<string, never> | null;
             /** Format: date-time */
             created_at: string;
             entity: string;
@@ -1875,6 +2156,16 @@ export interface components {
             code?: string | null;
             email: string;
             password: string;
+        };
+        /** @description Set for one school, in place of what its plan says */
+        Switch: {
+            /**
+             * Format: date
+             * @description The last day it holds
+             */
+            ends_on?: string | null;
+            on: boolean;
+            reason?: string | null;
         };
         Teaching: {
             subject: string;
@@ -3033,6 +3324,56 @@ export interface operations {
             };
         };
     };
+    get_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPlan"];
+                };
+            };
+        };
+    };
+    hide_module: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                module: components["schemas"]["Module"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HideModule"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     ready: {
         parameters: {
             query?: never;
@@ -3909,6 +4250,150 @@ export interface operations {
             };
         };
     };
+    list_plans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plans"];
+                };
+            };
+        };
+    };
+    add_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavePlan"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    change_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavePlan"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    retire_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetirePlan"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     list_schools: {
         parameters: {
             query?: {
@@ -3952,6 +4437,14 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SchoolCreated"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             409: {
@@ -4014,6 +4507,114 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    switch_module: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                module: components["schemas"]["Module"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetSwitch"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    school_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchoolPlan"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    move_school: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveSchool"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

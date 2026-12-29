@@ -40,7 +40,9 @@
     "notifications": "Notifications",
     "buses": "Buses",
     "setup": "School set-up",
-    "rights": "Rights"
+    "rights": "Rights",
+    "plan": "Plan",
+    "plans": "Plans"
   },
   "login": {
     "title": "Log in",
@@ -87,6 +89,7 @@
     "requests": "Waiting for a new password",
     "classes": "Classes",
     "section": "Section {{name}}",
+    "limit": "{{n}} of {{max}} students of your plan. New students can still be added.",
     "empty": "No students yet",
     "emptyText": "Download the Excel file, fill in your students and upload it. Logins for students and parents are made for you.",
     "start": "Add students from Excel"
@@ -267,7 +270,13 @@
       "staff_added": "Added a staff member",
       "staff_changed": "Changed a staff member",
       "role_rights_changed": "Changed what a role may do",
-      "person_rights_changed": "Changed what a person may do"
+      "person_rights_changed": "Changed what a person may do",
+      "plan_added": "Added a plan",
+      "plan_edited": "Changed a plan",
+      "plan_retired_or_returned": "Retired a plan or offered it again",
+      "plan_changed": "Put the school on another plan",
+      "module_switched": "Gave or took away a part of the app",
+      "module_hidden_or_shown": "Hid or showed a part of the app"
     }
   },
   "account": {
@@ -309,6 +318,8 @@
     "noneText": "Add your first school.",
     "admins": "Admins",
     "adminsOf": "Admins of {{name}}",
+    "plan": "Plan",
+    "ofMax": "{{n}} of {{max}}",
     "OTHER": "Other"
   },
   "error": {
@@ -376,7 +387,16 @@
     "two_step_needed": "First switch on two-step login in My account",
     "admin_has_all": "A school admin may always do everything",
     "only_admins": "Only a school admin can have this right",
-    "date_past": "This date is already over"
+    "date_past": "This date is already over",
+    "module_off": "This part of the app is switched off at your school",
+    "plan_in_use": "Schools are on this plan, so it cannot be changed. Make a new plan and move the schools to it.",
+    "plan_fixed": "This plan always includes everything and cannot be changed",
+    "plan_retired": "This plan is not given to schools any more",
+    "student_limit_wrong": "The student limit must be at least 1. Leave it empty if there is no limit."
+  },
+  "moduleOff": {
+    "look": "Switched off at your school. You can still look at what is there.",
+    "right": "Does nothing now: this part is switched off at your school."
   },
   "home": {
     "soonTag": "Soon",
@@ -591,6 +611,144 @@
     "early": "The new year begins only on {{date}}.",
     "startText": "From then on all lists show the new classes. Those who passed out or left can no longer log in. This cannot be undone.",
     "started": "{{year}} has started"
+  },
+  "modules": {
+    "NOTICES": {
+      "name": "Notifications",
+      "line": "The office writes to the whole school or to some people, and sees who has read it.",
+      "off": "Nobody can send notifications. Those already sent stay, and people can still read theirs."
+    },
+    "ATTENDANCE": {
+      "name": "Attendance",
+      "line": "Attendance of each class, and leave."
+    },
+    "LEARNING": {
+      "name": "Homework and timetable",
+      "line": "Homework for each class, and its timetable."
+    },
+    "EXAMS": {
+      "name": "Exams",
+      "line": "Gradebook of each class, and report cards."
+    },
+    "BUSES": {
+      "name": "Buses",
+      "line": "Bus trips, and where the bus is now on a map.",
+      "off": "No bus trip can be started, and nobody sees where a bus is, parents included."
+    },
+    "FEES": {
+      "name": "Fees",
+      "line": "Fees of the students, paying online, and receipts."
+    },
+    "STUDY": {
+      "name": "Study",
+      "line": "Chapter notes, question banks and tests."
+    },
+    "BASE": {
+      "name": "Base",
+      "line": "Students, staff, classes, school years, logins, rights, the activity log, and receiving messages."
+    }
+  },
+  "plans": {
+    "text": "A plan decides which parts of the app a school gets.",
+    "add": "Add a plan",
+    "changeOf": "Change {{name}}",
+    "base": "In every plan",
+    "none": "No plans that can be given",
+    "noneText": "Add a plan, or offer an old one again.",
+    "retired": "Not offered any more",
+    "retiredText": "Schools that are on these plans stay on them. No other school can be put on them.",
+    "upTo": "Up to {{n}} students",
+    "noLimit": "No student limit",
+    "schools": "Schools on it: {{n}}",
+    "everything": "Everything, also parts that are built later",
+    "inside": "In the plan",
+    "later": "In the plan, but not built yet",
+    "outside": "Not in the plan",
+    "onlyBase": "Only the base",
+    "fixed": "This plan cannot be changed or retired.",
+    "inUse": "Schools are on this plan, so it cannot be changed. Copy it to a new plan, change that one, and move the schools to it.",
+    "copy": "Copy to a new plan",
+    "copyName": "{{name}} (new)",
+    "retire": "Retire",
+    "retireAsk": "Retire {{name}}?",
+    "retireText": "It is not given to any other school. Schools that are on it stay on it and keep everything. You can offer it again at any time.",
+    "offer": "Offer again",
+    "offerAsk": "Offer {{name}} again?",
+    "offerText": "Schools can be put on it again.",
+    "formText": "You can change a plan until the first school is on it.",
+    "name": "Name of the plan",
+    "nameHelp": "The school sees this name.",
+    "nameTaken": "There is already a plan with this name",
+    "limit": "Student limit",
+    "limitHelp": "Leave it empty if there is no limit. Above it no student is refused: you and the school only see a note.",
+    "parts": "Parts of the app",
+    "partsHelp": "The base is always there. You can choose a part that is not built yet, but no school gets it before it is there.",
+    "notBuilt": "Not built yet",
+    "notBuiltText": "No school has these. What you set here holds as soon as the part is there.",
+    "students": "Students",
+    "of": "{{n}} (limit: {{limit}})",
+    "withoutLeft": "Those who have left are not counted.",
+    "planOf": "Plan of {{name}}",
+    "now": "Plan now",
+    "noPlan": "On no plan",
+    "noPlanText": "The school has only the base. First choose a plan.",
+    "reached": "The limit of the plan is reached. The school can still add students.",
+    "choose": "Choose a plan",
+    "move": "Move to another plan",
+    "moveNow": "Move the school",
+    "newPlan": "New plan",
+    "noOther": "There is no other plan. First add one on the page “Plans”.",
+    "changes": "What changes for the school, at once",
+    "loses": "It loses",
+    "gets": "It gets",
+    "same": "The school has the same parts as before.",
+    "staysSet": "Set for this school alone. This stays, whatever the plan says",
+    "maybeSet": "What was set for this school alone before holds again.",
+    "kept": "Nothing is deleted: what the school has entered is there again when it gets the part back.",
+    "tooMany": "The school has {{n}} students, more than this plan is for. No student is refused.",
+    "logged": "The school can read this change in its own activity log.",
+    "loggedReason": "The school can read this change and the reason in its own activity log.",
+    "ownText": "What the school has now, and why. You can give it a part outside its plan, or take one away.",
+    "yes": "The school has it",
+    "no": "The school does not have it",
+    "hidden": "Hidden by the school. Its admin can show it again.",
+    "why": {
+      "plan": "In the plan",
+      "notPlan": "Not in the plan",
+      "given": "Given to this school, outside the plan",
+      "both": "In the plan, and given to this school too",
+      "taken": "Taken away from this school"
+    },
+    "reasonIs": "Reason: {{text}}",
+    "forSchool": "For this school",
+    "asPlan": "As the plan says",
+    "give": "Give it",
+    "take": "Take it away",
+    "willGet": "The school gets it at once.",
+    "willLose": "The school loses it at once.",
+    "lastDayHelp": "After this day the plan decides again. Leave it empty if there is no end.",
+    "reason": "Reason (may stay empty)",
+    "mine": {
+      "title": "Plan of the school",
+      "text": "Your plan, and the parts of the app that your school has.",
+      "name": "Your plan",
+      "noPlan": "On no plan",
+      "noPlanText": "What stands below as “Always there” works all the same.",
+      "reached": "The limit of your plan is reached. You can still add new students.",
+      "parts": "Parts of the app",
+      "partsText": "Hide what your school does not use. Nothing is deleted, and you can show it again.",
+      "always": "Always there",
+      "shown": "Shown",
+      "hidden": "Hidden",
+      "lastDay": "Your school has this until the end of {{date}}",
+      "hide": "Hide",
+      "hideAsk": "Hide “{{name}}”?",
+      "hideText": "It is switched off at once for the whole school.",
+      "hideBack": "Nothing is deleted. You can show it again at any time.",
+      "before": "From before",
+      "beforeText": "Your school does not have this now. You can still look at what is there, but not add or change anything.",
+      "look": "Look at it"
+    }
   },
   "rights": {
     "title": "Roles and rights",

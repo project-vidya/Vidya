@@ -5,7 +5,7 @@ use crate::{
     db::{Db, SchoolId},
     error::Res,
     models::*,
-    superadmin::{today_in_india, year_of},
+    superadmin::{subscribe_to_all, today_in_india, year_of},
 };
 use sea_orm::*;
 
@@ -60,6 +60,9 @@ pub async fn run(db: &Db) -> Res<()> {
             })
             .await?,
         );
+    }
+    for id in &ids {
+        subscribe_to_all(&p, *id).await?;
     }
     p.commit().await?;
     school(db, ids[0], "ABC", "#0A0C11", &hash).await?;

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bus, FileSpreadsheet, GraduationCap, KeyRound, UserRoundCheck, UsersRound, type LucideIcon } from "lucide-react";
+import { Bus, CircleAlert, FileSpreadsheet, GraduationCap, KeyRound, UserRoundCheck, UsersRound, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { get, school } from "@/api";
@@ -33,6 +33,11 @@ export function DashboardPage() {
       {(d) => (
         <>
           <Heading title={localName(me.school)} text={t("dashboard.year", { year: d.year })} />
+          {d.student_limit != null && d.students >= d.student_limit && (
+            <p className="flex items-start gap-3 rounded-xl border p-4 font-semibold">
+              <CircleAlert className="size-6 shrink-0 text-primary" aria-hidden /> {t("dashboard.limit", { n: number(d.students), max: number(d.student_limit) })}
+            </p>
+          )}
           <section className="grid grid-cols-2 gap-3 lg:grid-cols-3">
             <Tile icon={GraduationCap} label={t("dashboard.students")} value={d.students} to={seesStudents ? "/admin/students" : undefined} />
             <Tile icon={UsersRound} label={t("dashboard.parents")} value={d.parents} />

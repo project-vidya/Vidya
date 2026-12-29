@@ -1,6 +1,6 @@
 # Phase 1, redesign: the plan
 
-Written on 27/12/2026, changed on 28/12/2026 with your answers. **Built so far: step 1, permissions as switches (change 4).** Everything else is still a plan. Each step is a pull request that you check, and the next one starts after your yes. The whole plan is in [PLAN.md](PLAN.md), questions for a lawyer are in [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md).
+Written on 27/12/2026, changed on 28/12/2026 with your answers. **Built so far: step 1, permissions as switches (change 4), and step 2, modules by plan (change 5).** Everything else is still a plan. Each step is a pull request that you check, and the next one starts after your yes. The whole plan is in [PLAN.md](PLAN.md), questions for a lawyer are in [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md).
 
 How to read it:
 
@@ -36,11 +36,11 @@ The first line replaces the decision of 25/12/2026, "ID and password for everybo
 | 2 | [Parents linked to students](#2-parents-and-staff-as-today-parents-linked-to-students) | One parent per child, linked by the Excel file | Adding, joining and separating by hand |
 | 3 | [Open as another user](#3-open-as-another-user) | Nothing | All of it. Comes last |
 | 4 | [Permission switches](#4-permissions-as-switches) | **Built**: switches for each role and person, teachers open only their classes | Own roles of a school, later |
-| 5 | [Modules by plan](#5-modules-by-plan) | Empty tables | Which plan has which module, and the check |
+| 5 | [Modules by plan](#5-modules-by-plan) | **Built**: plans, extras for one school, hiding | Names and prices of your plans |
 | 6 | [Gradebook per class](#6-a-gradebook-for-each-class) | Empty tables | Subjects per class, screens |
 | 7 | [Report card per student](#7-a-report-card-for-each-student) | Empty tables | A card for the whole year, screens |
 
-One question is asked on every request, in this order. Change 4 has built "may this person do this" and "is it their class", change 5 adds the module, all others use it:
+One question is asked on every request, in this order. Changes 4 and 5 have built the first four, all others use them:
 
 ```mermaid
 flowchart LR
@@ -287,67 +287,74 @@ The rights for student codes, parent links, gradebook, report cards, old years a
 
 ## 5. Modules by plan
 
-**What it does.** The app is cut into modules. Your plans say which modules a school gets. You can also give one school a module outside its plan, or take one away.
+**Built on 28/12/2026.** Until then every school had everything. Now the app is cut into modules. Your plans say which modules a school gets. You can also give one school a module outside its plan, or take one away.
 
 **How it works**
 
 | Who | What they do |
 | --- | --- |
-| You | Make plans, choose their modules, put a school on a plan, give extras with an end date, such as "buses free for 3 months" |
-| School admin | Sees the plan and what is included. Can hide a module the school does not want. Cannot switch on one it does not have |
+| You | On the page "Plans": make plans, choose their modules and the number of students. At a school, "Plan": put it on a plan, or give or take one module for that school, with a last day and a reason, such as "buses free for 3 months" |
+| School admin | Sees the plan and what is included on the page "Plan". Can hide a module the school does not want. Cannot switch on one it does not have |
 | Everybody else | Sees only what is on. No locked buttons, no advertising to parents |
 
 **Who wins, in this order:**
 
 1. The base is always on.
-2. A switch set for this school, while its date is valid.
+2. What you have set for this school, while its date is valid.
 3. The plan of the school.
 4. Otherwise off.
 
-**The modules.** The split between base and extra is a proposal, names and prices are yours:
+A module that the school hides is off too, whatever the plan says. A module that is not built yet is never on. In a plan it can already be named, and the pages say "Not built yet".
 
-| Module | Content | Proposal |
-| --- | --- | --- |
-| Base | Students, staff, classes, years, logins, codes, parent links, permissions, activity log | Always on, cannot be switched off |
-| Notices | Notifications, calendar, holidays | Every plan |
-| Attendance | Attendance and leave | Every plan |
-| Learning | Homework, timetable | Every plan |
-| Exams | Gradebook and report cards, always together | Higher plan or extra |
-| Buses | Trips and live map | Higher plan or extra |
-| Fees | Fees, online payment, receipts, autopay | Higher plan or extra |
-| Study | Chapter notes, question banks, tests: your own content | Extra with its own price, phase 2 |
-| Own app | App with the school's own name in the store | Extra |
+**The modules.** The split between base and extra is your answer to number 9 below. Names and prices of the plans are yours:
+
+| Module | Content | Built | Meant for |
+| --- | --- | --- | --- |
+| Base | Students, staff, classes, years, logins, permissions, activity log, receiving messages. Later also codes and parent links | yes | Always on, cannot be switched off |
+| Notices | Sending notifications. Later calendar, holidays | first part | Every plan |
+| Attendance | Attendance and leave | no | Every plan |
+| Learning | Homework, timetable | no | Every plan |
+| Exams | Gradebook and report cards, always together | steps 5 and 6 | Higher plan or extra |
+| Buses | Trips and live map | yes | Higher plan or extra |
+| Fees | Fees, online payment, receipts, autopay | no | Higher plan or extra |
+| Study | Chapter notes, question banks, tests: your own content | no | Extra with its own price, phase 2 |
+
+- **Receiving messages is part of the base.** The app also tells a person about their own account there, such as the message about a new phone that comes with step 3. Only sending is the module.
+- **An app with the school's own name** is not a module, because nothing in the program is switched by it. It stays an extra you sell.
+- **To begin with there is one plan, "Everything"**, and every school is on it, also each new one. So no school loses anything until you decide it.
 
 **Study and books.** You asked for NCERT and CBSE books in the study extra. NCERT wrote in [April 2024](https://studycafe.in/wp-content/uploads/2024/04/NCERT-PRESS-RELEASE.pdf) that it acts against those who publish its textbooks for sale without permission. Proposal: link to the books on NCERT's own site for free, sell only your own content, and put books into the app only with written permission. See [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md), number 12.
 
-**When a module goes off, or a school stops paying**
+**When a module goes off**
 
 - Nothing is deleted. Switched on again, everything is there.
-- The office can still look at old data and download it, but add nothing new.
-- Report cards that were already published stay visible for families.
-- An unpaid bill makes the panel read-only after the days of grace. Parents and children never lose access because of it. This is the proposal that already stands in [RESOURCES.md](RESOURCES.md).
+- The office can still look at old messages and bus trips, but add nothing new and see no live bus. Families and drivers see nothing of it.
+- A driver who is on the road can only end the trip. The phone does it by itself with the next place it sends.
+- Report cards that were already published will stay visible for families (step 6).
 
-**What exists today.** The tables `plans` (price, student limit), `subscriptions` (trial, active, grace, suspended) and `school_features` (on or off per school) are there and empty. No code reads them, so every school has everything. New schools get no subscription.
+**When a school stops paying: not built.** Bills, days of grace and read-only panels come with the money part, phase 6. The proposal in [RESOURCES.md](RESOURCES.md) holds: parents and children never lose access because of an unpaid bill.
 
-**What has to change**
+**Where it stands**
 
-- **Data:** a table `plan_features`: plan and module. In `school_features` an end date, a reason, and who set it. Every school, old and new, gets a subscription. To begin with, a plan "Everything", so that nobody loses anything.
-- **Server:** the list of modules in the code. Each route names its module, next to its permission. One function decides, for routes, for background work and for the Excel upload alike.
-- **Super Admin:** pages for plans, for the plan of a school, and for extras. What you change also stands in the school's own log.
+- **Data:** migration 0006 with `plan_features` (plan and module) and `school_hidden_features`. `school_features` has got an end date, a reason, and who set it. Prices may stay empty until you decide them.
+- **Server:** the modules stand in `modules.rs`. Each route names its module in `lib.rs`, next to its permission, and one function decides for all.
+- **Super Admin:** the page "Plans", and "Plan" at each school. What you change also stands in the school's own log.
 - **Panel and app:** menus and tiles follow `/me`.
 
 **Safety and fairness**
 
 1. The server refuses a module that is off, not only the screen.
-2. A plan that schools already use is not changed. Make a new one, and move schools over. The agreed price of a school does not change with it, as the table already provides.
+2. A plan that schools already use is not changed. Make a new one, and move schools over. The agreed price of a school does not change with it.
 3. At the student limit of a plan you and the school get a warning. No child is refused.
 4. If the check itself fails, the answer is an error, never free access.
+5. Before you move a school, the page says what it loses and gets.
 
-**Done when**
+**Done when** (each has a test in `tests/api.rs`)
 
 - For each module, a test school without it is refused on every route of it.
 - "Outside the plan", "taken away", "ends on this day" and "plan changed" each have a test.
 - A module switched off and on again has all its data.
+- Schools that are there before the migration keep everything (in `scripts/test.sh`).
 
 ---
 
@@ -480,7 +487,7 @@ You asked for it, and the gradebook and report card need it, so it belongs in th
 
 ```mermaid
 flowchart TD
-  S1["Step 1, built<br/>Permissions,<br/>only my classes (4)"] --> S2["Step 2<br/>Modules by plan (5)"]
+  S1["Step 1, built<br/>Permissions,<br/>only my classes (4)"] --> S2["Step 2, built<br/>Modules by plan (5)"]
   S2 --> S3["Step 3<br/>Student codes (1)"]
   S2 --> S4["Step 4<br/>Parent links (2)"]
   S2 --> S5["Step 5<br/>Earlier years, subjects of class<br/>and student, gradebook (6)"]
@@ -501,7 +508,7 @@ flowchart TD
 | 6. Report card | Made from the gradebook, and shown to the linked parents |
 | 7. Open as | Last, as you decided. It needs the permissions, the correct links, a log with two names, and has to be safe on every screen, so the screens come first |
 
-Each step is a pull request of its own, with its tests, that you check. Migrations: the branch `photos-in-s3` already uses number 0004, so step 1 took 0005. The two do not touch the same tables, and either may be merged first.
+Each step is a pull request of its own, with its tests, that you check. Migrations: the branch `photos-in-s3` already uses number 0004, so step 1 took 0005 and step 2 took 0006. That branch does not touch the same tables, and either may be merged first.
 
 **What moves:** marks and report cards were in phase 7 and come forward. Complaints and meetings stay there. Subjects of a class stay in phase 2, as you decided, and that part of phase 2 is built before the gradebook. Plans were open in phase 2 and are now here, without the prices.
 

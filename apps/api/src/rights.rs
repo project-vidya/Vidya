@@ -6,6 +6,7 @@ use crate::{
     db::{Page, SchoolDb},
     error::*,
     models::*,
+    modules::Module,
     people::PageQuery,
     superadmin::today_in_india,
 };
@@ -118,6 +119,15 @@ impl Permission {
             ManageYear => &[SeeSchool, SeeStudents, SeeParentPhones, SeePrivateDetails],
             ChangeBuses => &[SeeBuses, SeeStaff],
             _ => &[],
+        }
+    }
+
+    /// Without this module the right opens nothing new.
+    fn module(self) -> Option<Module> {
+        match self {
+            SendNotifications => Some(Module::Notices),
+            SeeBuses | ChangeBuses => Some(Module::Buses),
+            _ => None,
         }
     }
 
@@ -391,6 +401,8 @@ pub struct PermissionInfo {
     pub admin_only: bool,
     /// Does nothing without these, each for the whole school
     pub needs: &'static [Permission],
+    /// The module it belongs to. Empty for what every school has
+    pub module: Option<Module>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -423,6 +435,7 @@ pub async fn get_access(a: Auth) -> Res<Json<Access>> {
         by_section: permission.by_section(),
         admin_only: permission.admin_only(),
         needs: permission.needs(),
+        module: permission.module(),
     });
     let roles = ROLES.into_iter().map(|role| {
         let rights = Permission::iter().map(|permission| Right {

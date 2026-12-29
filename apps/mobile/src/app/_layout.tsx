@@ -1,5 +1,5 @@
-import { retry } from "@vidya/shared";
-import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
+import { Failure, retry } from "@vidya/shared";
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
 import { clearLastNotificationResponse, useLastNotificationResponse } from "expo-notifications";
 import { Stack, router } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
@@ -9,12 +9,18 @@ import { AppState } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import "@/i18n";
 import { startAlerts } from "@/alerts";
-import { SessionProvider, may, useSession } from "@/session";
+import { SessionProvider, may, useSession, uses } from "@/session";
 import { c } from "@/colors";
 
 void SplashScreen.preventAutoHideAsync();
 
-const client = new QueryClient({
+/** A part of the app went off while it was open: ask again what the school has. Its pages close by themselves. */
+const onError = (e: Error) => {
+  if (e instanceof Failure && e.code === "module_off") void client.invalidateQueries({ queryKey: ["me"] });
+};
+const client: QueryClient = new QueryClient({
+  queryCache: new QueryCache({ onError }),
+  mutationCache: new MutationCache({ onError }),
   defaultOptions: {
     queries: { staleTime: 30_000, retry, networkMode: "always" },
     mutations: { networkMode: "always" },
@@ -47,9 +53,11 @@ function Screens() {
         <Stack.Screen name="account" />
         <Stack.Screen name="password" />
         <Stack.Screen name="notifications" />
+      </Stack.Protected>
+      <Stack.Protected guard={ready && uses(me, "BUSES")}>
         <Stack.Screen name="bus" />
       </Stack.Protected>
-      <Stack.Protected guard={ready && may(me, "SEND_NOTIFICATIONS")}>
+      <Stack.Protected guard={ready && may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES")}>
         <Stack.Screen name="send" />
       </Stack.Protected>
     </Stack>

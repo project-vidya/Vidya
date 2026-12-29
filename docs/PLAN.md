@@ -1,6 +1,6 @@
 # ProjectVidya: plan
 
-Status: **Phases 1 and 3 are done**, and the first part of phase 2. You asked for the mobile app before the school set-up. On 27/12/2026 you asked for 7 changes to phase 1. They are planned in [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) and built one by one, each after your yes. **Built: step 1, permissions as switches.** The other six are not built yet. The full schema is in [0001_init.sql](../apps/api/migrations/0001_init.sql). Services and costs: [RESOURCES.md](RESOURCES.md).
+Status: **Phases 1 and 3 are done**, and the first part of phase 2. You asked for the mobile app before the school set-up. On 27/12/2026 you asked for 7 changes to phase 1. They are planned in [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) and built one by one, each after your yes. **Built: step 1, permissions as switches, and step 2, modules by plan.** The other five are not built yet. The full schema is in [0001_init.sql](../apps/api/migrations/0001_init.sql). Services and costs: [RESOURCES.md](RESOURCES.md).
 
 ## 1. Architecture
 
@@ -111,7 +111,7 @@ Tables added to your list, and why:
 | `fee_mandates`, `settlements` | Autopay, and what reached the school's bank |
 | `app_builds`, `jobs` | App details in Super Admin, and background work |
 
-The redesign adds tables, not counted in the 79. For permissions there are three: `access_roles`, `access_role_permissions` and `user_permissions`. Those for student codes, modules of a plan, gradebooks, report cards and "open as" come with their steps, see [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md).
+The redesign adds tables, not counted in the 79. For permissions there are three: `access_roles`, `access_role_permissions` and `user_permissions`. For modules two: `plan_features` and `school_hidden_features`. Those for student codes, gradebooks, report cards and "open as" come with their steps, see [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md).
 
 Two rules to know:
 
@@ -136,7 +136,7 @@ I stop after each one and wait for your approval.
 | Phase | Content |
 | --- | --- |
 | **1. Base (done)** | Server, separate schools, login, roles, Excel upload, school panel, Super Admin panel, Hindi and English |
-| **1. Redesign (step 1 of 7 done)** | Done: permissions as switches, teachers open only their own classes. Next, in this order: modules by plan, student login with a code, parents linked to students, a gradebook for each class with earlier years, a report card for each student, open as another user. See [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) |
+| **1. Redesign (steps 1 and 2 of 7 done)** | Done: permissions as switches, teachers open only their own classes, modules by plan. Next, in this order: student login with a code, parents linked to students, a gradebook for each class with earlier years, a report card for each student, open as another user. See [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) |
 | **2. School set-up (first part done)** | Done: school years, classes, sections, subjects, which teacher teaches what, adding and changing one student or staff member by hand, students who leave or come back, moving to the next class. Left: school logo, colours and photos (started on the branch `photos-in-s3`, not finished), subjects of each class and student (built before the gradebook of the redesign), study content as an extra with its own price, the prices of your plans |
 | **3. Mobile app (done, Android)** | React Native app with each school's name, icon and colour; login, first password, forgot password; home screens for parent, student, teacher, driver and office; Hindi and English |
 | **Notifications (done early, you asked for it)** | The admin sends to everyone, students, parents, teachers, or chosen IDs, typed or from Excel; bell and phone alert in the app; how many have seen it |

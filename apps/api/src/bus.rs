@@ -156,7 +156,13 @@ async fn load(db: &SchoolDb, which: Condition, only: Option<&[u64]>) -> Res<Vec<
 /// All bus trips of the school, and where the buses are now
 #[utoipa::path(get, path = "/bus-trips", tag = "bus", responses((status = 200, body = [BusTrip])))]
 pub async fn list_trips(a: Auth) -> Res<Json<Vec<BusTrip>>> {
-    Ok(Json(load(&a.db, Condition::all(), None).await?))
+    let mut trips = load(&a.db, Condition::all(), None).await?;
+    if a.looking_back {
+        for trip in &mut trips {
+            (trip.open_now, trip.live) = (false, None);
+        }
+    }
+    Ok(Json(trips))
 }
 
 /// A driver's own trips, or the buses of my children
