@@ -50,6 +50,16 @@ export function SelectField({ label, error, ...select }: Omit<ComponentProps<"se
   );
 }
 
+/** One of several answers. A plain radio button, so the arrow keys work, with as much text as it needs. */
+export function Choice({ children, ...input }: Omit<ComponentProps<"input">, "type">) {
+  return (
+    <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border border-input p-3 has-checked:border-black has-checked:ring-1 has-checked:ring-black has-disabled:cursor-not-allowed has-disabled:border-border has-disabled:text-muted-foreground">
+      <input type="radio" className="mt-0.5 size-5 shrink-0 cursor-[inherit] accent-primary" {...input} />
+      <span className="min-w-0 flex-1 break-words">{children}</span>
+    </label>
+  );
+}
+
 export function PasswordField({ label, help, ...input }: FieldProps) {
   const id = useId();
   const { t } = useTranslation();

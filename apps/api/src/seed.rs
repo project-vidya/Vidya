@@ -157,6 +157,9 @@ async fn school(db: &Db, key: &[u8; 32], id: u64, tag: &str, color: &str, hash: 
     // The same phone in both schools on purpose: they must stay two different people
     let parent = user("P1001", "Sunita Devi", &[Role::Parent]).await?;
     let parent = guardian(parent, "Sunita Devi", "9000000001").await?;
+    // Father and mother with a login each. He sees one of her two children
+    let father = user("P1001-2", "Ramesh Kumar", &[Role::Parent]).await?;
+    let father = guardian(father, "Ramesh Kumar", "9000000003").await?;
     let kavita = guardian(teacher, "Kavita Rani", "9000000002").await?;
     for (no, name, name_hi, who) in [
         ("1001", "Asha Kumari", "आशा कुमारी", parent),
@@ -183,14 +186,20 @@ async fn school(db: &Db, key: &[u8; 32], id: u64, tag: &str, color: &str, hash: 
             ..Default::default()
         })
         .await?;
-        db.insert(student_guardians::ActiveModel {
-            student_id: Set(student),
-            guardian_id: Set(who),
-            relation: Set("MOTHER".into()),
-            is_primary: Set(true),
-            ..Default::default()
-        })
-        .await?;
+        let mut parents = vec![(who, "MOTHER", true)];
+        if no == "1001" {
+            parents.push((father, "FATHER", false));
+        }
+        for (guardian, relation, first) in parents {
+            db.insert(student_guardians::ActiveModel {
+                student_id: Set(student),
+                guardian_id: Set(guardian),
+                relation: Set(relation.into()),
+                is_primary: Set(first),
+                ..Default::default()
+            })
+            .await?;
+        }
         let mut fixed = CODES.iter().filter(|(id, _)| *id == no);
         let fixed = || {
             let code = fixed.next().and_then(|(_, code)| Code::typed(code));

@@ -10,6 +10,7 @@ mod limits;
 pub mod models;
 pub mod modules;
 pub mod notify;
+pub mod parents;
 pub mod people;
 pub mod rights;
 pub mod seed;
@@ -179,6 +180,16 @@ fn api() -> OpenApiRouter<App> {
                 .routes(routes!(people::set_active))
                 .routes(routes!(people::reset_passwords))
                 .routes(routes!(people::list_requests)),
+        ),
+        with(
+            &[LinkParents],
+            new()
+                .routes(routes!(parents::list_parents, parents::add_parent))
+                .routes(routes!(parents::remove_parent))
+                .routes(routes!(parents::first_contact))
+                .routes(routes!(parents::find_parents))
+                .routes(routes!(parents::join_parents))
+                .routes(routes!(parents::separate_parents)),
         ),
         with(
             &[StudentCodes],

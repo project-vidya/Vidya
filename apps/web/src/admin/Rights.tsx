@@ -28,6 +28,7 @@ const GROUP: Record<Permission, (typeof GROUPS)[number]> = {
   SEE_PARENT_PHONES: "families",
   SEE_PRIVATE_DETAILS: "families",
   CHANGE_STUDENTS: "families",
+  LINK_PARENTS: "families",
   STUDENT_CODES: "families",
   SEE_STAFF: "staff",
   CHANGE_STAFF: "staff",
@@ -42,7 +43,7 @@ const GROUP: Record<Permission, (typeof GROUPS)[number]> = {
   CHANGE_PERMISSIONS: "safety",
 };
 /** Asked about once before a role gets them */
-const ASK_FIRST: Permission[] = ["MANAGE_LOGINS", "STUDENT_CODES", "CHANGE_STAFF", "CHANGE_STUDENTS", "CHANGE_CLASSES", "MANAGE_YEAR"];
+const ASK_FIRST: Permission[] = ["MANAGE_LOGINS", "LINK_PARENTS", "STUDENT_CODES", "CHANGE_STAFF", "CHANGE_STUDENTS", "CHANGE_CLASSES", "MANAGE_YEAR"];
 /** From less to more */
 const REACHES: Reach[] = ["NONE", "CLASS", "TAUGHT", "SCHOOL"];
 /** Side by side only where there is room for three roles. Below that one role is shown at a time. */

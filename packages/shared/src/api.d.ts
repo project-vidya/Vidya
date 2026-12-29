@@ -452,7 +452,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Check or save an Excel file of students and parents */
+        /**
+         * Check or save an Excel file of students and parents
+         * @description The same name and phone at more than one child, or of somebody who is here, is asked about in
+         *     `matches`. The answers come with the file, and until each one is there nothing is saved.
+         */
         post: operations["import_students"];
         delete?: never;
         options?: never;
@@ -642,6 +646,61 @@ export interface paths {
         put?: never;
         /** Send a notification */
         post: operations["send"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/parents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Find a parent or somebody who works here, to link a child. The first 20 */
+        get: operations["find_parents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/parents/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** One person has two logins: all children go to one of them, the other is closed */
+        post: operations["join_parents"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/parents/separate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Two families were joined by mistake: some children go to a login of their own parent
+         * @description Both families know the password of the old login, so that one gets a new one too, unless it
+         *     belongs to somebody who works here.
+         */
+        post: operations["separate_parents"];
         delete?: never;
         options?: never;
         head?: never;
@@ -907,6 +966,61 @@ export interface paths {
         /** Change a student. The student ID is the login and never changes. */
         put: operations["change_student"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/students/{id}/parents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The parents of a student, and which other children each of them sees */
+        get: operations["list_parents"];
+        put?: never;
+        /** Link one more parent to a student: a new one, or somebody who is here */
+        post: operations["add_parent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/students/{id}/parents/{guardian_id}/first": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make this parent the first contact of the student. Nobody sees another child, but P + the student
+         *     ID can open another login
+         */
+        post: operations["first_contact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/students/{id}/parents/{guardian_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End the link between a parent and a student. The parent is logged out everywhere */
+        post: operations["remove_parent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1250,6 +1364,19 @@ export interface components {
             permissions: components["schemas"]["PermissionInfo"][];
             roles: components["schemas"]["RoleRights"][];
         };
+        AddParent: {
+            /** @description In place of the one who is it now */
+            first_contact: boolean;
+            /** @description Up to 300 letters */
+            reason: string;
+            /** @description As in the Excel file: Mother, Father or Guardian */
+            relation?: string | null;
+            /** @description Of the one who is here. Empty for a new one */
+            seen: components["schemas"]["SeenChildren"][];
+            /** @description A new parent, although somebody with this name and phone is here */
+            sure?: boolean;
+            who: components["schemas"]["Who"];
+        };
         AdminRow: {
             is_active: boolean;
             login_id: string;
@@ -1285,8 +1412,14 @@ export interface components {
             /** Format: int64 */
             id: number;
             ip?: string | null;
+            /** @description As typed by the person, for what needs one */
+            reason?: string | null;
             who?: string | null;
             who_login?: string | null;
+        };
+        Because: {
+            /** @description Up to 300 letters */
+            reason: string;
         };
         Brand: {
             code: string;
@@ -1397,6 +1530,7 @@ export interface components {
             school_code: string;
         };
         GuardianRow: {
+            first_contact: boolean;
             /** Format: int64 */
             guardian_id: number;
             name: string;
@@ -1430,13 +1564,21 @@ export interface components {
             errors: components["schemas"]["RowError"][];
             /** @description Excel file with IDs, student codes and first passwords, base64. Only when saved, and only this once. */
             logins_xlsx?: string | null;
+            /**
+             * @description Parents at more than one child of the file, and those who are here already. Nothing is saved
+             *     before the office has said for each what is right
+             */
+            matches: components["schemas"]["Match"][];
             /** @description Classes that are in the file but not in the school yet. Saving adds them. */
             new_classes: string[];
+            /** @description Parents who get a new login. Those of a match without an answer are not counted */
             new_parents: number;
             rows: number;
             /** @description First rows as the server understood them. */
             sample: string[][];
             saved: boolean;
+            /** @description So many of them have no answer that fits */
+            unanswered: number;
         };
         Inbox: {
             rows: components["schemas"]["InboxRow"][];
@@ -1452,6 +1594,67 @@ export interface components {
             /** Format: date-time */
             read_at?: string | null;
             title: string;
+        };
+        /**
+         * @description Somebody who could log in with P + this student ID too, as the result sheet has said, and now
+         *     cannot. Tell this person
+         */
+        Instead: {
+            /** @description What this person logs in with */
+            login_id: string;
+            name: string;
+            /** @description What opens another login from now on, or none */
+            old: string;
+            /** Format: int64 */
+            user_id: number;
+        };
+        JoinParents: {
+            /**
+             * Format: int64
+             * @description The user ID of the login that is closed for good
+             */
+            close: number;
+            /**
+             * Format: int64
+             * @description The user ID of the login that stays and gets all children
+             */
+            keep: number;
+            /** @description Up to 300 letters */
+            reason: string;
+            /** @description Of both */
+            seen: components["schemas"]["SeenChildren"][];
+        };
+        /** @description A child of a parent, or one who has left */
+        LinkedChild: components["schemas"]["MyStudent"] & {
+            /**
+             * @description False: has left or passed out. A login that shows no child but such is blocked, unless the
+             *     person works here
+             */
+            at_school: boolean;
+        };
+        LinkedParent: {
+            /** @description As in `Person`, as is `not_by_you` */
+            blocked_by_hand: boolean;
+            /** @description Every child linked to this login, this one too */
+            children: components["schemas"]["LinkedChild"][];
+            /** @description P + student ID opens this one's login, unless another login has just that ID */
+            first_contact: boolean;
+            /** Format: int64 */
+            guardian_id: number;
+            has_logged_in: boolean;
+            is_active: boolean;
+            login_id?: string | null;
+            name: string;
+            not_by_you: boolean;
+            phone?: string | null;
+            /** @description MOTHER, FATHER or GUARDIAN */
+            relation: string;
+            /**
+             * Format: int64
+             * @description Empty when this parent has no login
+             */
+            user_id?: number | null;
+            works_here: boolean;
         };
         /** @description Where a bus is now */
         Live: {
@@ -1492,6 +1695,27 @@ export interface components {
         Made: {
             /** Format: int64 */
             id: number;
+        };
+        /** @description The same name and phone at more than one child, or of somebody who is here already */
+        Match: {
+            /**
+             * @description Goes back with the answer. Another one as soon as anything here is different, so that an answer
+             *     never counts for something the office has not seen
+             */
+            key: string;
+            /** @description Who is here already, with their children. Can be more than one */
+            known: components["schemas"]["Person"][];
+            name: string;
+            phone?: string | null;
+            /** @description Those in the file */
+            students: components["schemas"]["MatchStudent"][];
+        };
+        MatchStudent: {
+            /** @description Class and section, such as `5-A` */
+            class: string;
+            name: string;
+            /** @description Row number as Excel shows it. */
+            row: number;
         };
         Me: {
             /** Format: int64 */
@@ -1758,6 +1982,7 @@ export interface components {
                 /** @description False until the code has been used, or the password from before there were codes */
                 has_logged_in: boolean;
                 is_active: boolean;
+                /** @description First contact first */
                 parents: components["schemas"]["ParentRow"][];
                 /** Format: int64 */
                 user_id?: number | null;
@@ -1775,7 +2000,15 @@ export interface components {
             phone?: string | null;
             relation?: string | null;
         };
+        /**
+         * @description A first password, with the children the login shows: two parents who were separated often have the
+         *     same name
+         */
+        ParentLogin: components["schemas"]["NewPassword"] & {
+            children: components["schemas"]["LinkedChild"][];
+        };
         ParentRow: {
+            first_contact: boolean;
             has_logged_in: boolean;
             is_active: boolean;
             login_id?: string | null;
@@ -1786,8 +2019,21 @@ export interface components {
             /** Format: int64 */
             user_id?: number | null;
         };
+        /** @description Nothing is saved while `errors` or `same` has something */
+        ParentsChanged: {
+            /** @description The fields are `parent` for the name, `phone` and `relation` */
+            errors: components["schemas"]["FieldError"][];
+            /** @description Those whose login has its ID, but does not open any more with that of a child */
+            instead: components["schemas"]["Instead"][];
+            /** @description First passwords, shown this once */
+            logins: components["schemas"]["ParentLogin"][];
+            /** @description Logins with another ID now. Tell these people */
+            renamed: components["schemas"]["Renamed"][];
+            /** @description Here already with this name and phone: choose one of them, or send it again with `sure` */
+            same: components["schemas"]["Person"][];
+        };
         /** @enum {string} */
-        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "STUDENT_CODES" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
+        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
         PermissionInfo: {
             /** @description Cannot be given to anybody but a school admin */
             admin_only: boolean;
@@ -1797,6 +2043,26 @@ export interface components {
             /** @description Does nothing without these, each for the whole school */
             needs: components["schemas"]["Permission"][];
             permission: components["schemas"]["Permission"];
+        };
+        /** @description A parent, or somebody who works here and can be one */
+        Person: {
+            /**
+             * @description By the office, so that no child who comes opens it. Otherwise it opens with one who is at the
+             *     school
+             */
+            blocked_by_hand: boolean;
+            /** @description Every child linked to this login */
+            children: components["schemas"]["LinkedChild"][];
+            /** @description False: this login is blocked */
+            is_active: boolean;
+            login_id: string;
+            name: string;
+            /** @description You cannot link this person: it is you, or somebody with more rights than you */
+            not_by_you: boolean;
+            phone?: string | null;
+            /** Format: int64 */
+            user_id: number;
+            works_here: boolean;
         };
         PersonAccess: {
             login_id: string;
@@ -1862,6 +2128,20 @@ export interface components {
         Refresh: {
             /** @description Leave out in a browser, where it is a cookie. */
             refresh_token?: string | null;
+        };
+        RemoveParent: {
+            /** @description Up to 300 letters */
+            reason: string;
+            /** @description Of this parent. Empty for one without a login */
+            seen: components["schemas"]["SeenChildren"][];
+        };
+        /** @description A login that has another ID now. The person has to be told */
+        Renamed: {
+            from: string;
+            name: string;
+            to: string;
+            /** Format: int64 */
+            user_id: number;
         };
         RequestRow: {
             /** Format: date-time */
@@ -1945,6 +2225,11 @@ export interface components {
             errors: components["schemas"]["FieldError"][];
             /** @description First passwords of new logins, shown this once. Students have none */
             logins: components["schemas"]["NewPassword"][];
+            /**
+             * @description Of a new student: the parent is here already, and `parent_is` does not say what to do. Nothing
+             *     is saved then either
+             */
+            same: components["schemas"]["Person"][];
         };
         SchoolCreated: {
             admin: components["schemas"]["NewPassword"];
@@ -2022,6 +2307,13 @@ export interface components {
              */
             up_to_id: number;
         };
+        /** @description The children of a login as they stood on the screen when the office said yes */
+        SeenChildren: {
+            /** @description By their `id`, not the student ID */
+            student_ids: number[];
+            /** Format: int64 */
+            user_id: number;
+        };
         SendResult: {
             /**
              * Format: int64
@@ -2045,6 +2337,23 @@ export interface components {
             /** Format: int64 */
             seen: number;
             title: string;
+        };
+        SeparateParents: {
+            /** @description Up to 300 letters */
+            reason: string;
+            /** @description Of the login, and of the other parent when that one is here */
+            seen: components["schemas"]["SeenChildren"][];
+            /** @description By their `id`, not the student ID: those who are not this parent's. At least one stays */
+            student_ids: number[];
+            /** @description A new parent, although somebody with this name and phone is here */
+            sure?: boolean;
+            /**
+             * Format: int64
+             * @description The login that shows children of two families
+             */
+            user_id: number;
+            /** @description Whose they are */
+            who: components["schemas"]["Who"];
         };
         Session: {
             access_token: string;
@@ -2188,6 +2497,7 @@ export interface components {
             left_on?: string | null;
             name: string;
             name_hi?: string | null;
+            /** @description First contact first */
             parents: components["schemas"]["GuardianRow"][];
             pen?: string | null;
             ppp?: string | null;
@@ -2214,6 +2524,11 @@ export interface components {
             name?: string | null;
             name_hi?: string | null;
             parent?: string | null;
+            /**
+             * @description Only after an answer with `same`: `apart` for a new parent with a login of their own, or
+             *     `known:` and the user ID of one of those named there
+             */
+            parent_is?: string | null;
             parent_password?: string | null;
             pen?: string | null;
             phone?: string | null;
@@ -2222,6 +2537,16 @@ export interface components {
             roll?: string | null;
             section?: string | null;
             srn?: string | null;
+        };
+        StudentImportForm: {
+            /**
+             * @description JSON, by the `key` of each match: `apart`, every child gets a parent login of its own;
+             *     `together`, one new login for these children; or `known:` and the user ID of one of `known`
+             * @example {"0123456789abcdef":"apart"}
+             */
+            answers?: string | null;
+            /** Format: binary */
+            file: string;
         };
         StudentLogin: {
             /**
@@ -2244,10 +2569,16 @@ export interface components {
             /** @description Only after the answer `student_id_needed`. */
             student_id?: string | null;
         };
+        StudentParents: {
+            /** @description First contact first */
+            parents: components["schemas"]["LinkedParent"][];
+            student: components["schemas"]["LinkedChild"];
+        };
         StudentRow: components["schemas"]["MyStudent"] & {
             /** @description False until the code has been used, or the password from before there were codes */
             has_logged_in: boolean;
             is_active: boolean;
+            /** @description First contact first */
             parents: components["schemas"]["ParentRow"][];
             /** Format: int64 */
             user_id?: number | null;
@@ -2318,6 +2649,18 @@ export interface components {
             /** @description The six digits now shown in the authenticator app, to switch on as well as off. */
             code: string;
             enabled: boolean;
+        };
+        /** @description Who the parent is */
+        Who: {
+            /** @enum {string} */
+            is: "NEW";
+            name?: string | null;
+            phone?: string | null;
+        } | {
+            /** @enum {string} */
+            is: "KNOWN";
+            /** Format: int64 */
+            user_id: number;
         };
         YearRow: {
             /** Format: date */
@@ -3174,7 +3517,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "multipart/form-data": components["schemas"]["ImportForm"];
+                "multipart/form-data": components["schemas"]["StudentImportForm"];
             };
         };
         responses: {
@@ -3478,6 +3821,149 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SendResult"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    find_parents: {
+        parameters: {
+            query: {
+                /**
+                 * @description Part of a name, of a login ID, of a phone number, or of the student ID of a child. At least 2
+                 *     letters or digits.
+                 */
+                search: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Person"][];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    join_parents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JoinParents"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParentsChanged"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    separate_parents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeparateParents"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParentsChanged"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             422: {
@@ -4209,6 +4695,192 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Saved"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_parents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentParents"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    add_parent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddParent"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParentsChanged"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    first_contact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                guardian_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Because"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParentsChanged"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    remove_parent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                guardian_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoveParent"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParentsChanged"];
                 };
             };
             403: {

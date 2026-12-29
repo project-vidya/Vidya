@@ -333,13 +333,40 @@ impl SchoolDb {
         before: Option<Json>,
         after: Option<Json>,
     ) -> Res<()> {
+        let change = Change { before, after };
+        self.log(by, action, entity, entity_id, change, None).await
+    }
+
+    /// The same with the reason that the person typed.
+    pub async fn audit_because(
+        &self,
+        by: &Actor,
+        action: &str,
+        (entity, entity_id): (&str, u64),
+        change: Change,
+        reason: String,
+    ) -> Res<()> {
+        let id = Some(entity_id);
+        self.log(by, action, entity, id, change, Some(reason)).await
+    }
+
+    async fn log(
+        &self,
+        by: &Actor,
+        action: &str,
+        entity: &str,
+        entity_id: Option<u64>,
+        change: Change,
+        reason: Option<String>,
+    ) -> Res<()> {
         self.insert(audit_logs::ActiveModel {
             user_id: Set(Some(by.id)),
             action: Set(action.into()),
             entity: Set(entity.into()),
             entity_id: Set(entity_id),
-            before_data: Set(before),
-            after_data: Set(after),
+            before_data: Set(change.before),
+            after_data: Set(change.after),
+            reason: Set(reason),
             ip: Set(Some(by.ip.clone())),
             ..Default::default()
         })

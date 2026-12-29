@@ -10,10 +10,11 @@ use crate::{
     error::*,
     import::{
         Column, NewStaff, Row, RowError, STAFF_COLUMNS, STUDENT_COLUMNS, SavedStudents, Sheet,
-        check_against_school, check_staff, check_staff_against_school, clean_phone, relation_of,
-        save_staff, save_students,
+        check_against_school, check_staff, check_staff_against_school, clean_phone, known_id,
+        relation_of, save_staff, save_students,
     },
     models::*,
+    parents::Person,
     people::{NewPassword, current_year},
     rights::Permission,
     setup::{locked_year, next_year},
@@ -65,12 +66,16 @@ pub(crate) async fn lonely_parents(db: &SchoolDb, user_ids: &[u64]) -> Res<HashS
     Ok(lonely)
 }
 
-/// Blocks (and signs out) or allows many logins.
+/// Blocks (and signs out) or allows many logins, because children leave or come. One that the office
+/// has blocked by hand stays so.
 pub(crate) async fn set_logins(db: &SchoolDb, user_ids: &[u64], allowed: bool) -> Res<()> {
     for part in user_ids.chunks(1000) {
-        let q = users::Entity::update_many()
+        let mut q = users::Entity::update_many()
             .col_expr(users::Column::IsActive, Expr::value(allowed))
             .filter(users::Column::Id.is_in(part.to_vec()));
+        if allowed {
+            q = q.filter(users::Column::BlockedByHand.eq(false));
+        }
         db.update(q).await?;
         if !allowed {
             sign_out_everywhere(db, part).await?;
@@ -148,6 +153,9 @@ fn field_error(field: &'static str, code: &'static str) -> FieldError {
 pub struct Saved {
     /// Nothing is saved while there is one
     pub errors: Vec<FieldError>,
+    /// Of a new student: the parent is here already, and `parent_is` does not say what to do. Nothing
+    /// is saved then either
+    pub same: Vec<Person>,
     /// First passwords of new logins, shown this once. Students have none
     pub logins: Vec<NewPassword>,
     /// Of a new student
@@ -157,12 +165,13 @@ pub struct Saved {
 fn refused(errors: Vec<FieldError>) -> Res<Json<Saved>> {
     Ok(Json(Saved {
         errors,
+        same: vec![],
         logins: vec![],
         code: None,
     }))
 }
 
-fn by_field(known: &'static [Column], errors: &[RowError]) -> Vec<FieldError> {
+pub(crate) fn by_field(known: &'static [Column], errors: &[RowError]) -> Vec<FieldError> {
     errors
         .iter()
         .map(|e| {
@@ -224,6 +233,9 @@ pub struct StudentForm {
     pen: Option<String>,
     apaar: Option<String>,
     parent_password: Option<String>,
+    /// Only after an answer with `same`: `apart` for a new parent with a login of their own, or
+    /// `known:` and the user ID of one of those named there
+    parent_is: Option<String>,
 }
 
 /// Add one student, with the parent
@@ -236,28 +248,43 @@ pub async fn add_student(
 ) -> Res<Json<Saved>> {
     let db = &a.db;
     let year = locked_year(db).await?.id;
+    let parent_is = b.parent_is.as_deref();
+    let known = parent_is.and_then(known_id);
+    lock_users(db, known.into_iter().collect()).await?;
     let sheet = one_row(STUDENT_COLUMNS, &b, &[])?;
-    let checked = check_against_school(db, year, &sheet, None).await?;
+    let checked = check_against_school(&a, year, &sheet, None).await?;
     let mut errors = by_field(STUDENT_COLUMNS, &checked.errors);
     errors.extend(unknown_class(&checked));
     let Some(s) = checked.new.first().filter(|_| errors.is_empty()) else {
         return refused(errors);
     };
-    let SavedStudents { users, .. } = save_students(&a, &app.data_key, year, &checked).await?;
+    let mut matches = checked.matches();
+    let same = matches.next();
+    // Meant somebody who is not here under this name and phone now
+    if same.is_none() && known.is_some() {
+        return Err(NOT_FOUND);
+    }
+    let (parents, unanswered) = checked.parents(|_| parent_is);
+    if let Some(same) = same.filter(|_| unanswered > 0) {
+        return Ok(Json(Saved {
+            errors: vec![],
+            same: same.known.clone(),
+            logins: vec![],
+            code: None,
+        }));
+    }
+    let SavedStudents { parents, .. } =
+        save_students(&a, &app.data_key, year, &checked, parents).await?;
     let q = students::Entity::find().filter(students::Column::AdmissionNo.eq(s.id.clone()));
     let id = db.one(q).await?.ok_or(NOT_FOUND)?.id;
 
-    let login_id = format!("P{}", s.id);
-    // None when the parent was here already
-    let parent = users.get(&login_id).map(|user_id| NewPassword {
-        user_id: *user_id,
-        name: s.parent.clone(),
-        password: s.parent_password.text.clone(),
-        login_id,
-    });
+    let who: Vec<&String> = parents.iter().map(|p| &p.login_id).collect();
     let code = codes::list(db, &app.data_key, &[id]).await?.pop();
     let after = json!({ "student_id": s.id, "name": s.name, "class": s.class,
-        "section": s.section, "roll": s.roll });
+        "section": s.section, "roll": s.roll, "parents": who });
+    // None for a parent who was here already
+    let logins = parents.into_iter().filter_map(|p| p.new_password());
+    let logins = logins.collect();
     db.audit(
         &a.actor,
         "student_added",
@@ -270,7 +297,8 @@ pub async fn add_student(
     a.db.commit().await?;
     Ok(Json(Saved {
         errors: vec![],
-        logins: parent.into_iter().collect(),
+        same: vec![],
+        logins,
         code,
     }))
 }
@@ -283,6 +311,7 @@ pub struct GuardianRow {
     pub phone: Option<String>,
     /// MOTHER, FATHER or GUARDIAN
     pub relation: String,
+    pub first_contact: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -310,6 +339,7 @@ pub struct StudentDetail {
     pub class_name: Option<String>,
     pub section_name: Option<String>,
     pub roll_no: Option<u16>,
+    /// First contact first
     pub parents: Vec<GuardianRow>,
 }
 
@@ -347,6 +377,7 @@ async fn parents_of(db: &SchoolDb, student: u64) -> Res<Vec<GuardianRow>> {
             name: g.name.clone(),
             phone: g.phone.clone(),
             relation: l.relation,
+            first_contact: l.is_primary,
         })
     });
     Ok(rows.collect())
@@ -434,9 +465,11 @@ pub struct StudentChange {
     parents: Vec<ParentChange>,
 }
 
-/// The parent's row of the form, by the rules of the Excel file.
-fn check_parent(
-    p: &ParentChange,
+/// A parent typed by hand, by the rules of the Excel file.
+pub(crate) fn check_parent(
+    name: &Option<String>,
+    phone: &Option<String>,
+    relation: &Option<String>,
     errors: &mut Vec<RowError>,
 ) -> Res<(String, Option<String>, &'static str)> {
     #[derive(Serialize)]
@@ -446,9 +479,9 @@ fn check_parent(
         relation: &'a Option<String>,
     }
     let typed = Cells {
-        parent: &p.name,
-        phone: &p.phone,
-        relation: &p.relation,
+        parent: name,
+        phone,
+        relation,
     };
     let sheet = one_row(STUDENT_COLUMNS, &typed, &[])?;
     let mut r = Row {
@@ -479,7 +512,7 @@ pub async fn change_student(
     let enrolled = enrolment(db, year.id, id).await?;
     let linked = parents_of(db, id).await?;
     let sheet = one_row(STUDENT_COLUMNS, &b, &[("id", &old.admission_no)])?;
-    let checked = check_against_school(db, year.id, &sheet, Some(id)).await?;
+    let checked = check_against_school(&a, year.id, &sheet, Some(id)).await?;
 
     // Somebody who has gone and has no class this year needs none
     let no_class = enrolled.is_none() && old.status != "ACTIVE";
@@ -499,7 +532,8 @@ pub async fn change_student(
             .find(|g| g.guardian_id == p.guardian_id)
             .ok_or(NOT_FOUND)?;
         let mut wrong = vec![];
-        parents.push((now, check_parent(p, &mut wrong)?));
+        let checked = check_parent(&p.name, &p.phone, &p.relation, &mut wrong)?;
+        parents.push((now, checked));
         let wrong = by_field(STUDENT_COLUMNS, &wrong).into_iter();
         errors.extend(wrong.map(|e| FieldError {
             parent: Some(p.guardian_id),
@@ -781,6 +815,8 @@ fn teachers_only(roles: &[Role], s: &NewStaff) -> Vec<FieldError> {
     responses((status = 200, body = Saved), (status = 409, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn add_staff(a: Auth, Json(b): Json<StaffForm>) -> Res<Json<Saved>> {
     let db = &a.db;
+    // An ID such as P1001 is only for a parent: no student gets the ID behind the P at this moment
+    locked_year(db).await?;
     let sheet = one_row(STAFF_COLUMNS, &b, &[])?;
     let (new, errors) = check_staff_against_school(db, &sheet, &a.rights).await?;
     let mut errors = by_field(STAFF_COLUMNS, &errors);
@@ -815,6 +851,7 @@ pub async fn add_staff(a: Auth, Json(b): Json<StaffForm>) -> Res<Json<Saved>> {
     a.db.commit().await?;
     Ok(Json(Saved {
         errors: vec![],
+        same: vec![],
         logins: new,
         code: None,
     }))

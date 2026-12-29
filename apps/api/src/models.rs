@@ -138,7 +138,9 @@ table!(school users "users" {
     password_hash: Option<String>,
     must_change_password: bool, session_epoch: u32, phone: Option<String>, email: Option<String>,
     totp_secret_enc: Option<Vec<u8>>, totp_enabled: bool, totp_last_step: Option<u64>,
-    is_active: bool, last_login_at: Option<DateTimeUtc>,
+    is_active: bool,
+    /// By `set_active`, which alone opens it again. Otherwise the last child left
+    blocked_by_hand: bool, last_login_at: Option<DateTimeUtc>,
 });
 table!(school user_roles "user_roles" {
     #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
@@ -185,7 +187,8 @@ table!(school password_requests "password_requests" {
 table!(school audit_logs "audit_logs" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, user_id: Option<u64>, action: String, entity: String, entity_id: Option<u64>,
-    before_data: Option<Json>, after_data: Option<Json>, ip: Option<String>, created_at: DateTimeUtc,
+    before_data: Option<Json>, after_data: Option<Json>, reason: Option<String>, ip: Option<String>,
+    created_at: DateTimeUtc,
 });
 table!(school academic_years "academic_years" {
     #[sea_orm(primary_key)] id: u64,
@@ -239,7 +242,8 @@ table!(school teacher_assignments "teacher_assignments" {
 table!(school notifications "notifications" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, kind: String, title: String, body: String, audience: String,
-    role: Option<Role>, status: String, created_by: Option<u64>, created_at: DateTimeUtc,
+    role: Option<Role>, about_student_id: Option<u64>, status: String, created_by: Option<u64>,
+    created_at: DateTimeUtc,
 });
 table!(school notification_deliveries "notification_deliveries" {
     #[sea_orm(primary_key)] id: u64,
