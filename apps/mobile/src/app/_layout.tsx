@@ -61,6 +61,9 @@ function Screens() {
       <Stack.Protected guard={ready && seesAttendance(me)}>
         <Stack.Screen name="attendance" />
       </Stack.Protected>
+      <Stack.Protected guard={ready && uses(me, "NOTICES")}>
+        <Stack.Screen name="calendar" />
+      </Stack.Protected>
       <Stack.Protected guard={ready && seesBus(me)}>
         <Stack.Screen name="bus" />
       </Stack.Protected>

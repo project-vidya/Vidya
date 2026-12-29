@@ -8,6 +8,7 @@ use crate::{
     models::*,
     superadmin::{subscribe_to_all, today_in_india, year_of},
 };
+use chrono::{Datelike, NaiveDate};
 use sea_orm::*;
 
 /// Demo password of every seeded login but the students, also in the README.
@@ -92,6 +93,34 @@ async fn school(db: &Db, key: &[u8; 32], id: u64, tag: &str, color: &str, hash: 
             ..Default::default()
         })
         .await?;
+
+    // Few of them, so that attendance can be tried on most days
+    for (day, month, kind, title, title_hi) in [
+        (26, 1, EntryKind::Holiday, "Republic Day", "गणतंत्र दिवस"),
+        (
+            15,
+            8,
+            EntryKind::Holiday,
+            "Independence Day",
+            "स्वतंत्रता दिवस",
+        ),
+        (2, 10, EntryKind::Holiday, "Gandhi Jayanti", "गांधी जयंती"),
+        (14, 11, EntryKind::Event, "Sports day", "खेल दिवस"),
+    ] {
+        let on = [starts_on, ends_on].map(|d| NaiveDate::from_ymd_opt(d.year(), month, day));
+        let on = on.into_iter().flatten();
+        for on in on.filter(|d| (starts_on..=ends_on).contains(d)) {
+            db.insert(calendar_entries::ActiveModel {
+                kind: Set(kind),
+                title: Set(title.into()),
+                title_hi: Set(Some(title_hi.into())),
+                from_date: Set(on),
+                to_date: Set(on),
+                ..Default::default()
+            })
+            .await?;
+        }
+    }
 
     let user = async |login: &str, name: &str, roles: &[Role]| -> Res<u64> {
         let id = db

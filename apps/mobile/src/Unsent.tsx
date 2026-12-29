@@ -55,7 +55,7 @@ export function Notes({ except }: { except?: { section_id: number; on: string } 
 }
 
 /** Codes with a text that says what to do. The others get the text of the error. */
-const KNOWN = ["attendance_changed", "attendance_closed", "forbidden", "not_found", "module_off", "day_too_old", "day_ahead", "day_outside_year"];
+const KNOWN = ["attendance_changed", "attendance_closed", "forbidden", "not_found", "module_off", "day_too_old", "day_ahead", "day_outside_year", "school_closed"];
 
 /** Refused because the school has something else for this day: the two can be compared. */
 export const canCompare = (e?: Entry) => e?.code === "attendance_changed" || e?.code === "attendance_closed";

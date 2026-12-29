@@ -312,7 +312,7 @@ A module that the school hides is off too, whatever the plan says. A module that
 | Module | Content | Built | Meant for |
 | --- | --- | --- | --- |
 | Base | Students, staff, classes, years, logins, permissions, activity log, receiving messages. Later also codes and parent links | yes | Always on, cannot be switched off |
-| Notices | Sending notifications. Later calendar, holidays | first part | Every plan |
+| Notices | Sending notifications, the school calendar with holidays | yes | Every plan |
 | Attendance | Attendance. Later leave | first part | Every plan |
 | Learning | Homework, timetable | no | Every plan |
 | Exams | Gradebook and report cards, always together | steps 5 and 6 | Higher plan or extra |

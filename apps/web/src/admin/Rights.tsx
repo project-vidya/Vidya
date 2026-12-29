@@ -36,6 +36,7 @@ const GROUP: Record<Permission, (typeof GROUPS)[number]> = {
   SEE_STAFF: "staff",
   CHANGE_STAFF: "staff",
   MANAGE_LOGINS: "staff",
+  CHANGE_CALENDAR: "school",
   SEE_SCHOOL: "school",
   CHANGE_CLASSES: "school",
   MANAGE_YEAR: "school",

@@ -3,8 +3,9 @@
 
 use crate::{
     auth::{Auth, my_students},
+    calendar::{Calendar, Closed},
     codes::parents_of_each,
-    db::{Change, SchoolDb},
+    db::{Change, SchoolDb, held_in_order},
     error::*,
     models::*,
     notify::{About, tell},
@@ -74,6 +75,32 @@ fn marked(newest: Option<&Sync>) -> Option<&Sync> {
     newest.filter(|n| n.kind != SyncKind::TakenBack)
 }
 
+/// The registers with marks on these days: section and day.
+pub(crate) async fn marked_registers(
+    db: &SchoolDb,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Res<Vec<(u64, NaiveDate)>> {
+    #[derive(FromQueryResult)]
+    struct Save {
+        section_id: u64,
+        on_date: NaiveDate,
+        kind: SyncKind,
+    }
+    let q = attendance_syncs::Entity::find()
+        .filter(Y::OnDate.between(from, to))
+        .select_only()
+        .columns([Y::SectionId, Y::OnDate, Y::Kind])
+        .order_by_asc(Y::Id);
+    let all = db.rows::<_, Save>(q).await?.into_iter();
+    // The last one stays
+    let newest: HashMap<_, _> = all.map(|s| ((s.section_id, s.on_date), s.kind)).collect();
+    let marked = newest
+        .into_iter()
+        .filter(|(_, k)| *k != SyncKind::TakenBack);
+    Ok(marked.map(|(register, _)| register).collect())
+}
+
 /// Where somebody sees, marks and corrects registers: only where they also see the students.
 struct Registers {
     user: u64,
@@ -111,11 +138,19 @@ impl Registers {
         self.correct && self.mark(section)
     }
 
-    /// The one place that decides it. `in_time`: a day nobody has marked can still be marked.
+    /// The one place that decides it. `closed`: the calendar says that there is no school. A day
+    /// that was marked counts all the same. `in_time`: a day nobody has marked can still be marked.
     /// `own_day`: what is saved was marked on the day itself.
-    fn may(&self, section: u64, newest: Option<&Sync>, in_time: bool, own_day: bool) -> MayMark {
+    fn may(
+        &self,
+        section: u64,
+        newest: Option<&Sync>,
+        closed: bool,
+        in_time: bool,
+        own_day: bool,
+    ) -> MayMark {
         let free = match marked(newest) {
-            None => in_time,
+            None => in_time && !closed,
             // What the office has corrected is closed. Who may correct says why, also on the same
             // day, unless it is their own register
             Some(n) => {
@@ -220,6 +255,8 @@ pub struct DaySection {
     pub counts: Counts,
     /// Children of the section who have no mark on this day
     pub without: u32,
+    /// No school for this class, says the calendar. Always empty when it is marked
+    pub closed: Option<Closed>,
     pub may: MayMark,
 }
 
@@ -307,6 +344,7 @@ pub async fn day(a: Auth, Query(q): Query<DayQuery>) -> Res<Json<AttendanceDay>>
         .group_by(En::SectionId);
     let without = db.rows::<_, Without>(q).await?.into_iter();
     let without: HashMap<u64, u32> = without.map(|w| (w.section_id, w.n as u32)).collect();
+    let calendar = Calendar::load(db, on, on).await?;
 
     let rows = classes.iter().flat_map(|c| {
         let of_class = all.iter().filter(|s| s.class_id == c.id);
@@ -317,6 +355,8 @@ pub async fn day(a: Auth, Query(q): Query<DayQuery>) -> Res<Json<AttendanceDay>>
                 return None;
             }
             let last = last.get(&s.id);
+            let open = marked(last).is_none();
+            let closed = calendar.closed(on, Some(c.id)).filter(|_| open);
             Some(DaySection {
                 section_id: s.id,
                 class_name: c.name.clone(),
@@ -324,7 +364,14 @@ pub async fn day(a: Auth, Query(q): Query<DayQuery>) -> Res<Json<AttendanceDay>>
                 saved: saved(last, &names),
                 counts: counts.copied().unwrap_or_default(),
                 without: without.copied().unwrap_or_default(),
-                may: registers.may(s.id, last, in_time(on, today), on == today),
+                closed: closed.cloned(),
+                may: registers.may(
+                    s.id,
+                    last,
+                    closed.is_some(),
+                    in_time(on, today),
+                    on == today,
+                ),
             })
         })
     });
@@ -362,6 +409,8 @@ pub struct Register {
     pub version: Option<u64>,
     /// Empty: nobody has marked it, or it was taken back
     pub saved: Option<LastSave>,
+    /// No school for this class, says the calendar. Always empty when it is marked
+    pub closed: Option<Closed>,
     pub may: MayMark,
     /// By roll number: who was marked here on this day, and who is in the section now and has no
     /// mark on it anywhere
@@ -436,6 +485,7 @@ pub async fn register(
     let last = newest(db, id, on).await?;
     let students = children(db, year.id, id, on).await?;
     let names = names(db, last.as_slice()).await?;
+    let closed = closed_open(db, &section, on, last.as_ref()).await?;
     Ok(Json(Register {
         now,
         today,
@@ -445,7 +495,14 @@ pub async fn register(
         on,
         version: last.as_ref().map(|l| l.id),
         saved: saved(last.as_ref(), &names),
-        may: registers.may(id, last.as_ref(), in_time(on, today), on == today),
+        may: registers.may(
+            id,
+            last.as_ref(),
+            closed.is_some(),
+            in_time(on, today),
+            on == today,
+        ),
+        closed,
         students: students
             .into_iter()
             .map(|c| RegisterRow {
@@ -458,6 +515,20 @@ pub async fn register(
             })
             .collect(),
     }))
+}
+
+/// Why there is no school for this section, when nobody has marked the day.
+async fn closed_open(
+    db: &SchoolDb,
+    section: &sections::Model,
+    on: NaiveDate,
+    newest: Option<&Sync>,
+) -> Res<Option<Closed>> {
+    if marked(newest).is_some() {
+        return Ok(None);
+    }
+    let calendar = Calendar::load(db, on, on).await?;
+    Ok(calendar.closed(on, Some(section.class_id)).cloned())
 }
 
 async fn class_of(db: &SchoolDb, section: &sections::Model) -> Res<String> {
@@ -573,13 +644,13 @@ impl Held {
             let q = students::Entity::find()
                 .filter(St::Id.is_in(about))
                 .order_by_asc(St::Id);
-            db.all(q.lock_shared()).await?;
+            db.all(held_in_order(q.lock_shared())).await?;
             let mut logins: BTreeSet<u64> = parents.values().flatten().copied().collect();
             logins.insert(a.user.id);
             let q = users::Entity::find()
                 .filter(users::Column::Id.is_in(logins))
                 .order_by_asc(users::Column::Id);
-            db.all(q.lock_shared()).await?;
+            db.all(held_in_order(q.lock_shared())).await?;
         }
 
         let (there, new): (Vec<&Step>, Vec<&Step>) =
@@ -783,17 +854,21 @@ pub async fn save(a: Auth, Json(b): Json<SaveRegister>) -> Res<Json<SavedRegiste
 
     let last = newest(db, id, b.on).await?;
     let was_marked = marked(last.as_ref()).is_some();
+    let closed = closed_open(db, &held.section, b.on, last.as_ref())
+        .await?
+        .is_some();
     let in_time = in_time(b.on, today);
     // Marked on the day itself, and the phone was offline until now
     let own_day = b.on == today || (in_time && day_of(b.marked_at) == Some(b.on));
     // Somebody who may not correct has nothing to give a reason for
     let reason = reason.filter(|_| registers.correct(id));
-    let may = registers.may(id, last.as_ref(), in_time, own_day);
+    let may = registers.may(id, last.as_ref(), closed, in_time, own_day);
     if may == MayMark::No {
-        return Err(bad(match was_marked {
-            true => "attendance_closed",
-            false => "day_too_old",
-        }));
+        return Err(match (was_marked, closed) {
+            (true, _) => bad("attendance_closed"),
+            (false, true) => bad("school_closed"),
+            (false, false) => bad("day_too_old"),
+        });
     }
     // Before the reason: somebody whose screen is old must first see what stands there now
     if b.based_on != last.map(|l| l.id) {
@@ -923,6 +998,15 @@ pub struct MyDay {
     pub mark: Mark,
 }
 
+/// A day without school
+#[derive(Serialize, ToSchema)]
+pub struct MyClosedDay {
+    pub on: NaiveDate,
+    /// The name of the holiday. Empty for a weekly day off
+    pub title: Option<String>,
+    pub title_hi: Option<String>,
+}
+
 #[derive(Serialize, ToSchema)]
 pub struct MyMonth {
     /// In India
@@ -934,6 +1018,9 @@ pub struct MyMonth {
     /// Only the days that were marked, oldest first
     pub days: Vec<MyDay>,
     pub counts: Counts,
+    /// Days of the whole month, also ahead, on which the class of the child has no school. Without
+    /// those that were marked, oldest first
+    pub closed: Vec<MyClosedDay>,
 }
 
 /// One month of a child of mine, or of myself as a student
@@ -948,7 +1035,12 @@ pub async fn my_month(a: Auth, Query(q): Query<MonthQuery>) -> Res<Json<MyMonth>
     let student = db.one(mine).await?.ok_or(NOT_FOUND)?;
     // Of every year: a month can lie in an earlier one
     let q = student_enrollments::Entity::find().filter(En::StudentId.eq(student.id));
-    let enrolled = db.all(q).await?.into_iter().map(|e| e.id);
+    let enrolled = db.all(q).await?;
+    let class_in: HashMap<u64, u64> = enrolled
+        .iter()
+        .map(|e| (e.academic_year_id, e.class_id))
+        .collect();
+    let enrolled = enrolled.into_iter().map(|e| e.id);
     let q = attendance::Entity::find()
         .filter(A::EnrollmentId.is_in(enrolled))
         .filter(A::OnDate.between(first, last))
@@ -961,12 +1053,27 @@ pub async fn my_month(a: Auth, Query(q): Query<MonthQuery>) -> Res<Json<MyMonth>
     for day in &days {
         counts.add(day.mark, 1);
     }
+    let calendar = Calendar::load(db, first, last).await?;
+    let marked: HashSet<NaiveDate> = days.iter().map(|d| d.on).collect();
+    let open = first.iter_days().take_while(|day| *day <= last);
+    let open = open.filter(|day| !marked.contains(day));
+    let closed = open.filter_map(|on| {
+        let class = class_in.get(&calendar.year_of(on)?.id)?;
+        let why = calendar.closed(on, Some(*class))?.clone();
+        Some(MyClosedDay {
+            on,
+            title: why.title,
+            title_hi: why.title_hi,
+        })
+    });
+    let closed = closed.collect();
     Ok(Json(MyMonth {
         today,
         month,
         year_starts_on: current_year(db).await?.starts_on,
         days,
         counts,
+        closed,
     }))
 }
 
@@ -1089,6 +1196,7 @@ mod tests {
         use {MayMark::*, SyncKind::*};
         // Newest save, then in time, on the own day: the teacher, the office
         for (newest, in_time, own_day, t, o) in [
+            (None, true, true, Save, Save),
             (None, true, false, Save, Save),
             (None, false, false, No, WithReason),
             (Some(save(TakenBack, 2)), true, false, Save, Save),
@@ -1101,11 +1209,20 @@ mod tests {
             (Some(save(Corrected, 2)), true, true, No, WithReason),
         ] {
             let newest = newest.as_ref();
-            assert_eq!(teacher.may(5, newest, in_time, own_day), t, "{newest:?}");
-            assert_eq!(office.may(5, newest, in_time, own_day), o, "{newest:?}");
-            assert_eq!(principal.may(5, newest, in_time, own_day), No);
-            // Marking works only where the students are seen
-            assert_eq!(office.may(6, newest, in_time, own_day), No);
+            for closed in [false, true] {
+                // A day without marks that the calendar closes, also today. Marks win
+                let (t, o) = match closed && marked(newest).is_none() {
+                    true => (No, WithReason),
+                    false => (t, o),
+                };
+                let may =
+                    |who: &Registers, section| who.may(section, newest, closed, in_time, own_day);
+                assert_eq!(may(&teacher, 5), t, "{newest:?} {closed}");
+                assert_eq!(may(&office, 5), o, "{newest:?} {closed}");
+                assert_eq!(may(&principal, 5), No);
+                // Marking works only where the students are seen
+                assert_eq!(may(&office, 6), No);
+            }
         }
     }
 

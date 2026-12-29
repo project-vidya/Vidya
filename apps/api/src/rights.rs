@@ -61,6 +61,8 @@ pub enum Permission {
     MarkAttendance,
     /// Also days that are over, or marked by somebody else, with a reason
     CorrectAttendance,
+    /// Holidays, events, and the weekly days off
+    ChangeCalendar,
     SeeSchool,
     ChangeClasses,
     ManageYear,
@@ -180,7 +182,7 @@ impl Permission {
     /// Without this module the right opens nothing new.
     fn module(self) -> Option<Module> {
         match self {
-            SendNotifications => Some(Module::Notices),
+            SendNotifications | ChangeCalendar => Some(Module::Notices),
             SeeBuses | ChangeBuses => Some(Module::Buses),
             SeeAttendance | MarkAttendance | CorrectAttendance => Some(Module::Attendance),
             _ => None,

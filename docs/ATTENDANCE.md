@@ -51,11 +51,12 @@ A **register** is one section on one day.
 
 ## Sundays and holidays
 
-The app does not know them: there is no school calendar yet. It does not guess.
+They come from the school calendar, see [CALENDAR.md](CALENDAR.md).
 
 - **A day counts when it was marked.** Totals for a child count only those days. A day without a mark is empty, and nobody is absent on it.
-- The office sees "not marked" for a section, never "missing". When no section at all has marked a day, the page says that this is right for a Sunday or a holiday.
-- When the calendar is built (phase 4), it can close holidays.
+- On a day without school a teacher cannot mark. The office can, with a reason. A day that was marked before still counts.
+- The office sees "not marked" only for sections that have school on this day, and "no school" with the reason for the others.
+- When the school does not have the calendar, no day is closed.
 
 ## The messages to parents
 
@@ -89,12 +90,12 @@ The app does not know them: there is no school calendar yet. It does not guess.
 
 ## What I chose for you
 
-1. A day counts when it was marked, because there is no calendar.
+1. A day counts when it was marked, whatever the calendar says.
 2. A teacher has 7 days for a day that nobody has marked, and only the same day for changes.
 3. Only "absent" sends a message, at once and not after a waiting time. A tap by mistake is followed by a second message.
 4. The principal sees attendance and cannot change it. The accountant does not see it.
 
-Not in this version: asking for leave (the tile still says "Soon"), a calendar, a monthly list of a whole class to print, attendance for each subject, attendance of staff.
+Not in this version: asking for leave (the tile still says "Soon"), a monthly list of a whole class to print, attendance for each subject, attendance of staff.
 
 **Done when** (each has a test)
 

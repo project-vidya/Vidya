@@ -6,7 +6,13 @@
 
 use crate::{error::Res, models::*, modules::Module};
 use chrono::{DateTime, Utc};
-use sea_orm::{sea_query::Condition, *};
+use sea_orm::{
+    sea_query::{
+        Condition,
+        extension::mysql::{IndexHintScope, MySqlSelectStatementExt},
+    },
+    *,
+};
 use serde::Serialize;
 use serde_json::Value as Json;
 use std::{collections::HashMap, time::Duration};
@@ -110,6 +116,15 @@ impl Db {
             .one(&self.0)
             .await
     }
+}
+
+/// For a query that holds several rows by `id`: they are read, and so held, in this order, the same in
+/// every transaction. ORDER BY alone does not say that. Where the IDs are a good part of a school, as in
+/// a small one, MySQL reads them by another index, holds them in the order of that one and sorts them
+/// only then, and two who hold the same rows wait for each other in a circle.
+pub(crate) fn held_in_order<E: EntityTrait>(mut q: Select<E>) -> Select<E> {
+    QueryTrait::query(&mut q).force_index("PRIMARY", IndexHintScope::All);
+    q
 }
 
 #[derive(Serialize, utoipa::ToSchema)]

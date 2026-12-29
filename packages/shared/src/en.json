@@ -33,6 +33,7 @@
     "students": "Students",
     "codes": "Student codes",
     "attendance": "Attendance",
+    "calendar": "Calendar",
     "staff": "Staff",
     "import": "Add from Excel",
     "requests": "Forgot password",
@@ -410,7 +411,7 @@
     "today": "Today",
     "goTo": "Go to a day",
     "count": "{{n}} of {{all}} sections are marked",
-    "noneMarked": "No section is marked on this day. On a Sunday or a holiday that is right: the app does not know holidays yet.",
+    "noneMarked": "No section is marked on this day. On a day without school that is right.",
     "notMarked": "Not marked",
     "marked": "Marked",
     "children": "Children: {{n}}",
@@ -455,7 +456,77 @@
     "leaveAsk": "Go on without saving?",
     "leaveText": "Your changes are not saved yet. If you go on now, they are gone.",
     "stay": "Stay here",
-    "leave": "Go on without saving"
+    "leave": "Go on without saving",
+    "closed": "No school",
+    "closedDay": "No school on this day: {{why}}",
+    "closedMark": "If there was school all the same, you can mark this day. You will be asked for a reason."
+  },
+  "calendarPanel": {
+    "year": "School year",
+    "current": "{{year}} (current)",
+    "over": "This school year is over. You can look at its calendar, but not change it.",
+    "daysOff": "Weekly days off",
+    "noDaysOff": "No weekday is off.",
+    "changeDaysOff": "Change the days off",
+    "daysOffAsk": "Which weekdays are off?",
+    "daysOffText": "For the whole school year {{year}}, also for days that are over. Attendance that is marked already still counts. Nobody gets a message.",
+    "often": {
+      "NEVER": "Never",
+      "EVERY": "Every week",
+      "SECOND": "2nd of the month",
+      "SECOND_AND_FOURTH": "2nd and 4th of the month",
+      "FIRST_AND_THIRD": "1st and 3rd of the month"
+    },
+    "kind": {
+      "HOLIDAY": "Holiday",
+      "SCHOOL_DAY": "Extra school day",
+      "EVENT": "Event"
+    },
+    "kindText": {
+      "HOLIDAY": "There is no school on these days.",
+      "SCHOOL_DAY": "There is school on a day that would be off, such as a Sunday.",
+      "EVENT": "Something happens, such as a sports day. It does not change whether there is school."
+    },
+    "signs": "What the signs mean",
+    "partly": "No school for some classes",
+    "noSchool": "No school",
+    "school": "School",
+    "keys": "With the keyboard: the arrow keys go from day to day.",
+    "nothing": "Nothing is entered for this day.",
+    "add": "Add to the calendar",
+    "addHere": "Add on this day",
+    "changeAsk": "Change “{{name}}”",
+    "what": "What is it?",
+    "name": "Name",
+    "nameHi": "Name in Hindi",
+    "nameHiHelp": "For those who use Hindi. When it is empty, they see the name above.",
+    "from": "First day",
+    "to": "Last day",
+    "whole": "For the whole school.",
+    "some": "Only for some classes",
+    "classes": "Classes",
+    "chooseClass": "Choose at least one class",
+    "tell": "Send a message to everybody it concerns",
+    "tellWhole": "Everybody in the school gets it in the app: students, parents and staff. A message cannot be taken back.",
+    "tellSome": "The students of these classes, their parents and all staff get it in the app. A message cannot be taken back.",
+    "tellNobody": "For some classes of the next school year no message can be sent yet, because nobody is in them before that year starts.",
+    "coming": "Now and coming up",
+    "earlier": "Earlier",
+    "noneComing": "Nothing more is coming up in this school year.",
+    "none": "Nothing is in this calendar yet",
+    "noneText": "Holidays, extra school days and events will stand here.",
+    "dates": "When",
+    "days": "Days: {{n}}",
+    "forWhom": "For",
+    "wholeSchool": "Whole school",
+    "remove": "Remove",
+    "removeAsk": "Remove “{{name}}”?",
+    "removeText": "It goes from the calendar of everybody. Nobody gets a message about that.",
+    "removed": "Removed from the calendar",
+    "saved": "Saved in the calendar",
+    "told": "People who got the message: {{n}}.",
+    "marked": "On these days registers are marked already: {{n}}. They still count. If there was no school, take them back on the page Attendance.",
+    "toAttendance": "Go to Attendance"
   },
   "requests": {
     "none": "Nobody is waiting",
@@ -509,6 +580,10 @@
       "attendance_marked": "Marked attendance",
       "attendance_changed": "Changed attendance",
       "attendance_taken_back": "Took back the attendance of a day",
+      "calendar_added": "Added to the school calendar",
+      "calendar_changed": "Changed the school calendar",
+      "calendar_deleted": "Removed from the school calendar",
+      "days_off_changed": "Changed the weekly days off",
       "parent_linked": "Linked a parent to a student",
       "parent_removed": "Removed a parent from a student",
       "first_contact_changed": "Changed the first contact of a student",
@@ -538,7 +613,15 @@
       "other": "The other login",
       "renamed": "New login ID",
       "linked": "Parents who were here already, with the new children",
-      "blocked_by_hand": "Blocked by the office"
+      "blocked_by_hand": "Blocked by the office",
+      "title": "Title",
+      "title_hi": "Title in Hindi",
+      "kind": "What",
+      "from_date": "From",
+      "to_date": "To",
+      "classes": "Only for classes",
+      "days_off": "Days off, from Monday",
+      "year": "School year"
     }
   },
   "account": {
@@ -672,8 +755,12 @@
     "attendance_closed": "This day is marked already. Only the school office can change it now.",
     "day_too_old": "This day is too long ago. Only the school office can mark it now.",
     "day_ahead": "This day has not come yet",
-    "day_outside_year": "This day is not in the current school year",
-    "nothing_marked": "Nothing to save: no child of this section has a mark"
+    "day_outside_year": "This day is outside the school year",
+    "nothing_marked": "Nothing to save: no child of this section has a mark",
+    "school_closed": "There is no school on this day. Only the school office can mark it.",
+    "dates_wrong": "The last day cannot be before the first day",
+    "calendar_entry_exists": "This is in the calendar already. Nothing was added, and no second message was sent.",
+    "old_year": "This school year is over. Its calendar cannot be changed any more."
   },
   "moduleOff": {
     "look": "Switched off at your school. You can still look at what is there.",
@@ -1124,6 +1211,10 @@
       "name": "Correct attendance",
       "line": "Change a day that is over or that somebody else has marked, or take it back. Every correction needs a reason and stands in the activity log."
     },
+    "CHANGE_CALENDAR": {
+      "name": "Change the school calendar",
+      "line": "Holidays, extra school days, events and the weekly days off. On a day without school teachers cannot mark attendance. To send a message about it, “Send notifications” is needed too."
+    },
     "SEE_SCHOOL": {
       "name": "See classes and numbers",
       "line": "Dashboard, school years, classes, subjects, and who teaches what."
@@ -1230,7 +1321,8 @@
       "module_off": "Attendance is switched off at your school. Please tell the school office.",
       "day_too_old": "It reached the school too late. Only the school office can mark this day now. Please tell them who was absent.",
       "day_ahead": "The clock of this phone was wrong. Set its date and time, then mark the class again.",
-      "day_outside_year": "This day is not in the current school year, so nobody can mark it any more."
+      "day_outside_year": "This day is not in the current school year, so nobody can mark it any more.",
+      "school_closed": "The school calendar says that there was no school on this day. If there was, only the school office can mark it now. Please tell them who was absent."
     },
     "tellOffice": "Please tell the school office.",
     "notPresent": "You did not mark these children as present:",
@@ -1253,6 +1345,21 @@
     "allSent": "Everything is sent now",
     "markedDays": "Marked days",
     "onlyMarked": "Only days that the school has marked count. On an empty day nothing was marked.",
-    "noneInMonth": "Nothing is marked in this month"
+    "noneInMonth": "Nothing is marked in this month",
+    "noSchool": "No school",
+    "closedReason": "There is no school on this day. If there was school after all, you can mark it with a reason in the school panel on a computer."
+  },
+  "calendar": {
+    "whole": "Whole school",
+    "forClasses": "Only for class {{names}}",
+    "HOLIDAY": "Holiday",
+    "DAY_OFF": "Weekly day off",
+    "SCHOOL_DAY": "Extra school day",
+    "EVENT": "Event",
+    "more": "Event, or a holiday for some classes",
+    "fromTo": "{{from}} to {{to}}",
+    "inMonth": "In this month",
+    "none": "No holiday or event is entered for this month.",
+    "next": "Next"
   }
 }

@@ -18,6 +18,9 @@ use std::collections::{BTreeSet, HashMap};
 use utoipa::{IntoParams, ToSchema};
 
 pub const IDS_MAX: usize = 500;
+/// Letters
+pub(crate) const TITLE_MAX: usize = 150;
+pub(crate) const BODY_MAX: usize = 1000;
 
 #[derive(Deserialize, ToSchema)]
 #[serde(tag = "to", rename_all = "SCREAMING_SNAKE_CASE", deny_unknown_fields)]
@@ -95,11 +98,59 @@ pub(crate) async fn tell(db: &SchoolDb, all: Vec<About>) -> Res<()> {
     Ok(db.insert_many(rows).await?)
 }
 
+/// A message in the name of the school, which somebody of the office sends.
+pub(crate) struct FromOffice {
+    pub title: String,
+    pub body: String,
+    /// SCHOOL, ROLE or PEOPLE
+    pub audience: &'static str,
+    pub role: Option<Role>,
+    pub to: BTreeSet<u64>,
+}
+
+/// Sends it and writes it into the log. It stands in the list of what was sent. How many got it.
+pub(crate) async fn send_from_office(a: &Auth, m: FromOffice) -> Res<u64> {
+    let id =
+        a.db.insert(notifications::ActiveModel {
+            kind: Set("manual".into()),
+            title: Set(m.title.clone()),
+            body: Set(m.body),
+            audience: Set(m.audience.into()),
+            role: Set(m.role),
+            status: Set("SENT".into()),
+            created_by: Set(Some(a.user.id)),
+            ..Default::default()
+        })
+        .await?;
+    let count = m.to.len() as u64;
+    let rows =
+        m.to.into_iter()
+            .map(|user| notification_deliveries::ActiveModel {
+                notification_id: Set(id),
+                user_id: Set(user),
+                channel: Set("IN_APP".into()),
+                status: Set("SENT".into()),
+                ..Default::default()
+            });
+    a.db.insert_many(rows.collect()).await?;
+    let after = json!({ "to": m.audience, "role": m.role, "people": count, "title": m.title });
+    a.db.audit(
+        &a.actor,
+        "notification_sent",
+        "notification",
+        Some(id),
+        None,
+        Some(after),
+    )
+    .await?;
+    Ok(count)
+}
+
 /// Send a notification
 #[utoipa::path(post, path = "/notifications", tag = "notifications",
     responses((status = 200, body = SendResult), (status = 422, body = ApiError)))]
 pub async fn send(a: Auth, Json(b): Json<NewNotification>) -> Res<Json<SendResult>> {
-    let (title, body) = (text(&b.title, 150)?, text(&b.body, 1000)?);
+    let (title, body) = (text(&b.title, TITLE_MAX)?, text(&b.body, BODY_MAX)?);
     let active = users::Entity::find().filter(users::Column::IsActive.eq(true));
     let (to, role, people): (_, _, BTreeSet<u64>) = match b.audience {
         Audience::School => {
@@ -136,39 +187,14 @@ pub async fn send(a: Auth, Json(b): Json<NewNotification>) -> Res<Json<SendResul
     if people.is_empty() {
         return Err(bad("nobody_to_send"));
     }
-    let id =
-        a.db.insert(notifications::ActiveModel {
-            kind: Set("manual".into()),
-            title: Set(title.clone()),
-            body: Set(body),
-            audience: Set(to.into()),
-            role: Set(role),
-            status: Set("SENT".into()),
-            created_by: Set(Some(a.user.id)),
-            ..Default::default()
-        })
-        .await?;
-    let count = people.len() as u64;
-    let rows = people
-        .into_iter()
-        .map(|user| notification_deliveries::ActiveModel {
-            notification_id: Set(id),
-            user_id: Set(user),
-            channel: Set("IN_APP".into()),
-            status: Set("SENT".into()),
-            ..Default::default()
-        });
-    a.db.insert_many(rows.collect()).await?;
-    let after = json!({ "to": to, "role": role, "people": count, "title": title });
-    a.db.audit(
-        &a.actor,
-        "notification_sent",
-        "notification",
-        Some(id),
-        None,
-        Some(after),
-    )
-    .await?;
+    let message = FromOffice {
+        title,
+        body,
+        audience: to,
+        role,
+        to: people,
+    };
+    let count = send_from_office(&a, message).await?;
     a.db.commit().await?;
     Ok(Json(SendResult {
         people: count,

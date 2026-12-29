@@ -38,6 +38,8 @@ let server: {
   /** Says no to every save, with this code */
   no: string | null;
   sections: number[];
+  /** Days without school */
+  closed: string[];
   /** Whom the school lets mark classes */
   marks: number[];
   /** Waits here before it takes a request whose path ends like this */
@@ -82,6 +84,7 @@ function take(b: Save) {
   if (server.no) return no(422, server.no);
   const old = last(b.section_id, b.on);
   if (!server.sections.includes(b.section_id)) return no(404, "not_found");
+  if (!old && server.closed.includes(b.on)) return no(422, "school_closed");
   if (!old && Date.parse(india()) - Date.parse(b.on) > 7 * DAY) return no(422, "day_too_old");
   if ((b.based_on ?? null) !== (old?.version ?? null)) return no(409, "attendance_changed");
   const version = server.taken.size + 100;
@@ -123,15 +126,16 @@ async function answer(r: Request): Promise<Response> {
     return done;
   }
   const on = url.searchParams.get("on") ?? india();
+  const rest = (section: number) => (server.closed.includes(on) && !last(section, on) ? { may: "NO", closed: { title: "Holi", title_hi: "होली" } } : { may: "SAVE" });
   if (path === "/attendance") {
-    const sections = server.sections.map((section_id) => ({ section_id, class_name: String(section_id), section_name: "A", may: "SAVE", saved: last(section_id, on) ? saved : null, without: 0, counts: {} }));
+    const sections = server.sections.map((section_id) => ({ section_id, class_name: String(section_id), section_name: "A", saved: last(section_id, on) ? saved : null, without: 0, counts: {}, ...rest(section_id) }));
     return json(200, { now, today: india(), on, year_starts_on: "2026-04-01", sections });
   }
   const section_id = Number(path.split("/").at(-1));
   if (!server.sections.includes(section_id)) return no(404, "not_found");
   const there = last(section_id, on);
   const students = Object.entries(NAMES).map(([id, name]) => ({ id: Number(id), student_id: id, name, roll_no: Number(id), mark: there?.marks[Number(id)] ?? null }));
-  return json(200, { now, today: india(), section_id, class_name: String(section_id), section_name: "A", on, version: there?.version ?? null, saved: there ? saved : null, may: "SAVE", students });
+  return json(200, { now, today: india(), section_id, class_name: String(section_id), section_name: "A", on, version: there?.version ?? null, saved: there ? saved : null, students, ...rest(section_id) });
 }
 
 /** Requests wait until `go` is called. */
@@ -199,7 +203,7 @@ beforeEach(() => {
   phone.tasks = {};
   phone.ids = 0;
   server = {
-    online: true, loses: false, no: null, sections: [5], marks: [RAVI, MEERA], hold: null, asked: [], posts: [], stored: [], taken: new Map(), registers: new Map(), messages: [],
+    online: true, loses: false, no: null, sections: [5], closed: [], marks: [RAVI, MEERA], hold: null, asked: [], posts: [], stored: [], taken: new Map(), registers: new Map(), messages: [],
     refresh: new Map(), access: new Map(), tokens: 0,
   };
   vi.stubGlobal("fetch", (r: Request | string, init?: RequestInit) => answer(typeof r === "string" ? new Request(r, { ...init, signal: null }) : r));
@@ -564,4 +568,44 @@ test("midnight on a phone whose clock is two days behind", async () => {
   await next.sendWaiting();
   expect(server.posts[1]).toMatchObject({ on: "2026-12-29", based_on: null });
   expect(last(5, "2026-12-28")?.marks).toEqual({ 1: "ABSENT" });
+});
+
+// ---- Days without school
+
+test("without internet a holiday is known when the list of the day is, and ends with the day", async () => {
+  let app = await ready();
+  pass(DAY);
+  server.closed = ["2026-12-29"];
+  // Only the list: nobody opens a class on this day
+  await app.loadDay(app.today());
+  server.online = false;
+  app = await start();
+  await app.startSession(false);
+  expect(app.keptRegister(5, "2026-12-29")).toMatchObject({ may: "NO", closed: { title: "Holi" }, saved: null });
+  expect(app.keptDay("2026-12-29")?.sections).toMatchObject([{ may: "NO", closed: { title: "Holi" }, saved: null }]);
+  pass(DAY);
+  expect(app.keptRegister(5, "2026-12-30")).toMatchObject({ may: "SAVE", closed: null });
+  expect(app.keptDay("2026-12-30")?.sections).toMatchObject([{ may: "SAVE", closed: null }]);
+});
+
+test("a class that is seen for the first time on a day without school is there without internet on the next", async () => {
+  server.closed = ["2026-12-28"];
+  let app = await ready();
+  await app.loadRegister(5, app.today());
+  server.online = false;
+  app = await start();
+  await app.startSession(false);
+  pass(DAY);
+  expect(app.keptRegister(5, "2026-12-29")).toMatchObject({ may: "SAVE", closed: null, students: [{ id: 1 }, { id: 2 }] });
+});
+
+test("marked without internet on a holiday the phone did not know: refused once, and the teacher sees it", async () => {
+  const app = await ready();
+  await saveOffline(app, { 1: "ABSENT" });
+  server.closed = ["2026-12-28"];
+  server.online = true;
+  await app.sendWaiting();
+  await app.sendWaiting();
+  expect(queue()).toMatchObject([{ state: "refused", code: "school_closed" }]);
+  expect([server.posts.length, server.messages]).toEqual([1, []]);
 });

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bell, Bus, CalendarCheck, FileSpreadsheet, GraduationCap, History, IdCard, KeyRound, Layers, LayoutDashboard, School, ShieldCheck, UserRound, UsersRound } from "lucide-react";
+import { Bell, Bus, CalendarCheck, CalendarDays, FileSpreadsheet, GraduationCap, History, IdCard, KeyRound, Layers, LayoutDashboard, School, ShieldCheck, UserRound, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes } from "react-router";
 import { get, school } from "@/api";
@@ -10,6 +10,7 @@ import { localName } from "@/i18n";
 import { AccountPage } from "./Account";
 import { AttendancePage } from "./Attendance";
 import { BusesPage } from "./Buses";
+import { CalendarPage } from "./Calendar";
 import { CodesPage, seesCodes } from "./Codes";
 import { DashboardPage } from "./Dashboard";
 import { ImportPage } from "./Import";
@@ -34,6 +35,8 @@ function Panel() {
     { show: may(me, "SEE_STUDENTS"), path: "students", icon: GraduationCap, text: "students", page: <StudentsPage /> },
     { show: seesCodes(me), path: "codes", icon: IdCard, text: "codes", page: <CodesPage /> },
     { show: may(me, "SEE_ATTENDANCE"), path: "attendance", icon: CalendarCheck, text: "attendance", page: <AttendancePage />, module: "ATTENDANCE" as const },
+    // Everybody may look
+    { show: true, path: "calendar", icon: CalendarDays, text: "calendar", page: <CalendarPage />, module: "NOTICES" as const },
     { show: may(me, "SEE_STAFF"), path: "staff", icon: UsersRound, text: "staff", page: <StaffPage /> },
     { show: may(me, "SEE_SCHOOL"), path: "setup", icon: School, text: "setup", page: <SetupPage /> },
     { show: may(me, "SEE_BUSES"), path: "buses", icon: Bus, text: "buses", page: <BusesPage />, module: "BUSES" as const },
@@ -45,7 +48,7 @@ function Panel() {
     { show: may(me, "SEE_LOG"), path: "audit", icon: History, text: "audit", page: <Audit area="admin" load={loadAudit} /> },
   ].filter((p) => p.show);
   const inMenu = work.filter((p) => !p.module || uses(me, p.module));
-  const account = { path: "account", icon: UserRound, text: "account", page: <AccountPage onlyPage={!inMenu.length} />, count: undefined };
+  const account = { path: "account", icon: UserRound, text: "account", page: <AccountPage onlyPage={inMenu.every((p) => p.path === "calendar")} />, count: undefined };
   const items: NavItem[] = [...inMenu, account].map((p) => ({ to: `/admin/${p.path}`.replace(/\/$/, ""), text: t(`nav.${p.text}`), icon: p.icon, count: p.count }));
   return (
     <Shell title={localName(me.school)} subtitle={me.name} items={items} onLogout={() => leave(() => void logout())}>

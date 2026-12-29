@@ -1,3 +1,4 @@
+import { whyClosed } from "@vidya/shared";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ChevronLeft, ChevronRight, Pencil, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -129,7 +130,9 @@ function Sections({ d, to }: { d: Day; to: (id: number) => { pathname: string; s
   if (!d.sections.length) {
     return <Box><Empty title={t(everywhere ? "attendancePanel.noSections" : "people.noOwnClass")} text={everywhere ? undefined : t("people.noOwnClassText")} /></Box>;
   }
-  const open = d.sections.filter((s) => !s.saved);
+  // On a day off or a holiday, unless somebody has marked it all the same
+  const closed = d.sections.filter((s) => s.closed);
+  const open = d.sections.filter((s) => !s.saved && !s.closed);
   const marked = d.sections.filter((s) => s.saved);
   const count = (n: number) => <span className={cn("tabular-nums", n ? "font-semibold" : "text-muted-foreground")}>{number(n)}</span>;
   const columns: Columns<Section> = [
@@ -154,35 +157,46 @@ function Sections({ d, to }: { d: Day; to: (id: number) => { pathname: string; s
   ];
   return (
     <>
-      <div className="grid gap-1">
-        <p className="text-lg font-semibold">{t("attendancePanel.count", { n: number(marked.length), all: number(d.sections.length) })}</p>
-        {!marked.length && <p className="text-muted-foreground">{t("attendancePanel.noneMarked")}</p>}
-      </div>
-      {open.length > 0 && (
-        <section className="grid gap-3">
-          <h2 className="text-xl font-bold">{t("attendancePanel.notMarked")}</h2>
-          <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
-            {open.map((s) => (
-              <li key={s.section_id}>
-                <Link to={to(s.section_id)} state="opened" className="flex min-h-14 items-center justify-between gap-2 rounded-xl border p-4 transition-colors hover:border-primary">
-                  <span className="min-w-0">
-                    <b className="block text-lg break-words"><span className="sr-only">{t("people.class")} </span>{sectionName(s)}</b>
-                    <span className="text-sm text-muted-foreground tabular-nums">{t("attendancePanel.children", { n: number(s.without) })}</span>
-                  </span>
-                  <ChevronRight className="size-5 shrink-0 text-primary" aria-hidden />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
+      {closed.length === d.sections.length ? (
+        <p className="rounded-xl bg-black p-5 text-lg font-semibold text-white">{t("attendancePanel.closedDay", { why: [...new Set(closed.map((s) => whyClosed(s.closed!)))].join(", ") })}</p>
+      ) : (
+        <div className="grid gap-1">
+          <p className="text-lg font-semibold">{t("attendancePanel.count", { n: number(marked.length), all: number(d.sections.length - closed.length) })}</p>
+          {!marked.length && <p className="text-muted-foreground">{t("attendancePanel.noneMarked")}</p>}
+        </div>
       )}
+      <Tiles title={t("attendancePanel.notMarked")} sections={open} to={to} line={(s) => t("attendancePanel.children", { n: number(s.without) })} />
       {marked.length > 0 && (
         <section className="grid min-w-0 gap-3">
           <h2 className="text-xl font-bold">{t("attendancePanel.marked")}</h2>
           <DataTable columns={columns} rows={marked} id={(s) => s.section_id} />
         </section>
       )}
+      <Tiles title={t("attendancePanel.closed")} sections={closed} to={to} line={(s) => whyClosed(s.closed!)} />
     </>
+  );
+}
+
+/** Sections without marks, each with a line under its name */
+function Tiles({ title, sections, to, line }: { title: string; sections: Section[]; to: (id: number) => { pathname: string; search: string }; line: (s: Section) => string }) {
+  const { t } = useTranslation();
+  return sections.length > 0 && (
+    <section className="grid gap-3">
+      <h2 className="text-xl font-bold">{title}</h2>
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+        {sections.map((s) => (
+          <li key={s.section_id}>
+            <Link to={to(s.section_id)} state="opened" className="flex min-h-14 items-center justify-between gap-2 rounded-xl border p-4 transition-colors hover:border-primary">
+              <span className="min-w-0">
+                <b className="block text-lg break-words"><span className="sr-only">{t("people.class")} </span>{sectionName(s)}</b>
+                <span className="block text-sm break-words text-muted-foreground tabular-nums">{line(s)}</span>
+              </span>
+              <ChevronRight className="size-5 shrink-0 text-primary" aria-hidden />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -230,7 +244,7 @@ function SectionDay({ id, on, off, name, back }: { id: number; on: string; off: 
       setCorrecting(false);
       setNotice(arrived ? null : {
         is: "REFUSED", title: t("attendancePanel.notSaved"),
-        text: t(newer ? "error.attendance_changed" : off ? "error.module_off" : "attendancePanel.onlyOffice"),
+        text: t(newer ? "error.attendance_changed" : off ? "error.module_off" : now.closed ? "error.school_closed" : "attendancePanel.onlyOffice"),
         mine: { ...(notice?.is === "REFUSED" && notice.mine), ...draft.marks },
       });
     } else if (can === "WITH_REASON" && !correcting) {
@@ -401,7 +415,10 @@ function SectionDay({ id, on, off, name, back }: { id: number; on: string; off: 
               )}
               {!base.students.length ? <Box><Empty title={t("year.noStudents")} /></Box> : !saved && !editing ? (
                 <Box>
-                  <Empty title={t("attendancePanel.nobody")} text={can === "NO" && !off && may(me, "MARK_ATTENDANCE") ? t("attendancePanel.onlyOffice") : undefined}>
+                  <Empty
+                    title={now.closed ? t("attendancePanel.closedDay", { why: whyClosed(now.closed) }) : t("attendancePanel.nobody")}
+                    text={can === "NO" && !off && may(me, "MARK_ATTENDANCE") ? t("attendancePanel.onlyOffice") : now.closed && can === "WITH_REASON" ? t("attendancePanel.closedMark") : undefined}
+                  >
                     {can === "WITH_REASON" && <Button className="mt-3 h-11" onClick={() => setCorrecting(true)}><Pencil aria-hidden /> {t("attendancePanel.markDay")}</Button>}
                   </Empty>
                 </Box>
@@ -448,7 +465,7 @@ function SectionDay({ id, on, off, name, back }: { id: number; on: string; off: 
   );
 }
 
-function NoticeBox({ title, text, before, lines, onClose, children }: { title: string; text: string; before?: string | false; lines: string[]; onClose: () => void; children?: ReactNode }) {
+export function NoticeBox({ title, text, before, lines, onClose, children }: { title: string; text: string; before?: string | false; lines: string[]; onClose: () => void; children?: ReactNode }) {
   const { t } = useTranslation();
   return (
     <div role="alert" className="grid gap-3 rounded-xl bg-black p-5 break-words text-white">

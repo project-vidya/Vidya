@@ -89,6 +89,16 @@ got=$(my vidya_test -e "SELECT g.student_id, g.is_primary, d.user_id, n.about_st
 [ "$got" = $'1\t1\t2\t1' ] || { echo "Migration 0008 took a link or a message, or kept one about a phone: $got"; exit 1; }
 got=$(my vidya_test -e "SELECT GROUP_CONCAT(id ORDER BY id) FROM users WHERE blocked_by_hand")
 [ "$got" = 12,14,15,16,17 ] || { echo "Migration 0008 is wrong about who was blocked by hand: $got"; exit 1; }
+# A holiday from before stays one of the whole school, and Sunday is off in every year
+my vidya_test < apps/api/migrations/0009_attendance.sql
+my vidya_test <<'SQL'
+INSERT INTO holidays (school_id, title, from_date, to_date) VALUES (1, 'Diwali', '2026-11-08', '2026-11-09');
+INSERT INTO academic_years (school_id, name, starts_on, ends_on) VALUES (1, '2026-27', '2026-04-01', '2027-03-31');
+SQL
+my vidya_test < apps/api/migrations/0010_calendar.sql
+got=$(my vidya_test -e "SELECT e.kind, e.title, e.from_date, e.to_date, y.days_off, (SELECT COUNT(*) FROM calendar_entry_classes)
+  FROM calendar_entries e JOIN academic_years y ON y.school_id = e.school_id")
+[ "$got" = $'HOLIDAY\tDiwali\t2026-11-08\t2026-11-09\t------E\t0' ] || { echo "Migration 0010 changed a holiday: $got"; exit 1; }
 my vidya_test -e "DROP DATABASE vidya_test; CREATE DATABASE vidya_test CHARACTER SET utf8mb4"
 
 cargo run -q --manifest-path apps/api/Cargo.toml --locked -- migrate

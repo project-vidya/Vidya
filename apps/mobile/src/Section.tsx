@@ -1,5 +1,5 @@
 import {
-  addDays, clock, dayText, differences, errorText, indiaDay, localName, messages, number, openEntry, refusedEntry, startMark, weekdayText, when, withMarks, allMarks, Failure,
+  addDays, clock, dayText, differences, errorText, indiaDay, localName, messages, number, openEntry, refusedEntry, startMark, weekdayText, when, whyClosed, withMarks, allMarks, Failure,
   type Entry, type Mark, type OneMark, type RegisterRow,
 } from "@vidya/shared";
 import { useMutation } from "@tanstack/react-query";
@@ -129,9 +129,12 @@ export function Section({ id, start, top }: { id: number; start?: string; top?: 
             <>
               {!edits && !entry && <Reason reg={reg} marks={marksClasses(me)} today={today} />}
               {edits && <T>{t(saved ? "attendance.change" : "attendance.allPresent")}</T>}
-              <Children key={on}>
-                {rows.map((x) => <Child key={x.id} row={x} base={startMark(x, saved)} mark={markOf(x)} put={edits ? put : undefined} onMore={setMore} />)}
-              </Children>
+              {/* Nobody is present on a day without school */}
+              {(!reg.closed || entry) && (
+                <Children key={on}>
+                  {rows.map((x) => <Child key={x.id} row={x} base={startMark(x, saved)} mark={markOf(x)} put={edits ? put : undefined} onMore={setMore} />)}
+                </Children>
+              )}
             </>
           )}
           <Confirm open={sheet && !turned} on={on} label={label ?? ""} marks={marks} there={reg} onClose={() => setSheet(false)} save={() => save(entry ? entry.based_on : reg.version ?? null, marks)} />
@@ -273,7 +276,8 @@ const Names = ({ text, rows }: { text: string; rows: RegisterRow[] }) => (
 function Reason({ reg, marks, today }: { reg: ShownRegister; marks: boolean; today: string }) {
   const { t } = useTranslation();
   const tooOld = addDays(reg.on, DAYS_LATE) < today;
-  const text = reg.may === "WITH_REASON" ? t("attendance.withReason")
+  const text = reg.closed ? t(reg.may === "WITH_REASON" ? "attendance.closedReason" : "error.school_closed")
+    : reg.may === "WITH_REASON" ? t("attendance.withReason")
     : reg.saved?.corrected ? t("attendance.corrected")
     : !marks ? t("attendance.onlyLook")
     : reg.saved ? t("error.attendance_closed")
@@ -281,7 +285,7 @@ function Reason({ reg, marks, today }: { reg: ShownRegister; marks: boolean; tod
   return (
     <Box>
       {reg.saved && <T kind="strong">{t("attendance.markedBy", { at: at(reg.saved.at), by: reg.saved.by })}</T>}
-      {!reg.saved && <T kind="strong">{t("attendance.notMarked")}</T>}
+      {!reg.saved && <T kind="strong">{reg.closed ? `${t("attendance.noSchool")}: ${whyClosed(reg.closed)}` : t("attendance.notMarked")}</T>}
       <T>{text}</T>
     </Box>
   );

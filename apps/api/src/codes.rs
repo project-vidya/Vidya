@@ -8,7 +8,7 @@ use crate::{
     auth::{Auth, MyStudent, sign_out_everywhere},
     bus::now_in_india,
     crypto,
-    db::{Db, SchoolDb},
+    db::{Db, SchoolDb, held_in_order},
     error::*,
     models::*,
     notify::{About, tell},
@@ -214,7 +214,7 @@ pub(crate) async fn lock_students(db: &SchoolDb, ids: &[u64]) -> Res<Vec<student
         .filter(students::Column::Id.is_in(ids.iter().copied()))
         .order_by_asc(students::Column::Id)
         .lock_exclusive();
-    Ok(db.all(q).await?)
+    Ok(db.all(held_in_order(q)).await?)
 }
 
 // ── Looking up and renewing ─────────────────────────────────────────────────

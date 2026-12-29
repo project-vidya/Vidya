@@ -343,6 +343,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The calendar of a school year. A family sees what is for the whole school or for the own classes */
+        get: operations["get_calendar"];
+        put?: never;
+        /**
+         * Add a holiday, an extra school day or an event
+         * @description 409 `calendar_entry_exists`: the same one is there already, and nobody gets a second message.
+         */
+        post: operations["add_entry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calendar/days-off": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Say which weekdays are off in a school year */
+        put: operations["set_days_off"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calendar/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change an entry */
+        put: operations["change_entry"];
+        post?: never;
+        /** Remove an entry */
+        delete: operations["delete_entry"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/classes": {
         parameters: {
             query?: never;
@@ -1546,6 +1602,29 @@ export interface components {
              */
             weekdays: number;
         };
+        CalendarEntry: {
+            /** @description In their order. Empty: the whole school */
+            classes: components["schemas"]["EntryClass"][];
+            /** Format: date */
+            from_date: string;
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["EntryKind"];
+            title: string;
+            title_hi?: string | null;
+            /** Format: date */
+            to_date: string;
+        };
+        CalendarYear: {
+            /** Format: date */
+            ends_on: string;
+            /** Format: int64 */
+            id: number;
+            is_current: boolean;
+            name: string;
+            /** Format: date */
+            starts_on: string;
+        };
         ChangePassword: {
             /** @description At least 8 letters or digits, and not the login ID. */
             new_password: string;
@@ -1561,6 +1640,21 @@ export interface components {
             name: string;
             /** Format: int64 */
             user_id: number;
+        };
+        /** @description Why there is no school. Both titles are empty for a weekly day off */
+        Closed: {
+            /** @description The name of the holiday */
+            title?: string | null;
+            title_hi?: string | null;
+        };
+        ClosedDay: {
+            /**
+             * Format: int64
+             * @description The holiday. Empty for a weekly day off
+             */
+            entry_id?: number | null;
+            /** Format: date */
+            on: string;
         };
         CodeSetup: {
             /** @description PNG picture, base64. */
@@ -1621,6 +1715,7 @@ export interface components {
         };
         DaySection: {
             class_name: string;
+            closed?: components["schemas"]["Closed"] | null;
             counts: components["schemas"]["Counts"];
             may: components["schemas"]["MayMark"];
             saved?: components["schemas"]["LastSave"] | null;
@@ -1633,8 +1728,23 @@ export interface components {
              */
             without: number;
         };
+        /**
+         * @description How often a weekday is off
+         * @enum {string}
+         */
+        DaysOff: "NEVER" | "EVERY" | "SECOND" | "SECOND_AND_FOURTH" | "FIRST_AND_THIRD";
         /** @enum {string} */
         Direction: "PICKUP" | "DROP";
+        EntryClass: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
+        /**
+         * @description What an entry of the school calendar says about its days
+         * @enum {string}
+         */
+        EntryKind: "HOLIDAY" | "SCHOOL_DAY" | "EVENT";
         FieldError: {
             code: string;
             /** @description The key of the import column, such as `roll` */
@@ -1923,6 +2033,14 @@ export interface components {
             /** Format: int64 */
             to_section_id?: number | null;
         };
+        /** @description A day without school */
+        MyClosedDay: {
+            /** Format: date */
+            on: string;
+            /** @description The name of the holiday. Empty for a weekly day off */
+            title?: string | null;
+            title_hi?: string | null;
+        };
         MyDay: {
             mark: components["schemas"]["Mark"];
             /** Format: date */
@@ -1942,6 +2060,11 @@ export interface components {
             on: boolean;
         };
         MyMonth: {
+            /**
+             * @description Days of the whole month, also ahead, on which the class of the child has no school. Without
+             *     those that were marked, oldest first
+             */
+            closed: components["schemas"]["MyClosedDay"][];
             counts: components["schemas"]["Counts"];
             /** @description Only the days that were marked, oldest first */
             days: components["schemas"]["MyDay"][];
@@ -2204,7 +2327,7 @@ export interface components {
             same: components["schemas"]["Person"][];
         };
         /** @enum {string} */
-        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
+        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "CHANGE_CALENDAR" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
         PermissionInfo: {
             /** @description Cannot be given to anybody but a school admin */
             admin_only: boolean;
@@ -2302,6 +2425,7 @@ export interface components {
         };
         Register: {
             class_name: string;
+            closed?: components["schemas"]["Closed"] | null;
             may: components["schemas"]["MayMark"];
             /**
              * Format: date-time
@@ -2395,6 +2519,23 @@ export interface components {
             row: number;
             value: string;
         };
+        SaveEntry: {
+            /** @description By `id`. Empty: the whole school */
+            classes: number[];
+            /** Format: date */
+            from_date: string;
+            kind: components["schemas"]["EntryKind"];
+            /** @description Also send a message to everybody it concerns. Needs the right to send notifications */
+            tell: boolean;
+            /** @description Up to 100 letters */
+            title: string;
+            title_hi?: string | null;
+            /**
+             * Format: date
+             * @description The same day for one day only
+             */
+            to_date: string;
+        };
         SavePlan: {
             /**
              * Format: int32
@@ -2464,6 +2605,25 @@ export interface components {
              */
             same: components["schemas"]["Person"][];
         };
+        SavedEntry: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description For a holiday: registers of these days that are marked already. They stay and count
+             */
+            marked: number;
+            /**
+             * Format: date
+             * @description The first day of these registers
+             */
+            marked_from?: string | null;
+            /**
+             * Format: int64
+             * @description How many people got the message
+             */
+            told: number;
+        };
         SavedRegister: {
             /**
              * @description Students whose mark was not taken: they are not in this section any more, or were marked in
@@ -2472,6 +2632,24 @@ export interface components {
             left_out: number[];
             /** Format: int64 */
             version: number;
+        };
+        SchoolCalendar: {
+            /** @description Every day without school, oldest first: for the class of the student, or for all classes */
+            closed: components["schemas"]["ClosedDay"][];
+            /** @description From Monday to Sunday */
+            days_off: components["schemas"]["DaysOff"][];
+            /** @description By the first day */
+            entries: components["schemas"]["CalendarEntry"][];
+            /** @description Without a student: days on which some classes have school and others not */
+            partly: string[];
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+            year: components["schemas"]["CalendarYear"];
+            /** @description Those that can be asked for, oldest first */
+            years: components["schemas"]["CalendarYear"][];
         };
         SchoolCreated: {
             admin: components["schemas"]["NewPassword"];
@@ -2605,6 +2783,15 @@ export interface components {
         };
         SetActive: {
             is_active: boolean;
+        };
+        SetDaysOff: {
+            /** @description From Monday to Sunday */
+            days_off: components["schemas"]["DaysOff"][];
+            /**
+             * Format: int64
+             * @description The current school year or a later one
+             */
+            year: number;
         };
         SetPersonRight: {
             /**
@@ -3590,6 +3777,222 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TripSaved"];
                 };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_calendar: {
+        parameters: {
+            query?: {
+                /** @description The school year. Empty: the current one */
+                year?: number;
+                /** @description A child of mine, or myself as a student, by `id`: only what is for that class */
+                student?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchoolCalendar"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    add_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveEntry"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedEntry"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_days_off: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetDaysOff"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    change_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveEntry"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedEntry"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {

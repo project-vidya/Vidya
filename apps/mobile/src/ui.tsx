@@ -10,7 +10,7 @@ import type { LucideIcon } from "lucide-react-native";
 import { useState, type ComponentRef, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  ActivityIndicator, Image, KeyboardAvoidingView, Modal, Pressable, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Image, KeyboardAvoidingView, Modal, Pressable, RefreshControl, StyleSheet, Text, TextInput, View,
   type ImageSourcePropType, type ImageStyle, type PressableProps, type ScrollViewProps, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle,
 } from "react-native";
 import Animated, { FadeInDown, SlideInDown, useAnimatedRef, useAnimatedStyle, useDerivedValue, useReducedMotion, useScrollOffset, type SharedValue } from "react-native-reanimated";
@@ -98,6 +98,17 @@ export function Screen({ row, title, hello, first, bar, children, ...p }: Scroll
       </KeyboardAvoidingView>
     </View>
   );
+}
+
+/** Pulling a page down loads it again. The sign turns only for that, not when the page loads by itself. */
+export function usePull(load: () => Promise<unknown>) {
+  const [pulled, setPulled] = useState(false);
+  const refresh = async () => {
+    setPulled(true);
+    await load();
+    setPulled(false);
+  };
+  return <RefreshControl refreshing={pulled} onRefresh={() => void refresh()} colors={[c.white]} progressBackgroundColor={c.ink} tintColor={c.white} />;
 }
 
 /** Parts of a screen float in one after the other: `at` is the place in the row. */

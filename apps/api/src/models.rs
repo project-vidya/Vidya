@@ -87,6 +87,33 @@ pub enum SyncKind {
     TakenBack,
 }
 
+/// What an entry of the school calendar says about its days
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum EntryKind {
+    Holiday,
+    /// School on a day that would be off
+    SchoolDay,
+    /// Changes nothing about the day
+    Event,
+}
+
 macro_rules! table {
     ($scope:ident $name:ident $sql:literal { $($(#[$a:meta])* $f:ident: $t:ty),* $(,)? }) => {
         pub mod $name {
@@ -235,7 +262,20 @@ table!(school audit_logs "audit_logs" {
 });
 table!(school academic_years "academic_years" {
     #[sea_orm(primary_key)] id: u64,
-    school_id: u64, name: String, starts_on: Date, ends_on: Date, is_current: bool,
+    school_id: u64, name: String, starts_on: Date, ends_on: Date,
+    /// One sign for each weekday from Monday, see `calendar.rs`
+    days_off: String, is_current: bool,
+});
+table!(school calendar_entries "calendar_entries" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, kind: EntryKind, title: String, title_hi: Option<String>, from_date: Date,
+    to_date: Date, created_by: Option<u64>,
+});
+// No row for an entry: it is for the whole school
+table!(school calendar_entry_classes "calendar_entry_classes" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] entry_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] class_id: u64,
 });
 table!(school classes "classes" {
     #[sea_orm(primary_key)] id: u64,
