@@ -124,6 +124,24 @@ learning='0\t2027-03-31\tबाद में\t1\t2026-12-01 10:00:00.500' notice
 1\tTRANSPORT\t1\t2027-01-31\tTrial\t1\t2026-12-03 00:00:00.000\n2\tFEES\t1\tNULL\tNULL\tNULL\t2026-12-04 00:00:00.000")" ] || { echo "The migration of the module groups changed a switch: $got"; exit 1; }
 got=$(my vidya_test -e "SELECT school_id, feature, hidden_by, DATE(hidden_at) FROM school_hidden_features ORDER BY school_id, feature")
 [ "$got" = "$(printf '1\tASSIGNMENTS\t3\t2026-12-05\n1\tTIMETABLE\t3\t2026-12-05\n1\tTRANSPORT\t4\t2026-12-06\n2\tCALENDAR\t21\t2026-12-07\n2\tNOTICES\t21\t2026-12-07')" ] || { echo "The migration of the module groups changed what a school hides: $got"; exit 1; }
+# Everybody with a staff role gets a row with the work details, a teacher with the dates from before, and nobody loses
+# a role. 3 teaches, 4 and 16 are something else too, 17 taught until now, 22 is a teacher whose dates cannot be right
+my vidya_test <<'SQL'
+UPDATE user_roles SET role = 'ACCOUNTANT' WHERE user_id = 17;
+INSERT INTO users (id, school_id, name, login_id) VALUES (22, 2, 'x', 'T22'), (23, 2, 'x', 'D23');
+INSERT INTO user_roles (school_id, user_id, role) VALUES (1, 4, 'PRINCIPAL'), (2, 21, 'SCHOOL_ADMIN'), (2, 22, 'TEACHER'), (2, 23, 'DRIVER');
+INSERT INTO teachers (school_id, user_id, employee_no, qualification, joined_on, left_on) VALUES (1, 3, 'T1', 'B.Ed.', '2020-04-01', NULL),
+  (1, 4, 'T2', NULL, '2021-04-01', '2026-03-31'), (1, 17, 'T17', NULL, '2019-07-01', NULL), (2, 22, 'T22', NULL, '2024-04-01', '2023-04-01');
+SQL
+roles() { my vidya_test -e "SELECT user_id, GROUP_CONCAT(role ORDER BY CAST(role AS CHAR)) FROM user_roles GROUP BY user_id ORDER BY user_id"; }
+had=$(roles)
+my vidya_test < apps/api/migrations/0014_staff_attendance.sql
+[ "$(roles)" = "$had" ] || { echo "Migration 0014 changed a role: $(roles)"; exit 1; }
+got=$(my vidya_test -e "SELECT m.school_id, m.user_id, m.job_title, m.joined_on, m.left_on, t.qualification
+  FROM staff_members m LEFT JOIN teachers t ON t.school_id = m.school_id AND t.user_id = m.user_id ORDER BY m.user_id")
+none='NULL\tNULL\tNULL\tNULL'
+[ "$got" = "$(printf "1\t3\tNULL\t2020-04-01\tNULL\tB.Ed.\n1\t4\tNULL\t2021-04-01\t2026-03-31\tNULL\n1\t16\t$none\n1\t17\tNULL\t2019-07-01\tNULL\tNULL
+2\t21\t$none\n2\t22\tNULL\t2024-04-01\tNULL\tNULL\n2\t23\t$none")" ] || { echo "Migration 0014 is wrong about who works here: $got"; exit 1; }
 my vidya_test -e "DROP DATABASE vidya_test; CREATE DATABASE vidya_test CHARACTER SET utf8mb4"
 
 cargo run -q --manifest-path apps/api/Cargo.toml --locked -- migrate

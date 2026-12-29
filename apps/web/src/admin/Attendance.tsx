@@ -23,11 +23,11 @@ type Day = Schema["AttendanceDay"];
 type Register = Schema["Register"];
 type Student = Schema["RegisterRow"];
 /** `null`: no mark */
-type Mark = Schema["Mark"] | null;
+export type Mark = Schema["Mark"] | null;
 type Marks = Record<number, Mark>;
 
 /** In the order of the keys 1 to 5 */
-const MARKS = ["PRESENT", "ABSENT", "LATE", "HALF_DAY", "LEAVE"] as const;
+export const MARKS = ["PRESENT", "ABSENT", "LATE", "HALF_DAY", "LEAVE"] as const;
 const COUNTS = [["ABSENT", "absent"], ["LATE", "late"], ["HALF_DAY", "half_day"], ["LEAVE", "leave"], ["PRESENT", "present"]] as const;
 /** So many days later the parents of an absent child still get a message */
 const TELLS_DAYS = 7;
@@ -39,12 +39,12 @@ const STAYS = [...LOST, "reason_needed", "nothing_marked"];
 
 const DAY_MS = 86_400_000;
 const later = (iso: string, days: number) => new Date(Date.parse(iso) + days * DAY_MS).toISOString().slice(0, 10);
-const isDay = (x: string | null): x is string => !!x && !Number.isNaN(Date.parse(x)) && later(x, 0) === x;
+export const isDay = (x: string | null): x is string => !!x && !Number.isNaN(Date.parse(x)) && later(x, 0) === x;
 const sectionName = (s: { class_name: string; section_name: string }) => `${s.class_name}-${s.section_name}`;
 const who = (s: Student) => `${localName(s)} (${s.student_id})`;
 
 /** Monday 28/12/2026, in the chosen language */
-function useDayName() {
+export function useDayName() {
   const { i18n } = useTranslation();
   return (on: string) => `${new Intl.DateTimeFormat(i18n.language, { weekday: "long", timeZone: "UTC" }).format(Date.parse(on))} ${day(on)}`;
 }
@@ -96,9 +96,9 @@ export function AttendancePage() {
   );
 }
 
-const Box = ({ children }: { children: ReactNode }) => <div className="rounded-xl border">{children}</div>;
+export const Box = ({ children }: { children: ReactNode }) => <div className="rounded-xl border">{children}</div>;
 
-function DayBar({ on, today, start, onGo }: { on: string; today: string; start?: string; onGo: (on: string) => void }) {
+export function DayBar({ on, today, start, onGo }: { on: string; today: string; start?: string; onGo: (on: string) => void }) {
   const { t } = useTranslation();
   const name = useDayName();
   const pick = useRef<HTMLInputElement>(null);
@@ -483,7 +483,7 @@ export function NoticeBox({ title, text, before, lines, onClose, children }: { t
   );
 }
 
-function ReasonField() {
+export function ReasonField() {
   const { t } = useTranslation();
   return <Field label={`${t("parents.reason")} *`} help={t("parents.reasonHelp")} name="reason" maxLength={REASON_MAX} autoComplete="off" required />;
 }
@@ -516,17 +516,19 @@ function Changes({ changes, first, correction, late }: { changes: Change[]; firs
 // Wide enough for the six marks beside the name. Each child is a grid of its own, so no column may depend on what is in it
 const COLUMNS = "@4xl:grid-cols-[3.5rem_minmax(10rem,1fr)_minmax(0,43rem)]";
 
+/** On a line of a list: 1 to 5 choose a mark, and the keyboard goes on to the next line. */
+export function markKey(e: KeyboardEvent<HTMLLIElement>, onMark: (mark: Mark) => void) {
+  const mark = MARKS[Number(e.key) - 1];
+  if (!mark || e.ctrlKey || e.altKey || e.metaKey) return;
+  e.preventDefault();
+  onMark(mark);
+  e.currentTarget.nextElementSibling?.querySelector<HTMLInputElement>("input:checked")?.focus();
+}
+
 /** Without `onMark` it only shows. */
 function Children({ students, marks, changed, onMark }: { students: Student[]; marks: Mark[]; changed: Marks; onMark?: (s: Student, mark: Mark) => void }) {
   const { t } = useTranslation();
   const word = (mark: Mark) => t(`attendance.mark.${mark ?? "NONE"}`);
-  const key = (e: KeyboardEvent<HTMLLIElement>, s: Student) => {
-    const mark = MARKS[Number(e.key) - 1];
-    if (!mark || !onMark || e.ctrlKey || e.altKey || e.metaKey) return;
-    e.preventDefault();
-    onMark(s, mark);
-    e.currentTarget.nextElementSibling?.querySelector<HTMLInputElement>("input:checked")?.focus();
-  };
   return (
     <div className="@container min-w-0 rounded-xl border">
       <div className={cn("hidden gap-x-4 rounded-t-xl border-b bg-secondary px-4 py-3 font-semibold @4xl:grid", COLUMNS)} aria-hidden>
@@ -537,7 +539,7 @@ function Children({ students, marks, changed, onMark }: { students: Student[]; m
           const mark = marks[i]!;
           return (
             <li
-              key={s.id} onKeyDown={(e) => key(e, s)}
+              key={s.id} onKeyDown={onMark && ((e) => markKey(e, (m) => onMark(s, m)))}
               className={cn("grid items-center gap-x-4 gap-y-2 px-4 py-2.5", onMark ? "grid-cols-[2.5rem_minmax(0,1fr)]" : "grid-cols-[2.5rem_minmax(0,1fr)_auto]", COLUMNS)}
             >
               <span className="text-base tabular-nums">{s.roll_no}</span>

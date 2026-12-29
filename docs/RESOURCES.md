@@ -38,13 +38,14 @@ Looked up in December 2026. Prices change: check the page behind each link befor
 | **Accounts from Excel** | Download the file, fill it in, upload. Every mistake is shown with its row. Nothing is saved until all is right. IDs, student codes and first passwords come back as an Excel file | **Done** |
 | **Login** | Students: a code only, in the app. Parents: P + student ID and password. Staff: staff ID and password. The first password must be changed. See [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) | **Done** |
 | **Parent links** | Father and mother with a login each, join two logins, separate families, remove a parent, a yes or no to each match in the Excel file | **Done** |
-| **Staff roles, blocking, activity log** | One person can be teacher and parent. A block works at once | **Done** |
+| **Staff roles, blocking, activity log** | One person can be teacher and parent. Helpers, guards and peons are "Other staff". A block works at once, and a login closes by itself after the last working day | **Done** |
 | **Permissions, modules by plan, open as another user** | See [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) | Phase 1, redesign |
 | **App for each school** | One code base. The school's name, icon and colours are put in when the app is built | **Done for Android** |
 | **Attendance** | Teacher marks the class once; works without internet and is sent later; parents of absent children get a message in the app, and at once when Firebase is built. See [ATTENDANCE.md](ATTENDANCE.md) | **First version done** |
 | **School calendar and holidays** | Weekly days off, holidays, extra school days, events, for the school or for some classes. Attendance knows them. See [CALENDAR.md](CALENDAR.md) | **First version done** |
 | **Timetable** | Times of the periods, the week of each section and teacher, to print, and in the app. Nobody is in two rooms. See [TIMETABLE.md](TIMETABLE.md) | **First version done** |
 | **Assignments (homework)** | A teacher sets work with a last day and notes who has done it, families see it in the app. Files come later. See [ASSIGNMENTS.md](ASSIGNMENTS.md) | **First version done** |
+| **Staff attendance** | The office marks on the panel who is not there, staff see their own days in the app. See [STAFF_ATTENDANCE.md](STAFF_ATTENDANCE.md) | **First version done**, pages not yet seen on a screen |
 | **Files with assignments, notices, leave** | Photos and PDFs, read receipts | Phase 4 |
 | **Bus** | See 4 | Phase 5 |
 | **Fees** | See 5 | Phase 6 |

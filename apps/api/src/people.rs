@@ -12,6 +12,8 @@ use crate::{
     models::*,
     modules::active_students,
     rights::{Permission, Sections, locked_admins, not_the_last_admin},
+    staff::{is_staff, roles_now},
+    superadmin::today_in_india,
 };
 use axum::{
     Json,
@@ -257,6 +259,8 @@ pub struct StaffQuery {
     search: Option<String>,
     #[param(inline)]
     role: Option<Role>,
+    /// true: those whose last working day is over, instead of those who work here
+    left: Option<bool>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -264,6 +268,9 @@ pub struct StaffRow {
     pub user_id: u64,
     pub login_id: String,
     pub name: String,
+    pub job_title: Option<String>,
+    /// The last working day, also one ahead
+    pub left_on: Option<chrono::NaiveDate>,
     pub phone: Option<String>,
     pub email: Option<String>,
     pub roles: Vec<Role>,
@@ -277,6 +284,8 @@ struct StaffPart {
     id: u64,
     login_id: String,
     name: String,
+    job_title: Option<String>,
+    left_on: Option<chrono::NaiveDate>,
     phone: Option<String>,
     email: Option<String>,
     is_active: bool,
@@ -284,11 +293,11 @@ struct StaffPart {
     last_login_at: Option<chrono::DateTime<Utc>>,
 }
 
-/// Teachers, office staff and drivers
+/// Everybody who works here, or who has left
 #[utoipa::path(get, path = "/staff", tag = "people", params(StaffQuery),
     responses((status = 200, body = Page<StaffRow>)))]
 pub async fn list_staff(a: Auth, Query(q): Query<StaffQuery>) -> Res<Json<Page<StaffRow>>> {
-    use users::Column as U;
+    use {staff_members::Column as M, users::Column as U};
     let wanted = match q.role {
         Some(r) => vec![r],
         None => STAFF.to_vec(),
@@ -301,7 +310,21 @@ pub async fn list_staff(a: Auth, Query(q): Query<StaffQuery>) -> Res<Json<Page<S
         .filter(user_roles::Column::SchoolId.eq(a.db.school_id()))
         .select_only()
         .column(user_roles::Column::UserId);
-    let mut s = users::Entity::find().filter(U::Id.in_subquery(holders.into_query()));
+    let work: RelationDef = users::Entity::belongs_to(staff_members::Entity)
+        .from((U::SchoolId, U::Id))
+        .to((M::SchoolId, M::UserId))
+        .into();
+    let today = today_in_india();
+    let mut s = users::Entity::find()
+        .filter(U::Id.in_subquery(holders.into_query()))
+        .join(JoinType::LeftJoin, work)
+        .columns([M::JobTitle, M::LeftOn])
+        .filter(match q.left {
+            Some(true) => Condition::all().add(M::LeftOn.lt(today)),
+            _ => Condition::any()
+                .add(M::LeftOn.is_null())
+                .add(M::LeftOn.gte(today)),
+        });
     if let Some(text) = search_text(q.search) {
         s = s.filter(
             Condition::any()
@@ -326,6 +349,8 @@ pub async fn list_staff(a: Auth, Query(q): Query<StaffQuery>) -> Res<Json<Page<S
         user_id: u.id,
         login_id: u.login_id,
         name: u.name,
+        job_title: u.job_title,
+        left_on: u.left_on,
         phone: u.phone,
         email: u.email,
         is_active: u.is_active,
@@ -369,7 +394,7 @@ pub async fn set_roles(
             .ok_or(NOT_FOUND)?;
     let old = roles_of(&a.db, user_id).await?;
     // Only between staff roles: a parent or student does not become staff from here
-    if !old.iter().any(|r| STAFF.contains(r)) {
+    if !is_staff(&old) {
         return Err(NOT_FOUND);
     }
     if !new.contains(&Role::SchoolAdmin) {
@@ -704,13 +729,16 @@ pub struct Dashboard {
 #[utoipa::path(get, path = "/dashboard", tag = "people", responses((status = 200, body = Dashboard)))]
 pub async fn dashboard(a: Auth) -> Res<Json<Dashboard>> {
     let db = &a.db;
-    let role = |r: Role| user_roles::Entity::find().filter(user_roles::Column::Role.eq(r));
+    let role = |r: Role| roles_now(db).filter(user_roles::Column::Role.eq(r));
     let office = STAFF.iter().copied().filter(|r| *r != Role::Teacher);
-    let office = user_roles::Entity::find()
+    let office = roles_now(db)
         .filter(user_roles::Column::Role.is_in(office))
         .select_only()
         .column(user_roles::Column::UserId)
         .distinct();
+    let with_role = roles_now(db)
+        .select_only()
+        .column(user_roles::Column::UserId);
     let never_with_code = Condition::all()
         .add(users::Column::PasswordHash.is_null())
         .add(users::Column::LastLoginAt.is_null());
@@ -720,6 +748,8 @@ pub async fn dashboard(a: Auth) -> Res<Json<Dashboard>> {
                 .add(users::Column::MustChangePassword.eq(true))
                 .add(never_with_code),
         )
+        // Not staff who have left
+        .filter(users::Column::Id.in_subquery(with_role.into_query()))
         .filter(users::Column::IsActive.eq(true));
     let waiting =
         password_requests::Entity::find().filter(password_requests::Column::DoneAt.is_null());

@@ -9,6 +9,7 @@ use crate::{
     modules::{Module, Modules, active_students},
     people::{NewPassword, new_passwords},
     setup::Made,
+    staff::{roles_now, roles_today},
 };
 use axum::{
     Json,
@@ -230,6 +231,11 @@ pub async fn create_school(a: SuperAuth, Json(b): Json<NewSchool>) -> Res<Json<S
         ..Default::default()
     })
     .await?;
+    db.insert(staff_members::ActiveModel {
+        user_id: Set(user_id),
+        ..Default::default()
+    })
+    .await?;
     db.commit().await?;
     Ok(Json(SchoolCreated {
         id,
@@ -255,7 +261,7 @@ pub struct AdminRow {
     responses((status = 200, body = Vec<AdminRow>)))]
 pub async fn list_admins(a: SuperAuth, Path(id): Path<u64>) -> Res<Json<Vec<AdminRow>>> {
     let db = a.db.into_school(SchoolId::trusted(id));
-    let ids = user_roles::Entity::find().filter(user_roles::Column::Role.eq(Role::SchoolAdmin));
+    let ids = roles_now(&db).filter(user_roles::Column::Role.eq(Role::SchoolAdmin));
     let ids = db.all(ids).await?.into_iter().map(|r| r.user_id);
     let admins = users::Entity::find()
         .filter(users::Column::Id.is_in(ids))
@@ -291,9 +297,9 @@ pub async fn reset_admin(
     )
     .await?;
     let db = a.db.into_school(SchoolId::trusted(id));
-    if !crate::auth::roles_of(&db, user_id)
+    if !roles_today(&db, user_id)
         .await?
-        .contains(&Role::SchoolAdmin)
+        .is_some_and(|r| r.contains(&Role::SchoolAdmin))
     {
         return Err(NOT_FOUND);
     }
@@ -328,7 +334,7 @@ pub struct SuperAuditRow {
 }
 
 /// What the platform owner did, newest first, 50 at a time
-#[utoipa::path(get, path = "/super/audit-logs", tag = "super admin", params(AuditQuery),
+#[utoipa::path(get, operation_id = "list_super_audit", path = "/super/audit-logs", tag = "super admin", params(AuditQuery),
     responses((status = 200, body = Vec<SuperAuditRow>)))]
 pub async fn list_audit(
     a: SuperAuth,

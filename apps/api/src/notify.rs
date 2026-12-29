@@ -6,6 +6,7 @@ use crate::{
     error::*,
     models::*,
     people::PageQuery,
+    staff::roles_now,
 };
 use axum::{Json, extract::Query, http::StatusCode};
 use chrono::Utc;
@@ -25,7 +26,7 @@ pub(crate) const BODY_MAX: usize = 1000;
 #[derive(Deserialize, ToSchema)]
 #[serde(tag = "to", rename_all = "SCREAMING_SNAKE_CASE", deny_unknown_fields)]
 pub enum Audience {
-    /// Every login of the school that is not blocked
+    /// Every login of the school that is not blocked, without staff who have left
     School,
     /// Everybody with this role
     Role { role: Role },
@@ -177,20 +178,23 @@ pub(crate) async fn send_from_office(a: &Auth, m: FromOffice) -> Res<u64> {
     responses((status = 200, body = SendResult), (status = 422, body = ApiError)))]
 pub async fn send(a: Auth, Json(b): Json<NewNotification>) -> Res<Json<SendResult>> {
     let (title, body) = (text(&b.title, TITLE_MAX)?, text(&b.body, BODY_MAX)?);
-    let active = users::Entity::find().filter(users::Column::IsActive.eq(true));
+    // Whoever has a role that counts today
+    let holders = roles_now(&a.db)
+        .select_only()
+        .column(user_roles::Column::UserId);
+    let of = |holders: Select<user_roles::Entity>| {
+        users::Entity::find()
+            .filter(users::Column::IsActive.eq(true))
+            .filter(users::Column::Id.in_subquery(holders.into_query()))
+    };
     let (to, role, people): (_, _, BTreeSet<u64>) = match b.audience {
         Audience::School => {
-            let all = a.db.all(active).await?;
+            let all = a.db.all(of(holders)).await?;
             ("SCHOOL", None, all.into_iter().map(|u| u.id).collect())
         }
         Audience::Role { role } => {
-            let holders = user_roles::Entity::find()
-                .filter(user_roles::Column::Role.eq(role))
-                .filter(user_roles::Column::SchoolId.eq(a.db.school_id()))
-                .select_only()
-                .column(user_roles::Column::UserId);
-            let q = active.filter(users::Column::Id.in_subquery(holders.into_query()));
-            let all = a.db.all(q).await?;
+            let holders = holders.filter(user_roles::Column::Role.eq(role));
+            let all = a.db.all(of(holders)).await?;
             ("ROLE", Some(role), all.into_iter().map(|u| u.id).collect())
         }
         Audience::People { login_ids } => {

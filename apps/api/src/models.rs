@@ -33,6 +33,8 @@ pub enum Role {
     Accountant,
     Teacher,
     Driver,
+    /// Works here in another way, such as a helper, a guard or a clerk
+    OtherStaff,
     Parent,
     Student,
 }
@@ -42,9 +44,10 @@ pub const STAFF: &[Role] = &[
     Role::Accountant,
     Role::Teacher,
     Role::Driver,
+    Role::OtherStaff,
 ];
 
-/// How a child was on one day
+/// How a child, or somebody who works here, was on one day
 #[derive(
     Clone,
     Copy,
@@ -344,7 +347,14 @@ table!(school student_guardians "student_guardians" {
 table!(school teachers "teachers" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, user_id: u64, employee_no: String, qualification: Option<String>,
-    joined_on: Option<Date>,
+});
+// Everybody with a staff role, made together with the first one. It stays when they leave
+table!(school staff_members "staff_members" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] user_id: u64,
+    job_title: Option<String>, joined_on: Option<Date>,
+    /// The last working day. After it the staff roles do not count, see `staff.rs`
+    left_on: Option<Date>,
 });
 table!(school teacher_assignments "teacher_assignments" {
     #[sea_orm(primary_key)] id: u64,
@@ -419,4 +429,19 @@ table!(school attendance "attendance" {
     marked_by: u64,
     /// The parents were told that the child is absent, and nothing else since
     alerted_at: Option<DateTimeUtc>,
+});
+table!(school staff_breaks "staff_breaks" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, user_id: u64, from_date: Date, to_date: Date,
+});
+// The newest row of a day is the version of its register
+table!(school staff_attendance_saves "staff_attendance_saves" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, on_date: Date, marked_by: u64, marked_at: DateTimeUtc,
+    /// A day that was saved before, changed later with a reason
+    corrected: bool,
+});
+table!(school staff_attendance "staff_attendance" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, user_id: u64, on_date: Date, status: Mark, marked_by: u64,
 });

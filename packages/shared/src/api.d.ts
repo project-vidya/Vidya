@@ -62,7 +62,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Who has this right now, by name. Without blocked logins. */
+        /** Who has this right now, by name. Without blocked logins and those who have left. */
         get: operations["list_holders"];
         put?: never;
         post?: never;
@@ -608,7 +608,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Check or save an Excel file of teachers, office staff and drivers */
+        /** Check or save an Excel file of the people who work here */
         post: operations["import_staff"];
         delete?: never;
         options?: never;
@@ -817,6 +817,23 @@ export interface paths {
         get?: never;
         /** Mark my notifications as seen */
         put: operations["seen"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/staff-attendance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One month of my own attendance, as somebody who works here */
+        get: operations["my_days"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1098,11 +1115,49 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Teachers, office staff and drivers */
+        /** Everybody who works here, or who has left */
         get: operations["list_staff"];
         put?: never;
-        /** Add one teacher, office worker or driver */
+        /** Add somebody who works here */
         post: operations["add_staff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff-attendance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The staff attendance of one day */
+        get: operations["staff_day"];
+        put?: never;
+        /**
+         * Mark the staff on one day, or correct it with a reason
+         * @description 409 `attendance_changed`: somebody else has saved it in the meantime. Load it again.
+         */
+        post: operations["save_staff_day"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff-attendance/month": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The staff attendance of one month, counted for each person */
+        get: operations["month"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1120,6 +1175,27 @@ export interface paths {
         get: operations["get_staff"];
         /** Change a staff member */
         put: operations["change_staff"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff/{user_id}/leaving": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * A staff member leaves, or comes back
+         * @description The login works on the last day, and from the next one on only for the own children, if there are
+         *     any. Lessons and subjects stay until the office changes them: `still_named` says how many.
+         */
+        put: operations["set_leaving"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1333,7 +1409,7 @@ export interface paths {
             cookie?: never;
         };
         /** What the platform owner did, newest first, 50 at a time */
-        get: operations["list_audit"];
+        get: operations["list_super_audit"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1857,7 +1933,7 @@ export interface components {
             teachers: components["schemas"]["ChoiceTeacher"][];
         };
         ChoiceTeacher: {
-            /** @description The login is open. Nobody else is chosen without being asked for */
+            /** @description The login is open, and this teacher has not left. Nobody else is chosen without being asked for */
             is_active: boolean;
             name: string;
             /** Format: int64 */
@@ -1917,7 +1993,7 @@ export interface components {
             of: "STUDENTS";
             student_ids: number[];
         };
-        /** @description How many children have each mark */
+        /** @description How often there is each mark */
         Counts: {
             /** Format: int32 */
             absent: number;
@@ -2223,6 +2299,22 @@ export interface components {
             /** @description The office has corrected it. Then a teacher cannot change it any more */
             corrected: boolean;
         };
+        Leaving: {
+            /**
+             * Format: date
+             * @description Needed when `last_day` is empty and the old one is over: the first working day after it, not
+             *     ahead. The day right after it: the person was never away
+             */
+            back_on?: string | null;
+            /**
+             * Format: date
+             * @description The last working day, over already or at most a year ahead. Empty: does not leave, or came
+             *     back
+             */
+            last_day?: string | null;
+            /** @description Up to 300 letters */
+            reason: string;
+        };
         Lesson: {
             class_name: string;
             /** Format: int64 */
@@ -2321,7 +2413,7 @@ export interface components {
             id: number;
         };
         /**
-         * @description How a child was on one day
+         * @description How a child, or somebody who works here, was on one day
          * @enum {string}
          */
         Mark: "PRESENT" | "ABSENT" | "LATE" | "HALF_DAY" | "LEAVE";
@@ -2496,6 +2588,28 @@ export interface components {
              * @description Without those who have left
              */
             students: number;
+        };
+        MyStaffMonth: {
+            /**
+             * @description Days of the whole month, also ahead, on which the whole school has no school. Without those
+             *     that were marked, oldest first
+             */
+            closed: components["schemas"]["MyClosedDay"][];
+            counts: components["schemas"]["Counts"];
+            /** @description Only the days that were marked, oldest first */
+            days: components["schemas"]["MyDay"][];
+            /**
+             * Format: date
+             * @description There is nothing to show before it. Empty: the school has not entered it
+             */
+            joined_on?: string | null;
+            /** @description Such as 2026-12 */
+            month: string;
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
         };
         MyStudent: {
             class_name?: string | null;
@@ -2756,8 +2870,14 @@ export interface components {
                 email?: string | null;
                 has_logged_in: boolean;
                 is_active: boolean;
+                job_title?: string | null;
                 /** Format: date-time */
                 last_login_at?: string | null;
+                /**
+                 * Format: date
+                 * @description The last working day, also one ahead
+                 */
+                left_on?: string | null;
                 login_id: string;
                 name: string;
                 phone?: string | null;
@@ -2834,7 +2954,7 @@ export interface components {
             starts_at: string;
         };
         /** @enum {string} */
-        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
+        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
         PermissionInfo: {
             /** @description Cannot be given to anybody but a school admin */
             admin_only: boolean;
@@ -2863,6 +2983,10 @@ export interface components {
             phone?: string | null;
             /** Format: int64 */
             user_id: number;
+            /**
+             * @description Also of somebody who has left: the login stays one of the staff, and is neither closed nor
+             *     renamed for a child, so that they can come back
+             */
             works_here: boolean;
         };
         PersonAccess: {
@@ -3014,7 +3138,7 @@ export interface components {
             reach: components["schemas"]["Reach"];
         };
         /** @enum {string} */
-        Role: "SCHOOL_ADMIN" | "PRINCIPAL" | "ACCOUNTANT" | "TEACHER" | "DRIVER" | "PARENT" | "STUDENT";
+        Role: "SCHOOL_ADMIN" | "PRINCIPAL" | "ACCOUNTANT" | "TEACHER" | "DRIVER" | "OTHER_STAFF" | "PARENT" | "STUDENT";
         RoleRights: {
             /** @description As set, also those that do nothing because a needed one is missing */
             rights: components["schemas"]["Right"][];
@@ -3117,6 +3241,22 @@ export interface components {
             /** Format: int64 */
             section_id: number;
         };
+        SaveStaffDay: {
+            /**
+             * Format: int64
+             * @description `version` of the day this was made from. Empty: it had none
+             */
+            based_on?: number | null;
+            /** @description Up to 1000. People who are not named keep what they have */
+            marks: components["schemas"]["StaffMark"][];
+            /**
+             * Format: date
+             * @description Not ahead, and at most 60 days ago
+             */
+            on: string;
+            /** @description Needed when `may` is WITH_REASON. Up to 300 letters */
+            reason?: string | null;
+        };
         SaveSubject: {
             /** @description Up to 20 characters */
             code?: string | null;
@@ -3190,6 +3330,10 @@ export interface components {
              *     another one on that day
              */
             left_out: number[];
+            /** Format: int64 */
+            version: number;
+        };
+        SavedStaffDay: {
             /** Format: int64 */
             version: number;
         };
@@ -3460,21 +3604,67 @@ export interface components {
         /** @description The staff form without the ID, the roles and the password */
         StaffChange: {
             email?: string | null;
+            job?: string | null;
             joined?: string | null;
             name?: string | null;
             phone?: string | null;
             qualification?: string | null;
         };
+        StaffDay: {
+            closed?: components["schemas"]["Closed"] | null;
+            counts: components["schemas"]["Counts"];
+            may: components["schemas"]["MayMark"];
+            /**
+             * Format: date-time
+             * @description The clock of the server
+             */
+            now: string;
+            /** Format: date */
+            on: string;
+            /** @description By name: who worked here on this day, and whoever has a mark on it */
+            people: components["schemas"]["StaffDayRow"][];
+            saved?: components["schemas"]["LastSave"] | null;
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+            /**
+             * Format: int64
+             * @description Goes up with every save. Send it back as `based_on`
+             */
+            version?: number | null;
+        };
+        StaffDayRow: {
+            /** @description False: the login is blocked */
+            is_active: boolean;
+            job_title?: string | null;
+            login_id: string;
+            mark?: components["schemas"]["Mark"] | null;
+            name: string;
+            /** @description Without PARENT */
+            roles: components["schemas"]["Role"][];
+            /** Format: int64 */
+            user_id: number;
+        };
         StaffDetail: {
             email?: string | null;
+            job_title?: string | null;
             /** Format: date */
             joined_on?: string | null;
+            /**
+             * Format: date
+             * @description The last working day, also one ahead. After it the login shows only the own children
+             */
+            left_on?: string | null;
             login_id: string;
             name: string;
             phone?: string | null;
-            /** @description Kept for teachers only, as is the joining date */
+            /** @description Kept for teachers only */
             qualification?: string | null;
             roles: components["schemas"]["Role"][];
+            /** @description The lessons and subjects of this year that name this person */
+            still_named: components["schemas"]["StillNamed"];
             /** Format: int64 */
             user_id: number;
         };
@@ -3482,6 +3672,8 @@ export interface components {
         StaffForm: {
             email?: string | null;
             id?: string | null;
+            /** @description What this person does, such as Maths teacher. Up to 60 letters */
+            job?: string | null;
             joined?: string | null;
             name?: string | null;
             password?: string | null;
@@ -3490,18 +3682,83 @@ export interface components {
             /** @description Such as Teacher, or "Teacher, Driver" */
             role?: string | null;
         };
+        StaffMark: {
+            mark?: components["schemas"]["Mark"] | null;
+            /** Format: int64 */
+            user_id: number;
+        };
+        StaffMonth: {
+            /** @description Such as 2026-12 */
+            month: string;
+            /** @description By name: who worked here in this month, and whoever has a mark in it */
+            people: components["schemas"]["StaffMonthRow"][];
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+        };
+        StaffMonthRow: {
+            /** @description Days with each mark */
+            counts: components["schemas"]["Counts"];
+            /** @description False: the login is blocked */
+            is_active: boolean;
+            job_title?: string | null;
+            /** Format: date */
+            joined_on?: string | null;
+            /**
+             * Format: date
+             * @description The last working day
+             */
+            left_on?: string | null;
+            login_id: string;
+            name: string;
+            /**
+             * Format: int32
+             * @description Days up to today without a mark, on which the school was not closed and this person worked here
+             */
+            open: number;
+            /** @description Without PARENT */
+            roles: components["schemas"]["Role"][];
+            /** Format: int64 */
+            user_id: number;
+        };
         StaffRow: {
             email?: string | null;
             has_logged_in: boolean;
             is_active: boolean;
+            job_title?: string | null;
             /** Format: date-time */
             last_login_at?: string | null;
+            /**
+             * Format: date
+             * @description The last working day, also one ahead
+             */
+            left_on?: string | null;
             login_id: string;
             name: string;
             phone?: string | null;
             roles: components["schemas"]["Role"][];
             /** Format: int64 */
             user_id: number;
+        };
+        /** @description Where somebody is still named this year. The office changes that when it has found somebody else */
+        StillNamed: {
+            /**
+             * Format: int64
+             * @description Sections with this class teacher
+             */
+            classes: number;
+            /**
+             * Format: int64
+             * @description In a week
+             */
+            lessons: number;
+            /**
+             * Format: int64
+             * @description A subject in two sections counts twice
+             */
+            subjects: number;
         };
         /** @description The student form without the ID and the password */
         StudentChange: {
@@ -3732,7 +3989,7 @@ export interface components {
             periods_version: string;
             /** @description In the order of the classes */
             sections: components["schemas"]["SectionLessons"][];
-            /** @description Who teaches and has an open login, and whoever still has lessons, by name */
+            /** @description Who teaches here now and has an open login, and whoever still has lessons, by name */
             teachers: components["schemas"]["TeacherLessons"][];
         };
         TripSaved: {
@@ -5521,6 +5778,36 @@ export interface operations {
             };
         };
     };
+    my_days: {
+        parameters: {
+            query?: {
+                /** @description Such as 2026-12. Empty: this month, in India */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyStaffMonth"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     my_timetable: {
         parameters: {
             query?: {
@@ -6158,7 +6445,9 @@ export interface operations {
                 page?: number;
                 size?: number;
                 search?: string;
-                role?: "SCHOOL_ADMIN" | "PRINCIPAL" | "ACCOUNTANT" | "TEACHER" | "DRIVER" | "PARENT" | "STUDENT";
+                role?: "SCHOOL_ADMIN" | "PRINCIPAL" | "ACCOUNTANT" | "TEACHER" | "DRIVER" | "OTHER_STAFF" | "PARENT" | "STUDENT";
+                /** @description true: those whose last working day is over, instead of those who work here */
+                left?: boolean;
             };
             header?: never;
             path?: never;
@@ -6203,6 +6492,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    staff_day: {
+        parameters: {
+            query?: {
+                /** @description Empty: today, in India */
+                on?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffDay"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    save_staff_day: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveStaffDay"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedStaffDay"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    month: {
+        parameters: {
+            query?: {
+                /** @description Such as 2026-12. Empty: this month, in India */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffMonth"];
                 };
             };
             422: {
@@ -6266,6 +6654,53 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Saved"];
                 };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_leaving: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Leaving"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             403: {
                 headers: {
@@ -6922,7 +7357,7 @@ export interface operations {
             };
         };
     };
-    list_audit: {
+    list_super_audit: {
         parameters: {
             query?: {
                 before_id?: number;

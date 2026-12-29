@@ -18,6 +18,7 @@ use crate::{
     people::{NewPassword, current_year},
     rights::Permission,
     setup::{locked_year, next_year},
+    staff::{StillNamed, is_staff, roles_now, still_named},
     superadmin::today_in_india,
 };
 use axum::{
@@ -56,7 +57,7 @@ pub(crate) async fn lonely_parents(db: &SchoolDb, user_ids: &[u64]) -> Res<HashS
         for l in links.iter().filter(|l| present.contains(&l.student_id)) {
             lonely.remove(&user_of[&l.guardian_id]);
         }
-        let q = user_roles::Entity::find()
+        let q = roles_now(db)
             .filter(user_roles::Column::UserId.is_in(part.to_vec()))
             .filter(user_roles::Column::Role.is_in(STAFF.iter().copied()));
         for r in db.all(q).await? {
@@ -788,6 +789,8 @@ pub struct StaffForm {
     name: Option<String>,
     /// Such as Teacher, or "Teacher, Driver"
     role: Option<String>,
+    /// What this person does, such as Maths teacher. Up to 60 letters
+    job: Option<String>,
     phone: Option<String>,
     email: Option<String>,
     qualification: Option<String>,
@@ -795,22 +798,13 @@ pub struct StaffForm {
     password: Option<String>,
 }
 
-/// Qualification and joining date are kept for teachers only, so they are refused for others.
-fn teachers_only(roles: &[Role], s: &NewStaff) -> Vec<FieldError> {
-    if roles.contains(&Role::Teacher) {
-        return vec![];
-    }
-    [
-        ("qualification", s.qualification.is_some()),
-        ("joined", s.joined.is_some()),
-    ]
-    .into_iter()
-    .filter(|(_, given)| *given)
-    .map(|(field, _)| field_error(field, "teachers_only"))
-    .collect()
+/// The qualification is kept for teachers only, so it is refused for others.
+fn teachers_only(roles: &[Role], s: &NewStaff) -> Option<FieldError> {
+    let refused = s.qualification.is_some() && !roles.contains(&Role::Teacher);
+    refused.then(|| field_error("qualification", "teachers_only"))
 }
 
-/// Add one teacher, office worker or driver
+/// Add somebody who works here
 #[utoipa::path(post, path = "/staff", tag = "people",
     responses((status = 200, body = Saved), (status = 409, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn add_staff(a: Auth, Json(b): Json<StaffForm>) -> Res<Json<Saved>> {
@@ -864,16 +858,21 @@ pub struct StaffDetail {
     pub name: String,
     pub phone: Option<String>,
     pub email: Option<String>,
-    /// Kept for teachers only, as is the joining date
+    pub job_title: Option<String>,
+    /// Kept for teachers only
     pub qualification: Option<String>,
     pub joined_on: Option<NaiveDate>,
+    /// The last working day, also one ahead. After it the login shows only the own children
+    pub left_on: Option<NaiveDate>,
     pub roles: Vec<Role>,
+    /// The lessons and subjects of this year that name this person
+    pub still_named: StillNamed,
 }
 
-/// 404 for anybody who does not work here.
+/// 404 for anybody who neither works here nor has worked here.
 async fn staff(db: &SchoolDb, user_id: u64) -> Res<StaffDetail> {
     let roles = roles_of(db, user_id).await?;
-    if !roles.iter().any(|r| STAFF.contains(r)) {
+    if !is_staff(&roles) {
         return Err(NOT_FOUND);
     }
     let u = db
@@ -888,14 +887,19 @@ async fn staff(db: &SchoolDb, user_id: u64) -> Res<StaffDetail> {
         }
         false => None,
     };
+    let q = staff_members::Entity::find().filter(staff_members::Column::UserId.eq(user_id));
+    let work = db.one(q).await?.ok_or(NOT_FOUND)?;
     Ok(StaffDetail {
         user_id,
         login_id: u.login_id,
         name: u.name,
         phone: u.phone,
         email: u.email,
-        qualification: t.as_ref().and_then(|t| t.qualification.clone()),
-        joined_on: t.and_then(|t| t.joined_on),
+        job_title: work.job_title,
+        qualification: t.and_then(|t| t.qualification),
+        joined_on: work.joined_on,
+        left_on: work.left_on,
+        still_named: still_named(db, user_id).await?,
         roles,
     })
 }
@@ -912,6 +916,7 @@ pub async fn get_staff(a: Auth, Path(user_id): Path<u64>) -> Res<Json<StaffDetai
 #[serde(deny_unknown_fields)]
 pub struct StaffChange {
     name: Option<String>,
+    job: Option<String>,
     phone: Option<String>,
     email: Option<String>,
     qualification: Option<String>,
@@ -926,7 +931,15 @@ pub async fn change_staff(
     Path(user_id): Path<u64>,
     Json(b): Json<StaffChange>,
 ) -> Res<Json<Saved>> {
+    use staff_members::Column as M;
     let db = &a.db;
+    // First, so that nobody leaves in between. And before the login: a save of the staff attendance
+    // holds these rows too, and names logins after them
+    let q = staff_members::Entity::find().filter(M::UserId.eq(user_id));
+    db.one(q.lock_exclusive()).await?;
+    // The log names the own login: two people who change each other at the same moment would wait in a
+    // circle
+    lock_users(db, vec![a.user.id, user_id]).await?;
     let old = staff(db, user_id).await?;
     a.must_cover(&[user_id]).await?;
     // The check wants an ID and a role. Neither changes here
@@ -935,11 +948,22 @@ pub async fn change_staff(
     let mut errors = by_field(STAFF_COLUMNS, &errors);
     for s in &new {
         errors.extend(teachers_only(&old.roles, s));
+        if s.joined
+            .zip(old.left_on)
+            .is_some_and(|(joined, left)| joined > left)
+        {
+            errors.push(field_error("joined", "joined_after_leaving"));
+        }
     }
     let Some(s) = new.into_iter().next().filter(|_| errors.is_empty()) else {
         return refused(errors);
     };
     let (name, phone, email) = (s.login.name, s.login.phone, s.login.email);
+    let q = staff_members::Entity::update_many()
+        .col_expr(M::JobTitle, Expr::value(s.job.clone()))
+        .col_expr(M::JoinedOn, Expr::value(s.joined))
+        .filter(M::UserId.eq(user_id));
+    db.update(q).await?;
     let q = users::Entity::update_many()
         .col_expr(users::Column::Name, Expr::value(name.clone()))
         .col_expr(users::Column::Phone, Expr::value(phone.clone()))
@@ -961,7 +985,6 @@ pub async fn change_staff(
         use teachers::Column as T;
         let q = teachers::Entity::update_many()
             .col_expr(T::Qualification, Expr::value(s.qualification.clone()))
-            .col_expr(T::JoinedOn, Expr::value(s.joined))
             .filter(T::UserId.eq(user_id));
         db.update(q).await?;
     } else if teaches {
@@ -969,15 +992,14 @@ pub async fn change_staff(
             user_id: Set(user_id),
             employee_no: Set(old.login_id.clone()),
             qualification: Set(s.qualification.clone()),
-            joined_on: Set(s.joined),
             ..Default::default()
         })
         .await?;
     }
     let (before, after) = changes(
-        json!({ "name": old.name, "phone": old.phone, "email": old.email,
+        json!({ "name": old.name, "job": old.job_title, "phone": old.phone, "email": old.email,
             "qualification": old.qualification, "joined": old.joined_on }),
-        json!({ "name": name, "phone": phone, "email": email,
+        json!({ "name": name, "job": s.job, "phone": phone, "email": email,
             "qualification": s.qualification, "joined": s.joined }),
     );
     db.audit(

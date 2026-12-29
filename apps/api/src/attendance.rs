@@ -41,7 +41,7 @@ const MARKS_MAX: usize = 200;
 // ── What a register is now, and who may do what with it ─────────────────────
 
 /// The day in India at this moment. Nothing for a clock that is beyond every calendar.
-fn day_of(at: DateTime<Utc>) -> Option<NaiveDate> {
+pub(crate) fn day_of(at: DateTime<Utc>) -> Option<NaiveDate> {
     Some(at.checked_add_signed(TimeDelta::minutes(330))?.date_naive())
 }
 
@@ -187,7 +187,7 @@ pub enum MayMark {
     No,
 }
 
-/// How many children have each mark
+/// How often there is each mark
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, ToSchema)]
 pub struct Counts {
     pub present: u32,
@@ -198,7 +198,7 @@ pub struct Counts {
 }
 
 impl Counts {
-    fn add(&mut self, mark: Mark, n: u32) {
+    pub(crate) fn add(&mut self, mark: Mark, n: u32) {
         *match mark {
             Mark::Present => &mut self.present,
             Mark::Absent => &mut self.absent,
@@ -1079,7 +1079,7 @@ pub async fn my_month(a: Auth, Query(q): Query<MonthQuery>) -> Res<Json<MyMonth>
 }
 
 /// The first and the last day of a month such as 2026-12.
-fn days_of(month: &str) -> Option<(NaiveDate, NaiveDate)> {
+pub(crate) fn days_of(month: &str) -> Option<(NaiveDate, NaiveDate)> {
     let digit = |(i, b): (usize, u8)| {
         if i == 4 {
             b == b'-'

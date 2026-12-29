@@ -8,6 +8,7 @@ use crate::{
     models::*,
     modules::Module,
     people::PageQuery,
+    staff::roles_now,
     superadmin::today_in_india,
 };
 use axum::{
@@ -61,6 +62,9 @@ pub enum Permission {
     MarkAttendance,
     /// Also days that are over, or marked by somebody else, with a reason
     CorrectAttendance,
+    /// Of everybody who works here. Everybody sees the own days without it
+    SeeStaffAttendance,
+    MarkStaffAttendance,
     /// Assignments of a section in every subject, and who has done them
     SeeHomework,
     /// Set, change, take back and check. A teacher only for the own subjects
@@ -144,7 +148,7 @@ impl Permission {
             ],
             ChangeStaff => &[SeeStaff],
             // Whoever can give a new password can also read what that login shows: a class teacher's
-            // shows the codes too, marks attendance and sets homework
+            // shows the codes too, marks attendance and sets homework, and everybody's the own days
             ManageLogins => &[
                 SeeStudents,
                 SeeParentPhones,
@@ -155,6 +159,7 @@ impl Permission {
                 MarkAttendance,
                 SeeHomework,
                 SetHomework,
+                SeeStaffAttendance,
             ],
             // Whoever adds a parent gets the first password, and so sees what a parent sees, also the
             // attendance and the homework. The search also finds people who work here
@@ -191,6 +196,7 @@ impl Permission {
             ],
             // A correction is a register that is seen and saved
             CorrectAttendance => &[SeeStudents, SeeAttendance, MarkAttendance],
+            MarkStaffAttendance => &[SeeStaffAttendance, SeeStaff],
             // Subjects and teachers are chosen from a list
             ChangeTimetable => &[SeeTimetable, SeeSchool, SeeStaff],
             ChangeBuses => &[SeeBuses, SeeStaff],
@@ -205,6 +211,7 @@ impl Permission {
             ChangeCalendar => Some(Module::Calendar),
             SeeBuses | ChangeBuses => Some(Module::Buses),
             SeeAttendance | MarkAttendance | CorrectAttendance => Some(Module::Attendance),
+            SeeStaffAttendance | MarkStaffAttendance => Some(Module::StaffAttendance),
             SeeTimetable | ChangeTimetable => Some(Module::Timetable),
             SeeHomework | SetHomework => Some(Module::Assignments),
             _ => None,
@@ -228,7 +235,8 @@ fn start(role: Role, permission: Permission) -> Reach {
         (Role::Principal, SeeLog | SeeAttendance | SeeHomework | SeeTimetable) => Reach::School,
         (
             Role::Principal | Role::Accountant,
-            SeeStudents | SeeParentPhones | SeePrivateDetails | SeeStaff | SeeSchool | SeeBuses,
+            SeeStudents | SeeParentPhones | SeePrivateDetails | SeeStaff | SeeSchool | SeeBuses
+            | SeeStaffAttendance,
         ) => Reach::School,
         (Role::Teacher, SeeStudents | SeeHomework | SetHomework) => Reach::Taught,
         (Role::Teacher, SeeParentPhones | StudentCodes | SeeAttendance | MarkAttendance) => {
@@ -372,7 +380,7 @@ impl Changes {
     }
 }
 
-async fn roles_by_user(db: &SchoolDb, user_ids: &[u64]) -> Res<HashMap<u64, Vec<Role>>> {
+pub(crate) async fn roles_by_user(db: &SchoolDb, user_ids: &[u64]) -> Res<HashMap<u64, Vec<Role>>> {
     let mut all: HashMap<u64, Vec<Role>> = HashMap::new();
     for part in user_ids.chunks(1000) {
         let q = user_roles::Entity::find()
@@ -476,7 +484,8 @@ impl Auth {
     }
 
     /// Refuses when one of these people may do something, now or later, that this person may not:
-    /// whoever can block them or give them a new password could otherwise act as them.
+    /// whoever can block them or give them a new password could otherwise act as them. Also of those who
+    /// have left, because they can come back.
     pub async fn must_cover(&self, user_ids: &[u64]) -> Res<()> {
         match self.with_more_rights(user_ids).await?.is_empty() {
             true => Ok(()),
@@ -507,14 +516,21 @@ pub(crate) async fn locked_admins(db: &SchoolDb) -> Res<Vec<u64>> {
     Ok(db.all(q).await?.into_iter().map(|r| r.user_id).collect())
 }
 
-/// Call before `user_id` is blocked or stops being an admin. `admins` are the locked ones.
+/// Call before `user_id` is blocked, stops being an admin or leaves. `admins` are the locked ones. One
+/// who will leave does not count either: on that day nobody would be asked any more.
 pub(crate) async fn not_the_last_admin(db: &SchoolDb, admins: &[u64], user_id: u64) -> Res<()> {
     if !admins.contains(&user_id) {
         return Ok(());
     }
     let others = admins.iter().copied().filter(|id| *id != user_id);
+    let leaving = staff_members::Entity::find()
+        .filter(staff_members::Column::SchoolId.eq(db.school_id()))
+        .filter(staff_members::Column::LeftOn.is_not_null())
+        .select_only()
+        .column(staff_members::Column::UserId);
     let others = users::Entity::find()
         .filter(users::Column::Id.is_in(others))
+        .filter(users::Column::Id.not_in_subquery(leaving.into_query()))
         .filter(users::Column::IsActive.eq(true));
     match db.count(others).await? {
         0 => Err(bad("last_admin")),
@@ -556,7 +572,7 @@ pub struct Access {
     pub roles: Vec<RoleRights>,
 }
 
-/// Roles whose rights can be seen here. A driver has none of these, a parent or student never.
+/// Roles whose rights can be seen here. A driver and other staff have none of these, a parent or student never.
 const ROLES: [Role; 4] = [
     Role::SchoolAdmin,
     Role::Principal,
@@ -665,7 +681,7 @@ pub struct Holder {
     pub ends_on: Option<NaiveDate>,
 }
 
-/// Who has this right now, by name. Without blocked logins.
+/// Who has this right now, by name. Without blocked logins and those who have left.
 #[utoipa::path(get, path = "/access/permissions/{permission}/people", tag = "permissions",
     params(("permission" = Permission, Path), PageQuery), responses((status = 200, body = Page<Holder>)))]
 pub async fn list_holders(
@@ -681,8 +697,7 @@ pub async fn list_holders(
         login_id: String,
     }
     let db = &a.db;
-    let staff =
-        user_roles::Entity::find().filter(user_roles::Column::Role.is_in(STAFF.iter().copied()));
+    let staff = roles_now(db).filter(user_roles::Column::Role.is_in(STAFF.iter().copied()));
     let mut ids: Vec<u64> = db
         .all(staff)
         .await?

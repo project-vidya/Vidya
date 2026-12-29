@@ -9,6 +9,7 @@ use crate::{
     models::*,
     people::{active_enrolled, current_year},
     rights::Permission,
+    staff::roles_now,
     superadmin::{today_in_india, year_of},
     timetable,
 };
@@ -579,6 +580,11 @@ pub async fn change_subject(
 #[utoipa::path(delete, path = "/subjects/{id}", tag = "school set-up", params(("id" = u64, Path)),
     responses((status = 204), (status = 404, body = ApiError), (status = 409, body = ApiError)))]
 pub async fn delete_subject(a: Auth, Path(id): Path<u64>) -> Res<StatusCode> {
+    // In turn with whoever is naming teachers or saving lessons: MySQL would stop one of them half way.
+    // A school without a year has neither
+    if current_year(&a.db).await.is_ok() {
+        locked_year(&a.db).await?;
+    }
     let old = subject(&a.db, id).await?;
     // MySQL refuses while a teacher or anything else needs it: `in_use`
     a.db.delete(subjects::Entity::delete_many().filter(subjects::Column::Id.eq(id)))
@@ -599,9 +605,9 @@ pub async fn delete_subject(a: Auth, Path(id): Path<u64>) -> Res<StatusCode> {
 
 // ── Who teaches what ────────────────────────────────────────────────────────
 
-/// Those of these users who may teach: an active login with the TEACHER role. User ID to teacher ID.
+/// Those of these users who may teach: an active login with the TEACHER role, who has not left. User ID to teacher ID.
 async fn teaching(db: &SchoolDb, users: Vec<u64>) -> Res<HashMap<u64, u64>> {
-    let q = user_roles::Entity::find()
+    let q = roles_now(db)
         .filter(user_roles::Column::UserId.is_in(users))
         .filter(user_roles::Column::Role.eq(Role::Teacher));
     let have_role: Vec<u64> = db.all(q).await?.into_iter().map(|r| r.user_id).collect();

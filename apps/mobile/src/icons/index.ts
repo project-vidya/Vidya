@@ -7,6 +7,7 @@ import fees from "./fees.webp";
 import homework from "./homework.webp";
 import leave from "./leave.webp";
 import meetings from "./meetings.webp";
+import myDays from "./myDays.webp";
 import notices from "./notices.webp";
 import parents from "./parents.webp";
 import password from "./password.webp";
@@ -28,6 +29,7 @@ export const icons = {
   homework,
   leave,
   meetings,
+  myDays,
   notices,
   parents,
   password,

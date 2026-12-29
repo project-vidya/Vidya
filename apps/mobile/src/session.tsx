@@ -25,6 +25,12 @@ export const uses = (me: Me, module: Me["modules"][number]) => me.modules.includ
 /** A student logs in with a code from the school and has no password to change. */
 export const hasPassword = (me: Me) => me.roles.some((r) => r !== "STUDENT");
 
+/** One of the roles is work here. The server leaves them out when somebody has left. */
+export const worksHere = (me: Me) => me.roles.some((r) => r !== "PARENT" && r !== "STUDENT");
+
+/** Everybody who works here sees the own attendance, and no other. */
+export const seesMyDays = (me: Me) => uses(me, "STAFF_ATTENDANCE") && worksHere(me);
+
 /** For those who drive a bus and for parents. The server shows students no bus. */
 export const seesBus = (me: Me) => uses(me, "BUSES") && me.roles.some((r) => r === "DRIVER" || r === "PARENT");
 

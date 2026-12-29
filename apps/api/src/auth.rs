@@ -13,6 +13,7 @@ use crate::{
     models::*,
     modules::{self, InModule, Module, Modules},
     rights::{Changes, Permission, Right, Rights},
+    staff::{is_staff, roles_today},
 };
 use axum::{
     Extension, Json,
@@ -103,6 +104,8 @@ pub enum Need {
     Anyone,
     /// Any login but one that is only a student's: it has no password, and its code can be read by others
     NotAStudent,
+    /// Whoever works here
+    Staff,
     Role(Role),
     OneOf(&'static [Permission]),
 }
@@ -112,6 +115,7 @@ impl Need {
         match self {
             Need::Anyone => !roles.is_empty(),
             Need::NotAStudent => roles.iter().any(|r| *r != Role::Student),
+            Need::Staff => is_staff(roles),
             Need::Role(role) => roles.contains(&role),
             Need::OneOf(any) => any.iter().any(|p| rights.has(*p)),
         }
@@ -155,13 +159,14 @@ struct Who {
 }
 
 /// The user, modules, roles and rights as they are now: a module or right taken away or a blocked
-/// user stops at once.
+/// user stops at once, and so does somebody who has left.
 async fn signed_in(db: &SchoolDb, id: u64, epoch: u32, asks: Asks) -> Res<Who> {
     let user = db
         .one(users::Entity::find_by_id(id))
         .await?
         .filter(|u| u.is_active && u.session_epoch == epoch)
         .ok_or(SIGNED_OUT)?;
+    let roles = roles_today(db, user.id).await?.ok_or(SIGNED_OUT)?;
     if user.must_change_password && !asks.first_password {
         return Err(err(
             axum::http::StatusCode::FORBIDDEN,
@@ -172,9 +177,8 @@ async fn signed_in(db: &SchoolDb, id: u64, epoch: u32, asks: Asks) -> Res<Who> {
         Some(module) => modules::check(db, module).await?,
         None => false,
     };
-    let roles = roles_of(db, user.id).await?;
     // Families have no rights here, so at eight in the morning they are not asked for
-    let changes = match roles.iter().any(|r| STAFF.contains(r)) {
+    let changes = match is_staff(&roles) {
         true => Changes::load(db, &[user.id]).await?,
         false => Changes::default(),
     };
@@ -269,9 +273,23 @@ impl FromRequestParts<App> for SuperAuth {
     }
 }
 
+/// As they are stored, also those of somebody who has left. What counts today: `roles_today`.
 pub async fn roles_of(db: &SchoolDb, user_id: u64) -> Res<Vec<Role>> {
     let q = user_roles::Entity::find().filter(user_roles::Column::UserId.eq(user_id));
     Ok(db.all(q).await?.into_iter().map(|r| r.role).collect())
+}
+
+/// The login, when it is open. It is not when it is blocked, or when somebody has left who was
+/// nothing else here.
+pub(crate) async fn if_open(
+    db: &SchoolDb,
+    user: Option<users::Model>,
+) -> Res<Option<users::Model>> {
+    let Some(user) = user.filter(|u| u.is_active) else {
+        return Ok(None);
+    };
+    let open = roles_today(db, user.id).await?.is_some();
+    Ok(open.then_some(user))
 }
 
 // ── Guessing limits ─────────────────────────────────────────────────────────
@@ -709,7 +727,7 @@ pub async fn login(
     let user = match &school {
         Some(s) => {
             let db = app.db.school(SchoolId::trusted(s.id)).await?;
-            find_login(&db, login_id).await?.filter(|u| u.is_active)
+            if_open(&db, find_login(&db, login_id).await?).await?
         }
         None => None,
     };
@@ -749,7 +767,8 @@ pub async fn login(
     db.update(change).await?;
     // Blocked, or given a new password, after this one was found right: then it opens nothing
     let now = db.one(users::Entity::find_by_id(user.id)).await?;
-    if now.is_none_or(|u| !u.is_active || u.session_epoch != user.session_epoch) {
+    let now = if_open(&db, now).await?;
+    if now.is_none_or(|u| u.session_epoch != user.session_epoch) {
         return Err(BAD_LOGIN);
     }
     let device = h
@@ -1018,7 +1037,7 @@ pub async fn refresh(
         }
         Verdict::Good => {}
     }
-    let user = user.filter(|u| u.is_active).ok_or(SIGNED_OUT)?;
+    let user = if_open(&db, user).await?.ok_or(SIGNED_OUT)?;
     if row.used_at.is_none() {
         db.update(
             E::update_many()
@@ -1099,8 +1118,8 @@ pub async fn forgot(
     note_try(&app, school_id, &name, &from).await?;
     if let Some(s) = school {
         let db = app.db.school(SchoolId::trusted(s.id)).await?;
-        let user = find_login(&db, login_id).await?;
-        if let Some(u) = user.filter(|u| u.is_active && u.password_hash.is_some()) {
+        let user = if_open(&db, find_login(&db, login_id).await?).await?;
+        if let Some(u) = user.filter(|u| u.password_hash.is_some()) {
             let added = db
                 .insert(password_requests::ActiveModel {
                     user_id: Set(u.id),

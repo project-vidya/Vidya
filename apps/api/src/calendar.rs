@@ -14,6 +14,7 @@ use crate::{
     people::{active_enrolled, current_year},
     rights::{Permission, locked_admins},
     setup::{locked_year, name_of, shared_year},
+    staff::{is_staff, roles_now},
     superadmin::today_in_india,
 };
 use axum::{
@@ -366,7 +367,7 @@ pub async fn get_calendar(a: Auth, Query(q): Query<CalendarQuery>) -> Res<Json<S
         let classes = classes_of(db, year.id, vec![student.id]).await?;
         class = classes.first().copied();
         own = Some(classes);
-    } else if !a.roles.iter().any(|r| STAFF.contains(r)) {
+    } else if !is_staff(&a.roles) {
         let mine = students::Entity::find().filter(my_students(&a).await?);
         let mine = db.all(mine).await?.into_iter().map(|s| s.id).collect();
         own = Some(classes_of(db, year.id, mine).await?);
@@ -526,7 +527,7 @@ fn message_text(e: &Said, was: Option<&Said>, open: &[classes::Model]) -> (Strin
 }
 
 /// Whom these entries concern, each with its year: everybody, or the children of the classes, their
-/// parents and who works here. Only active logins. They are held until the end, in the order of
+/// parents and who works here. Only open logins. They are held until the end, in the order of
 /// `lock_users`, so call it before the first row that names one of them. Shared, because nothing of
 /// them changes.
 async fn concerned(db: &SchoolDb, entries: &[(u64, &Said)]) -> Res<BTreeSet<u64>> {
@@ -543,13 +544,18 @@ async fn concerned(db: &SchoolDb, entries: &[(u64, &Said)]) -> Res<BTreeSet<u64>
         }
         let children: Vec<u64> = children.into_iter().collect();
         let families = family_of_each(db, &children).await?;
-        let staff = user_roles::Entity::find().filter(R::Role.is_in(STAFF.iter().copied()));
+        let staff = roles_now(db).filter(R::Role.is_in(STAFF.iter().copied()));
         let mut to: BTreeSet<u64> = families.into_values().flatten().collect();
         to.extend(db.all(staff).await?.into_iter().map(|r| r.user_id));
         q = q.filter(U::Id.is_in(to));
     }
     let held = db.all(held_in_order(q.lock_shared())).await?;
-    Ok(held.into_iter().map(|u| u.id).collect())
+    // Staff who have left are still active logins. Taken out only here, because a second table in the
+    // query could change the order of the locks
+    let open = db.all(roles_now(db)).await?.into_iter();
+    let open: BTreeSet<u64> = open.map(|r| r.user_id).collect();
+    let held = held.into_iter().map(|u| u.id);
+    Ok(held.filter(|id| open.contains(id)).collect())
 }
 
 /// How many got a message with one of these titles that this person has sent in the last minutes.

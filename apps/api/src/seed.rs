@@ -6,6 +6,7 @@ use crate::{
     db::{Db, SchoolId},
     error::Res,
     models::*,
+    staff::is_staff,
     superadmin::{subscribe_to_all, today_in_india, year_of},
 };
 use chrono::{Datelike, NaiveDate};
@@ -142,12 +143,21 @@ async fn school(db: &Db, key: &[u8; 32], id: u64, tag: &str, color: &str, hash: 
             })
             .await?;
         }
+        if is_staff(roles) {
+            db.insert(staff_members::ActiveModel {
+                user_id: Set(id),
+                job_title: Set((roles == [Role::OtherStaff]).then(|| "Peon".into())),
+                ..Default::default()
+            })
+            .await?;
+        }
         Ok(id)
     };
     user("ADMIN1", "Office Admin", &[Role::SchoolAdmin]).await?;
     user("PRIN1", "Principal", &[Role::Principal]).await?;
     user("ACC1", "Accountant", &[Role::Accountant]).await?;
     user("D1", "Driver", &[Role::Driver]).await?;
+    user("H1", "Helper", &[Role::OtherStaff]).await?;
     // A teacher whose own child studies here: one login, both roles
     let teacher = user("T1", "Kavita Rani", &[Role::Teacher, Role::Parent]).await?;
     db.insert(teachers::ActiveModel {

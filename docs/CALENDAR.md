@@ -8,7 +8,7 @@ You asked for it on 28/12/2026: "First we will build the calendar, holidays, tim
 | --- | --- |
 | School admin | On the panel: weekly days off, holidays, extra school days, events. For the whole school or only for some classes. Can send a message about it at the same time |
 | Principal, accountant | See the whole calendar on the panel |
-| Teacher, driver | See the whole calendar in the app |
+| Teacher, driver, other staff | See the whole calendar in the app |
 | Parent, student | See in the app what is for the whole school and for the own class |
 
 ## What can stand in it
@@ -56,7 +56,7 @@ When several hold for one day, an extra school day goes first, then a holiday, t
 2. Sunday is off at the start, no other day. No list of public holidays is filled in: the dates of many change every year and differ by state.
 3. A teacher cannot mark a day without school, the office can.
 4. A message only when somebody ticks it.
-5. Holidays are for classes. A day on which only the staff comes is an event.
+5. Holidays are for classes. A day on which only the staff comes is an event. Whoever works on a holiday can still be marked, see [STAFF_ATTENDANCE.md](STAFF_ATTENDANCE.md).
 
 Not in this version: holidays from an Excel file, a reminder the day before, times of an event, and buses, which still go by their own weekdays.
 
