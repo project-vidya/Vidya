@@ -10,6 +10,7 @@ use crate::{
     db::{Page, SchoolDb, held_in_order},
     error::*,
     models::*,
+    modules::{Module, Modules},
     notify::{About, TITLE_MAX, cut_both, tell},
     people::{current_year, year_on},
     rights::{Permission, holders},
@@ -206,6 +207,25 @@ pub(crate) async fn leave_on(
     to: NaiveDate,
 ) -> Res<HashMap<(u64, NaiveDate), LeaveDay>> {
     Ok(by_day(&approved(db, (from, to), None).await?, (from, to)))
+}
+
+/// How many requests that touch these days wait for an answer, of everybody or of one person.
+pub(crate) async fn waiting(
+    db: &SchoolDb,
+    (from, to): (NaiveDate, NaiveDate),
+    user: Option<u64>,
+) -> Res<u32> {
+    if !Modules::load(db).await?.on(Module::StaffLeave) {
+        return Ok(0);
+    }
+    let mut q = staff_leaves::Entity::find()
+        .filter(L::Status.eq(LeaveStatus::Pending))
+        .filter(L::FromDate.lte(to))
+        .filter(L::ToDate.gte(from));
+    if let Some(user) = user {
+        q = q.filter(L::UserId.eq(user));
+    }
+    Ok(db.count(q).await? as u32)
 }
 
 // ── How much somebody has ───────────────────────────────────────────────────
@@ -713,7 +733,7 @@ async fn settle(
     let counts = [leave.status, status].contains(&LeaveStatus::Approved);
     if counts {
         for day in days_to_change(&taken.days, range.0, today_in_india()) {
-            may_change(db, day).await?;
+            may_change(db, day, &[leave.user_id]).await?;
         }
     }
     let covering = match counts {

@@ -22,6 +22,7 @@ import { OneCode, PickedCodes, seesCode, seesCodes } from "./Codes";
 import { LeaveDays } from "./LeaveDays";
 import { give, LoginCard, LoginState } from "./LoginCard";
 import { ParentsPart, useParentLinks } from "./Parents";
+import { SalarySection } from "./PersonPay";
 import { AddDialog, EditStaff, EditStudent, STAFF, StaffForm, StudentForm, today } from "./PersonForm";
 import { day, PersonRights } from "./Rights";
 import { may, useMe, useReload, uses } from "./session";
@@ -366,6 +367,7 @@ export function StaffPage() {
                   {shown.user_id !== me.id && <Leaving staff={shown} onDone={() => { close(); void reload(); }} />}
                 </div>
               )}
+              {may(me, "SEE_SALARIES") && uses(me, "PAYROLL") && <SalarySection key={`salary-${shown.user_id}`} userId={shown.user_id} />}
               {may(me, "CHANGE_PERMISSIONS") && <Roles key={shown.user_id} staff={shown} onDone={reload} />}
               {may(me, "CHANGE_PERMISSIONS") && <PersonRights key={`rights-${shown.user_id}`} userId={shown.user_id} />}
             </>

@@ -14,8 +14,13 @@ pub mod models;
 pub mod modules;
 pub mod notify;
 pub mod parents;
+pub mod pay;
+pub mod payroll;
+mod payroll_month;
+pub mod payroll_rules;
 pub mod people;
 pub mod rights;
+pub mod salaries;
 pub mod seed;
 pub mod setup;
 pub mod staff;
@@ -195,6 +200,12 @@ fn api() -> OpenApiRouter<App> {
             .routes(routes!(staff_leave::cancel_mine))
             .routes(routes!(staff_leave::list_types)),
     ))
+    .merge(past_of(
+        Module::Payroll,
+        new()
+            .routes(routes!(payroll::my_payslips))
+            .routes(routes!(payroll::my_payslip)),
+    ))
     .layer(Extension(Allowed(Need::Staff)));
     let groups = [
         with(
@@ -325,6 +336,50 @@ fn api() -> OpenApiRouter<App> {
                 Module::StaffLeave,
                 Module::Timetable,
                 new().routes(routes!(substitutes::set_substitute)),
+            ),
+        ),
+        with(
+            &[SeeSalaries],
+            past_of(
+                Module::Payroll,
+                new()
+                    .routes(routes!(payroll::payroll_overview))
+                    .routes(routes!(payroll::get_run))
+                    .routes(routes!(payroll::get_run_person))
+                    .routes(routes!(salaries::get_payroll_settings))
+                    .routes(routes!(salaries::get_pay)),
+            ),
+        ),
+        with(
+            &[PreparePayroll],
+            part_of(
+                Module::Payroll,
+                new()
+                    .routes(routes!(payroll::check_run))
+                    .routes(routes!(payroll::uncheck_run))
+                    .routes(routes!(payroll::mark_paid))
+                    .routes(routes!(salaries::set_pay_details))
+                    .routes(routes!(salaries::add_salary))
+                    .routes(routes!(salaries::delete_salary))
+                    .routes(routes!(salaries::add_extra))
+                    .routes(routes!(salaries::add_extras))
+                    .routes(routes!(salaries::delete_extra))
+                    .routes(routes!(salaries::add_advance))
+                    .routes(routes!(salaries::change_advance, salaries::delete_advance))
+                    .routes(routes!(salaries::add_return))
+                    .routes(routes!(salaries::delete_return))
+                    .routes(routes!(salaries::add_by_hand))
+                    .routes(routes!(salaries::delete_by_hand)),
+            ),
+        ),
+        with(
+            &[ApprovePayroll],
+            part_of(
+                Module::Payroll,
+                new()
+                    .routes(routes!(payroll::approve_run))
+                    .routes(routes!(payroll::reopen_run))
+                    .routes(routes!(salaries::set_payroll_settings)),
             ),
         ),
         with(
@@ -467,6 +522,11 @@ fn api() -> OpenApiRouter<App> {
         .routes(routes!(superadmin::retire_plan))
         .routes(routes!(superadmin::school_plan, superadmin::move_school))
         .routes(routes!(superadmin::switch_module))
+        .routes(routes!(
+            payroll_rules::list_payroll_rules,
+            payroll_rules::add_payroll_rule
+        ))
+        .routes(routes!(payroll_rules::delete_payroll_rule))
         .routes(routes!(superadmin::list_audit));
     let v1 = groups
         .into_iter()

@@ -11,7 +11,7 @@ import "@/i18n";
 import { startAlerts } from "@/alerts";
 import { useSending } from "@/attendance";
 import { pageOf } from "@/messages";
-import { SessionProvider, hasPassword, may, seesAttendance, seesBus, seesHomework, seesMyDays, seesMyLeave, seesTimetable, useSession, uses } from "@/session";
+import { SessionProvider, hasPassword, may, seesAttendance, seesBus, seesHomework, seesMyDays, seesMyLeave, seesTimetable, useSession, uses, worksHere } from "@/session";
 import { c } from "@/colors";
 
 void SplashScreen.preventAutoHideAsync();
@@ -34,6 +34,7 @@ AppState.addEventListener("change", (state) => focusManager.setFocused(state ===
 function Screens() {
   const me = useSession();
   const ready = !!me && !me.must_change_password;
+  const works = !!me && worksHere(me);
   // The app works without alerts, so a problem here stops nothing
   useEffect(() => { if (ready) startAlerts().catch(() => undefined); }, [ready]);
   useSending(ready);
@@ -43,7 +44,7 @@ function Screens() {
     clearLastNotificationResponse();
     const about = pressed.notification.request.content.data?.about as About | undefined;
     // The page can be open already, with what was there before the message
-    void client.invalidateQueries({ queryKey: [about === "SUBSTITUTE" ? "timetable" : "leave"] });
+    void client.invalidateQueries({ queryKey: [about === "SUBSTITUTE" ? "timetable" : about === "PAYSLIP" ? "payslips" : "leave"] });
     router.navigate(pageOf(me, about ?? null) ?? "/notifications");
   }, [me, ready, pressed]);
   return (
@@ -70,6 +71,9 @@ function Screens() {
       </Stack.Protected>
       <Stack.Protected guard={ready && seesMyLeave(me)}>
         <Stack.Screen name="my-leave" />
+      </Stack.Protected>
+      <Stack.Protected guard={ready && works}>
+        <Stack.Screen name="payslips" />
       </Stack.Protected>
       <Stack.Protected guard={ready && uses(me, "CALENDAR")}>
         <Stack.Screen name="calendar" />

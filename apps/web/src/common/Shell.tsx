@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { LanguageButton } from "./fields";
 import { OfflineBar } from "./states";
 
-export type NavItem = { to: string; text: string; icon: LucideIcon; count?: number };
+export type NavItem = { to: string; text: string; icon: LucideIcon; count?: number; /** Pages below it belong to it too */ deep?: boolean };
 
 export function Shell({ title, subtitle, items, onLogout, children }: {
   title: string;
@@ -48,11 +48,11 @@ export function Shell({ title, subtitle, items, onLogout, children }: {
           </div>
         </div>
         <nav className="grid gap-1">
-          {items.map(({ to, text, icon: Icon, count }) => (
+          {items.map(({ to, text, icon: Icon, count, deep }) => (
             <NavLink
               key={to}
               to={to}
-              end
+              end={!deep}
               onClick={() => setOpen(false)}
               className={({ isActive }) =>
                 cn(

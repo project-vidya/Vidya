@@ -1,6 +1,6 @@
 # Staff leave and substitute teachers: how it works
 
-Everybody who works here asks for leave in the app, the office says yes or no, and the days that are left follow by themselves. When a teacher is away, the office chooses who takes the lessons. It is the second part of the group Staff, after [staff attendance](STAFF_ATTENDANCE.md), and payroll will later count unpaid leave from it, see phase 8 in [PLAN.md](PLAN.md). **Built in its first version on 29/12/2026, and not yet seen on a screen**, see [below](#not-yet-seen-on-a-screen). What you can change is in one list [near the end](#what-i-chose-for-you).
+Everybody who works here asks for leave in the app, the office says yes or no, and the days that are left follow by themselves. When a teacher is away, the office chooses who takes the lessons. It is the second part of the group Staff, after [staff attendance](STAFF_ATTENDANCE.md), and [payroll](PAYROLL.md) counts unpaid leave from it, see phase 8 in [PLAN.md](PLAN.md). **Built in its first version on 29/12/2026, and not yet seen on a screen**, see [below](#not-yet-seen-on-a-screen). What you can change is in one list [near the end](#what-i-chose-for-you).
 
 Leave of a student is something else and is not built.
 
@@ -84,7 +84,7 @@ The page "Substitute teachers" shows for one day each lesson whose teacher is aw
 9. Whoever can give new passwords can also see staff leave, because that person could log in as others anyway.
 10. In Hindi the page "Substitute teachers" is called "पीरियड की व्यवस्था".
 
-Not in this version: a second person who must agree, files with a request such as a doctor's note, days that are carried over, two teachers who exchange lessons, a list of substitutes to print, and payroll.
+Not in this version: a second person who must agree, files with a request such as a doctor's note, days that are carried over, two teachers who exchange lessons, and a list of substitutes to print.
 
 ## Not yet seen on a screen
 

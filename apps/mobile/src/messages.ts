@@ -1,12 +1,14 @@
 import type { About } from "@vidya/shared";
 import type { Href } from "expo-router";
 import type { Me } from "./api";
-import { seesMyLeave, seesStaffLeave, seesTimetable } from "./session";
+import { seesMyLeave, seesStaffLeave, seesTimetable, worksHere } from "./session";
 
 /** The page a message leads to. Without one, or when this person cannot open it any more, the message itself is all there is. */
 export function pageOf(me: Me, about: About | null): Href | null {
   if (about === "LEAVE_REQUEST" && seesStaffLeave(me)) return { pathname: "/my-leave", params: { view: "staff" } };
   if (about === "LEAVE_ANSWER" && seesMyLeave(me)) return { pathname: "/my-leave", params: { view: "mine" } };
   if (about === "SUBSTITUTE" && seesTimetable(me)) return "/timetable";
+  // Also while the part is off: what was paid before stays there
+  if (about === "PAYSLIP" && worksHere(me)) return "/payslips";
   return null;
 }

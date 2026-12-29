@@ -12,10 +12,10 @@ use crate::{
     models::*,
     modules::{Module, Modules},
     parents::reason_of,
+    payroll::locked_on,
     rights::{Permission, roles_by_user},
-    setup::shared_year,
-    staff::{Employment, breaks},
-    staff_leave::{HALF_DAY, LeaveDay, all_held_staff, approved, by_day, leave_on},
+    staff::{Employment, breaks, locked_staff},
+    staff_leave::{HALF_DAY, LeaveDay, approved, by_day, leave_on},
     substitutes,
 };
 use axum::{Json, extract::Query, http::StatusCode};
@@ -60,9 +60,13 @@ fn may_mark(on: NaiveDate, today: NaiveDate, saved: bool) -> MayMark {
     }
 }
 
-/// Every write asks here. Later the month of an approved payroll is locked.
-pub(crate) async fn may_change(_db: &SchoolDb, _on: NaiveDate) -> Res<()> {
-    Ok(())
+/// Every write asks here, with the people whose day changes: what is paid stays as it is.
+pub(crate) async fn may_change(db: &SchoolDb, on: NaiveDate, people: &[u64]) -> Res<()> {
+    let locked = locked_on(db, on).await?;
+    match locked.everybody || people.iter().any(|id| locked.people.contains(id)) {
+        true => Err(bad("month_is_paid")),
+        false => Ok(()),
+    }
 }
 
 /// What a stored mark says beside approved leave. On a day of whole leave there is none: an absence that
@@ -193,7 +197,7 @@ async fn people(db: &SchoolDb, from: NaiveDate, to: NaiveDate) -> Res<Vec<Person
 }
 
 /// Every mark of these days: who, when, which.
-async fn marks_of(
+pub(crate) async fn marks_of(
     db: &SchoolDb,
     from: NaiveDate,
     to: NaiveDate,
@@ -311,7 +315,9 @@ pub async fn day(a: Auth, Query(q): Query<DayQuery>) -> Res<Json<StaffDay>> {
     let by = last.as_ref().map(|l| l.marked_by);
     let by = users::Entity::find().filter(users::Column::Id.is_in(by));
     let by = db.one(by).await?;
-    let marks_it = a.rights.has(Permission::MarkStaffAttendance) && !a.looking_back;
+    let marks_it = a.rights.has(Permission::MarkStaffAttendance)
+        && !a.looking_back
+        && !locked_on(db, on).await?.everybody;
     let calendar = Calendar::load(db, on, on).await?;
     Ok(Json(StaffDay {
         now,
@@ -505,13 +511,12 @@ pub async fn save(a: Auth, Json(b): Json<SaveStaffDay>) -> Res<Json<SavedStaffDa
 
     // The year, and then everybody who works here: two saves take turns, and nobody joins, leaves or
     // gets another joining date in between. The logins come after them
-    shared_year(db).await?;
-    all_held_staff(db).await?;
+    locked_staff(db).await?;
 
     let now = Utc::now();
     let today = day_of(now).ok_or(NOT_FOUND)?;
     check_day(b.on, today)?;
-    may_change(db, b.on).await?;
+    may_change(db, b.on, &[]).await?;
     let last = newest(db, b.on).await?;
     let may = may_mark(b.on, today, last.is_some());
     if may == MayMark::No {
@@ -569,7 +574,8 @@ pub async fn save(a: Auth, Json(b): Json<SaveStaffDay>) -> Res<Json<SavedStaffDa
     let covering = substitutes::covering(db, days).await?;
     share_users(db, covering.into_iter().chain([a.user.id])).await?;
 
-    let changed = steps.iter().map(|(p, ..)| p.id);
+    let changed: Vec<u64> = steps.iter().map(|(p, ..)| p.id).collect();
+    may_change(db, b.on, &changed).await?;
     let q = staff_attendance::Entity::delete_many()
         .filter(A::OnDate.eq(b.on))
         .filter(A::UserId.is_in(changed));

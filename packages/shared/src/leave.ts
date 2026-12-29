@@ -81,8 +81,8 @@ export function byAbsent<L extends Pick<ToCover, "absent" | "covered_by">>(lesso
 
 // ---- Messages
 
-/** What a message is about, where the app has a page for it: leave of others for who decides, the answer to the own one, a lesson to take for somebody. */
-export type About = "LEAVE_REQUEST" | "LEAVE_ANSWER" | "SUBSTITUTE";
+/** What a message is about, where the app has a page for it: leave of others for who decides, the answer to the own one, a lesson to take for somebody, the own payslip. */
+export type About = "LEAVE_REQUEST" | "LEAVE_ANSWER" | "SUBSTITUTE" | "PAYSLIP";
 /** By the kind that the server gives them. Every other kind leads nowhere. */
-const ABOUT: Record<string, About | undefined> = { leave_request: "LEAVE_REQUEST", leave_taken_back: "LEAVE_REQUEST", leave_answer: "LEAVE_ANSWER", substitute: "SUBSTITUTE" };
+const ABOUT: Record<string, About | undefined> = { leave_request: "LEAVE_REQUEST", leave_taken_back: "LEAVE_REQUEST", leave_answer: "LEAVE_ANSWER", substitute: "SUBSTITUTE", payslip: "PAYSLIP" };
 export const aboutOf = (m: Pick<Schema["InboxRow"], "kind">): About | null => ABOUT[m.kind] ?? null;

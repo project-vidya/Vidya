@@ -89,6 +89,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/advances/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change how an advance is paid back from now on */
+        put: operations["change_advance"];
+        post?: never;
+        /** Remove an advance of which nothing has come back yet */
+        delete: operations["delete_advance"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/advances/{id}/returns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A part of an advance was given back in cash */
+        post: operations["add_return"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/advances/{id}/returns/{return_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a cash return that was entered by mistake
+         * @description 422 `month_is_paid`: this person has left and is settled, so nothing would collect it any more.
+         */
+        delete: operations["delete_return"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/attendance": {
         parameters: {
             query?: never;
@@ -901,6 +956,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/payslips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My payslips, the newest first */
+        get: operations["my_payslips"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/payslips/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One payslip of mine */
+        get: operations["my_payslip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/staff-attendance": {
         parameters: {
             query?: never;
@@ -1052,6 +1141,200 @@ export interface paths {
         /** People waiting for a new password */
         get: operations["list_requests"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payroll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The months of the last two years, and who still waits for a final settlement */
+        get: operations["payroll_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payroll/extras/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take a bonus or a cut away again */
+        delete: operations["delete_extra"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payroll/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** PF, ESI, professional tax and welfare fund of the school */
+        get: operations["get_payroll_settings"];
+        /** Change them. Months that are approved stay as they are */
+        put: operations["set_payroll_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payroll/{month}/extras": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The same bonus or cut for many */
+        post: operations["add_extras"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payroll/{run}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A month with everybody, such as 2026-12, or the final settlement of one person, such as F17-2026-12 */
+        get: operations["get_run"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payroll/{run}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Approve what was checked. From now on it cannot change, and everybody in it sees the payslip
+         * @description 409 `payroll_changed`: something changed since it was checked. Nothing was approved.
+         */
+        put: operations["approve_run"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payroll/{run}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * The office has checked a run: it is stored as it is now
+         * @description 409 `payroll_changed`: something changed since this version. Load it again.
+         */
+        put: operations["check_run"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payroll/{run}/paid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Note who was paid, or take that back. The school pays by itself */
+        put: operations["mark_paid"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payroll/{run}/people/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The whole payslip of one person in a run */
+        get: operations["get_run_person"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payroll/{run}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Take an approval back. The payslips go, and the run is open again */
+        put: operations["reopen_run"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payroll/{run}/uncheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Take a check back, to change something */
+        put: operations["uncheck_run"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1341,6 +1624,78 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/staff/{user_id}/advances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** An advance or a loan from the school, cut from the pay in monthly parts */
+        post: operations["add_advance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff/{user_id}/by-hand": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Note that the office has settled days that no run pays
+         * @description This pays nothing. What goes through payroll is entered as arrears before.
+         *     409 `payroll_changed`: it is about other days by now. Load it again.
+         */
+        post: operations["add_by_hand"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff/{user_id}/by-hand/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take that back. The days are open again */
+        delete: operations["delete_by_hand"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff/{user_id}/extras": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A bonus, a cut or something else for one month */
+        post: operations["add_extra"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/staff/{user_id}/leave-days": {
         parameters: {
             query?: never;
@@ -1383,6 +1738,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/staff/{user_id}/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The salary of one person and all that belongs to it */
+        get: operations["get_pay"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff/{user_id}/pay-details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change how somebody is paid. Send every field back, also those that stay */
+        put: operations["set_pay_details"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/staff/{user_id}/roles": {
         parameters: {
             query?: never;
@@ -1395,6 +1784,40 @@ export interface paths {
         put: operations["set_roles"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff/{user_id}/salaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The salary from a month on. One that begins in the same month is replaced */
+        post: operations["add_salary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff/{user_id}/salaries/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a salary that no approved month has used */
+        delete: operations["delete_salary"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1665,6 +2088,41 @@ export interface paths {
         /** Get a new access token as the platform owner */
         post: operations["super_refresh"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/super/payroll-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The rates of the law for payroll, of every time: by kind, the newest first */
+        get: operations["list_payroll_rules"];
+        put?: never;
+        /** Add a new version of a rate. Payslips that are approved stay as they are */
+        post: operations["add_payroll_rule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/super/payroll-rules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a wrong rate, as long as no school has checked a month with it */
+        delete: operations["delete_payroll_rule"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1978,6 +2436,48 @@ export interface components {
             /** Format: int64 */
             user_id: number;
         };
+        AdvanceChange: {
+            /** @description Such as 2026-12. Later, to leave out some months */
+            first_month: string;
+            /** Format: double */
+            monthly: number;
+            /** @description Up to 200 letters */
+            note?: string | null;
+        };
+        AdvanceCut: {
+            /** Format: double */
+            amount: number;
+            /** @description Such as 2026-12 */
+            month: string;
+        };
+        AdvanceReturn: {
+            /** Format: double */
+            amount: number;
+            /** Format: int64 */
+            id: number;
+            note?: string | null;
+            /** Format: date */
+            on: string;
+        };
+        AdvanceRow: {
+            /** Format: double */
+            amount: number;
+            /** @description From the pay of approved months */
+            cuts: components["schemas"]["AdvanceCut"][];
+            /** @description Such as 2026-12 */
+            first_month: string;
+            /** Format: date */
+            given_on: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: double */
+            left: number;
+            /** Format: double */
+            monthly: number;
+            note?: string | null;
+            /** @description In cash */
+            returns: components["schemas"]["AdvanceReturn"][];
+        };
         /** @description The app and the web panel turn `code` into Hindi or English text. */
         ApiError: {
             code: string;
@@ -2099,6 +2599,13 @@ export interface components {
             user_id: number;
             /** Format: int32 */
             weekday: number;
+        };
+        ByHand: {
+            /** Format: int32 */
+            days: number;
+            /** @description Such as 2026-11 */
+            month: string;
+            note: string;
         };
         CalendarEntry: {
             /** @description In their order. Empty: the whole school */
@@ -2256,6 +2763,35 @@ export interface components {
             /** @description Who is away */
             teacher: string;
         };
+        /** @enum {string} */
+        CutKind: "PF" | "ESI" | "PROFESSIONAL_TAX" | "WELFARE" | "INCOME_TAX" | "OTHER_CUT" | "NOTICE_CUT" | "ADVANCE";
+        CutLine: {
+            /**
+             * Format: int64
+             * @description Which advance was paid back
+             */
+            advance_id?: number | null;
+            /**
+             * Format: double
+             * @description What was really cut
+             */
+            amount: number;
+            kind: components["schemas"]["CutKind"];
+            /** @description Only a typed cut has one. */
+            name?: string | null;
+        };
+        CutRules: {
+            /**
+             * Format: double
+             * @description Of the wages, for all cuts together
+             */
+            max: number;
+        };
+        CutSum: {
+            /** Format: double */
+            amount: number;
+            kind: components["schemas"]["CutKind"];
+        };
         Dashboard: {
             classes: components["schemas"]["ClassRow"][];
             /**
@@ -2319,6 +2855,57 @@ export interface components {
         };
         /** @enum {string} */
         Direction: "PICKUP" | "DROP";
+        /** @description What was earned and cut in this tax year before Vidya, or at another employer */
+        EarnedBefore: {
+            /**
+             * Format: double
+             * @description Income tax that was cut
+             */
+            tax: number;
+            /** Format: double */
+            taxable: number;
+            /**
+             * Format: date
+             * @description The 1st of April of the tax year
+             */
+            year: string;
+        };
+        EarnedKind: components["schemas"]["PartKind"] | components["schemas"]["ExtraKind"];
+        EarnedLine: {
+            /**
+             * Format: double
+             * @description For the paid days
+             */
+            amount: number;
+            /**
+             * Format: double
+             * @description For a whole month
+             */
+            full: number;
+            kind: components["schemas"]["EarnedKind"];
+            name: string;
+        };
+        /** @description What the school pays on top */
+        EmployerShare: {
+            /**
+             * Format: double
+             * @description Before the minimum of the school, see `pf_admin`
+             */
+            admin: number;
+            /** Format: double */
+            esi: number;
+            /** Format: double */
+            insurance: number;
+            /** Format: double */
+            pension: number;
+            /**
+             * Format: double
+             * @description Without the pension part
+             */
+            pf: number;
+            /** Format: double */
+            welfare: number;
+        };
         EnterLeave: {
             /** Format: date */
             from_date: string;
@@ -2345,6 +2932,33 @@ export interface components {
          * @enum {string}
          */
         EntryKind: "HOLIDAY" | "SCHOOL_DAY" | "EVENT";
+        /** @enum {string} */
+        Esi: "AUTO" | "NEVER";
+        EsiRules: {
+            /** Format: double */
+            ceiling: number;
+            /** Format: double */
+            employee: number;
+            /** Format: double */
+            employer: number;
+            /**
+             * Format: double
+             * @description Who earns no more than this in a day pays no own share.
+             */
+            free_up_to_daily: number;
+        };
+        /** @enum {string} */
+        ExtraKind: "BONUS" | "OVERTIME" | "ENCASHMENT" | "OTHER_ADD" | "ARREARS" | "GRATUITY" | "NOTICE_ADD" | "OTHER_CUT" | "NOTICE_CUT";
+        ExtraRow: {
+            /** Format: double */
+            amount: number;
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["ExtraKind"];
+            /** @description Such as 2026-12 */
+            month: string;
+            name: string;
+        };
         FieldError: {
             code: string;
             /** @description The key of the import column, such as `roll` */
@@ -2354,6 +2968,40 @@ export interface components {
              * @description The `guardian_id`, when the error is about one parent of the form
              */
             parent?: number | null;
+        };
+        /** @description Help for a final settlement. Nothing of it is paid by itself: it has to be entered */
+        FinalHelp: {
+            /**
+             * Format: double
+             * @description 0 when the years are not enough. Empty: the joining date is missing
+             */
+            gratuity?: number | null;
+            /**
+             * Format: date
+             * @description From this day on the years count. Later than the joining date when the person had left in
+             *     between, or when a gratuity was paid for the time before
+             */
+            gratuity_from?: string | null;
+            /**
+             * Format: date
+             * @description Two working days after the last day
+             */
+            wages_due_on: string;
+        };
+        FinalLine: {
+            /**
+             * Format: date
+             * @description The last working day
+             */
+            left_on: string;
+            login_id: string;
+            name: string;
+            /** @description For the address of its page, such as F17-2026-12 */
+            run: string;
+            /** @description APPROVED: only the payment is missing */
+            status: components["schemas"]["RunStatus"];
+            /** Format: int64 */
+            user_id: number;
         };
         /** @description What became of the lessons whose teacher did not fit any more, and of those that waited for one. */
         Fitted: {
@@ -2380,6 +3028,25 @@ export interface components {
             teaches_subject: boolean;
             /** Format: int64 */
             user_id: number;
+        };
+        GratuityRules: {
+            /**
+             * Format: double
+             * @description Wages of so many days for each year ...
+             */
+            days: number;
+            /** Format: double */
+            max: number;
+            /**
+             * Format: double
+             * @description ... where a month has so many days
+             */
+            month_days: number;
+            /**
+             * Format: int32
+             * @description Below so many years there is none.
+             */
+            years: number;
         };
         GuardianRow: {
             first_contact: boolean;
@@ -2720,6 +3387,22 @@ export interface components {
             /** @description Up to 300 letters */
             reason: string;
         };
+        /**
+         * @description Somebody who worked here in a month that is paid, and has no pay for these days. The joining date
+         *     or the last day changed after the approval, or the person came back in the month of the settlement
+         */
+        LeftOut: {
+            /**
+             * Format: int32
+             * @description Without those that the office has settled by hand
+             */
+            days: number;
+            /** @description Such as 2026-12 */
+            month: string;
+            name: string;
+            /** Format: int64 */
+            user_id: number;
+        };
         Lesson: {
             class_name: string;
             /** @description Only in the own timetable of who works here: in the next 7 days this person takes it instead */
@@ -2845,11 +3528,41 @@ export interface components {
             /** Format: int64 */
             id: number;
         };
+        ManyExtras: {
+            /**
+             * Format: double
+             * @description The same for everybody. Either this or `percent`
+             */
+            amount?: number | null;
+            kind: components["schemas"]["ExtraKind"];
+            /** @description As it stands on the payslip, up to 60 letters */
+            name: string;
+            /**
+             * Format: double
+             * @description Of the wages of a whole month, to whole rupees
+             */
+            percent?: number | null;
+            /** @description Up to 1000 */
+            user_ids: number[];
+        };
         /**
          * @description How a child, or somebody who works here, was on one day
          * @enum {string}
          */
         Mark: "PRESENT" | "ABSENT" | "LATE" | "HALF_DAY" | "LEAVE";
+        MarkPaid: {
+            how?: components["schemas"]["PaidHow"] | null;
+            /**
+             * Format: date
+             * @description Not ahead. Empty only with `undo`
+             */
+            paid_on?: string | null;
+            /** @description Up to 300 letters */
+            reason?: string | null;
+            /** @description They were not paid after all. Needs a reason */
+            undo?: boolean;
+            user_ids: number[];
+        };
         /** @description The same name and phone at more than one child, or of somebody who is here already */
         Match: {
             /**
@@ -2876,6 +3589,16 @@ export interface components {
          * @enum {string}
          */
         MayMark: "SAVE" | "WITH_REASON" | "NO";
+        /** @description What this person may do with it as it is now */
+        MayRun: {
+            approve: boolean;
+            /** @description Salaries, bonuses and advances */
+            change: boolean;
+            check: boolean;
+            mark_paid: boolean;
+            reopen: boolean;
+            uncheck: boolean;
+        };
         Me: {
             /** Format: int64 */
             id: number;
@@ -2905,6 +3628,23 @@ export interface components {
             built: boolean;
             group?: components["schemas"]["Module"] | null;
             module: components["schemas"]["Module"];
+        };
+        MonthLine: {
+            /** @description Such as 2026-12 */
+            month: string;
+            /** Format: double */
+            net?: number | null;
+            /**
+             * Format: int32
+             * @description People who are marked as paid
+             */
+            paid?: number | null;
+            /**
+             * Format: int32
+             * @description Empty while it is open, as the next two
+             */
+            people?: number | null;
+            status: components["schemas"]["RunStatus"];
         };
         Move: {
             /**
@@ -3033,6 +3773,43 @@ export interface components {
              */
             year_starts_on: string;
         };
+        MyPayslip: {
+            cuts: components["schemas"]["CutLine"][];
+            /** Format: double */
+            cuts_total: number;
+            days: components["schemas"]["SlipDays"];
+            earned: components["schemas"]["EarnedLine"][];
+            /** @description What the school pays on top */
+            employer: components["schemas"]["EmployerShare"];
+            /** @description Number at the ESI office */
+            esi_no?: string | null;
+            /** Format: double */
+            gross: number;
+            /** Format: int64 */
+            id: number;
+            job_title?: string | null;
+            /** Format: date */
+            joined_on?: string | null;
+            /** @description FINAL: the settlement of somebody who left */
+            kind: components["schemas"]["RunKind"];
+            /** Format: date */
+            left_on?: string | null;
+            login_id: string;
+            /** @description Such as 2026-12 */
+            month: string;
+            /** @description As it was then, like the next ones */
+            name: string;
+            /** Format: double */
+            net: number;
+            paid_how?: components["schemas"]["PaidHow"] | null;
+            /**
+             * Format: date
+             * @description Empty: not marked as paid
+             */
+            paid_on?: string | null;
+            /** @description Number at the PF office */
+            uan?: string | null;
+        };
         MyPlan: {
             /** @description What the school has, and what it had and can still look at. Each group with its parts */
             modules: components["schemas"]["MyModule"][];
@@ -3112,9 +3889,50 @@ export interface components {
         Named: {
             name: string;
         };
+        NewAdvance: {
+            /** Format: double */
+            amount: number;
+            /** @description The first month in which something is cut, such as 2026-12 */
+            first_month: string;
+            /**
+             * Format: date
+             * @description Not ahead
+             */
+            given_on: string;
+            /**
+             * Format: double
+             * @description So much is cut each month, or less where the law allows no more
+             */
+            monthly: number;
+            /** @description Up to 200 letters. Whoever may see salaries can read it */
+            note?: string | null;
+        };
+        NewByHand: {
+            /**
+             * Format: int32
+             * @description `days` of the line that was looked at
+             */
+            days: number;
+            /** @description Such as 2026-11 */
+            month: string;
+            /** @description How it was settled, up to 200 letters. Whoever may see salaries can read it */
+            note: string;
+        };
         NewClass: {
             name: string;
             sections: string[];
+        };
+        NewExtra: {
+            /**
+             * Format: double
+             * @description Above zero, also for a cut
+             */
+            amount: number;
+            kind: components["schemas"]["ExtraKind"];
+            /** @description Such as 2026-12 */
+            month: string;
+            /** @description As it stands on the payslip, up to 60 letters */
+            name: string;
         };
         NewNotification: {
             audience: components["schemas"]["Audience"];
@@ -3134,6 +3952,39 @@ export interface components {
         NewPhone: {
             /** @description Keep it on the phone, also after logging out, and send it with every student login. */
             phone: string;
+        };
+        NewReturn: {
+            /**
+             * Format: double
+             * @description No more than is left
+             */
+            amount: number;
+            /** @description Up to 200 letters */
+            note?: string | null;
+            /**
+             * Format: date
+             * @description Not ahead, and not before the advance was given
+             */
+            on: string;
+        };
+        NewRule: {
+            /**
+             * Format: date
+             * @description When somebody last compared it with the source
+             */
+            checked_on: string;
+            /** @description Such as 2027-04. This month or later, and after the newest one of its kind */
+            from_month: string;
+            kind: components["schemas"]["RuleKind"];
+            /** @description Where it is written, up to 300 letters */
+            source: string;
+            value: components["schemas"]["RuleValue"];
+        };
+        NewSalary: {
+            /** @description Such as 2026-12. It holds until the next one begins */
+            from_month: string;
+            /** @description 1 to 15 */
+            parts: components["schemas"]["SalaryPart"][];
         };
         NewSchool: {
             /** @example ADMIN1 */
@@ -3386,6 +4237,8 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        /** @enum {string} */
+        PaidHow: "BANK" | "CASH" | "CHEQUE";
         ParentChange: {
             /**
              * Format: int64
@@ -3428,6 +4281,89 @@ export interface components {
             /** @description Here already with this name and phone: choose one of them, or send it again with `sure` */
             same: components["schemas"]["Person"][];
         };
+        /** @enum {string} */
+        PartKind: "BASIC" | "DA" | "HRA" | "CONVEYANCE" | "OTHER";
+        /** @description How somebody is paid */
+        PayDetails: {
+            before?: components["schemas"]["EarnedBefore"] | null;
+            esi: components["schemas"]["Esi"];
+            /**
+             * Format: date
+             * @description Had ESI before Vidya, and keeps it up to this day although the salary is above the limit
+             */
+            esi_kept_until?: string | null;
+            /** @description Number at the ESI office, 10 digits */
+            esi_no?: string | null;
+            /** @description False: is not paid through Vidya, and stands in no month */
+            paid_here: boolean;
+            /** @description Also on wages above the ceiling */
+            pf_full_wage: boolean;
+            pf_member: boolean;
+            pf_pension: boolean;
+            tax: components["schemas"]["TaxBy"];
+            /**
+             * Format: double
+             * @description Every month. Only with FIXED
+             */
+            tax_fixed?: number | null;
+            /** @description Number at the PF office, 12 digits */
+            uan?: string | null;
+        };
+        /**
+         * @description Why it is good to look at this person twice
+         * @enum {string}
+         */
+        PayNote: "NEW" | "SALARY_CHANGED" | "EXTRAS" | "EARNED_BEFORE";
+        PayWarning: {
+            /** @enum {string} */
+            kind: "CUTS_ABOVE_LIMIT";
+        } | {
+            /** @enum {string} */
+            kind: "NET_ZERO";
+        } | {
+            /** Format: double */
+            amount: number;
+            /** @enum {string} */
+            kind: "CUT_LEFT";
+        } | {
+            /** Format: double */
+            amount: number;
+            /** @enum {string} */
+            kind: "ADVANCE_LEFT";
+        };
+        PayrollOverview: {
+            /** @description Final settlements that are not finished: not approved, or not marked as paid */
+            finals: components["schemas"]["FinalLine"][];
+            /** @description Days of approved months that nothing pays by itself */
+            left_out: components["schemas"]["LeftOut"][];
+            /** @description The newest first */
+            months: components["schemas"]["MonthLine"][];
+        };
+        PayrollRule: {
+            /** @description No school has checked a month with it, and it is not the first one of its kind */
+            can_delete: boolean;
+            /** Format: date */
+            checked_on: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Such as 2026-12. It holds until the next one of its kind */
+            from_month: string;
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["RuleKind"];
+            /** @description Where it is written */
+            source: string;
+            value: components["schemas"]["RuleValue"];
+        };
+        PayrollSettings: {
+            /** @description State insurance */
+            esi: boolean;
+            /** @description Provident fund */
+            pf: boolean;
+            /** @description Professional tax of the state, from low to high, up to 20 rows. Empty: the state has none */
+            pt: components["schemas"]["PtRow"][];
+            welfare?: components["schemas"]["Welfare"] | null;
+        };
         Period: {
             ends_at: string;
             /** Format: int64 */
@@ -3439,7 +4375,7 @@ export interface components {
             starts_at: string;
         };
         /** @enum {string} */
-        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
+        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
         PermissionInfo: {
             /** @description Cannot be given to anybody but a school admin */
             admin_only: boolean;
@@ -3482,12 +4418,76 @@ export interface components {
             /** Format: int64 */
             user_id: number;
         };
+        PersonPay: {
+            /** @description The oldest first */
+            advances: components["schemas"]["AdvanceRow"][];
+            /** @description Those of them that the office has settled, the newest first */
+            by_hand: components["schemas"]["ByHand"][];
+            details: components["schemas"]["PayDetails"];
+            /** @description Bonuses and cuts that stand on no approved payslip yet */
+            extras: components["schemas"]["ExtraRow"][];
+            job_title?: string | null;
+            /** Format: date */
+            joined_on?: string | null;
+            /**
+             * Format: date
+             * @description The last working day, also one ahead
+             */
+            left_on?: string | null;
+            /** @description Days of approved months that nothing pays by itself */
+            left_out: components["schemas"]["LeftOut"][];
+            login_id: string;
+            /** @description This person may change it */
+            may_change: boolean;
+            name: string;
+            /**
+             * @description The first month for which a bonus or a cut can be typed in, such as 2026-12. Empty: none is
+             *     left, because this person has left and is settled
+             */
+            open_from?: string | null;
+            /** @description The last approved month, such as 2026-12. A salary can only change from the next one on */
+            paid_until?: string | null;
+            /** @description Approved ones, the newest first */
+            payslips: components["schemas"]["SlipRow"][];
+            /** @description The newest first */
+            salaries: components["schemas"]["SalaryRow"][];
+            /**
+             * Format: date
+             * @description The 1st of April of the tax year for which `details.before` is needed: the one of the next month
+             *     that is worked out
+             */
+            tax_year: string;
+            /** Format: int64 */
+            user_id: number;
+        };
         PersonRight: {
             by_role: components["schemas"]["Reach"];
             /** @description What holds now. NONE also when a needed right is missing */
             now: components["schemas"]["Reach"];
             own?: components["schemas"]["OwnRight"] | null;
             permission: components["schemas"]["Permission"];
+        };
+        PfRules: {
+            /** Format: double */
+            admin: number;
+            /**
+             * Format: double
+             * @description For the whole school in a month, see `pf_admin`
+             */
+            admin_min: number;
+            /** Format: double */
+            ceiling: number;
+            /** Format: double */
+            employee: number;
+            /**
+             * Format: double
+             * @description With the pension part in it
+             */
+            employer: number;
+            /** Format: double */
+            insurance: number;
+            /** Format: double */
+            pension: number;
         };
         Place: {
             /** Format: double */
@@ -3519,6 +4519,20 @@ export interface components {
         Plans: {
             modules: components["schemas"]["ModuleInfo"][];
             plans: components["schemas"]["PlanRow"][];
+        };
+        PtRow: {
+            /**
+             * Format: double
+             * @description When February is different
+             */
+            february?: number | null;
+            /**
+             * Format: double
+             * @description For a gross from this amount on, up to the next row
+             */
+            from: number;
+            /** Format: double */
+            monthly: number;
         };
         /**
          * @description How far a right goes. Ordered: a later one includes the earlier ones.
@@ -3595,6 +4609,10 @@ export interface components {
             /** Format: int64 */
             user_id: number;
         };
+        Reopen: {
+            /** @description Up to 300 letters */
+            reason: string;
+        };
         RequestRow: {
             /** Format: date-time */
             created_at: string;
@@ -3635,6 +4653,173 @@ export interface components {
             /** @description Row number as Excel shows it. */
             row: number;
             value: string;
+        };
+        /**
+         * @description What a row of the payroll rules is about
+         * @enum {string}
+         */
+        RuleKind: "WAGE" | "PF" | "ESI" | "TAX" | "GRATUITY" | "CUTS";
+        /** @description Money in rupees, rates in percent. Each kind has its own fields */
+        RuleValue: components["schemas"]["WageRules"] | components["schemas"]["PfRules"] | components["schemas"]["EsiRules"] | components["schemas"]["TaxRules"] | components["schemas"]["GratuityRules"] | components["schemas"]["CutRules"];
+        /** @enum {string} */
+        RunKind: "MONTH" | "FINAL";
+        /** @enum {string} */
+        RunNote: "TAX_RATES_NOT_RENEWED";
+        RunPerson: {
+            /** @description What was typed in for this month, while it can still be taken away */
+            extras: components["schemas"]["ExtraRow"][];
+            job_title?: string | null;
+            login_id: string;
+            name: string;
+            notes: components["schemas"]["PayNote"][];
+            paid_how?: components["schemas"]["PaidHow"] | null;
+            /** Format: date */
+            paid_on?: string | null;
+            slip: components["schemas"]["Slip"];
+            status: components["schemas"]["RunStatus"];
+            /**
+             * Format: int32
+             * @description Working days up to today without a mark. They are paid
+             */
+            unmarked: number;
+            /** Format: int64 */
+            user_id: number;
+        };
+        RunRow: {
+            /**
+             * Format: double
+             * @description Unpaid days of the last approved month that came after its approval: they were paid, and
+             *     nothing is cut by itself. Below 0: unpaid leave was cut, and cancelled since
+             */
+            after_last: number;
+            /** Format: double */
+            cuts: number;
+            days: components["schemas"]["SlipDays"];
+            /** Format: double */
+            gross: number;
+            job_title?: string | null;
+            /** Format: date */
+            joined_on?: string | null;
+            /**
+             * Format: double
+             * @description Of the payslip before this one
+             */
+            last_net?: number | null;
+            /** Format: date */
+            left_on?: string | null;
+            login_id: string;
+            name: string;
+            /** Format: double */
+            net: number;
+            notes: components["schemas"]["PayNote"][];
+            paid_how?: components["schemas"]["PaidHow"] | null;
+            /**
+             * Format: date
+             * @description Empty: not marked as paid
+             */
+            paid_on?: string | null;
+            /**
+             * Format: int32
+             * @description Working days up to today without a mark. They are paid
+             */
+            unmarked: number;
+            /** Format: int64 */
+            user_id: number;
+            warnings: components["schemas"]["PayWarning"][];
+        };
+        /**
+         * @description How far a pay run is. An open one has no row, so it is never stored as OPEN
+         * @enum {string}
+         */
+        RunStatus: "OPEN" | "CHECKED" | "APPROVED";
+        RunTotals: {
+            /**
+             * Format: double
+             * @description Gross and all that the school pays on top
+             */
+            cost: number;
+            /** @description One for each kind of cut that there is */
+            cuts: components["schemas"]["CutSum"][];
+            /** Format: double */
+            cuts_total: number;
+            /** @description What the school pays on top. In a month the admin charge of the PF office has its minimum */
+            employer: components["schemas"]["EmployerShare"];
+            /** Format: double */
+            gross: number;
+            /** Format: double */
+            net: number;
+            /**
+             * Format: int32
+             * @description People who are marked as paid
+             */
+            paid: number;
+            /** Format: int32 */
+            people: number;
+        };
+        RunVersion: {
+            /** @description `version` of the run that was looked at */
+            version: string;
+        };
+        RunView: {
+            /** Format: date-time */
+            approved_at?: string | null;
+            approved_by?: string | null;
+            /** @description It was checked, and something is different now. It has to be checked again */
+            changed: boolean;
+            /** Format: date-time */
+            checked_at?: string | null;
+            checked_by?: string | null;
+            help?: components["schemas"]["FinalHelp"] | null;
+            kind: components["schemas"]["RunKind"];
+            /**
+             * @description Days of approved months that nothing pays by itself. Of a settlement only those of this person,
+             *     and of an approved month only its own
+             */
+            left_out: components["schemas"]["LeftOut"][];
+            may: components["schemas"]["MayRun"];
+            /** @description Such as 2026-12 */
+            month: string;
+            /** @description The code of the error that `check` or `approve` would answer now. Empty: nothing is in the way */
+            not_yet?: string | null;
+            notes: components["schemas"]["RunNote"][];
+            /** @description By name */
+            rows: components["schemas"]["RunRow"][];
+            rules: components["schemas"]["UsedRule"][];
+            /** @description Such as 2026-12, or F17-2026-12 */
+            run: string;
+            status: components["schemas"]["RunStatus"];
+            totals: components["schemas"]["RunTotals"];
+            /** @description Stands for everything in it. Send it back to check or to approve */
+            version: string;
+            /**
+             * Format: int32
+             * @description Requests for leave that touch this month and that nobody has decided. Of a final settlement
+             *     only those of this person. 0 without the part Staff leave
+             */
+            waiting_leaves: number;
+            /** @description Nobody can check it while somebody is in this list */
+            without_salary: components["schemas"]["WithoutSalary"][];
+        };
+        SalaryPart: {
+            kind: components["schemas"]["PartKind"];
+            /** Format: double */
+            monthly: number;
+            /** @description Up to 40 letters */
+            name: string;
+        };
+        SalaryRow: {
+            /** @description Such as 2026-12 */
+            from_month: string;
+            /** Format: int64 */
+            id: number;
+            parts: components["schemas"]["SalaryPart"][];
+            /**
+             * Format: double
+             * @description Of a whole month
+             */
+            total: number;
+            /** @description An approved month has used it, so it stays */
+            used: boolean;
         };
         SaveEntry: {
             /** @description By `id`. Empty: the whole school */
@@ -4124,6 +5309,67 @@ export interface components {
             /** @description Up to 60 */
             subjects: components["schemas"]["SubjectTeacher"][];
         };
+        Slab: {
+            /** Format: double */
+            percent: number;
+            /**
+             * Format: double
+             * @description The last one has no end.
+             */
+            up_to?: number | null;
+        };
+        /** @description One payslip, stored as it is. The net is the gross without the cuts. */
+        Slip: {
+            cuts: components["schemas"]["CutLine"][];
+            /** Format: double */
+            cuts_total: number;
+            days: components["schemas"]["SlipDays"];
+            earned: components["schemas"]["EarnedLine"][];
+            employer: components["schemas"]["EmployerShare"];
+            /** Format: double */
+            gross: number;
+            /** Format: double */
+            net: number;
+            /**
+             * Format: double
+             * @description What of the gross counts for the income tax
+             */
+            taxable: number;
+            /**
+             * Format: double
+             * @description For PF, ESI and the limit of the cuts
+             */
+            wages: number;
+            warnings: components["schemas"]["PayWarning"][];
+        };
+        SlipDays: {
+            /** Format: int32 */
+            employed: number;
+            /** Format: int32 */
+            in_month: number;
+            /** Format: double */
+            paid: number;
+            /** Format: double */
+            unpaid: number;
+        };
+        SlipRow: {
+            /** Format: double */
+            gross: number;
+            /** Format: int64 */
+            id: number;
+            /** @description FINAL: the settlement of somebody who left */
+            kind: components["schemas"]["RunKind"];
+            /** @description Such as 2026-12 */
+            month: string;
+            /** Format: double */
+            net: number;
+            paid_how?: components["schemas"]["PaidHow"] | null;
+            /**
+             * Format: date
+             * @description Empty: not marked as paid
+             */
+            paid_on?: string | null;
+        };
         /** @description The staff form without the ID, the roles and the password */
         StaffChange: {
             email?: string | null;
@@ -4527,6 +5773,18 @@ export interface components {
             email: string;
             password: string;
         };
+        Surcharge: {
+            /**
+             * Format: double
+             * @description For an income above this
+             */
+            above: number;
+            /**
+             * Format: double
+             * @description Of the tax
+             */
+            percent: number;
+        };
         /** @description Set for one school, in place of what its plan says */
         Switch: {
             /**
@@ -4548,6 +5806,23 @@ export interface components {
             reason: string;
             /** Format: int64 */
             section_id: number;
+        };
+        /** @enum {string} */
+        TaxBy: "AUTO" | "FIXED";
+        /** @description The new regime */
+        TaxRules: {
+            /** Format: double */
+            cess: number;
+            /** Format: double */
+            rebate_max: number;
+            /** Format: double */
+            rebate_up_to: number;
+            /** @description From low to high */
+            slabs: components["schemas"]["Slab"][];
+            /** Format: double */
+            standard: number;
+            /** @description From low to high */
+            surcharge: components["schemas"]["Surcharge"][];
         };
         TeacherLessons: {
             /**
@@ -4604,6 +5879,32 @@ export interface components {
             code: string;
             enabled: boolean;
         };
+        UsedRule: {
+            /** @description Such as 2026-10 */
+            from_month: string;
+            kind: components["schemas"]["RuleKind"];
+            source: string;
+            value: components["schemas"]["RuleValue"];
+        };
+        WageRules: {
+            /**
+             * Format: double
+             * @description So much of the salary may be house rent and conveyance. What is above counts as wages.
+             */
+            max_excluded: number;
+        };
+        /** @description Labour welfare fund of the state */
+        Welfare: {
+            /**
+             * Format: double
+             * @description The employer pays the amount of the employee so many times.
+             */
+            employer_times: number;
+            /** Format: double */
+            max: number;
+            /** Format: double */
+            percent: number;
+        };
         /** @description Who the parent is */
         Who: {
             /** @enum {string} */
@@ -4613,6 +5914,16 @@ export interface components {
         } | {
             /** @enum {string} */
             is: "KNOWN";
+            /** Format: int64 */
+            user_id: number;
+        };
+        /** @description Somebody who should be paid, but nobody has entered what */
+        WithoutSalary: {
+            job_title?: string | null;
+            /** Format: date */
+            left_on?: string | null;
+            login_id: string;
+            name: string;
             /** Format: int64 */
             user_id: number;
         };
@@ -4788,6 +6099,155 @@ export interface operations {
                 content?: never;
             };
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    change_advance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdvanceChange"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_advance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    add_return: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewReturn"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_return: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                return_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6582,6 +8042,54 @@ export interface operations {
             };
         };
     };
+    my_payslips: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlipRow"][];
+                };
+            };
+        };
+    };
+    my_payslip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPayslip"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     my_days: {
         parameters: {
             query?: {
@@ -6917,6 +8425,430 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_RequestRow"];
+                };
+            };
+        };
+    };
+    payroll_overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollOverview"];
+                };
+            };
+        };
+    };
+    delete_extra: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_payroll_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollSettings"];
+                };
+            };
+        };
+    };
+    set_payroll_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollSettings"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    add_extras: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Such as 2026-12 */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManyExtras"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunView"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    approve_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunVersion"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    check_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunVersion"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    mark_paid: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkPaid"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_run_person: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run: string;
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunPerson"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    reopen_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Reopen"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    uncheck_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -7683,6 +9615,170 @@ export interface operations {
             };
         };
     };
+    add_advance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAdvance"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    add_by_hand: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewByHand"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_by_hand: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+                /** @description Such as 2026-11 */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    add_extra: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewExtra"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     leave_days_of_person: {
         parameters: {
             query?: {
@@ -7801,6 +9897,74 @@ export interface operations {
             };
         };
     };
+    get_pay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonPay"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_pay_details: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayDetails"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     set_roles: {
         parameters: {
             query?: never;
@@ -7815,6 +9979,83 @@ export interface operations {
                 "application/json": components["schemas"]["SetRoles"];
             };
         };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    add_salary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSalary"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_salary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             204: {
                 headers: {
@@ -8596,6 +10837,99 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_payroll_rules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollRule"][];
+                };
+            };
+        };
+    };
+    add_payroll_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewRule"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_payroll_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

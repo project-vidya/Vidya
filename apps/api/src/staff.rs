@@ -11,8 +11,11 @@ use crate::{
     error::*,
     models::*,
     parents::reason_of,
+    payroll::last_day_changes,
     people::current_year,
     rights::{locked_admins, not_the_last_admin},
+    setup::shared_year,
+    staff_leave::all_held_staff,
     substitutes,
     superadmin::today_in_india,
 };
@@ -81,6 +84,14 @@ pub(crate) async fn roles_today(db: &SchoolDb, user_id: u64) -> Res<Option<Vec<R
         return Ok(open.then_some(roles));
     }
     Ok(Some(roles))
+}
+
+/// Holds the year, and then everybody who works here, to the end of the transaction. So whatever is
+/// worked out from the staff together takes turns, and nobody joins, leaves or gets another joining
+/// date in between. The logins come after them.
+pub(crate) async fn locked_staff(db: &SchoolDb) -> Res<()> {
+    shared_year(db).await?;
+    all_held_staff(db).await
 }
 
 /// Where somebody is still named this year. The office changes that when it has found somebody else
@@ -215,6 +226,7 @@ pub async fn set_leaving(
     if old.left_on == b.last_day {
         return Ok(StatusCode::NO_CONTENT);
     }
+    last_day_changes(db, user_id, old.left_on, b.last_day).await?;
     let away = match (old.left_on.filter(|day| *day < today), b.last_day) {
         (Some(left), None) => {
             let back = b.back_on.ok_or(bad("back_on_needed"))?;

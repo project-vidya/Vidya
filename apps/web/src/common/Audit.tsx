@@ -1,4 +1,4 @@
-import { weekdayName } from "@vidya/shared";
+import { monthText, weekdayName } from "@vidya/shared";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -29,6 +29,16 @@ function useWords() {
   const modules = (x: unknown) => [x].flat().map((code) => (i18n.exists(`modules.${String(code)}.name`) ? t(`modules.${String(code)}.name`) : code));
   /** What became of a leave. An old word without a text stays as it is */
   const status = (x: unknown) => (i18n.exists(`leave.status.${String(x)}`) ? t(`leave.status.${String(x)}`) : x);
+  /** What payroll says with codes. `fields` names what changed: some names are only there */
+  const pay: Record<string, (code: string) => string> = {
+    pay_line: (x) => `pay.kind.${x}`, paid_how: (x) => `pay.how.${x}`, rule: (x) => `pay.rule.${x}`, fields: (x) => `audit.field.${x}`,
+  };
+  const payWords = (k: string, x: unknown) => [x].flat().map((code) => {
+    const key = pay[k]!(String(code));
+    return i18n.exists(key) ? t(key) : String(code).replaceAll("_", " ");
+  });
+  /** 2026-12 as December 2026 */
+  const month = (x: unknown) => (typeof x === "string" && /^\d{4}-\d\d$/.test(x) ? monthText(x) : x);
   /** Sunita Devi (P1001, Mother, First contact, sees Asha Kumar (1001)) */
   const person = (v: Thing): string => {
     const children = Array.isArray(v.children) ? v.children : [];
@@ -58,7 +68,7 @@ function useWords() {
     const who = isPerson(v) && isDeep(v);
     return [
       ...(who ? [person({ name, student_id, login_id })] : []),
-      ...Object.entries(who ? rest : v).map(([k, x]) => `${label(k)}: ${value(k === "kind" || k === "days_off" ? codes(k, x) : k === "module" || k === "modules" ? modules(x) : k === "status" ? status(x) : x)}`),
+      ...Object.entries(who ? rest : v).map(([k, x]) => `${label(k)}: ${value(k === "kind" || k === "days_off" ? codes(k, x) : k === "module" || k === "modules" ? modules(x) : k === "status" ? status(x) : k in pay ? payWords(k, x) : month(x))}`),
     ];
   };
   return { lines };

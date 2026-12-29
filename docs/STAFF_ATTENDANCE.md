@@ -1,6 +1,6 @@
 # Staff attendance: how it works
 
-The office marks each day who of the staff is there, and everybody who works here sees the own days. It is the first part of the group Staff. The second one is leave, see [STAFF_LEAVE.md](STAFF_LEAVE.md), and payroll will later count from both, see phase 8 in [PLAN.md](PLAN.md). **Built in its first version on 29/12/2026, and not yet seen on a screen**, see [below](#not-yet-seen-on-a-screen). What you can change is in one list [near the end](#what-i-chose-for-you).
+The office marks each day who of the staff is there, and everybody who works here sees the own days. It is the first part of the group Staff. The second one is leave, see [STAFF_LEAVE.md](STAFF_LEAVE.md), and [payroll](PAYROLL.md) counts from both, see phase 8 in [PLAN.md](PLAN.md). **Built in its first version on 29/12/2026, and not yet seen on a screen**, see [below](#not-yet-seen-on-a-screen). What you can change is in one list [near the end](#what-i-chose-for-you).
 
 It is apart from the attendance of students, see [ATTENDANCE.md](ATTENDANCE.md). Only the five marks are the same: present, absent, late, half day, on leave. With the part Staff leave the last one is not marked here: it comes from approved leave.
 
@@ -28,6 +28,8 @@ There is one list for the whole school and day.
 
 **The month** shows for each person how many days there are of each mark, and how many are "Not marked": days up to today on which the school was open, the person worked here and was not on leave the whole day, and nobody saved a mark. Leave counts up to today. Beside half a day of leave a mark counts 0.5.
 
+**Once the pay of a month is approved**, its days up to the one of the approval can no longer be changed, also not with a reason. A day that nobody marked is paid. See [PAYROLL.md](PAYROLL.md#when-something-changes-after-the-approval).
+
 ## People who work here
 
 - **"Other staff"** is a new kind of login, for helpers, guards, peons and clerks. They log in with staff ID and password like all staff, and have no rights at the start. In the app they see messages, the calendar, their own days and their own leave.
@@ -37,6 +39,7 @@ There is one list for the whole school and day.
 - **Lessons, subjects and classes** keep the name until the office chooses somebody else. Until then a substitute can take the lessons. The panel says how many there are and leads to them. Whoever has left cannot be chosen for new ones, gets no messages for the staff, and drives no bus.
 - **Somebody comes back:** the same login, password and roles work again, unless the office has blocked the login. The days in between do not count as worked.
 - Nobody can say this about themselves, about somebody with more rights, or about the last school admin.
+- With the part Payroll, whoever leaves gets a final settlement. A last day or a joining date that would change days already paid is refused.
 
 ## Rights and module
 
@@ -49,6 +52,7 @@ There is one list for the whole school and day.
 - Everybody who sees this page sees who is on leave. Which kind and why is only for those who have "See staff leave".
 - Whoever may mark also marks themselves. It stands in the log like every other mark.
 - Whoever may give new passwords needs "See staff attendance" too. Those who were given that right before have got the new one by themselves.
+- Since payroll they need "See salaries" as well, and that one did **not** come by itself, see [PAYROLL.md](PAYROLL.md#rights-and-module).
 - Leaving and coming back belong to "Add and change staff", and work also without this module.
 - It is the part **Staff attendance** in the group Staff, for higher plans or as an extra. The plan "Everything" has it. Switched off, nobody marks and staff do not see their days. The office can still look at what is there. Nothing is deleted.
 
@@ -70,7 +74,7 @@ There is one list for the whole school and day.
 6. A login closes after the last working day. A parent keeps the parent side.
 7. Whoever can give new passwords can also see staff attendance, because that person could log in as others anyway.
 
-Not in this version: payroll, marking oneself in the app, times of coming and going, a machine for fingerprints or cards, and a list to print.
+Not in this version: marking oneself in the app, times of coming and going, a machine for fingerprints or cards, and a list to print.
 
 ## Not yet seen on a screen
 

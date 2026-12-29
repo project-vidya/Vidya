@@ -53,7 +53,8 @@ Looked up in December 2026. Prices change: check the page behind each link befor
 | **Exams** | A gradebook for each class, a report card for each student in Hindi or English, first to print, later as PDF. Parents see nothing before the school publishes | Phase 1, redesign |
 | **Study content** | Your own notes, question banks and tests, as an extra with its own price. Books only with permission, see [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md) | Phase 2 |
 | **Complaints, meetings, chat with limits** | | Phase 7 |
-| **Admission form, transfer certificate, payroll, library, hostel, UDISE+ export** | Usual parts of Indian [school software](https://www.extramarks.com/blogs/schools/school-erp-software-for-indian-schools-complete-guide-2026/). Not in your first brief | Phase 8, you choose |
+| **Payroll** | Works out the pay of each month from salary, attendance and leave, with PF, ESI, income tax and advances. The office checks, the admin approves, staff see the payslip in the app. Moves no money and files nothing. The rates come from the law and cost nothing, but somebody has to look them up: the income tax each April, the others when they change. See [PAYROLL.md](PAYROLL.md) | **First version done**, pages not yet seen on a screen, an accountant must check it |
+| **Admission form, transfer certificate, library, hostel, UDISE+ export** | Usual parts of Indian [school software](https://www.extramarks.com/blogs/schools/school-erp-software-for-indian-schools-complete-guide-2026/). Not in your first brief | Phase 8, you choose |
 
 ## 4. Bus tracking with the driver's phone
 

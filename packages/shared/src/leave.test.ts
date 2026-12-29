@@ -64,7 +64,7 @@ test("lessons to cover stand together for each teacher who is away", () => {
 
 test("a message leads to its page, and every other one to none", () => {
   const about = (kind: string) => aboutOf({ kind });
-  expect(["leave_request", "leave_taken_back", "leave_answer", "substitute"].map(about)).toEqual(["LEAVE_REQUEST", "LEAVE_REQUEST", "LEAVE_ANSWER", "SUBSTITUTE"]);
+  expect(["leave_request", "leave_taken_back", "leave_answer", "substitute", "payslip"].map(about)).toEqual(["LEAVE_REQUEST", "LEAVE_REQUEST", "LEAVE_ANSWER", "SUBSTITUTE", "PAYSLIP"]);
   for (const other of ["manual", "absence", ""]) expect(about(other), other).toBeNull();
 });
 

@@ -2,6 +2,8 @@
 
 Status: **Phases 1 and 3 are done**, and the first part of phase 2. You asked for the mobile app before the school set-up. On 27/12/2026 you asked for 7 changes to phase 1. They are planned in [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) and built one by one, each after your yes. **Built: step 1, permissions as switches, step 2, modules by plan, step 3, student codes, and step 4, parent links.** The other three are not built yet. On 28/12/2026 you put **attendance** before them, and its first version is built: [ATTENDANCE.md](ATTENDANCE.md). Then you asked for the calendar with holidays, the timetable and assignments, in this order. All three are built in a first version: [CALENDAR.md](CALENDAR.md), [TIMETABLE.md](TIMETABLE.md) and [ASSIGNMENTS.md](ASSIGNMENTS.md). **Staff attendance**, the first part of the group Staff, is built in a first version too, and so are **staff leave and substitute teachers**. The pages of both were not yet seen on a screen: [STAFF_ATTENDANCE.md](STAFF_ATTENDANCE.md) and [STAFF_LEAVE.md](STAFF_LEAVE.md). The full schema is in [0001_init.sql](../apps/api/migrations/0001_init.sql). Services and costs: [RESOURCES.md](RESOURCES.md).
 
+**Payroll**, the third part of the group Staff, is built in a first version, its pages not yet seen on a screen: [PAYROLL.md](PAYROLL.md). The accountant of a school has to check it before anybody is paid with it.
+
 ## 1. Architecture
 
 ```mermaid
@@ -94,6 +96,9 @@ erDiagram
   student_enrollments ||--o{ marks : ""
   exams ||--o{ published_results : ""
   notifications ||--o{ notification_deliveries : ""
+  staff_members ||--o{ salaries : ""
+  payroll_runs ||--o{ payslips : ""
+  staff_members ||--o{ payslips : ""
 ```
 
 Tables added to your list, and why:
@@ -117,6 +122,8 @@ Tables added to your list, and why:
 
 The redesign adds tables, not counted in the 79. For permissions there are three: `access_roles`, `access_role_permissions` and `user_permissions`. For modules two: `plan_features` and `school_hidden_features`. For student codes two: `student_codes` and `student_code_phones`. Staff attendance adds four: `staff_members`, `staff_breaks`, `staff_attendance` and `staff_attendance_saves`. Staff leave adds four: `leave_types`, `leave_entitlements`, `staff_leaves` and `lesson_substitutes`. Those for gradebooks, report cards and "open as" come with their steps, see [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md).
 
+Payroll adds twelve: `payroll_rules`, which is one list for all schools, and for each school `payroll_settings`, `salaries`, `salary_parts`, `pay_details`, `pay_extras`, `advances`, `advance_returns`, `payroll_runs`, `payslips`, `advance_cuts` and `pay_by_hand`.
+
 Two rules to know:
 
 - **Results stay hidden by design.** Parents and students read only `published_results`, never `marks`. The redesign turns that table into `report_cards` and keeps the rule.
@@ -131,7 +138,8 @@ apps/mobile/     Expo app: src/app (screens), src/ui.tsx, schools/ (one folder p
 packages/shared/ API types, login client, Hindi and English texts
 scripts/         dev.sh, test.sh, types.sh, mysql.sh
 docs/            PLAN, PHASE_1_REDESIGN, RESOURCES, LEGAL_TO_CONFIRM, and one for each part: ATTENDANCE,
-                 CALENDAR, TIMETABLE, ASSIGNMENTS, STAFF_ATTENDANCE, STAFF_LEAVE
+                 CALENDAR, TIMETABLE, ASSIGNMENTS, STAFF_ATTENDANCE, STAFF_LEAVE,
+                 PAYROLL
 ```
 
 ## 4. Phases
@@ -149,7 +157,7 @@ I stop after each one and wait for your approval.
 | **5. Buses (live place done early, you asked for it)** | Done: driver starts and stops, set hours, map for the office, parents and students. Left: stops with times, "bus is near" alert, a reminder for the driver at the start time |
 | **6. Money** | Fees, online payment, autopay, settlement, receipts, your monthly fee from schools |
 | **7. Support** | Complaints, meetings. Marks and report cards moved to the redesign of phase 1 on 27/12/2026 |
-| **8. More, you choose (staff attendance and leave done)** | Done: staff attendance, see [STAFF_ATTENDANCE.md](STAFF_ATTENDANCE.md), and leave of the staff with substitute teachers, see [STAFF_LEAVE.md](STAFF_LEAVE.md). Left: payroll, admission form, transfer certificate, library, UDISE+ export |
+| **8. More, you choose (staff attendance, leave and payroll done)** | Done: staff attendance, see [STAFF_ATTENDANCE.md](STAFF_ATTENDANCE.md), leave of the staff with substitute teachers, see [STAFF_LEAVE.md](STAFF_LEAVE.md), and payroll, see [PAYROLL.md](PAYROLL.md). Left: admission form, transfer certificate, library, UDISE+ export |
 | **9. Launch** | Server, backups, security check, load test, store upload |
 
 ## 5. Decided
@@ -166,5 +174,6 @@ I stop after each one and wait for your approval.
 | Order of these changes, 28/12/2026 | Permissions first, "open as another user" last. Ready-made roles first, own roles of a school later |
 | Attendance, 28/12/2026 | Before the gradebook. The class teacher marks, also without internet; families see each day and the month; the office corrects with a reason; parents of an absent child get a message in the app the same day |
 | Calendar, timetable, assignments, 28/12/2026 | In this order, before the rest. All three built on 28/12/2026 |
+| Payroll | The office checks, the admin approves, the school pays from its own bank and notes it, staff see the payslip in the app. With advances, months in part and a final settlement. Without Excel reports. Built on 29/12/2026 |
 
 Still needed from you before the first store upload: the start of the app IDs, such as `in.yourbrand.abcschool`. It cannot be changed after the first upload to a store. Each app shows only its school's name.
