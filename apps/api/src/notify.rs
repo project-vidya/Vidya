@@ -2,7 +2,7 @@
 
 use crate::{
     auth::{Auth, find_login},
-    db::Page,
+    db::{Page, SchoolDb},
     error::*,
     models::*,
     people::PageQuery,
@@ -55,6 +55,44 @@ fn text(s: &str, max: usize) -> Res<String> {
         n if n > max => Err(bad("message_too_long")),
         _ => Ok(s.into()),
     }
+}
+
+/// A message of the server itself about one student, to these logins.
+pub(crate) struct About {
+    pub kind: &'static str,
+    pub title: String,
+    pub body: String,
+    pub student: u64,
+    pub to: Vec<u64>,
+}
+
+/// Sends them, in every school: receiving belongs to no module. When a parent is separated from the
+/// student, they go too. The caller holds the students and then the logins.
+pub(crate) async fn tell(db: &SchoolDb, all: Vec<About>) -> Res<()> {
+    let mut rows = vec![];
+    // One by one, because each is asked for its number
+    for m in all {
+        let id = db
+            .insert(notifications::ActiveModel {
+                kind: Set(m.kind.into()),
+                title: Set(m.title),
+                body: Set(m.body),
+                audience: Set("PEOPLE".into()),
+                about_student_id: Set(Some(m.student)),
+                status: Set("SENT".into()),
+                ..Default::default()
+            })
+            .await?;
+        let to = m.to.into_iter();
+        rows.extend(to.map(|user| notification_deliveries::ActiveModel {
+            notification_id: Set(id),
+            user_id: Set(user),
+            channel: Set("IN_APP".into()),
+            status: Set("SENT".into()),
+            ..Default::default()
+        }));
+    }
+    Ok(db.insert_many(rows).await?)
 }
 
 /// Send a notification

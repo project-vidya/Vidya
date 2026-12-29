@@ -8,19 +8,21 @@ import { useTranslation } from "react-i18next";
 import { useReducedMotion } from "react-native-reanimated";
 import { ActivityIndicator, Image, Linking, RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { api, type Me } from "@/api";
+import { usePrepare } from "@/attendance";
 import { c } from "@/colors";
 import { icons } from "@/icons";
-import { hasPassword, may, useMe, uses } from "@/session";
+import { hasPassword, marksClasses, may, seesAttendance, useMe, uses } from "@/session";
 import { Thought } from "@/Thought";
 import { TopBar } from "@/TopBar";
+import { Unsent } from "@/Unsent";
 import { Block, Blocks, Box, Button, Card, Heading, Rise, Screen, Shine, T, Tile } from "@/ui";
 
 const loadDashboard = () => get(api.GET("/api/v1/dashboard"));
 
-/** The parts of the app, the most important first. One with a page can be pressed, the others say "Soon" until they are built. By role, not by right: they are about what a person is, like the own children or driving a bus. With a module: only when the school has it, or gets it once it is built. */
-const parts: { key: keyof typeof icons; text?: string; to?: Href; roles: Me["roles"]; module?: Me["modules"][number] }[] = [
+/** The parts of the app, the most important first. One with a page can be pressed, the others say "Soon" until they are built. By role, not by right: they are about what a person is, like the own children or driving a bus. With a module: only when the school has it, or gets it once it is built. `who`: the page opens only for them. */
+const parts: { key: keyof typeof icons; text?: string; to?: Href; roles: Me["roles"]; module?: Me["modules"][number]; who?: (me: Me) => boolean }[] = [
   { key: "bus", text: "trip", to: "/bus", roles: ["DRIVER"], module: "BUSES" },
-  { key: "attendance", roles: ["PARENT", "STUDENT", "TEACHER"], module: "ATTENDANCE" },
+  { key: "attendance", to: "/attendance", roles: ["PARENT", "STUDENT", "TEACHER"], module: "ATTENDANCE", who: seesAttendance },
   { key: "results", roles: ["PARENT", "STUDENT", "TEACHER"], module: "EXAMS" },
   { key: "homework", roles: ["PARENT", "STUDENT", "TEACHER"], module: "LEARNING" },
   { key: "notices", to: "/notifications", roles: ["PARENT", "STUDENT", "TEACHER", "DRIVER"] },
@@ -48,6 +50,8 @@ export default function Home() {
   const client = useQueryClient();
   const [pulled, setPulled] = useState(false);
   const dashboard = useQuery({ queryKey: ["dashboard"], queryFn: loadDashboard, enabled: office });
+  // The classes of a teacher are on the phone before the internet is gone
+  usePrepare(marksClasses(me));
   const refresh = async () => {
     setPulled(true);
     await client.refetchQueries();
@@ -55,7 +59,7 @@ export default function Home() {
   };
   const phone = me.school.phone;
   const sends = may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES");
-  const tiles = parts.filter((x) => is(...x.roles) && (!x.module || uses(me, x.module) || me.soon.includes(x.module)));
+  const tiles = parts.filter((x) => is(...x.roles) && (!x.module || (uses(me, x.module) ? !x.who || x.who(me) : me.soon.includes(x.module))));
   return (
     <Screen
       row={<TopBar />}
@@ -63,6 +67,7 @@ export default function Home() {
       hello={[t(`home.${partOfDay()}`), me.name]}
       refreshControl={<RefreshControl refreshing={pulled} onRefresh={() => void refresh()} colors={[c.white]} progressBackgroundColor={c.ink} tintColor={c.white} />}
     >
+      <Unsent />
       {tiles.length > 0 && (
         <Rise style={s.tiles}>
           {tiles.map(({ key, text = key, to: page, module }, i) => {

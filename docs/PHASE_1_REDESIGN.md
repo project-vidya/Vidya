@@ -250,7 +250,7 @@ Two kinds of switches are easy to mix up:
 | See the activity log | yes | yes | | |
 | Change permissions | always, and nobody else | | | |
 
-The right for student codes came with step 3: admin for the school, class teacher for the own section. The one for parent links came with step 4: admin only. The rights for gradebook, report cards, old years and "open as" are added by the step that builds them, because each one needs code that checks it.
+The right for student codes came with step 3: admin for the school, class teacher for the own section. The one for parent links came with step 4: admin only. The three for attendance came with it, see [ATTENDANCE.md](ATTENDANCE.md#rights-and-module). The rights for gradebook, report cards, old years and "open as" are added by the step that builds them, because each one needs code that checks it.
 
 **How it works**
 
@@ -313,7 +313,7 @@ A module that the school hides is off too, whatever the plan says. A module that
 | --- | --- | --- | --- |
 | Base | Students, staff, classes, years, logins, permissions, activity log, receiving messages. Later also codes and parent links | yes | Always on, cannot be switched off |
 | Notices | Sending notifications. Later calendar, holidays | first part | Every plan |
-| Attendance | Attendance and leave | no | Every plan |
+| Attendance | Attendance. Later leave | first part | Every plan |
 | Learning | Homework, timetable | no | Every plan |
 | Exams | Gradebook and report cards, always together | steps 5 and 6 | Higher plan or extra |
 | Buses | Trips and live map | yes | Higher plan or extra |
@@ -448,7 +448,7 @@ A sheet goes from **open** to **handed in** to **locked**. After that a mark cha
 | Class teacher | The cards of their section, before and after publishing |
 | School admin, principal | All, and they publish |
 
-**What is on it.** School, student, class, section, roll number, subjects with marks and grades, total, percent, result, remark, signatures. Rank in class: off at the start. Attendance: when phase 4 is built. Hindi or English. Whether the form is valid is number 8 in [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md).
+**What is on it.** School, student, class, section, roll number, subjects with marks and grades, total, percent, result, remark, signatures. Rank in class: off at the start. Attendance: from [the registers](ATTENDANCE.md), which are built. Hindi or English. Whether the form is valid is number 8 in [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md).
 
 **What exists today.** `published_results` holds a fixed copy for each exam and student, with a place for a PDF. `report_card_templates` holds the layout. No code. Missing: a card over several exams of a year, and old versions, because there is one row for each exam and publishing again would overwrite it.
 
@@ -513,7 +513,7 @@ Each step is a pull request of its own, with its tests, that you check. Migratio
 
 **What moves:** marks and report cards were in phase 7 and come forward. Complaints and meetings stay there. Subjects of a class stay in phase 2, as you decided, and that part of phase 2 is built before the gradebook. Plans were open in phase 2 and are now here, without the prices.
 
-**Not in this redesign:** attendance, homework, fees and online payment, study content, one login for a group of schools, invitations by link.
+**Not in this redesign:** attendance (built apart, see [ATTENDANCE.md](ATTENDANCE.md)), homework, fees and online payment, study content, one login for a group of schools, invitations by link.
 
 ## Answers to the open decisions
 

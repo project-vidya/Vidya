@@ -1,12 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bell, Bus, FileSpreadsheet, GraduationCap, History, IdCard, KeyRound, Layers, LayoutDashboard, School, ShieldCheck, UserRound, UsersRound } from "lucide-react";
+import { Bell, Bus, CalendarCheck, FileSpreadsheet, GraduationCap, History, IdCard, KeyRound, Layers, LayoutDashboard, School, ShieldCheck, UserRound, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes } from "react-router";
 import { get, school } from "@/api";
+import { leave } from "@/common/AskLeave";
 import { Audit } from "@/common/Audit";
 import { Shell, type NavItem } from "@/common/Shell";
 import { localName } from "@/i18n";
 import { AccountPage } from "./Account";
+import { AttendancePage } from "./Attendance";
 import { BusesPage } from "./Buses";
 import { CodesPage, seesCodes } from "./Codes";
 import { DashboardPage } from "./Dashboard";
@@ -31,6 +33,7 @@ function Panel() {
     { show: may(me, "SEE_SCHOOL"), path: "", icon: LayoutDashboard, text: "dashboard", page: <DashboardPage /> },
     { show: may(me, "SEE_STUDENTS"), path: "students", icon: GraduationCap, text: "students", page: <StudentsPage /> },
     { show: seesCodes(me), path: "codes", icon: IdCard, text: "codes", page: <CodesPage /> },
+    { show: may(me, "SEE_ATTENDANCE"), path: "attendance", icon: CalendarCheck, text: "attendance", page: <AttendancePage />, module: "ATTENDANCE" as const },
     { show: may(me, "SEE_STAFF"), path: "staff", icon: UsersRound, text: "staff", page: <StaffPage /> },
     { show: may(me, "SEE_SCHOOL"), path: "setup", icon: School, text: "setup", page: <SetupPage /> },
     { show: may(me, "SEE_BUSES"), path: "buses", icon: Bus, text: "buses", page: <BusesPage />, module: "BUSES" as const },
@@ -45,7 +48,7 @@ function Panel() {
   const account = { path: "account", icon: UserRound, text: "account", page: <AccountPage onlyPage={!inMenu.length} />, count: undefined };
   const items: NavItem[] = [...inMenu, account].map((p) => ({ to: `/admin/${p.path}`.replace(/\/$/, ""), text: t(`nav.${p.text}`), icon: p.icon, count: p.count }));
   return (
-    <Shell title={localName(me.school)} subtitle={me.name} items={items} onLogout={() => void logout()}>
+    <Shell title={localName(me.school)} subtitle={me.name} items={items} onLogout={() => leave(() => void logout())}>
       <Routes>
         {[...work, account].map((p) => <Route key={p.path} path={p.path} element={p.page} />)}
         <Route path="*" element={<Navigate to={items[0]!.to} replace />} />

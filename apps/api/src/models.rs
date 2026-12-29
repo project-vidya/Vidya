@@ -44,6 +44,49 @@ pub const STAFF: &[Role] = &[
     Role::Driver,
 ];
 
+/// How a child was on one day
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Mark {
+    Present,
+    Absent,
+    Late,
+    HalfDay,
+    /// The school knows why
+    Leave,
+}
+
+/// What a save has made of a register
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter, DeriveActiveEnum)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+pub enum SyncKind {
+    Marked,
+    /// By the office, with a reason
+    Corrected,
+    TakenBack,
+}
+
 macro_rules! table {
     ($scope:ident $name:ident $sql:literal { $($(#[$a:meta])* $f:ident: $t:ty),* $(,)? }) => {
         pub mod $name {
@@ -269,4 +312,16 @@ table!(school bus_runs "bus_runs" {
     school_id: u64, trip_id: u64, on_date: Date, driver_user_id: u64, started_at: DateTimeUtc,
     ended_at: Option<DateTimeUtc>, last_lat: Option<f64>, last_lng: Option<f64>,
     last_at: Option<DateTimeUtc>,
+});
+table!(school attendance_syncs "attendance_syncs" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, client_id: String, section_id: u64, on_date: Date, kind: SyncKind,
+    marked_by: u64, marked_at: DateTimeUtc,
+});
+table!(school attendance "attendance" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, enrollment_id: u64, section_id: u64, on_date: Date, status: Mark,
+    marked_by: u64,
+    /// The parents were told that the child is absent, and nothing else since
+    alerted_at: Option<DateTimeUtc>,
 });

@@ -43,6 +43,20 @@ pub(crate) async fn locked_year(db: &SchoolDb) -> Res<academic_years::Model> {
         .ok_or(bad("year_order"))
 }
 
+/// The current year, held for what must not cross a new year, a child who moves or leaves, or a
+/// change of links, but may cross the others of its kind: at eight in the morning all teachers save
+/// at once. Whoever takes `locked_year` waits for these, and they for it.
+pub(crate) async fn shared_year(db: &SchoolDb) -> Res<academic_years::Model> {
+    loop {
+        let id = current_year(db).await?.id;
+        let q = academic_years::Entity::find_by_id(id).lock_shared();
+        // Otherwise the next year was started while we waited, and is the one that counts
+        if let Some(year) = db.one(q).await?.filter(|y| y.is_current) {
+            return Ok(year);
+        }
+    }
+}
+
 pub(crate) async fn next_year(
     db: &SchoolDb,
     current: &academic_years::Model,

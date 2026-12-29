@@ -1,3 +1,4 @@
+pub mod attendance;
 pub mod auth;
 pub mod bus;
 pub mod byhand;
@@ -125,6 +126,10 @@ fn api() -> OpenApiRouter<App> {
     let everyone = new()
         .routes(routes!(notify::inbox))
         .routes(routes!(notify::seen))
+        .merge(part_of(
+            Module::Attendance,
+            new().routes(routes!(attendance::my_month)),
+        ))
         .layer(Extension(Allowed(Need::Anyone)));
     // A student has no password, and shows no bus: a code can be read by others
     let not_students = new()
@@ -196,6 +201,26 @@ fn api() -> OpenApiRouter<App> {
             new()
                 .routes(routes!(codes::show))
                 .routes(routes!(codes::renew)),
+        ),
+        with(
+            &[SeeAttendance],
+            past_of(
+                Module::Attendance,
+                new()
+                    .routes(routes!(attendance::day))
+                    .routes(routes!(attendance::register)),
+            ),
+        ),
+        with(
+            &[MarkAttendance],
+            part_of(Module::Attendance, new().routes(routes!(attendance::save))),
+        ),
+        with(
+            &[CorrectAttendance],
+            part_of(
+                Module::Attendance,
+                new().routes(routes!(attendance::take_back)),
+            ),
         ),
         with(
             &[SeeSchool],

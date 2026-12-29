@@ -3,12 +3,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, use, useEffect, type ReactNode } from "react";
 import { forgetAlerts } from "./alerts";
 import { api, login, stored, type Me } from "./api";
+import { begin, forgetClass, isAway, keptMe } from "./attendance";
 import { endTrip, stopSending } from "./trip";
 import { Loading, Problem } from "./ui";
 
 /** `null`: nobody is logged in. */
-const Session = createContext<Me | null>(null);
-export const useSession = () => use(Session);
+const SessionContext = createContext<Me | null>(null);
+export const useSession = () => use(SessionContext);
 export function useMe(): Me {
   const me = useSession();
   if (!me) throw new Error("useMe outside of a login");
@@ -27,18 +28,55 @@ export const hasPassword = (me: Me) => me.roles.some((r) => r !== "STUDENT");
 /** For those who drive a bus and for parents. The server shows students no bus. */
 export const seesBus = (me: Me) => uses(me, "BUSES") && me.roles.some((r) => r === "DRIVER" || r === "PARENT");
 
+/** For those who mark classes the phone keeps what they need without internet. */
+export const marksClasses = (me: Me) => may(me, "MARK_ATTENDANCE") && uses(me, "ATTENDANCE");
+
+/** Whoever sees classes, and families. */
+export const seesAttendance = (me: Me) => uses(me, "ATTENDANCE") && (may(me, "SEE_ATTENDANCE") || me.roles.some((r) => r === "PARENT" || r === "STUDENT"));
+
+/** Opened from what the phone kept, because there was no internet. It asks again until the server has answered. */
+type Session = Me & { kept?: true };
+
+async function load(): Promise<Session | null> {
+  if (!(await login.ready())) {
+    // The school may have ended this login while the app was closed, and `onEnd` did not hear of it
+    await forgetAlerts().catch(() => undefined);
+    await forgetClass().catch(() => undefined);
+    return null;
+  }
+  const me = await get(api.GET("/api/v1/me"));
+  // Logged out while the answer was on its way
+  if (!login.token) return null;
+  // Without a store the app works, only not without internet
+  await begin(me, marksClasses(me)).catch(() => undefined);
+  return me;
+}
+
+/** Whoever marks classes can open the app without internet, as long as the login was not ended. */
+async function loadKept(): Promise<Session | null> {
+  const me = (await stored.load()) ? await keptMe().catch(() => null) : null;
+  if (me) await begin(me, true).catch(() => undefined);
+  return me && { ...me, kept: true };
+}
+
+/** `open`: somebody is on the screen already, and stays there without internet. */
+export async function startSession(open: boolean): Promise<Session | null> {
+  try {
+    return await load();
+  } catch (e) {
+    const kept = isAway(e) && !open ? await loadKept() : null;
+    if (kept) return kept;
+    throw e;
+  }
+}
+
 export function SessionProvider({ children }: { children: ReactNode }) {
   const client = useQueryClient();
   const q = useQuery({
     queryKey: ["me"],
-    queryFn: async () => {
-      if (!login.token && !(await login.refresh())) {
-        // The school may have ended this login while the app was closed, and `onEnd` did not hear of it
-        await forgetAlerts().catch(() => undefined);
-        return null;
-      }
-      return get(api.GET("/api/v1/me"));
-    },
+    queryFn: () => startSession(!!client.getQueryData(["me"])),
+    staleTime: (q) => (q.state.data?.kept ? 0 : 30_000),
+    refetchInterval: (q) => (q.state.data?.kept ? 30_000 : false),
   });
   useEffect(() => {
     login.onEnd = () => {
@@ -46,10 +84,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       client.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
       client.setQueryData(["me"], null);
       void forgetAlerts();
+      void forgetClass().catch(() => undefined);
       void stopSending();
     };
   }, [client]);
-  if (q.data !== undefined) return <Session value={q.data}>{children}</Session>;
+  if (q.data !== undefined) return <SessionContext value={q.data}>{children}</SessionContext>;
   return q.isError ? <Problem error={q.error} retry={() => void q.refetch()} /> : <Loading />;
 }
 

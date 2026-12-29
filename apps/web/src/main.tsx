@@ -2,7 +2,8 @@ import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@ta
 import { Failure, retry } from "@vidya/shared";
 import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router";
+import { Navigate, Route, Routes, createBrowserRouter } from "react-router";
+import { RouterProvider } from "react-router/dom";
 import { Spinner } from "./common/states";
 import { Toaster } from "./components/ui/sonner";
 import "./i18n";
@@ -29,18 +30,24 @@ const client: QueryClient = new QueryClient({
   },
 });
 
+// Only this kind of router can ask before a page with unsaved changes is left, see AskLeave
+const router = createBrowserRouter([{
+  path: "*",
+  element: (
+    <Suspense fallback={<Spinner />}>
+      <Routes>
+        <Route path="/admin/*" element={<Admin />} />
+        <Route path="/super/*" element={<Super />} />
+        <Route path="*" element={<Navigate to="/admin" replace />} />
+      </Routes>
+    </Suspense>
+  ),
+}]);
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={client}>
-      <BrowserRouter>
-        <Suspense fallback={<Spinner />}>
-          <Routes>
-            <Route path="/admin/*" element={<Admin />} />
-            <Route path="/super/*" element={<Super />} />
-            <Route path="*" element={<Navigate to="/admin" replace />} />
-          </Routes>
-        </Suspense>
-      </BrowserRouter>
+      <RouterProvider router={router} />
       <Toaster position="top-center" />
     </QueryClientProvider>
   </StrictMode>,

@@ -63,6 +63,8 @@ This takes the names from the server, draws the icon, and stops when something i
 
 **Parents and their children:** on the panel open People, then the student. Under Parents you can add a second parent with a login of their own, and under "Children and first contact" join two logins of one person, separate two families, or remove a parent. Each needs a reason. When an Excel file has the same parent name and phone at more than one child, the panel asks before it saves: one person or different people?
 
+**Mark attendance:** first name the class teacher of each section, on the panel under School set-up. The teacher then opens Attendance in the app, taps the children who are not there, and sends. It works without internet when the class was opened once with internet. Parents of an absent child get a message, and families see every marked day and the month. On the panel, the page Attendance shows which sections have not marked yet, and there the office corrects a day with a reason. In the demo school `T1` is not a class teacher yet.
+
 **Sell parts of the app:** in the Super Admin panel open Plans and make a plan with the parts and the number of students you want. Then open Schools and press "Plan" at a school to put it on a plan, or to give or take one part for that school alone, with a last day if you like. Every school starts on "Everything". The admin of a school sees its plan on the page Plan, and can hide a part there.
 
 **See a bus live:**
@@ -88,7 +90,7 @@ iPhone: the code is ready for it, but it was never built or tested. That needs a
 ## Working together
 
 1. Read [CLAUDE.md](CLAUDE.md) first: the rules for server, panels and app, and the look the owner chose. The phases are in [docs/PLAN.md](docs/PLAN.md).
-2. Never work on `main`. Make a branch, for example `git switch -c attendance`.
+2. Never work on `main`. Make a branch, for example `git switch -c homework`.
 3. Run `npm test` before you push. It must end with "All checks passed."
 4. Open a pull request. One other person looks at it before it is merged.
 

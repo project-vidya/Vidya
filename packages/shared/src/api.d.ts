@@ -89,6 +89,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/attendance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One day: which sections are marked. A teacher sees the own ones */
+        get: operations["day"];
+        put?: never;
+        /**
+         * Mark a section, or correct it with a reason
+         * @description 409 `attendance_changed`: somebody else has saved it in the meantime. Load it again.
+         */
+        post: operations["save"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attendance/sections/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One section on one day, with its children */
+        get: operations["register"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attendance/take-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take back a whole day that was marked by mistake, such as a holiday */
+        post: operations["take_back"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit-logs": {
         parameters: {
             query?: never;
@@ -490,6 +545,23 @@ export interface paths {
         };
         /** Who am I */
         get: operations["me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/attendance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One month of a child of mine, or of myself as a student */
+        get: operations["my_month"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1388,6 +1460,27 @@ export interface components {
         ApiError: {
             code: string;
         };
+        AttendanceDay: {
+            /**
+             * Format: date-time
+             * @description The clock of the server. A phone learns from it how wrong its own is
+             */
+            now: string;
+            /** Format: date */
+            on: string;
+            /** @description Those this person may see, in the order of the classes. Without the ones that are empty */
+            sections: components["schemas"]["DaySection"][];
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+            /**
+             * Format: date
+             * @description The first day of the school year. There is nothing before it
+             */
+            year_starts_on: string;
+        };
         Audience: {
             /** @enum {string} */
             to: "SCHOOL";
@@ -1484,6 +1577,19 @@ export interface components {
             of: "STUDENTS";
             student_ids: number[];
         };
+        /** @description How many children have each mark */
+        Counts: {
+            /** Format: int32 */
+            absent: number;
+            /** Format: int32 */
+            half_day: number;
+            /** Format: int32 */
+            late: number;
+            /** Format: int32 */
+            leave: number;
+            /** Format: int32 */
+            present: number;
+        };
         Dashboard: {
             classes: components["schemas"]["ClassRow"][];
             /**
@@ -1512,6 +1618,20 @@ export interface components {
             /** Format: int64 */
             teachers: number;
             year: string;
+        };
+        DaySection: {
+            class_name: string;
+            counts: components["schemas"]["Counts"];
+            may: components["schemas"]["MayMark"];
+            saved?: components["schemas"]["LastSave"] | null;
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            /**
+             * Format: int32
+             * @description Children of the section who have no mark on this day
+             */
+            without: number;
         };
         /** @enum {string} */
         Direction: "PICKUP" | "DROP";
@@ -1624,6 +1744,17 @@ export interface components {
             /** @description Of both */
             seen: components["schemas"]["SeenChildren"][];
         };
+        /** @description Who saved a register last */
+        LastSave: {
+            /**
+             * Format: date-time
+             * @description On the phone, when its clock can be right, otherwise when it reached the server
+             */
+            at: string;
+            by: string;
+            /** @description The office has corrected it. Then a teacher cannot change it any more */
+            corrected: boolean;
+        };
         /** @description A child of a parent, or one who has left */
         LinkedChild: components["schemas"]["MyStudent"] & {
             /**
@@ -1696,6 +1827,11 @@ export interface components {
             /** Format: int64 */
             id: number;
         };
+        /**
+         * @description How a child was on one day
+         * @enum {string}
+         */
+        Mark: "PRESENT" | "ABSENT" | "LATE" | "HALF_DAY" | "LEAVE";
         /** @description The same name and phone at more than one child, or of somebody who is here already */
         Match: {
             /**
@@ -1717,6 +1853,11 @@ export interface components {
             /** @description Row number as Excel shows it. */
             row: number;
         };
+        /**
+         * @description What the person asking may do with a register now
+         * @enum {string}
+         */
+        MayMark: "SAVE" | "WITH_REASON" | "NO";
         Me: {
             /** Format: int64 */
             id: number;
@@ -1782,6 +1923,11 @@ export interface components {
             /** Format: int64 */
             to_section_id?: number | null;
         };
+        MyDay: {
+            mark: components["schemas"]["Mark"];
+            /** Format: date */
+            on: string;
+        };
         MyModule: {
             /**
              * Format: date
@@ -1794,6 +1940,23 @@ export interface components {
             /** @description There is something to look at, also while it is off */
             old_data: boolean;
             on: boolean;
+        };
+        MyMonth: {
+            counts: components["schemas"]["Counts"];
+            /** @description Only the days that were marked, oldest first */
+            days: components["schemas"]["MyDay"][];
+            /** @description Such as 2026-12 */
+            month: string;
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+            /**
+             * Format: date
+             * @description The first day of the school year. There is nothing to show before its month
+             */
+            year_starts_on: string;
         };
         MyPlan: {
             /** @description What the school has, and what it had and can still look at */
@@ -1869,6 +2032,14 @@ export interface components {
              * @example abc-school
              */
             slug: string;
+        };
+        OneMark: {
+            /**
+             * Format: int64
+             * @description The student, by `id`
+             */
+            id: number;
+            mark?: components["schemas"]["Mark"] | null;
         };
         /**
          * @description What becomes of a student at the end of the year
@@ -2033,7 +2204,7 @@ export interface components {
             same: components["schemas"]["Person"][];
         };
         /** @enum {string} */
-        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
+        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
         PermissionInfo: {
             /** @description Cannot be given to anybody but a school admin */
             admin_only: boolean;
@@ -2129,6 +2300,46 @@ export interface components {
             /** @description Leave out in a browser, where it is a cookie. */
             refresh_token?: string | null;
         };
+        Register: {
+            class_name: string;
+            may: components["schemas"]["MayMark"];
+            /**
+             * Format: date-time
+             * @description The clock of the server
+             */
+            now: string;
+            /** Format: date */
+            on: string;
+            saved?: components["schemas"]["LastSave"] | null;
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            /**
+             * @description By roll number: who was marked here on this day, and who is in the section now and has no
+             *     mark on it anywhere
+             */
+            students: components["schemas"]["RegisterRow"][];
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+            /**
+             * Format: int64
+             * @description Goes up with every save. Send it back as `based_on`
+             */
+            version?: number | null;
+        };
+        RegisterRow: {
+            /** Format: int64 */
+            id: number;
+            mark?: components["schemas"]["Mark"] | null;
+            name: string;
+            name_hi?: string | null;
+            /** Format: int32 */
+            roll_no?: number | null;
+            student_id: string;
+        };
         RemoveParent: {
             /** @description Up to 300 letters */
             reason: string;
@@ -2194,6 +2405,28 @@ export interface components {
             /** @description Up to 80 letters */
             name: string;
         };
+        SaveRegister: {
+            /**
+             * Format: int64
+             * @description `version` of the register this was made from. Empty: it had none
+             */
+            based_on?: number | null;
+            /** @description A UUID the phone made for this save. The same one again changes nothing */
+            client_id: string;
+            /**
+             * Format: date-time
+             * @description When the person pressed save, on the clock of the phone
+             */
+            marked_at: string;
+            /** @description Up to 200. Children who are not named keep what they have */
+            marks: components["schemas"]["OneMark"][];
+            /** Format: date */
+            on: string;
+            /** @description For a correction. Up to 300 letters */
+            reason?: string | null;
+            /** Format: int64 */
+            section_id: number;
+        };
         SaveSubject: {
             /** @description Up to 20 characters */
             code?: string | null;
@@ -2230,6 +2463,15 @@ export interface components {
              *     is saved then either
              */
             same: components["schemas"]["Person"][];
+        };
+        SavedRegister: {
+            /**
+             * @description Students whose mark was not taken: they are not in this section any more, or were marked in
+             *     another one on that day
+             */
+            left_out: number[];
+            /** Format: int64 */
+            version: number;
         };
         SchoolCreated: {
             admin: components["schemas"]["NewPassword"];
@@ -2628,6 +2870,18 @@ export interface components {
             on: boolean;
             reason?: string | null;
         };
+        TakeBack: {
+            /** Format: int64 */
+            based_on: number;
+            /** @description A UUID made for this step. The same one again changes nothing */
+            client_id: string;
+            /** Format: date */
+            on: string;
+            /** @description Up to 300 letters */
+            reason: string;
+            /** Format: int64 */
+            section_id: number;
+        };
         Teaching: {
             subject: string;
             /** Format: int64 */
@@ -2834,6 +3088,168 @@ export interface operations {
                 content?: never;
             };
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    day: {
+        parameters: {
+            query?: {
+                /** @description Empty: today, in India */
+                on?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttendanceDay"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    save: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveRegister"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedRegister"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    register: {
+        parameters: {
+            query?: {
+                /** @description Empty: today, in India */
+                on?: string;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Register"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    take_back: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TakeBack"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3573,6 +3989,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+        };
+    };
+    my_month: {
+        parameters: {
+            query: {
+                /** @description The student, by `id` */
+                student: number;
+                /** @description Such as 2026-12. Empty: this month, in India */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyMonth"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };

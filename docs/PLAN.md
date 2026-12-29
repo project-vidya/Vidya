@@ -1,6 +1,6 @@
 # ProjectVidya: plan
 
-Status: **Phases 1 and 3 are done**, and the first part of phase 2. You asked for the mobile app before the school set-up. On 27/12/2026 you asked for 7 changes to phase 1. They are planned in [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) and built one by one, each after your yes. **Built: step 1, permissions as switches, step 2, modules by plan, step 3, student codes, and step 4, parent links.** The other three are not built yet. The full schema is in [0001_init.sql](../apps/api/migrations/0001_init.sql). Services and costs: [RESOURCES.md](RESOURCES.md).
+Status: **Phases 1 and 3 are done**, and the first part of phase 2. You asked for the mobile app before the school set-up. On 27/12/2026 you asked for 7 changes to phase 1. They are planned in [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) and built one by one, each after your yes. **Built: step 1, permissions as switches, step 2, modules by plan, step 3, student codes, and step 4, parent links.** The other three are not built yet. On 28/12/2026 you put **attendance** before them, and its first version is built: [ATTENDANCE.md](ATTENDANCE.md). The full schema is in [0001_init.sql](../apps/api/migrations/0001_init.sql). Services and costs: [RESOURCES.md](RESOURCES.md).
 
 ## 1. Architecture
 
@@ -126,7 +126,7 @@ apps/web/        React: src/admin, src/super, src/common, src/components/ui (sha
 apps/mobile/     Expo app: src/app (screens), src/ui.tsx, schools/ (one folder per school)
 packages/shared/ API types, login client, Hindi and English texts
 scripts/         dev.sh, test.sh, types.sh, mysql.sh
-docs/            PLAN, PHASE_1_REDESIGN, RESOURCES, LEGAL_TO_CONFIRM
+docs/            PLAN, PHASE_1_REDESIGN, ATTENDANCE, RESOURCES, LEGAL_TO_CONFIRM
 ```
 
 ## 4. Phases
@@ -140,7 +140,7 @@ I stop after each one and wait for your approval.
 | **2. School set-up (first part done)** | Done: school years, classes, sections, subjects, which teacher teaches what, adding and changing one student or staff member by hand, students who leave or come back, moving to the next class. Left: school logo, colours and photos (started on the branch `photos-in-s3`, not finished), subjects of each class and student (built before the gradebook of the redesign), study content as an extra with its own price, the prices of your plans |
 | **3. Mobile app (done, Android)** | React Native app with each school's name, icon and colour; login, first password, forgot password; home screens for parent, student, teacher, driver and office; Hindi and English |
 | **Notifications (done early, you asked for it)** | The admin sends to everyone, students, parents, teachers, or chosen IDs, typed or from Excel; bell and phone alert in the app; how many have seen it |
-| **4. Every day** | Attendance also without internet, homework, notices, timetable, calendar, leave, instant push with Firebase |
+| **4. Every day (attendance done)** | Done: attendance, also without internet, see [ATTENDANCE.md](ATTENDANCE.md). Left: homework, notices, timetable, calendar, leave, instant push with Firebase |
 | **5. Buses (live place done early, you asked for it)** | Done: driver starts and stops, set hours, map for the office, parents and students. Left: stops with times, "bus is near" alert, a reminder for the driver at the start time |
 | **6. Money** | Fees, online payment, autopay, settlement, receipts, your monthly fee from schools |
 | **7. Support** | Complaints, meetings. Marks and report cards moved to the redesign of phase 1 on 27/12/2026 |
@@ -159,5 +159,6 @@ I stop after each one and wait for your approval.
 | Login of students, 27/12/2026 | A sign-in code only, about 6 letters and digits, random, which class teachers and the school office can look up. Replaces the line above for students. Built on 28/12/2026 |
 | Changes to phase 1, 27/12/2026 | The 7 in [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) |
 | Order of these changes, 28/12/2026 | Permissions first, "open as another user" last. Ready-made roles first, own roles of a school later |
+| Attendance, 28/12/2026 | Before the gradebook. The class teacher marks, also without internet; families see each day and the month; the office corrects with a reason; parents of an absent child get a message in the app the same day |
 
 Still needed from you before the first store upload: the start of the app IDs, such as `in.yourbrand.abcschool`. It cannot be changed after the first upload to a store. Each app shows only its school's name.
