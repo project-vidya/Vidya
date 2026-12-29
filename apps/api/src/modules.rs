@@ -151,7 +151,10 @@ async fn old_data(db: &SchoolDb, module: Module) -> Res<bool> {
         }
         Module::Learning => {
             let lesson = timetable_entries::Entity::find().limit(1);
-            db.one(lesson).await?.is_some()
+            let homework = homework::Entity::find()
+                .filter(homework::Column::DeletedAt.is_null())
+                .limit(1);
+            db.one(lesson).await?.is_some() || db.one(homework).await?.is_some()
         }
         // Not built
         Module::Exams | Module::Fees | Module::Study => false,

@@ -61,6 +61,10 @@ pub enum Permission {
     MarkAttendance,
     /// Also days that are over, or marked by somebody else, with a reason
     CorrectAttendance,
+    /// Assignments of a section in every subject, and who has done them
+    SeeHomework,
+    /// Set, change, take back and check. A teacher only for the own subjects
+    SetHomework,
     /// Holidays, events, and the weekly days off
     ChangeCalendar,
     /// Of every section and every teacher. A teacher sees the own week without it
@@ -119,6 +123,8 @@ impl Permission {
                 | StudentCodes
                 | SeeAttendance
                 | MarkAttendance
+                | SeeHomework
+                | SetHomework
         )
     }
 
@@ -127,17 +133,18 @@ impl Permission {
         match self {
             // The form writes every field back, so one that was not seen would be wiped. Adding a
             // student shows the code, and so does putting one into the own section, which also shows
-            // its attendance
+            // its attendance and how it does its homework
             ChangeStudents => &[
                 SeeStudents,
                 SeeParentPhones,
                 SeePrivateDetails,
                 StudentCodes,
                 SeeAttendance,
+                SeeHomework,
             ],
             ChangeStaff => &[SeeStaff],
             // Whoever can give a new password can also read what that login shows: a class teacher's
-            // shows the codes too, and marks attendance
+            // shows the codes too, marks attendance and sets homework
             ManageLogins => &[
                 SeeStudents,
                 SeeParentPhones,
@@ -146,15 +153,18 @@ impl Permission {
                 StudentCodes,
                 SeeAttendance,
                 MarkAttendance,
+                SeeHomework,
+                SetHomework,
             ],
             // Whoever adds a parent gets the first password, and so sees what a parent sees, also the
-            // attendance. The search also finds people who work here
+            // attendance and the homework. The search also finds people who work here
             LinkParents => &[
                 SeeStudents,
                 SeeParentPhones,
                 SeePrivateDetails,
                 SeeStaff,
                 SeeAttendance,
+                SeeHomework,
             ],
             // Naming a teacher gives that teacher rights for the section
             ChangeClasses => &[
@@ -166,6 +176,8 @@ impl Permission {
                 StudentCodes,
                 SeeAttendance,
                 MarkAttendance,
+                SeeHomework,
+                SetHomework,
             ],
             // Moving a student into the own section would show the rest
             ManageYear => &[
@@ -175,6 +187,7 @@ impl Permission {
                 SeePrivateDetails,
                 StudentCodes,
                 SeeAttendance,
+                SeeHomework,
             ],
             // A correction is a register that is seen and saved
             CorrectAttendance => &[SeeStudents, SeeAttendance, MarkAttendance],
@@ -191,7 +204,7 @@ impl Permission {
             SendNotifications | ChangeCalendar => Some(Module::Notices),
             SeeBuses | ChangeBuses => Some(Module::Buses),
             SeeAttendance | MarkAttendance | CorrectAttendance => Some(Module::Attendance),
-            SeeTimetable | ChangeTimetable => Some(Module::Learning),
+            SeeHomework | SetHomework | SeeTimetable | ChangeTimetable => Some(Module::Learning),
             _ => None,
         }
     }
@@ -210,12 +223,12 @@ impl Permission {
 fn start(role: Role, permission: Permission) -> Reach {
     match (role, permission) {
         (Role::SchoolAdmin, _) => Reach::School,
-        (Role::Principal, SeeLog | SeeAttendance | SeeTimetable) => Reach::School,
+        (Role::Principal, SeeLog | SeeAttendance | SeeHomework | SeeTimetable) => Reach::School,
         (
             Role::Principal | Role::Accountant,
             SeeStudents | SeeParentPhones | SeePrivateDetails | SeeStaff | SeeSchool | SeeBuses,
         ) => Reach::School,
-        (Role::Teacher, SeeStudents) => Reach::Taught,
+        (Role::Teacher, SeeStudents | SeeHomework | SetHomework) => Reach::Taught,
         (Role::Teacher, SeeParentPhones | StudentCodes | SeeAttendance | MarkAttendance) => {
             Reach::Class
         }
@@ -387,29 +400,77 @@ impl Sections {
     }
 }
 
-impl Auth {
-    /// The one place that says for which sections of a year this person has a right.
-    pub async fn sections(&self, permission: Permission, year: u64) -> Res<Sections> {
-        use teacher_assignments::Column as Ta;
-        let reach = self.rights.reach(permission);
-        if reach == Reach::School {
-            return Ok(Sections::All);
+/// For which subject in which section somebody may do something.
+#[derive(Debug, PartialEq)]
+pub enum Subjects {
+    All,
+    /// Section and subject. Without a subject: every one of this section
+    Only(Vec<(u64, Option<u64>)>),
+}
+
+impl Subjects {
+    /// `named`: what the school set-up says about this teacher, without a subject as class teacher.
+    fn of(reach: Reach, named: Vec<(u64, Option<u64>)>) -> Self {
+        match reach {
+            Reach::School => Subjects::All,
+            Reach::Taught => Subjects::Only(named),
+            Reach::Class => {
+                let class = named.into_iter().filter(|(_, subject)| subject.is_none());
+                Subjects::Only(class.collect())
+            }
+            Reach::None => Subjects::Only(vec![]),
         }
-        if reach == Reach::None || !self.roles.contains(&Role::Teacher) {
-            return Ok(Sections::Only(vec![]));
+    }
+
+    pub fn has(&self, section: u64, subject: u64) -> bool {
+        let fits =
+            |(s, own): &(u64, Option<u64>)| *s == section && own.is_none_or(|own| own == subject);
+        match self {
+            Subjects::All => true,
+            Subjects::Only(all) => all.iter().any(fits),
+        }
+    }
+}
+
+impl Auth {
+    /// What this person is named for in a year, as long as they are a teacher.
+    async fn named(&self, year: u64) -> Res<Vec<teacher_assignments::Model>> {
+        use teacher_assignments::Column as Ta;
+        if !self.roles.contains(&Role::Teacher) {
+            return Ok(vec![]);
         }
         let q = teachers::Entity::find().filter(teachers::Column::UserId.eq(self.user.id));
         let Some(teacher) = self.db.one(q).await? else {
-            return Ok(Sections::Only(vec![]));
+            return Ok(vec![]);
         };
-        let mut q = teacher_assignments::Entity::find()
+        let q = teacher_assignments::Entity::find()
             .filter(Ta::TeacherId.eq(teacher.id))
             .filter(Ta::AcademicYearId.eq(year));
-        if reach == Reach::Class {
-            q = q.filter(Ta::SubjectId.is_null());
-        }
-        let rows = self.db.all(q).await?.into_iter();
-        Ok(Sections::Only(rows.map(|r| r.section_id).collect()))
+        Ok(self.db.all(q).await?)
+    }
+
+    /// The one place that says for which sections of a year this person has a right.
+    pub async fn sections(&self, permission: Permission, year: u64) -> Res<Sections> {
+        let reach = self.rights.reach(permission);
+        let mut rows = match reach {
+            Reach::School => return Ok(Sections::All),
+            Reach::None => vec![],
+            Reach::Class | Reach::Taught => self.named(year).await?,
+        };
+        rows.retain(|r| reach == Reach::Taught || r.subject_id.is_none());
+        Ok(Sections::Only(rows.iter().map(|r| r.section_id).collect()))
+    }
+
+    /// The same for what belongs to one subject, such as homework: a class teacher has every subject
+    /// of the own section, and whoever only teaches there the subjects they are named for.
+    pub async fn subjects(&self, permission: Permission, year: u64) -> Res<Subjects> {
+        let reach = self.rights.reach(permission);
+        let rows = match reach {
+            Reach::School | Reach::None => vec![],
+            Reach::Class | Reach::Taught => self.named(year).await?,
+        };
+        let named = rows.into_iter().map(|r| (r.section_id, r.subject_id));
+        Ok(Subjects::of(reach, named.collect()))
     }
 
     /// Refuses when one of these people may do something, now or later, that this person may not:
@@ -890,6 +951,22 @@ mod tests {
     }
 
     #[test]
+    fn a_subject_teacher_has_only_the_own_subjects() {
+        let (maths, hindi) = (1, 2);
+        // Class teacher of 5, who also teaches Maths there and in 6
+        let named = vec![(5, None), (5, Some(maths)), (6, Some(maths))];
+        let may = |reach: Reach| {
+            let subjects = Subjects::of(reach, named.clone());
+            [(5, maths), (5, hindi), (6, maths), (6, hindi), (7, maths)]
+                .map(|(section, subject)| subjects.has(section, subject))
+        };
+        assert_eq!(may(Reach::School), [true; 5]);
+        assert_eq!(may(Reach::Taught), [true, true, true, false, false]);
+        assert_eq!(may(Reach::Class), [true, true, false, false, false]);
+        assert_eq!(may(Reach::None), [false; 5]);
+    }
+
+    #[test]
     fn the_most_counts_what_rests_today() {
         let today = today_in_india();
         let principal = [Role::Principal];
@@ -937,12 +1014,16 @@ mod tests {
         let of = |r| Changes::default().rights(None, &[r]);
         let (principal, teacher) = (of(Role::Principal), of(Role::Teacher));
         assert!(of(Role::SchoolAdmin).covers(&principal) && of(Role::SchoolAdmin).covers(&teacher));
-        // A class teacher sees codes and marks attendance, a principal only when the school says so
+        // A class teacher sees codes, marks attendance and sets homework, a principal only when the
+        // school says so
         assert!(!principal.covers(&teacher));
         let mut more = role(Role::Principal, StudentCodes, Reach::School);
         assert!(!more.rights(None, &[Role::Principal]).covers(&teacher));
         let mark = (Role::Principal, MarkAttendance);
         more.roles.insert(mark, Reach::School);
+        assert!(!more.rights(None, &[Role::Principal]).covers(&teacher));
+        let set = (Role::Principal, SetHomework);
+        more.roles.insert(set, Reach::School);
         assert!(more.rights(None, &[Role::Principal]).covers(&teacher));
         assert!(principal.covers(&principal) && teacher.covers(&of(Role::Driver)));
         assert!(!of(Role::Accountant).covers(&principal) && !teacher.covers(&principal));

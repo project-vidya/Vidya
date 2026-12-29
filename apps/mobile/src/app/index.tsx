@@ -11,7 +11,7 @@ import { api, type Me } from "@/api";
 import { usePrepare } from "@/attendance";
 import { c } from "@/colors";
 import { icons } from "@/icons";
-import { hasPassword, marksClasses, may, seesAttendance, useMe, uses } from "@/session";
+import { hasPassword, marksClasses, may, seesAttendance, seesHomework, useMe, uses } from "@/session";
 import { Thought } from "@/Thought";
 import { TopBar } from "@/TopBar";
 import { Unsent } from "@/Unsent";
@@ -24,7 +24,7 @@ const parts: { key: keyof typeof icons; text?: string; to?: Href; roles: Me["rol
   { key: "bus", text: "trip", to: "/bus", roles: ["DRIVER"], module: "BUSES" },
   { key: "attendance", to: "/attendance", roles: ["PARENT", "STUDENT", "TEACHER"], module: "ATTENDANCE", who: seesAttendance },
   { key: "results", roles: ["PARENT", "STUDENT", "TEACHER"], module: "EXAMS" },
-  { key: "homework", roles: ["PARENT", "STUDENT", "TEACHER"], module: "LEARNING" },
+  { key: "homework", to: "/homework", roles: ["PARENT", "STUDENT", "TEACHER"], module: "LEARNING", who: seesHomework },
   { key: "notices", to: "/notifications", roles: ["PARENT", "STUDENT", "TEACHER", "DRIVER"] },
   { key: "timetable", to: "/timetable", roles: ["PARENT", "STUDENT", "TEACHER"], module: "LEARNING" },
   { key: "fees", roles: ["PARENT"], module: "FEES" },

@@ -7,6 +7,7 @@ pub mod codes;
 pub mod crypto;
 pub mod db;
 pub mod error;
+pub mod homework;
 pub mod import;
 mod limits;
 pub mod models;
@@ -138,7 +139,9 @@ fn api() -> OpenApiRouter<App> {
         ))
         .merge(part_of(
             Module::Learning,
-            new().routes(routes!(timetable::my_timetable)),
+            new()
+                .routes(routes!(timetable::my_timetable))
+                .routes(routes!(homework::my_homework)),
         ))
         .layer(Extension(Allowed(Need::Anyone)));
     // A student has no password, and shows no bus: a code can be read by others
@@ -230,6 +233,26 @@ fn api() -> OpenApiRouter<App> {
             part_of(
                 Module::Attendance,
                 new().routes(routes!(attendance::take_back)),
+            ),
+        ),
+        with(
+            &[SeeHomework],
+            past_of(
+                Module::Learning,
+                new()
+                    .routes(routes!(homework::list))
+                    .routes(routes!(homework::one)),
+            ),
+        ),
+        with(
+            &[SetHomework],
+            part_of(
+                Module::Learning,
+                new()
+                    .routes(routes!(homework::places))
+                    .routes(routes!(homework::set))
+                    .routes(routes!(homework::change, homework::take_back))
+                    .routes(routes!(homework::check)),
             ),
         ),
         with(

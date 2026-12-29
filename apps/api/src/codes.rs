@@ -488,6 +488,16 @@ pub(crate) async fn parents_of_each(
     Ok(of)
 }
 
+/// The logins of each of these students: the own one and those of the parents, also blocked ones.
+pub(crate) async fn family_of_each(db: &SchoolDb, ids: &[u64]) -> Res<HashMap<u64, BTreeSet<u64>>> {
+    let mut of = parents_of_each(db, ids).await?;
+    let own = students::Entity::find().filter(students::Column::Id.is_in(ids.to_vec()));
+    for s in db.all(own).await? {
+        of.entry(s.id).or_default().extend(s.user_id);
+    }
+    Ok(of)
+}
+
 pub async fn knows_phone(db: &SchoolDb, code: u64, phone_hash: &str) -> Res<bool> {
     use student_code_phones::Column as P;
     let q = student_code_phones::Entity::find()
@@ -531,7 +541,8 @@ pub async fn add_phone(
         kind: "new_phone",
         title,
         body,
-        student: student.id,
+        student: Some(student.id),
+        by: None,
         to: parents.to_vec(),
     };
     tell(db, vec![to_parents]).await

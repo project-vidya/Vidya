@@ -699,7 +699,8 @@ impl Held {
                 kind: if absent { "absent" } else { "absent_corrected" },
                 title,
                 body,
-                student: c.id,
+                student: Some(c.id),
+                by: None,
                 to,
             };
             Some((absent.then_some(c.enrollment_id), message))

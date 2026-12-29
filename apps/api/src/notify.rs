@@ -60,17 +60,42 @@ fn text(s: &str, max: usize) -> Res<String> {
     }
 }
 
-/// A message of the server itself about one student, to these logins.
+/// At most so many letters.
+pub(crate) fn cut(text: &str, max: usize) -> String {
+    match text.chars().count() > max {
+        false => text.into(),
+        true => text
+            .chars()
+            .take(max.saturating_sub(1))
+            .chain(['…'])
+            .collect(),
+    }
+}
+
+/// A name in both languages, for a title in which the other words leave so much room: half of it for
+/// each, and what a short one does not need for the other.
+pub(crate) fn cut_both(name: &str, name_hi: &str, room: usize) -> (String, String) {
+    let letters = |s: &str| s.chars().count();
+    let first = cut(name, room - letters(name_hi).min(room / 2));
+    let second = cut(name_hi, room - letters(&first));
+    (first, second)
+}
+
+/// A message that comes with something else that was saved, to these logins. It does not stand in
+/// the list of what the office sent.
 pub(crate) struct About {
     pub kind: &'static str,
     pub title: String,
     pub body: String,
-    pub student: u64,
+    /// Empty: about nobody alone, such as homework of a section
+    pub student: Option<u64>,
+    /// Who wrote it. Empty: the server itself
+    pub by: Option<u64>,
     pub to: Vec<u64>,
 }
 
 /// Sends them, in every school: receiving belongs to no module. When a parent is separated from the
-/// student, they go too. The caller holds the students and then the logins.
+/// student, those about the student go too. The caller holds the students and then the logins.
 pub(crate) async fn tell(db: &SchoolDb, all: Vec<About>) -> Res<()> {
     let mut rows = vec![];
     // One by one, because each is asked for its number
@@ -81,7 +106,8 @@ pub(crate) async fn tell(db: &SchoolDb, all: Vec<About>) -> Res<()> {
                 title: Set(m.title),
                 body: Set(m.body),
                 audience: Set("PEOPLE".into()),
-                about_student_id: Set(Some(m.student)),
+                about_student_id: Set(m.student),
+                created_by: Set(m.by),
                 status: Set("SENT".into()),
                 ..Default::default()
             })

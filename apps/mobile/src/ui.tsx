@@ -241,10 +241,10 @@ export function Tile({ icon, text, small, big, onPress }: { icon: ImageSourcePro
   return <View style={big ? s.half : s.third}>{onPress ? <Press onPress={onPress} box={s.grow} style={look}>{inside}</Press> : <View style={look} accessible>{inside}</View>}</View>;
 }
 
-/** One of several, of which one is chosen. */
-export function Choice({ text, on, onPress }: { text: string; on: boolean; onPress: () => void }) {
+/** One of several, of which one is chosen. `many`: more than one can be. */
+export function Choice({ text, on, many, onPress }: { text: string; on: boolean; many?: boolean; onPress: () => void }) {
   return (
-    <Press accessibilityRole="radio" accessibilityState={{ checked: on }} onPress={onPress}>
+    <Press accessibilityRole={many ? "checkbox" : "radio"} accessibilityState={{ checked: on }} onPress={onPress}>
       {/* A new key: Android keeps square corners when a view only gets its gradient later */}
       <View key={String(on)} style={[s.choice, on ? black : s.quiet]}><T kind="strong" color={on ? c.white : c.ink} style={s.choiceText}>{text}</T></View>
     </Press>

@@ -5,12 +5,12 @@
 use crate::{
     attendance::marked_registers,
     auth::{Auth, my_students},
-    codes::parents_of_each,
+    codes::family_of_each,
     db::{SchoolDb, held_in_order},
     error::*,
     models::*,
     modules::{Module, Modules},
-    notify::{FromOffice, TITLE_MAX, send_from_office},
+    notify::{FromOffice, TITLE_MAX, cut, cut_both, send_from_office},
     people::{active_enrolled, current_year},
     rights::{Permission, locked_admins},
     setup::{locked_year, name_of, shared_year},
@@ -446,18 +446,6 @@ struct Said {
     classes: Vec<classes::Model>,
 }
 
-/// At most so many letters.
-fn cut(text: &str, max: usize) -> String {
-    match text.chars().count() > max {
-        false => text.into(),
-        true => text
-            .chars()
-            .take(max.saturating_sub(1))
-            .chain(['…'])
-            .collect(),
-    }
-}
-
 /// What it says in one sentence, in Hindi and English. Names have `name_max` letters at most, the
 /// list of classes `list_max`.
 fn sentence(e: &Said, name_max: usize, list_max: usize) -> (String, String) {
@@ -509,11 +497,8 @@ fn title_of(e: &Said, changed: bool) -> String {
     };
     let name = &e.title;
     let name_hi = e.title_hi.as_ref().unwrap_or(name);
-    // Half of what the fixed words leave for each, and what a short name does not need for the other
-    let letters = |s: &str| s.chars().count();
-    let room = TITLE_MAX - letters(&format!("{en}:  / {hi}: "));
-    let first = cut(name, room - letters(name_hi).min(room / 2));
-    let second = cut(name_hi, room - letters(&first));
+    let fixed = format!("{en}:  / {hi}: ").chars().count();
+    let (first, second) = cut_both(name, name_hi, TITLE_MAX - fixed);
     format!("{en}: {first} / {hi}: {second}")
 }
 
@@ -557,11 +542,9 @@ async fn concerned(db: &SchoolDb, entries: &[(u64, &Said)]) -> Res<BTreeSet<u64>
             children.extend(db.all(q).await?.into_iter().map(|e| e.student_id));
         }
         let children: Vec<u64> = children.into_iter().collect();
-        let parents = parents_of_each(db, &children).await?;
-        let own = students::Entity::find().filter(students::Column::Id.is_in(children));
+        let families = family_of_each(db, &children).await?;
         let staff = user_roles::Entity::find().filter(R::Role.is_in(STAFF.iter().copied()));
-        let mut to: BTreeSet<u64> = parents.into_values().flatten().collect();
-        to.extend(db.all(own).await?.into_iter().filter_map(|s| s.user_id));
+        let mut to: BTreeSet<u64> = families.into_values().flatten().collect();
         to.extend(db.all(staff).await?.into_iter().map(|r| r.user_id));
         q = q.filter(U::Id.is_in(to));
     }

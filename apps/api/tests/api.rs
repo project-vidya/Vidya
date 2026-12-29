@@ -357,6 +357,19 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
         "ATTENDANCE",
     ),
     ("GET /me/attendance", "ARCTDPS", "", "ATTENDANCE"),
+    ("GET /homework", "ART", "SEE_HOMEWORK", "LEARNING"),
+    ("GET /homework/{id}", "ART", "SEE_HOMEWORK", "LEARNING"),
+    ("GET /homework/places", "AT", "SET_HOMEWORK", "LEARNING"),
+    ("POST /homework", "AT", "SET_HOMEWORK", "LEARNING"),
+    ("PUT /homework/{id}", "AT", "SET_HOMEWORK", "LEARNING"),
+    ("DELETE /homework/{id}", "AT", "SET_HOMEWORK", "LEARNING"),
+    (
+        "PUT /homework/{id}/checks",
+        "AT",
+        "SET_HOMEWORK",
+        "LEARNING",
+    ),
+    ("GET /me/homework", "ARCTDPS", "", "LEARNING"),
     ("GET /calendar", "ARCTDPS", "", "NOTICES"),
     ("POST /calendar", "A", "CHANGE_CALENDAR", "NOTICES"),
     ("PUT /calendar/{id}", "A", "CHANGE_CALENDAR", "NOTICES"),
@@ -486,6 +499,7 @@ const NEEDS: &[(&str, &[&str])] = &[
             "SEE_PRIVATE_DETAILS",
             "STUDENT_CODES",
             "SEE_ATTENDANCE",
+            "SEE_HOMEWORK",
         ],
     ),
     ("SEE_STAFF", &[]),
@@ -500,6 +514,8 @@ const NEEDS: &[(&str, &[&str])] = &[
             "STUDENT_CODES",
             "SEE_ATTENDANCE",
             "MARK_ATTENDANCE",
+            "SEE_HOMEWORK",
+            "SET_HOMEWORK",
         ],
     ),
     (
@@ -510,6 +526,7 @@ const NEEDS: &[(&str, &[&str])] = &[
             "SEE_PRIVATE_DETAILS",
             "SEE_STAFF",
             "SEE_ATTENDANCE",
+            "SEE_HOMEWORK",
         ],
     ),
     ("STUDENT_CODES", &[]),
@@ -519,6 +536,8 @@ const NEEDS: &[(&str, &[&str])] = &[
         "CORRECT_ATTENDANCE",
         &["SEE_STUDENTS", "SEE_ATTENDANCE", "MARK_ATTENDANCE"],
     ),
+    ("SEE_HOMEWORK", &[]),
+    ("SET_HOMEWORK", &[]),
     ("CHANGE_CALENDAR", &[]),
     ("SEE_TIMETABLE", &[]),
     (
@@ -537,6 +556,8 @@ const NEEDS: &[(&str, &[&str])] = &[
             "STUDENT_CODES",
             "SEE_ATTENDANCE",
             "MARK_ATTENDANCE",
+            "SEE_HOMEWORK",
+            "SET_HOMEWORK",
         ],
     ),
     (
@@ -548,6 +569,7 @@ const NEEDS: &[(&str, &[&str])] = &[
             "SEE_PRIVATE_DETAILS",
             "STUDENT_CODES",
             "SEE_ATTENDANCE",
+            "SEE_HOMEWORK",
         ],
     ),
     ("SEND_NOTIFICATIONS", &[]),
@@ -769,6 +791,8 @@ async fn abc_cannot_reach_xyz() {
     let x_entry = get(&app, "/calendar", &xyz).await["entries"][0]["id"].clone();
     let x_periods = periods(&app, &xyz, &[("Zero (XYZ)", "07:00", "07:30", false)]).await;
     let no_periods = get(&app, "/timetable", &abc).await["periods_version"].clone();
+    let x_work = work(&[section], subject.as_u64().unwrap(), "Page 5 (XYZ)");
+    let x_work = ok(&app, "POST", "/homework", &xyz, x_work).await["ids"][0].clone();
     open_every_day(&app, &abc).await;
     let x_id = x_student["id"].clone();
     let guardian = get(&app, &format!("/students/{x_id}"), &xyz).await["parents"][0].clone();
@@ -784,6 +808,7 @@ async fn abc_cannot_reach_xyz() {
         get(&app, "/calendar", &xyz).await,
         get(&app, "/timetable", &xyz).await,
         get(&app, &format!("/timetable/sections/{section}"), &xyz).await,
+        get(&app, &format!("/homework/{x_work}"), &xyz).await,
     ];
     // Without it, changing rights is refused before anybody is looked up
     two_step("ABC01", true).await;
@@ -911,6 +936,34 @@ async fn abc_cannot_reach_xyz() {
                 &[lesson(1, x_periods[0], subject.as_u64().unwrap(), None)],
             ),
         ),
+        ("GET", format!("/homework/{x_work}"), json!({})),
+        ("GET", format!("/homework?section={section}"), json!({})),
+        ("GET", format!("/me/homework?student={x_id}"), json!({})),
+        (
+            "POST",
+            "/homework".into(),
+            work(&[section], subject.as_u64().unwrap(), "Taken"),
+        ),
+        (
+            "POST",
+            "/homework".into(),
+            work(
+                &[own_section.as_u64().unwrap()],
+                subject.as_u64().unwrap(),
+                "Taken",
+            ),
+        ),
+        (
+            "PUT",
+            format!("/homework/{x_work}"),
+            json!({ "title": "Taken", "due_on": today(), "version": "" }),
+        ),
+        ("DELETE", format!("/homework/{x_work}"), json!({})),
+        (
+            "PUT",
+            format!("/homework/{x_work}/checks"),
+            json!({ "students": [{ "id": x_id, "status": "CHECKED" }] }),
+        ),
     ] {
         let body = (method != "GET").then_some(body);
         let a = send(&app, method, &path, &abc, body).await;
@@ -946,11 +999,13 @@ async fn abc_cannot_reach_xyz() {
         get(&app, "/calendar", &xyz).await,
         get(&app, "/timetable", &xyz).await,
         get(&app, &format!("/timetable/sections/{section}"), &xyz).await,
+        get(&app, &format!("/homework/{x_work}"), &xyz).await,
     ];
     ok(&app, "PUT", log, &abc, json!({ "reach": "SCHOOL" })).await;
     two_step("ABC01", false).await;
     assert_eq!(before, after);
     assert_eq!(get(&app, "/timetable", &abc).await["periods"], json!([]));
+    assert_eq!(get(&app, "/homework", &abc).await["total"], 0);
     periods(&app, &xyz, &[]).await;
     assert!(
         !get(&app, "/subjects", &abc)
@@ -3465,7 +3520,13 @@ async fn nobody_gets_more_rights_through_somebody_else() {
     let (principal, _) = person(&app, code, "PRIN1", Role::Principal).await;
     let (teacher, _) = person(&app, code, "T1", Role::Teacher).await;
     let (parent, _) = person(&app, code, "P1", Role::Parent).await;
-    for right in ["STUDENT_CODES", "SEE_ATTENDANCE", "MARK_ATTENDANCE"] {
+    for right in [
+        "STUDENT_CODES",
+        "SEE_ATTENDANCE",
+        "MARK_ATTENDANCE",
+        "SEE_HOMEWORK",
+        "SET_HOMEWORK",
+    ] {
         give(&app, &admin, user, right, "SCHOOL").await;
     }
     give(&app, &admin, user, "MANAGE_LOGINS", "SCHOOL").await;
@@ -3609,6 +3670,8 @@ async fn rights_that_rest_today_protect_a_login_too() {
         "STUDENT_CODES",
         "SEE_ATTENDANCE",
         "MARK_ATTENDANCE",
+        "SEE_HOMEWORK",
+        "SET_HOMEWORK",
         "SEE_TIMETABLE",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
@@ -3662,7 +3725,12 @@ async fn excel_adds_classes_only_with_the_right_for_it() {
     let b = json!({ "name": "5", "sections": ["B"] });
     ok(&app, "POST", "/classes", &admin, b).await;
     let (user, office) = person(&app, code, "ACC1", Role::Accountant).await;
-    for right in ["STUDENT_CODES", "SEE_ATTENDANCE", "CHANGE_STUDENTS"] {
+    for right in [
+        "STUDENT_CODES",
+        "SEE_ATTENDANCE",
+        "SEE_HOMEWORK",
+        "CHANGE_STUDENTS",
+    ] {
         give(&app, &admin, user, right, "SCHOOL").await;
     }
     let file = students(&[
@@ -3692,7 +3760,12 @@ async fn excel_adds_classes_only_with_the_right_for_it() {
     let a = upload(&app, path, &office, &only_known).await.body;
     assert_eq!(a["saved"], true, "{a}");
 
-    for right in ["SEE_SCHOOL", "MARK_ATTENDANCE", "CHANGE_CLASSES"] {
+    for right in [
+        "SEE_SCHOOL",
+        "MARK_ATTENDANCE",
+        "SET_HOMEWORK",
+        "CHANGE_CLASSES",
+    ] {
         give(&app, &admin, user, right, "SCHOOL").await;
     }
     let file = students(&[
@@ -3751,6 +3824,8 @@ async fn a_needed_right_for_some_sections_is_not_enough() {
         "STUDENT_CODES",
         "SEE_ATTENDANCE",
         "MARK_ATTENDANCE",
+        "SEE_HOMEWORK",
+        "SET_HOMEWORK",
     ] {
         give(&app, &admin, teacher, right, "SCHOOL").await;
     }
@@ -4353,6 +4428,7 @@ async fn every_school_begins_with_everything() {
         let module = match p["permission"].as_str().unwrap() {
             "SEND_NOTIFICATIONS" | "CHANGE_CALENDAR" => json!("NOTICES"),
             "SEE_BUSES" | "CHANGE_BUSES" => json!("BUSES"),
+            "SEE_HOMEWORK" | "SET_HOMEWORK" => json!("LEARNING"),
             "SEE_TIMETABLE" | "CHANGE_TIMETABLE" => json!("LEARNING"),
             "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" => json!("ATTENDANCE"),
             _ => Value::Null,
@@ -7059,9 +7135,11 @@ async fn nobody_links_themself_or_somebody_with_more_rights() {
     let (user_id, principal) = (json!(user), json!(principal));
     not_changed(&app, &office, &path, link(&kamla["user_id"]), "forbidden").await;
     give(&app, &admin, user, "LINK_PARENTS", "SCHOOL").await;
-    // A parent sees the attendance, and this one would get a parent's password
-    not_changed(&app, &office, &path, link(&kamla["user_id"]), "forbidden").await;
-    give(&app, &admin, user, "SEE_ATTENDANCE", "SCHOOL").await;
+    // A parent sees the attendance and the assignments, and this one would get a parent's password
+    for right in ["SEE_ATTENDANCE", "SEE_HOMEWORK"] {
+        not_changed(&app, &office, &path, link(&kamla["user_id"]), "forbidden").await;
+        give(&app, &admin, user, right, "SCHOOL").await;
+    }
     not_changed(&app, &office, &path, link(&user_id), "not_yourself").await;
     let join = json!({ "keep": user, "close": geeta["user_id"] });
     not_changed(&app, &office, "/parents/join", join, "not_yourself").await;
@@ -7147,6 +7225,7 @@ async fn nobody_links_themself_or_somebody_with_more_rights() {
         "SEE_PRIVATE_DETAILS",
         "SEE_STAFF",
         "SEE_ATTENDANCE",
+        "SEE_HOMEWORK",
     ] {
         give(&app, &admin, user, right, "NONE").await;
         assert_eq!(status(&app, &path, &office).await, 403, "{right}");
@@ -8345,7 +8424,7 @@ async fn a_change_of_links_waits_for_what_is_going_on() {
 
     // A driver becomes an admin at the moment in which the office links them
     let (user, office) = person(&app, school, "ACC1", Role::Accountant).await;
-    for right in ["SEE_ATTENDANCE", "LINK_PARENTS"] {
+    for right in ["SEE_ATTENDANCE", "SEE_HOMEWORK", "LINK_PARENTS"] {
         give(&app, &admin, user, right, "SCHOOL").await;
     }
     let (driver, _) = person(&app, school, "D1", Role::Driver).await;
@@ -12012,4 +12091,981 @@ async fn one_teacher_never_ends_in_two_rooms() {
         }
         assert!(round % 2 == 1 || rooms.len() == 1, "round {round}");
     }
+}
+
+// ── Homework ────────────────────────────────────────────────────────────────
+
+/// An assignment as a teacher sends it, for today, without a message.
+fn work(sections: &[u64], subject: u64, title: &str) -> Value {
+    json!({ "sections": sections, "subject_id": subject, "title": title, "body": null,
+        "due_on": today(), "tell": false })
+}
+
+/// Sets an assignment for one section. Its ID.
+async fn set_work(app: &Router, token: &str, section: u64, subject: u64, title: &str) -> u64 {
+    let b = work(&[section], subject, title);
+    let a = ok(app, "POST", "/homework", token, b).await;
+    assert_eq!(a["told"], 0);
+    a["ids"][0].as_u64().unwrap()
+}
+
+/// Notes who has done it. A status of "" is none.
+async fn check_work(app: &Router, token: &str, id: u64, all: &[(u64, &str)]) -> Answer {
+    let all = all.iter();
+    let all = all.map(|(id, s)| json!({ "id": id, "status": (!s.is_empty()).then_some(s) }));
+    let b = json!({ "students": all.collect::<Vec<_>>() });
+    let path = format!("/homework/{id}/checks");
+    send(app, "PUT", &path, token, Some(b)).await
+}
+
+async fn see_work(app: &Router, token: &str, id: u64) -> Value {
+    get(app, &format!("/homework/{id}"), token).await
+}
+
+/// Done, to do again, not done, without.
+fn counts(row: &Value) -> [u64; 4] {
+    ["checked", "redo", "not_done", "without"].map(|k| row[k].as_u64().unwrap())
+}
+
+/// The children of an assignment with their status, in the order of the list.
+fn statuses(page: &Value) -> Vec<(u64, String)> {
+    let rows = page["students"].as_array().unwrap().iter();
+    let status = |r: &Value| r["status"].as_str().unwrap_or("").to_string();
+    rows.map(|r| (r["id"].as_u64().unwrap(), status(r)))
+        .collect()
+}
+
+fn stand(page: &Value, all: &[(u64, &str)]) {
+    let all: Vec<_> = all.iter().map(|(id, s)| (*id, s.to_string())).collect();
+    assert_eq!(statuses(page), all);
+}
+
+/// The titles of a list, in its order.
+async fn titles(app: &Router, path: &str, token: &str) -> Vec<String> {
+    let page = get(app, path, token).await;
+    let page = if page["rows"].is_array() {
+        &page
+    } else {
+        &page["rows"]
+    };
+    let rows = page["rows"].as_array().unwrap();
+    assert_eq!(page["total"], rows.len());
+    let title = |r: &Value| r["title"].as_str().unwrap().to_string();
+    rows.iter().map(title).collect()
+}
+
+/// Moves a child of class 5 to another section of it.
+async fn move_to(app: &Router, admin: &str, child: u64, name: &str, section: &str) {
+    let form = json!({ "name": name, "class": "5", "section": section, "parents": [] });
+    let path = format!("/students/{child}");
+    let a = ok(app, "PUT", &path, admin, form).await;
+    assert_eq!(a["errors"], json!([]), "{a}");
+}
+
+/// T1 is class teacher of 5-A, T2 teaches Maths there and Hindi in 5-B.
+#[tokio::test]
+async fn a_teacher_sets_work_only_for_the_own_subjects() {
+    use vidya_api::models::Role;
+    let app = app(170).await;
+    let school = "HW1";
+    let (admin, a, b) = school_with_days(&app, school).await;
+    let maths = new_subject(&app, &admin, "Maths", "गणित").await;
+    let hindi = new_subject(&app, &admin, "Hindi", "हिंदी").await;
+    let art = new_subject(&app, &admin, "Art", "").await;
+    let (u1, t1) = person(&app, school, "T1", Role::Teacher).await;
+    let (u2, t2) = person(&app, school, "T2", Role::Teacher).await;
+    let (_, t3) = person(&app, school, "T3", Role::Teacher).await;
+    let (principal_id, principal) = person(&app, school, "PRIN1", Role::Principal).await;
+    let one = pupil(&app, &admin, "1", "A", "Geeta").await.0;
+    let two = pupil(&app, &admin, "2", "A", "Geeta").await.0;
+    let set = async |section: u64, class: Option<u64>, subjects: &[(u64, u64)]| {
+        let subjects = subjects.iter();
+        let subjects = subjects.map(|(s, user)| json!({ "subject_id": s, "user_id": user }));
+        let b = json!({ "class_teacher": class, "subjects": subjects.collect::<Vec<_>>() });
+        ok(
+            &app,
+            "PUT",
+            &format!("/sections/{section}/teachers"),
+            &admin,
+            b,
+        )
+        .await;
+    };
+    set(a, Some(u1), &[(maths, u2)]).await;
+    set(b, None, &[(hindi, u2)]).await;
+
+    // Where each may set work
+    let places = async |token: &str| {
+        let page = get(&app, "/homework/places", token).await;
+        let names = page["subjects"].as_array().unwrap().iter();
+        let names: Vec<_> = names.map(|s| s["name"].as_str().unwrap().into()).collect();
+        let sections = page["sections"].as_array().unwrap().iter();
+        let sections = sections.map(|s| (s["section_id"].clone(), s["subject_ids"].clone()));
+        let years = get(&app, "/years", &admin).await;
+        assert_eq!(page["today"], json!(today()));
+        assert_eq!(page["year_ends_on"], years[0]["ends_on"]);
+        (names, sections.collect::<Vec<_>>())
+    };
+    let all = json!([art, hindi, maths]);
+    let every: Vec<String> = ["Art", "Hindi", "Maths"].map(Into::into).to_vec();
+    let (sa, sb) = (json!(a), json!(b));
+    assert_eq!(
+        places(&admin).await,
+        (
+            every.clone(),
+            vec![(sa.clone(), all.clone()), (sb.clone(), all.clone())]
+        )
+    );
+    assert_eq!(places(&t1).await, (every, vec![(sa.clone(), all)]));
+    assert_eq!(
+        places(&t2).await,
+        (
+            vec!["Hindi".into(), "Maths".into()],
+            vec![(sa.clone(), json!([maths])), (sb, json!([hindi]))]
+        )
+    );
+    assert_eq!(places(&t3).await, (vec![], vec![]));
+
+    let post = async |token: &str, sections: &[u64], subject: u64| {
+        let b = work(sections, subject, "Page 5");
+        send(&app, "POST", "/homework", token, Some(b)).await
+    };
+    // One place that is not theirs, and nothing is saved for the others
+    for (token, sections, subject) in [
+        (&t1, vec![b], maths),
+        (&t1, vec![a, b], maths),
+        (&t2, vec![a], hindi),
+        (&t2, vec![b], maths),
+        (&t2, vec![a, b], maths),
+        (&t3, vec![a], maths),
+        (&t1, vec![a], 0),
+        (&admin, vec![a, 0], maths),
+        (&admin, vec![a], 0),
+    ] {
+        is(post(token, &sections, subject).await, 404, "not_found");
+    }
+    is(post(&principal, &[a], maths).await, 403, "forbidden");
+    assert_eq!(get(&app, "/homework", &admin).await["total"], 0);
+
+    let by_t2 = set_work(&app, &t2, a, maths, "Page 5").await;
+    let art_5a = set_work(&app, &t1, a, art, "Draw a tree").await;
+    let hindi_5b = set_work(&app, &t2, b, hindi, "Poem").await;
+    let page = see_work(&app, &t1, by_t2).await;
+    let mut row = page.clone();
+    row.as_object_mut().unwrap().remove("students");
+    row.as_object_mut().unwrap().remove("created_at");
+    row.as_object_mut().unwrap().remove("version");
+    assert_eq!(
+        row,
+        json!({ "id": by_t2, "section_id": a, "class_name": "5", "section_name": "A",
+            "subject_id": maths, "subject": "Maths", "subject_hi": "गणित", "title": "Page 5",
+            "body": null, "due_on": today(), "by": "Person T2", "checked": 0, "redo": 0,
+            "not_done": 0, "without": 2, "may_change": true })
+    );
+    assert_eq!(
+        page["students"][0],
+        json!({ "id": one, "student_id": "1", "name": "Child 1", "name_hi": null, "roll_no": 1,
+            "status": null, "remarks": null })
+    );
+    stand(&page, &[(one, ""), (two, "")]);
+
+    // Newest first, every subject of the own sections, and what they may change
+    let list = async |token: &str, query: &str| {
+        let page = get(&app, &format!("/homework{query}"), token).await;
+        let rows = page["rows"].as_array().unwrap().iter();
+        let rows = rows.map(|r| (r["id"].as_u64().unwrap(), r["may_change"] == true));
+        rows.collect::<Vec<_>>()
+    };
+    assert_eq!(list(&t1, "").await, [(art_5a, true), (by_t2, true)]);
+    assert_eq!(
+        list(&t2, "").await,
+        [(hindi_5b, true), (art_5a, false), (by_t2, true)]
+    );
+    assert_eq!(list(&t3, "").await, []);
+    assert_eq!(list(&principal, "").await.len(), 3);
+    assert!(list(&principal, "").await.iter().all(|(_, may)| !may));
+    assert_eq!(list(&admin, "").await.len(), 3);
+    assert_eq!(
+        list(&t2, &format!("?section={a}&subject={maths}")).await,
+        [(by_t2, true)]
+    );
+    assert_eq!(list(&admin, "?size=1&page=2").await, [(art_5a, true)]);
+    for (token, section) in [(&t1, b), (&t3, a), (&t2, 0), (&admin, 0)] {
+        let path = format!("/homework?section={section}");
+        assert_eq!(status(&app, &path, token).await, 404, "{section}");
+    }
+    for (token, id) in [(&t1, hindi_5b), (&t3, by_t2), (&admin, 0)] {
+        let path = format!("/homework/{id}");
+        assert_eq!(status(&app, &path, token).await, 404);
+    }
+
+    // Seen, but of another subject
+    let form = json!({ "title": "Mine now", "body": null, "due_on": today(), "version": "" });
+    let path = format!("/homework/{art_5a}");
+    let nothing = async |token: &str, code: u16, word: &str| {
+        let b = Some(form.clone());
+        is(send(&app, "PUT", &path, token, b).await, code, word);
+        is(send(&app, "DELETE", &path, token, None).await, code, word);
+        let checked = check_work(&app, token, art_5a, &[(one, "CHECKED")]).await;
+        is(checked, code, word);
+    };
+    nothing(&t2, 404, "not_found").await;
+    nothing(&t3, 404, "not_found").await;
+    nothing(&principal, 403, "forbidden").await;
+    // The class teacher also changes and checks what the teacher of the subject has set
+    let form = json!({ "title": "Page 6", "body": "Also page 7", "due_on": today(),
+        "version": page["version"] });
+    ok(&app, "PUT", &format!("/homework/{by_t2}"), &t1, form).await;
+    let checked = check_work(&app, &t1, by_t2, &[(one, "CHECKED")]).await;
+    assert_eq!(checked.status, 204);
+    let page = see_work(&app, &t2, by_t2).await;
+    assert_eq!(
+        (&page["title"], &page["body"], &page["by"]),
+        (&json!("Page 6"), &json!("Also page 7"), &json!("Person T2"))
+    );
+
+    // Another teacher for Maths: T2 loses it at once, and T3 goes on with it
+    let t3_id = get(&app, "/me", &t3).await["id"].as_u64().unwrap();
+    set(a, Some(u1), &[(maths, t3_id)]).await;
+    is(post(&t2, &[a], maths).await, 404, "not_found");
+    assert_eq!(list(&t2, "").await, [(hindi_5b, true)]);
+    let path = format!("/homework/{by_t2}");
+    assert_eq!(status(&app, &path, &t2).await, 404);
+    is(
+        send(&app, "DELETE", &path, &t2, None).await,
+        404,
+        "not_found",
+    );
+    let gone = check_work(&app, &t2, by_t2, &[(two, "REDO")]).await;
+    is(gone, 404, "not_found");
+    assert_eq!(list(&t3, "").await, [(art_5a, false), (by_t2, true)]);
+    let checked = check_work(&app, &t3, by_t2, &[(two, "REDO")]).await;
+    assert_eq!(checked.status, 204);
+    stand(
+        &see_work(&app, &t3, by_t2).await,
+        &[(one, "CHECKED"), (two, "REDO")],
+    );
+    // No teacher any more, whatever the set-up still says
+    teacher_role(school, &json!(t3_id), false).await;
+    is(post(&t3, &[a], maths).await, 403, "forbidden");
+    teacher_role(school, &json!(t3_id), true).await;
+
+    // The school can say less or more
+    give(&app, &admin, t3_id, "SET_HOMEWORK", "CLASS").await;
+    is(post(&t3, &[a], maths).await, 404, "not_found");
+    assert_eq!(places(&t3).await.1, vec![]);
+    assert_eq!(places(&t1).await.1.len(), 1);
+    give(&app, &admin, t3_id, "SET_HOMEWORK", "SCHOOL").await;
+    assert_eq!(places(&t3).await.1.len(), 1, "only where they see it too");
+    is(post(&t3, &[b], hindi).await, 404, "not_found");
+    give(&app, &admin, t3_id, "SEE_HOMEWORK", "NONE").await;
+    is(post(&t3, &[a], maths).await, 404, "not_found");
+    assert_eq!(status(&app, "/homework", &t3).await, 403);
+    give(&app, &admin, principal_id, "SET_HOMEWORK", "SCHOOL").await;
+    set_work(&app, &principal, b, art, "Paint").await;
+    // The numbers, but no child, without the right to see the students
+    give(&app, &admin, u1, "SEE_STUDENTS", "NONE").await;
+    let page = see_work(&app, &t1, by_t2).await;
+    assert_eq!(page["students"], json!([]));
+    assert_eq!(
+        (counts(&page), &page["may_change"]),
+        ([1, 1, 0, 0], &json!(true))
+    );
+    let blind = check_work(&app, &t1, by_t2, &[(one, "REDO")]).await;
+    is(blind, 404, "not_found");
+}
+
+#[tokio::test]
+async fn an_assignment_is_checked_before_it_is_saved() {
+    let app = app(171).await;
+    let school = "HW2";
+    let (admin, a, b) = school_with_days(&app, school).await;
+    let maths = new_subject(&app, &admin, "Maths", "गणित").await;
+    let good = || work(&[a], maths, "Page 5");
+    let years = get(&app, "/years", &admin).await;
+    let ends_on: chrono::NaiveDate = years[0]["ends_on"].as_str().unwrap().parse().unwrap();
+    let after = ends_on + chrono::Days::new(1);
+    let id = set_work(&app, &admin, a, maths, "First").await;
+    let path = format!("/homework/{id}");
+    let version = async || see_work(&app, &admin, id).await["version"].clone();
+    let first = version().await;
+    let form = |v: &Value| json!({ "title": v["title"], "body": v["body"], "due_on": v["due_on"], "version": first });
+    for (key, value, code) in [
+        ("title", json!("  "), "name_wrong"),
+        ("title", json!("ज".repeat(151)), "name_wrong"),
+        ("body", json!("ज".repeat(2001)), "message_too_long"),
+        ("due_on", json!(days_ago(1)), "due_in_past"),
+        ("due_on", json!(after), "day_outside_year"),
+    ] {
+        let b = with(good(), key, value);
+        refused(&app, "PUT", &path, &admin, form(&b), code).await;
+        refused(&app, "POST", "/homework", &admin, b, code).await;
+    }
+    for (sections, code) in [
+        (vec![], "not_understood"),
+        (vec![a, a], "not_understood"),
+        ((1..=21).collect(), "too_many_rows"),
+    ] {
+        let b = with(good(), "sections", json!(sections));
+        refused(&app, "POST", "/homework", &admin, b, code).await;
+    }
+    assert_eq!(titles(&app, "/homework", &admin).await, ["First"]);
+
+    // As long as it may be, on the last day of the year, for both sections in the order asked for
+    let mut long = work(&[b, a], maths, &"ज".repeat(150));
+    long["body"] = json!(format!("  {}  ", "https://example.com/ ".repeat(95)));
+    long["due_on"] = json!(ends_on);
+    let made = ok(&app, "POST", "/homework", &admin, long.clone()).await;
+    let ids: Vec<u64> = made["ids"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i.as_u64().unwrap())
+        .collect();
+    let sections = [
+        see_work(&app, &admin, ids[0]).await,
+        see_work(&app, &admin, ids[1]).await,
+    ];
+    assert_eq!(
+        sections.each_ref().map(|s| &s["section_id"]),
+        [&json!(b), &json!(a)]
+    );
+    assert_eq!(
+        sections[0]["body"],
+        json!(long["body"].as_str().unwrap().trim())
+    );
+    // Once more, also for one of them together with another subject or a new day it is something else
+    let exists = "homework_exists";
+    refused(&app, "POST", "/homework", &admin, long.clone(), exists).await;
+    let one = with(long.clone(), "sections", json!([a]));
+    refused(&app, "POST", "/homework", &admin, one.clone(), exists).await;
+    let other = with(one, "title", json!("page"));
+    ok(&app, "POST", "/homework", &admin, other.clone()).await;
+    refused(&app, "POST", "/homework", &admin, other.clone(), exists).await;
+    // Other capital letters are another title
+    ok(
+        &app,
+        "POST",
+        "/homework",
+        &admin,
+        with(other, "title", json!("Page")),
+    )
+    .await;
+
+    // A day that is over stays when only the text changes
+    {
+        use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, sea_query::Expr};
+        use vidya_api::models::homework::{Column as H, Entity};
+        let db = school_db(school).await;
+        let q = Entity::update_many()
+            .col_expr(H::DueOn, Expr::value(days_ago(3)))
+            .filter(H::Id.eq(id));
+        assert_eq!(db.update(q).await.unwrap(), 1);
+        db.commit().await.unwrap();
+    }
+    let old = json!({ "title": "First", "body": "New text", "due_on": days_ago(3),
+        "version": version().await });
+    ok(&app, "PUT", &path, &admin, old.clone()).await;
+    let b = with(old.clone(), "due_on", json!(days_ago(2)));
+    let b = with(b, "version", version().await);
+    refused(&app, "PUT", &path, &admin, b, "due_in_past").await;
+    let log = log_of(&app, &admin, "homework_changed").await;
+    assert_eq!(log.len(), 1);
+    assert_eq!(
+        (&log[0]["before_data"], &log[0]["after_data"]),
+        (
+            &json!({ "section": "5-A", "subject": "Maths", "title": "First", "due_on": days_ago(3) }),
+            &json!({ "section": "5-A", "subject": "Maths", "title": "First", "due_on": days_ago(3),
+                "text_changed": true })
+        )
+    );
+    // Saved again as it is, with the same version because the answer was lost, is no change
+    ok(&app, "PUT", &path, &admin, old.clone()).await;
+    // Somebody else had it open before that, and does not wipe out the new text
+    let late = with(old, "title", json!("First, corrected"));
+    let late = with(late, "body", json!(null));
+    refused(&app, "PUT", &path, &admin, late.clone(), "homework_changed").await;
+    assert_eq!(see_work(&app, &admin, id).await["body"], "New text");
+    assert_eq!(log_of(&app, &admin, "homework_changed").await.len(), 1);
+    assert_eq!(log_of(&app, &admin, "homework_set").await.len(), 5);
+
+    // Whoever set work in a subject still needs it
+    let path = format!("/subjects/{maths}");
+    refused(&app, "DELETE", &path, &admin, json!({}), "in_use").await;
+}
+
+#[tokio::test]
+async fn who_has_done_it_is_noted_child_by_child() {
+    let app = app(172).await;
+    let school = "HW3";
+    let (admin, a, _) = school_with_days(&app, school).await;
+    let maths = new_subject(&app, &admin, "Maths", "").await;
+    let mut ids = vec![];
+    for (id, section) in [("1", "A"), ("2", "A"), ("3", "A"), ("4", "B")] {
+        ids.push(pupil(&app, &admin, id, section, "Geeta").await.0);
+    }
+    let [one, two, three, four] = ids[..] else {
+        panic!()
+    };
+    let id = set_work(&app, &admin, a, maths, "Page 5").await;
+    let path = format!("/homework/{id}/checks");
+    let put = async |all: Value| {
+        let b = json!({ "students": all });
+        send(&app, "PUT", &path, &admin, Some(b)).await
+    };
+    let done = async |all: Value| assert_eq!(put(all).await.status, 204);
+    done(
+        json!([{ "id": one, "status": "CHECKED", "remarks": " Very good " },
+        { "id": two, "status": "NOT_DONE", "remarks": "" }]),
+    )
+    .await;
+    let page = see_work(&app, &admin, id).await;
+    stand(&page, &[(one, "CHECKED"), (two, "NOT_DONE"), (three, "")]);
+    assert_eq!(page["students"][0]["remarks"], "Very good");
+    assert_eq!(page["students"][1]["remarks"], Value::Null);
+    assert_eq!(counts(&page), [1, 0, 1, 1]);
+    // Only those who are named change
+    done(json!([{ "id": two, "status": "REDO", "remarks": "Sums 3 and 4" }, { "id": three }]))
+        .await;
+    let page = see_work(&app, &admin, id).await;
+    stand(&page, &[(one, "CHECKED"), (two, "REDO"), (three, "")]);
+    assert_eq!(page["students"][1]["remarks"], "Sums 3 and 4");
+
+    // One who is not there, and nothing is saved for the others
+    for other in [four, 0] {
+        for status in [json!("CHECKED"), Value::Null] {
+            let all =
+                json!([{ "id": three, "status": "CHECKED" }, { "id": other, "status": status }]);
+            is(put(all).await, 404, "not_found");
+        }
+    }
+    let twice = json!([{ "id": three, "status": "CHECKED" }, { "id": three }]);
+    is(put(twice).await, 422, "not_understood");
+    let long = json!([{ "id": three, "status": "CHECKED", "remarks": "ज".repeat(301) }]);
+    is(put(long).await, 422, "message_too_long");
+    let many: Vec<_> = (1..=201).map(|id| json!({ "id": id })).collect();
+    is(put(json!(many)).await, 422, "too_many_rows");
+    // For handing in later, and not for a teacher
+    assert_eq!(
+        put(json!([{ "id": three, "status": "SUBMITTED" }]))
+            .await
+            .status,
+        422
+    );
+    assert_eq!(see_work(&app, &admin, id).await, page);
+
+    // The log has numbers, neither a child nor the remarks
+    let log = log_of(&app, &admin, "homework_checked").await;
+    assert_eq!(log.len(), 2);
+    let base =
+        json!({ "section": "5-A", "subject": "Maths", "title": "Page 5", "due_on": today() });
+    assert_eq!(log[0]["after_data"], with(base.clone(), "redo", json!(1)));
+    let first = with(
+        with(base.clone(), "checked", json!(1)),
+        "not_done",
+        json!(1),
+    );
+    assert_eq!(log[1]["after_data"], first);
+    let all = whole_log(school).await;
+    assert!(!all.contains("Very good") && !all.contains("Sums 3"));
+    // Again as it was is no change
+    done(json!([{ "id": two, "status": "REDO", "remarks": "Sums 3 and 4" }])).await;
+    done(json!([])).await;
+    assert_eq!(log_of(&app, &admin, "homework_checked").await.len(), 2);
+
+    // One moves and one leaves: who was checked stays in the list, who was not goes
+    move_to(&app, &admin, one, "Child 1", "B").await;
+    move_to(&app, &admin, three, "Child 3", "B").await;
+    let gone = format!("/students/{two}/status");
+    ok(&app, "PUT", &gone, &admin, json!({ "status": "LEFT" })).await;
+    let page = see_work(&app, &admin, id).await;
+    let mut there = statuses(&page);
+    there.sort();
+    assert_eq!(there, [(one, "CHECKED".into()), (two, "REDO".into())]);
+    assert_eq!(counts(&page), [1, 1, 0, 0]);
+    is(
+        put(json!([{ "id": three, "status": "CHECKED" }])).await,
+        404,
+        "not_found",
+    );
+    // Taken away, and then there is nothing left of the child here
+    done(json!([{ "id": one, "remarks": "gone too" }, { "id": two, "status": "CHECKED" }])).await;
+    stand(&see_work(&app, &admin, id).await, &[(two, "CHECKED")]);
+    let log = &log_of(&app, &admin, "homework_checked").await[0];
+    let last = with(with(base, "checked", json!(1)), "check_removed", json!(1));
+    assert_eq!(log["after_data"], last);
+    is(put(json!([{ "id": one }])).await, 404, "not_found");
+}
+
+#[tokio::test]
+async fn a_family_sees_only_the_work_of_the_own_child() {
+    use vidya_api::models::Role;
+    let app = app(173).await;
+    let school = "HW4";
+    let (admin, a, b) = school_with_days(&app, school).await;
+    let maths = new_subject(&app, &admin, "Maths", "गणित").await;
+    let (one, code, geeta) = pupil(&app, &admin, "1", "A", "Geeta").await;
+    let (two, _, kamla) = pupil(&app, &admin, "2", "A", "Kamla").await;
+    let geeta = first_login_token(&app, school, &geeta).await;
+    let kamla = first_login_token(&app, school, &kamla).await;
+    let child = token_of(&try_code(&app, school, code_text(&code), json!({})).await);
+    let (u1, t1) = person(&app, school, "T1", Role::Teacher).await;
+    names(&app, &admin, a, &[(maths, u1)]).await;
+    let mine = |student: u64| format!("/me/homework?student={student}");
+    let empty = get(&app, &mine(one), &geeta).await;
+    assert_eq!(
+        empty,
+        json!({ "today": today(), "rows": { "rows": [], "total": 0 } })
+    );
+
+    // The latest last day first, then the newest
+    let tomorrow = json!(today() + chrono::Days::new(1));
+    let years = get(&app, "/years", &admin).await;
+    set_year(school, days_ago(40), today() + chrono::Days::new(40)).await;
+    let late = with(work(&[a], maths, "Late"), "due_on", tomorrow);
+    ok(&app, "POST", "/homework", &t1, late).await;
+    let page_5 = set_work(&app, &t1, a, maths, "Page 5").await;
+    set_work(&app, &t1, a, maths, "Page 6").await;
+    set_work(&app, &admin, b, maths, "Of 5-B").await;
+    let b1 = json!({ "students": [{ "id": one, "status": "REDO", "remarks": "Write neatly" },
+        { "id": two, "status": "CHECKED", "remarks": "Of Kamla" }] });
+    let path = format!("/homework/{page_5}/checks");
+    ok(&app, "PUT", &path, &t1, b1).await;
+    for token in [&geeta, &child] {
+        assert_eq!(
+            titles(&app, &mine(one), token).await,
+            ["Late", "Page 6", "Page 5"]
+        );
+        let page = get(&app, &mine(one), token).await;
+        let mut row = page["rows"]["rows"][2].clone();
+        assert!(row["created_at"].is_string());
+        row.as_object_mut().unwrap().remove("created_at");
+        assert_eq!(
+            row,
+            json!({ "id": page_5, "subject": "Maths", "subject_hi": "गणित", "title": "Page 5",
+                "body": null, "due_on": today(), "by": "Person T1", "status": "REDO",
+                "remarks": "Write neatly" })
+        );
+        assert_eq!(page["rows"]["rows"][1]["status"], Value::Null);
+        assert!(!page.to_string().contains("Kamla"));
+        let second = get(&app, &format!("{}&page=2", mine(one)), token).await;
+        assert_eq!(second["rows"], json!({ "rows": [], "total": 3 }));
+        // Of nobody else, and not the pages of the teachers
+        for other in [two, 0] {
+            assert_eq!(status(&app, &mine(other), token).await, 404);
+        }
+        for path in ["/homework".into(), format!("/homework/{page_5}")] {
+            assert_eq!(status(&app, &path, token).await, 403, "{path}");
+        }
+    }
+    let page = get(&app, &mine(two), &kamla).await;
+    assert_eq!(page["rows"]["rows"][2]["remarks"], "Of Kamla");
+    // Nobody who only works here, whatever they may see elsewhere
+    for token in [&admin, &t1] {
+        assert_eq!(status(&app, &mine(one), token).await, 404);
+    }
+
+    // In another section the child sees the work of that one
+    move_to(&app, &admin, one, "Child 1", "B").await;
+    assert_eq!(titles(&app, &mine(one), &geeta).await, ["Of 5-B"]);
+    assert_eq!(titles(&app, &mine(one), &child).await, ["Of 5-B"]);
+    assert_eq!(titles(&app, &mine(two), &kamla).await.len(), 3);
+    // Taken back: gone for everybody, a second time too
+    let path = format!("/homework/{page_5}");
+    let gone = send(&app, "DELETE", &path, &t1, None).await;
+    assert_eq!(gone.status, 204);
+    assert_eq!(titles(&app, &mine(two), &kamla).await, ["Late", "Page 6"]);
+    for token in [&t1, &admin] {
+        assert!(
+            !titles(&app, "/homework", token)
+                .await
+                .contains(&"Page 5".into())
+        );
+        assert_eq!(status(&app, &path, token).await, 404);
+        for method in ["PUT", "DELETE"] {
+            let b = json!({ "title": "x", "due_on": today(), "version": "" });
+            let b = (method == "PUT").then_some(b);
+            is(send(&app, method, &path, token, b).await, 404, "not_found");
+        }
+        let checked = check_work(&app, token, page_5, &[(two, "REDO")]).await;
+        is(checked, 404, "not_found");
+    }
+    let log = log_of(&app, &admin, "homework_taken_back").await;
+    assert_eq!((log.len(), &log[0]["who"]), (1, &json!("Person T1")));
+    // And it can be set once more
+    set_work(&app, &t1, a, maths, "Page 5").await;
+    // Who has left is in no section
+    let path = format!("/students/{two}/status");
+    ok(&app, "PUT", &path, &admin, json!({ "status": "LEFT" })).await;
+    let is_out = send(&app, "GET", &mine(two), &kamla, None).await;
+    assert!(is_out.status == 401 || is_out.body["rows"]["total"] == 0);
+
+    // In a new year only the work of that year counts
+    let db = school_db(school).await;
+    {
+        use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set, sea_query::Expr};
+        use vidya_api::models::{academic_years as y, student_enrollments as en};
+        let old = years[0]["id"].as_u64().unwrap();
+        let q = y::Entity::update_many()
+            .col_expr(y::Column::IsCurrent, Expr::value(false))
+            .filter(y::Column::Id.eq(old));
+        db.update(q).await.unwrap();
+        let next = y::ActiveModel {
+            name: Set("Next".into()),
+            starts_on: Set(today()),
+            ends_on: Set(today() + chrono::Days::new(300)),
+            days_off: Set("------E".into()),
+            is_current: Set(true),
+            ..Default::default()
+        };
+        let next = db.insert(next).await.unwrap();
+        let class = en::Entity::find().filter(en::Column::StudentId.eq(one));
+        let class = db.one(class).await.unwrap().unwrap().class_id;
+        let row = en::ActiveModel {
+            student_id: Set(one),
+            academic_year_id: Set(next),
+            class_id: Set(class),
+            section_id: Set(b),
+            ..Default::default()
+        };
+        db.insert(row).await.unwrap();
+    }
+    db.commit().await.unwrap();
+    assert!(titles(&app, &mine(one), &geeta).await.is_empty());
+    assert_eq!(get(&app, "/homework", &admin).await["total"], 0);
+}
+
+#[tokio::test]
+async fn the_message_about_work_reaches_the_families_of_the_section() {
+    use vidya_api::models::Role;
+    let app = app(174).await;
+    let school = "HW5";
+    let (admin, a, b) = school_with_days(&app, school).await;
+    let maths = new_subject(&app, &admin, "Maths", "गणित").await;
+    let (one, _, geeta) = pupil(&app, &admin, "1", "A", "Geeta").await;
+    let (_, _, kamla) = pupil(&app, &admin, "2", "B", "Kamla").await;
+    let (left, ..) = pupil(&app, &admin, "3", "A", "Leela").await;
+    let gone = format!("/students/{left}/status");
+    ok(&app, "PUT", &gone, &admin, json!({ "status": "LEFT" })).await;
+    // A child in 5-A whose own login is blocked
+    pupil(&app, &admin, "4", "A", "Meera").await;
+    let list = get(&app, "/students?search=4", &admin).await;
+    let user = list["rows"][0]["user_id"].clone();
+    let path = format!("/users/{user}/active");
+    ok(&app, "PUT", &path, &admin, json!({ "is_active": false })).await;
+    // The teacher is also a parent of a child there, and may not send notifications
+    let (u1, t1) = person(&app, school, "T1", Role::Teacher).await;
+    let parent = add(known_who(&json!(u1)), "Guardian", false);
+    changed(&app, &admin, &format!("/students/{one}/parents"), parent).await;
+    for section in [a, b] {
+        names(&app, &admin, section, &[(maths, u1)]).await;
+    }
+    let messages = async || {
+        use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+        use vidya_api::models::notifications as n;
+        let db = school_db(school).await;
+        let q = n::Entity::find().filter(n::Column::Kind.eq("homework"));
+        db.all(q).await.unwrap()
+    };
+    let told = |b: Value| with(b, "tell", json!(true));
+
+    // Without the wish nobody hears of it
+    set_work(&app, &t1, a, maths, "Quiet").await;
+    assert_eq!(messages().await.len(), 0);
+
+    let b1 = told(work(&[a], maths, "Page 5"));
+    let saved = ok(&app, "POST", "/homework", &t1, b1.clone()).await;
+    let geeta = geeta["login_id"].as_str().unwrap();
+    let kamla = kamla["login_id"].as_str().unwrap();
+    let sorted = |all: &[&str]| {
+        let mut all: Vec<String> = all.iter().map(|s| s.to_string()).collect();
+        all.sort();
+        all
+    };
+    let (to, title, body) = newest_message(school).await;
+    assert_eq!(to, sorted(&["1", geeta, "P4", "T1"]));
+    assert_eq!(saved["told"], 4);
+    assert_eq!(title, "Assignment 5-A: Maths / असाइनमेंट: गणित");
+    let day = today().format("%d/%m/%Y").to_string();
+    assert_eq!(body.matches(&day).count(), 2);
+    assert_eq!(body.matches("Page 5").count(), 2);
+    let all = messages().await;
+    assert_eq!(all.len(), 1);
+    assert_eq!(
+        (
+            all[0].audience.as_str(),
+            all[0].created_by,
+            all[0].about_student_id
+        ),
+        ("PEOPLE", Some(u1), None)
+    );
+    // Pressed again, also from two phones at once
+    let again = send(&app, "POST", "/homework", &t1, Some(b1)).await;
+    is(again, 409, "homework_exists");
+    let both = told(work(&[a, b], maths, "Page 5"));
+    let again = send(&app, "POST", "/homework", &t1, Some(both)).await;
+    is(again, 409, "homework_exists");
+    assert_eq!(messages().await.len(), 1);
+    assert_eq!(titles(&app, "/homework", &t1).await, ["Page 5", "Quiet"]);
+    for n in 0..5 {
+        let b = told(work(&[b, a], maths, &format!("Twice {n}")));
+        let (x, y) = tokio::join!(
+            send(&app, "POST", "/homework", &t1, Some(b.clone())),
+            send(&app, "POST", "/homework", &t1, Some(b)),
+        );
+        let mut answers = [x.status.as_u16(), y.status.as_u16()];
+        answers.sort();
+        assert_eq!(answers, [200, 409]);
+        let won = if x.status == 200 { x } else { y };
+        // 1, 2, 4's parent, their parents and T1
+        assert_eq!(won.body["told"], 6);
+        assert_eq!(messages().await.len(), 1 + 2 * (n + 1));
+        // The last one is for 5-A, which was named last
+        assert_eq!(
+            newest_message(school).await.0,
+            sorted(&["1", geeta, "P4", "T1"])
+        );
+    }
+    assert_eq!(got(school, kamla).await, 5);
+
+    // Not among what the office sent, nor in the log as such
+    assert_eq!(get(&app, "/notifications", &admin).await["total"], 0);
+    assert_eq!(log_of(&app, &admin, "notification_sent").await.len(), 0);
+    let log = log_of(&app, &admin, "homework_set").await;
+    assert_eq!(log.len(), 12);
+    assert_eq!(log[0]["after_data"]["told"], 4);
+    assert_eq!(log[11]["after_data"]["told"], Value::Null);
+    // Without anybody in the section there is nobody to tell
+    let class = json!({ "name": "6", "sections": ["C"] });
+    ok(&app, "POST", "/classes", &admin, class).await;
+    let list = get(&app, "/classes", &admin).await;
+    let c = list[1]["sections"][0]["id"].as_u64().unwrap();
+    let b = told(work(&[c], maths, "Nobody"));
+    assert_eq!(ok(&app, "POST", "/homework", &admin, b).await["told"], 0);
+    assert_eq!(messages().await.len(), 11);
+}
+
+/// How many messages this login got.
+async fn got(school: &str, login: &str) -> u64 {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+    use vidya_api::models::{notification_deliveries as d, users as u};
+    let db = school_db(school).await;
+    let q = u::Entity::find().filter(u::Column::LoginId.eq(login));
+    let user = db.one(q).await.unwrap().unwrap().id;
+    let q = d::Entity::find().filter(d::Column::UserId.eq(user));
+    db.count(q).await.unwrap()
+}
+
+#[tokio::test]
+async fn work_that_is_switched_off_can_still_be_looked_at() {
+    use vidya_api::models::Role;
+    let app = app(175).await;
+    let school = "HW6";
+    let (admin, a, _) = school_with_days(&app, school).await;
+    let maths = new_subject(&app, &admin, "Maths", "").await;
+    let (one, _, mother) = pupil(&app, &admin, "1", "A", "Geeta").await;
+    let mother = first_login_token(&app, school, &mother).await;
+    let (u1, t1) = person(&app, school, "T1", Role::Teacher).await;
+    names(&app, &admin, a, &[(maths, u1)]).await;
+    let off = async |hidden: bool| {
+        let path = "/plan/modules/LEARNING";
+        ok(&app, "PUT", path, &admin, json!({ "hidden": hidden })).await;
+    };
+    let old_data = async || {
+        let page = get(&app, "/plan", &admin).await["modules"].clone();
+        let mut all = page.as_array().unwrap().iter();
+        all.find(|m| m["module"] == "LEARNING").unwrap()["old_data"].clone()
+    };
+    // What was taken back is nothing to look back at
+    let id = set_work(&app, &t1, a, maths, "Mistake").await;
+    assert_eq!(old_data().await, true);
+    let path = format!("/homework/{id}");
+    let gone = send(&app, "DELETE", &path, &t1, None).await;
+    assert_eq!(
+        (gone.status.as_u16(), old_data().await),
+        (204, json!(false))
+    );
+    off(true).await;
+    is(
+        send(&app, "GET", "/homework", &t1, None).await,
+        403,
+        "module_off",
+    );
+    off(false).await;
+    let id = set_work(&app, &t1, a, maths, "Page 5").await;
+    let checked = check_work(&app, &t1, id, &[(one, "CHECKED")]).await;
+    assert_eq!(checked.status, 204);
+    let before = see_work(&app, &t1, id).await;
+    let mine = format!("/me/homework?student={one}");
+    let family = get(&app, &mine, &mother).await;
+
+    off(true).await;
+    let path = format!("/homework/{id}");
+    for token in [&t1, &admin] {
+        let look = see_work(&app, token, id).await;
+        assert_eq!(look, with(before.clone(), "may_change", json!(false)));
+        assert_eq!(titles(&app, "/homework", token).await, ["Page 5"]);
+        for (method, path, body) in [
+            ("GET", "/homework/places", None),
+            ("POST", "/homework", Some(work(&[a], maths, "More"))),
+            (
+                "PUT",
+                &path,
+                Some(json!({ "title": "x", "due_on": today(), "version": "" })),
+            ),
+            ("DELETE", &path, None),
+        ] {
+            is(
+                send(&app, method, path, token, body).await,
+                403,
+                "module_off",
+            );
+        }
+        let checked = check_work(&app, token, id, &[(one, "")]).await;
+        is(checked, 403, "module_off");
+    }
+    is(
+        send(&app, "GET", &mine, &mother, None).await,
+        403,
+        "module_off",
+    );
+    off(false).await;
+    assert_eq!(see_work(&app, &t1, id).await, before);
+    assert_eq!(get(&app, &mine, &mother).await, family);
+}
+
+/// Two teachers check the same assignment at the same moment, others change it and set more with a
+/// message, and children there log in on new phones, one of them the child of a teacher. Nobody
+/// loses a check of the other, and nobody waits for each other in a circle.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_who_check_the_same_work_lose_nothing() {
+    use vidya_api::models::Role;
+    let app = busy_app(176).await;
+    let school = "HW7";
+    let (admin, a, b) = school_with_days(&app, school).await;
+    let maths = new_subject(&app, &admin, "Maths", "").await;
+    let (u1, t1) = person(&app, school, "T1", Role::Teacher).await;
+    let (u2, t2) = person(&app, school, "T2", Role::Teacher).await;
+    for section in [a, b] {
+        names(&app, &admin, section, &[(maths, u1), (maths, u2)]).await;
+    }
+    let (mut ids, mut codes) = (vec![], vec![]);
+    for n in 1..=8 {
+        let (id, code, _) = pupil(&app, &admin, &n.to_string(), "A", "Geeta").await;
+        let who = add(
+            known_who(&json!(if n % 2 == 0 { u1 } else { u2 })),
+            "Guardian",
+            false,
+        );
+        changed(&app, &admin, &format!("/students/{id}/parents"), who).await;
+        ids.push(id);
+        codes.push(code_text(&code).to_string());
+    }
+    for round in 0..8 {
+        let id = set_work(&app, &t1, a, maths, &format!("Page {round}")).await;
+        let mut jobs = tokio::task::JoinSet::new();
+        for (token, mine, status) in [(&t1, &ids[..4], "CHECKED"), (&t2, &ids[4..], "REDO")] {
+            // Each two at a time, as the page sends them
+            for part in mine.chunks(2) {
+                let (app, token, part) = (app.clone(), token.clone(), part.to_vec());
+                jobs.spawn(async move {
+                    // The later one first
+                    let all: Vec<_> = part.iter().rev().map(|id| (*id, status)).collect();
+                    let a = check_work(&app, &token, id, &all).await;
+                    assert_eq!(a.status, 204, "{}", a.body);
+                });
+            }
+        }
+        for (n, token) in [&t1, &t2].into_iter().enumerate() {
+            let (app, token) = (app.clone(), token.clone());
+            jobs.spawn(async move {
+                let title = format!("With a message {round} {n}");
+                let b = with(work(&[b, a], maths, &title), "tell", json!(true));
+                let a = send(&app, "POST", "/homework", &token, Some(b)).await;
+                assert_eq!(a.status, 200, "{}", a.body);
+            });
+        }
+        let (other, token) = (app.clone(), t2.clone());
+        let version = see_work(&app, &t1, id).await["version"].clone();
+        jobs.spawn(async move {
+            let b = json!({ "title": format!("Page {round}, all sums"), "due_on": today(), "version": version });
+            let path = format!("/homework/{id}");
+            let a = send(&other, "PUT", &path, &token, Some(b)).await;
+            assert_eq!(a.status, 204, "{}", a.body);
+        });
+        // The first and the last of them on a new phone
+        for n in [round % 4, 4 + round % 4] {
+            let (app, code) = (app.clone(), codes[n].clone());
+            jobs.spawn(async move {
+                let phone = json!({ "phone_name": "New" });
+                let a = try_code(&app, school, &code, phone).await;
+                assert_ne!(a.status, 500, "{}", a.body);
+            });
+        }
+        while let Some(done) = jobs.join_next().await {
+            done.unwrap();
+        }
+        let page = see_work(&app, &t1, id).await;
+        let of = |id: &u64| {
+            if ids[..4].contains(id) {
+                "CHECKED"
+            } else {
+                "REDO"
+            }
+        };
+        let all: Vec<_> = ids.iter().map(|id| (*id, of(id))).collect();
+        stand(&page, &all);
+        assert_eq!(counts(&page), [4, 4, 0, 0]);
+        assert_eq!(page["title"], format!("Page {round}, all sums"));
+    }
+}
+
+/// The set-up of who teaches what changes, or the assignment is taken back, at the moment in which
+/// a teacher saves: what counts is what holds then.
+#[tokio::test]
+async fn work_waits_for_what_is_being_changed() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QuerySelect, sea_query::Expr};
+    use vidya_api::models::{Role, academic_years as y, homework as h, teacher_assignments as ta};
+    let app = app(177).await;
+    let school = "HW8";
+    let (admin, a, _) = school_with_days(&app, school).await;
+    let maths = new_subject(&app, &admin, "Maths", "").await;
+    let one = pupil(&app, &admin, "1", "A", "Geeta").await.0;
+    let (u1, t1) = person(&app, school, "T1", Role::Teacher).await;
+    names(&app, &admin, a, &[(maths, u1)]).await;
+    let id = set_work(&app, &t1, a, maths, "Page 5").await;
+    let later = async |db: vidya_api::db::SchoolDb| {
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        db.commit().await.unwrap();
+    };
+
+    let db = school_db(school).await;
+    let q = h::Entity::update_many()
+        .col_expr(h::Column::DeletedAt, Expr::value(chrono::Utc::now()))
+        .filter(h::Column::Id.eq(id));
+    assert_eq!(db.update(q).await.unwrap(), 1);
+    let done = [(one, "CHECKED")];
+    let (answer, ()) = tokio::join!(check_work(&app, &t1, id, &done), later(db));
+    is(answer, 404, "not_found");
+
+    let id = set_work(&app, &t1, a, maths, "Page 6").await;
+    let year = get(&app, "/years", &admin).await[0]["id"].as_u64().unwrap();
+    let db = school_db(school).await;
+    let q = y::Entity::find_by_id(year).lock_exclusive();
+    assert!(db.one(q).await.unwrap().is_some());
+    db.delete(ta::Entity::delete_many()).await.unwrap();
+    let (x, z, ()) = tokio::join!(
+        check_work(&app, &t1, id, &done),
+        send(
+            &app,
+            "POST",
+            "/homework",
+            &t1,
+            Some(work(&[a], maths, "Page 7"))
+        ),
+        later(db)
+    );
+    is(x, 404, "not_found");
+    is(z, 404, "not_found");
+    assert_eq!(titles(&app, "/homework", &admin).await, ["Page 6"]);
 }
