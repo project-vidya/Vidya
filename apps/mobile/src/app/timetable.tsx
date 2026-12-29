@@ -1,5 +1,6 @@
-import { dayPlan, dayToOpen, get, isOn, localName, timeText, weekdayName, weekdayOf, weekdays, whyClosed, type Lesson, type Period, type Schema } from "@vidya/shared";
+import { dayPlan, dayText, dayToOpen, get, isOn, localName, nextOn, timeText, weekdayName, weekdayOf, weekdays, whyClosed, withCovering, type Period, type Schema, type ShownLesson } from "@vidya/shared";
 import { useQuery } from "@tanstack/react-query";
+import ChevronRight from "lucide-react-native/icons/chevron-right";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
@@ -58,20 +59,23 @@ export default function Timetable() {
   );
 }
 
-function Week({ data, own, picked, pick }: { data: Schema["MyTimetable"]; own: boolean; picked?: number; pick: (weekday: number) => void }) {
+function Week({ data: loaded, own, picked, pick }: { data: Schema["MyTimetable"]; own: boolean; picked?: number; pick: (weekday: number) => void }) {
   const { t } = useTranslation();
   const [on, clock] = [useToday(), useTime()];
+  const data = withCovering(loaded, on);
   const today = weekdayOf(on);
   // What was loaded yesterday says nothing about today
   const closed = data.today === on ? data.closed_today : null;
   const time = closed ? undefined : clock;
   const day = picked ?? dayToOpen(data, today, time);
   const plan = dayPlan(data, day, own);
+  const taken = data.lessons.filter((x) => x.instead_of);
   return (
     <>
       {closed && <Box><T kind="strong">{t("timetable.closed", { why: whyClosed(closed) })}</T></Box>}
       {!data.lessons.length ? <None own={own && data.periods.length > 0} /> : (
         <>
+          {taken.length > 0 && <Taken lessons={taken} periods={data.periods} today={on} pick={pick} />}
           <View style={s.days} accessibilityRole="radiogroup">
             {data.days.map((x) => <Day key={x} weekday={x} on={x === day} today={x === today} onPress={() => pick(x)} />)}
           </View>
@@ -82,7 +86,7 @@ function Week({ data, own, picked, pick }: { data: Schema["MyTimetable"]; own: b
                 {plan.map(({ period, lesson }) => {
                   const now = day === today && isOn(period, time);
                   // A new key: Android keeps square corners when a view only gets its gradient later
-                  return period.is_break && !lesson ? <Break key={period.id} period={period} now={now} /> : <Line key={`${period.id} ${now}`} period={period} lesson={lesson} own={own} now={now} />;
+                  return period.is_break && !lesson ? <Break key={period.id} period={period} now={now} /> : <Line key={`${period.id} ${now}`} period={period} lesson={lesson} on={nextOn(day, on)} own={own} now={now} />;
                 })}
               </Rows>
             )}
@@ -108,15 +112,40 @@ function Day({ weekday, on, today, onPress }: { weekday: number; on: boolean; to
   );
 }
 
-/** One period. The one that is on now is black. In the own week of a teacher the class comes first, else the subject. */
-function Line({ period, lesson, own, now }: { period: Period; lesson?: Lesson; own: boolean; now: boolean }) {
+/** What this teacher takes for others in the next days. Nobody should have to look through the week to find it. */
+function Taken({ lessons, periods, today, pick }: { lessons: ShownLesson[]; periods: Period[]; today: string; pick: (weekday: number) => void }) {
+  const { t } = useTranslation();
+  return (
+    <View style={s.part}>
+      <Heading>{t("timetable.taken")}</Heading>
+      <Rows>
+        {lessons.map((x) => {
+          const [on, period] = [nextOn(x.weekday, today), periods.find((p) => p.id === x.period_id)];
+          return (
+            <Press key={`${on} ${x.period_id}`} onPress={() => pick(x.weekday)} style={s.row}>
+              <View style={s.fill}>
+                <T kind="strong">{on === today ? t("attendance.today") : weekdayName(x.weekday)}, {dayText(on)}</T>
+                <T>{[period && `${period.name} (${timeText(period.starts_at)})`, t("attendance.of", { label: `${x.class_name}-${x.section_name}` }), localName({ name: x.subject, name_hi: x.subject_hi })].filter(Boolean).join(", ")}</T>
+                <T kind="small" color={c.muted}>{t("timetable.insteadOf", { name: x.instead_of })}</T>
+              </View>
+              <ChevronRight size={20} color={c.muted} />
+            </Press>
+          );
+        })}
+      </Rows>
+    </View>
+  );
+}
+
+/** One period. The one that is on now is black, one taken for somebody else has a thick edge. In the own week of a teacher the class comes first, else the subject. `on`: the next day with this weekday. */
+function Line({ period, lesson, on, own, now }: { period: Period; lesson?: ShownLesson; on: string; own: boolean; now: boolean }) {
   const { t } = useTranslation();
   const [color, muted] = now ? [c.white, c.line] : [c.ink, c.muted];
   const subject = lesson && localName({ name: lesson.subject, name_hi: lesson.subject_hi });
   const big = !lesson ? t("timetable.free") : own ? t("attendance.of", { label: `${lesson.class_name}-${lesson.section_name}` }) : subject;
   const small = !lesson ? [period.name] : [own ? subject : (lesson.teacher ?? t("timetable.noTeacher")), lesson.room && t("timetable.room", { room: lesson.room })];
   return (
-    <View style={[s.row, now && [black, s.now]]} accessible>
+    <View style={[s.row, now ? [black, s.now] : lesson?.instead_of && s.taken]} accessible>
       <View style={s.time}>
         <T kind="small" color={color} style={s.start}>{timeText(period.starts_at)}</T>
         <T kind="small" color={muted}>{timeText(period.ends_at)}</T>
@@ -124,6 +153,8 @@ function Line({ period, lesson, own, now }: { period: Period; lesson?: Lesson; o
       <View style={s.fill}>
         <T kind="strong" color={lesson ? color : muted}>{big}</T>
         <T kind="small" color={muted}>{small.filter(Boolean).join(", ")}</T>
+        {lesson?.instead_of && <T kind="small" color={color} style={s.start}>{t("timetable.insteadOf", { name: lesson.instead_of })}, {dayText(on)}</T>}
+        {lesson?.covered_by && <T kind="small" color={color} style={s.start}>{t("timetable.coveredBy", { name: lesson.covered_by, day: dayText(on) })}</T>}
       </View>
       {now && <View style={s.sign}><T kind="small" style={s.signText}>{t("timetable.now")}</T></View>}
     </View>
@@ -169,6 +200,7 @@ const s = StyleSheet.create({
   short: { fontWeight: "600", borderBottomWidth: 2.5, borderColor: "transparent" },
   row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 68, marginHorizontal: 8, paddingHorizontal: 12, paddingVertical: 8 },
   now: { borderRadius: 22 },
+  taken: { borderRadius: 22, borderCurve: "continuous", borderWidth: 3, borderColor: c.ink },
   time: { width: 72 },
   start: { fontWeight: "600" },
   sign: { backgroundColor: c.white, borderRadius: 12, paddingHorizontal: 10 },

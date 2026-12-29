@@ -4,17 +4,19 @@
 
 use crate::{
     attendance::marked_registers,
-    auth::{Auth, my_students},
+    auth::{Auth, my_students, share_users},
     codes::family_of_each,
     db::{SchoolDb, held_in_order},
     error::*,
     models::*,
     modules::{Module, Modules},
     notify::{FromOffice, TITLE_MAX, cut, cut_both, send_from_office},
-    people::{active_enrolled, current_year},
+    people::{active_enrolled, current_year, year_on},
     rights::{Permission, locked_admins},
     setup::{locked_year, name_of, shared_year},
     staff::{is_staff, roles_now},
+    staff_leave::all_held_staff,
+    substitutes,
     superadmin::today_in_india,
 };
 use axum::{
@@ -605,10 +607,12 @@ pub struct SavedEntry {
 }
 
 /// The current year, held against a new one being started, and then the admins: two people who
-/// change the calendar take turns. Teachers who save attendance share the year and do not wait.
+/// change the calendar take turns. Teachers who save attendance share the year and do not wait. Then
+/// everybody who works here, so that nobody chooses a substitute for a day that closes now.
 async fn hold(db: &SchoolDb) -> Res<academic_years::Model> {
     let year = shared_year(db).await?;
     locked_admins(db).await?;
+    all_held_staff(db).await?;
     Ok(year)
 }
 
@@ -754,12 +758,19 @@ async fn save(a: Auth, id: Option<u64>, b: SaveEntry) -> Res<Json<SavedEntry>> {
         true => {
             let mut about = vec![(year.id, &new)];
             if let Some(old) = old {
-                about.push((year_with(db, old.from).await?.unwrap_or(year.id), old));
+                about.push((year_on(db, old.from).await?.map_or(year.id, |y| y.id), old));
             }
             concerned(db, &about).await?
         }
         false => BTreeSet::new(),
     };
+    // Who may not have to take a lesson any more hears of it too: everybody who gets a message, before
+    // the first row that names somebody
+    let covering = substitutes::covering(db, substitutes::from_today()).await?;
+    if !covering.is_empty() {
+        let all = covering.into_iter().chain(to.iter().copied());
+        share_users(db, all.chain([a.user.id])).await?;
+    }
 
     let entry = match id {
         Some(id) => {
@@ -797,6 +808,7 @@ async fn save(a: Auth, id: Option<u64>, b: SaveEntry) -> Res<Json<SavedEntry>> {
             ..Default::default()
         });
     db.insert_many(links.collect()).await?;
+    substitutes::tidy(&a, substitutes::from_today(), None).await?;
 
     if changed {
         let action = match id {
@@ -834,15 +846,6 @@ async fn save(a: Auth, id: Option<u64>, b: SaveEntry) -> Res<Json<SavedEntry>> {
         marked_from: marked.into_iter().min(),
         told,
     }))
-}
-
-/// The school year of a day.
-async fn year_with(db: &SchoolDb, day: NaiveDate) -> Res<Option<u64>> {
-    use academic_years::Column as Y;
-    let q = academic_years::Entity::find()
-        .filter(Y::StartsOn.lte(day))
-        .filter(Y::EndsOn.gte(day));
-    Ok(db.one(q).await?.map(|y| y.id))
 }
 
 /// The days of the registers of this holiday, which is saved already, that have marks although the
@@ -893,6 +896,8 @@ pub async fn delete_entry(a: Auth, Path(id): Path<u64>) -> Res<StatusCode> {
     db.delete(q).await?;
     db.delete(calendar_entries::Entity::delete_many().filter(C::Id.eq(id)))
         .await?;
+    // An extra school day goes, and with it its lessons
+    substitutes::tidy(&a, substitutes::from_today(), None).await?;
     db.audit(
         &a.actor,
         "calendar_deleted",
@@ -937,6 +942,7 @@ pub async fn set_days_off(a: Auth, Json(b): Json<SetDaysOff>) -> Res<StatusCode>
         .col_expr(Y::DaysOff, Expr::value(signs_of(&b.days_off)))
         .filter(Y::Id.eq(year.id));
     db.update(q).await?;
+    substitutes::tidy(&a, substitutes::from_today(), None).await?;
     let data = |week: Week| Some(json!({ "year": year.name, "days_off": week }));
     db.audit(
         &a.actor,

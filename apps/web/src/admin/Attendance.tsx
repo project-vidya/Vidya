@@ -98,7 +98,8 @@ export function AttendancePage() {
 
 export const Box = ({ children }: { children: ReactNode }) => <div className="rounded-xl border">{children}</div>;
 
-export function DayBar({ on, today, start, onGo }: { on: string; today: string; start?: string; onGo: (on: string) => void }) {
+/** `last`: the last day to go to, when that is not today */
+export function DayBar({ on, today, start, last = today, onGo }: { on: string; today: string; start?: string; last?: string; onGo: (on: string) => void }) {
   const { t } = useTranslation();
   const name = useDayName();
   const pick = useRef<HTMLInputElement>(null);
@@ -110,13 +111,13 @@ export function DayBar({ on, today, start, onGo }: { on: string; today: string; 
     <div className="flex flex-wrap items-center gap-3">
       <Button variant="outline" size="icon" className="size-11" aria-label={t("attendancePanel.previousDay")} disabled={!!start && on <= start} onClick={() => onGo(later(on, -1))}><ChevronLeft aria-hidden /></Button>
       <p role="status" className="min-w-48 text-center text-xl font-bold tabular-nums sm:min-w-60">{name(on)}</p>
-      <Button variant="outline" size="icon" className="size-11" aria-label={t("attendancePanel.nextDay")} disabled={on >= today} onClick={() => onGo(later(on, 1))}><ChevronRight aria-hidden /></Button>
+      <Button variant="outline" size="icon" className="size-11" aria-label={t("attendancePanel.nextDay")} disabled={on >= last} onClick={() => onGo(later(on, 1))}><ChevronRight aria-hidden /></Button>
       <Button variant="outline" className="h-11" disabled={on === today} onClick={() => onGo(today)}>{t("attendancePanel.today")}</Button>
       <label className="flex items-center gap-2 font-medium lg:ml-auto">
         {t("attendancePanel.goTo")}
         <Input
-          ref={pick} type="date" className="w-44" min={start} max={today} defaultValue={on}
-          onChange={(e) => { const x = e.target.value; if (isDay(x) && x !== on && x <= today && (!start || x >= start)) onGo(x); }}
+          ref={pick} type="date" className="w-44" min={start} max={last} defaultValue={on}
+          onChange={(e) => { const x = e.target.value; if (isDay(x) && x !== on && x <= last && (!start || x >= start)) onGo(x); }}
           onBlur={(e) => { e.target.value = on; }}
         />
       </label>
@@ -522,7 +523,10 @@ export function markKey(e: KeyboardEvent<HTMLLIElement>, onMark: (mark: Mark) =>
   if (!mark || e.ctrlKey || e.altKey || e.metaKey) return;
   e.preventDefault();
   onMark(mark);
-  e.currentTarget.nextElementSibling?.querySelector<HTMLInputElement>("input:checked")?.focus();
+  // Somebody on leave has nothing to choose
+  let next = e.currentTarget.nextElementSibling;
+  while (next && !next.querySelector("input:checked")) next = next.nextElementSibling;
+  next?.querySelector<HTMLInputElement>("input:checked")?.focus();
 }
 
 /** Without `onMark` it only shows. */

@@ -317,6 +317,9 @@ pub struct InboxQuery {
 #[derive(Serialize, FromQueryResult, ToSchema)]
 pub struct InboxRow {
     pub id: u64,
+    /// What it is about, so that the app can lead there: `leave_request` and `leave_taken_back` for
+    /// those who decide, `leave_answer`, `substitute`. Others lead nowhere, such as `manual`
+    pub kind: String,
     pub title: String,
     pub body: String,
     pub created_at: chrono::DateTime<Utc>,
@@ -345,7 +348,7 @@ pub async fn inbox(a: Auth, Query(q): Query<InboxQuery>) -> Res<Json<Inbox>> {
         .join(JoinType::InnerJoin, message)
         .select_only()
         .columns([D::Id, D::ReadAt])
-        .columns([N::Title, N::Body, N::CreatedAt])
+        .columns([N::Kind, N::Title, N::Body, N::CreatedAt])
         .order_by_desc(D::Id)
         .limit(30);
     if let Some(id) = q.before_id {

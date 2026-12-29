@@ -10,6 +10,7 @@ use crate::{
     superadmin::{subscribe_to_all, today_in_india, year_of},
 };
 use chrono::{Datelike, NaiveDate};
+use rust_decimal::Decimal;
 use sea_orm::*;
 
 /// Demo password of every seeded login but the students, also in the README.
@@ -167,6 +168,24 @@ async fn school(db: &Db, key: &[u8; 32], id: u64, tag: &str, color: &str, hash: 
         ..Default::default()
     })
     .await?;
+
+    // Invented numbers, and nobody has asked for anything yet
+    for (name, name_hi, days) in [
+        ("Casual leave", "आकस्मिक अवकाश", Some(10)),
+        ("Sick leave", "बीमारी की छुट्टी", Some(7)),
+        ("Unpaid leave", "बिना वेतन की छुट्टी", None),
+    ] {
+        db.insert(leave_types::ActiveModel {
+            name: Set(name.into()),
+            name_hi: Set(Some(name_hi.into())),
+            is_paid: Set(days.is_some()),
+            days_per_year: Set(days.map(Decimal::from)),
+            counts_days_off: Set(false),
+            is_active: Set(true),
+            ..Default::default()
+        })
+        .await?;
+    }
 
     let class = db
         .insert(classes::ActiveModel {

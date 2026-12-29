@@ -1,4 +1,4 @@
-import type { Mark } from "./attendance";
+import { allMarks, type Mark } from "./attendance";
 import type { Schema } from "./client";
 
 export type StaffDay = Schema["StaffDay"];
@@ -6,12 +6,37 @@ export type StaffDayRow = Schema["StaffDayRow"];
 /** By `user_id`, only those whose mark is another one than the day starts with. `null`: no mark */
 export type StaffMarks = Record<number, Mark | null>;
 
-/** Before the first save everybody stands on present. Not on a day without school: there only those who worked get a mark. */
-export const staffStart = (d: Pick<StaffDay, "saved" | "closed">, p: StaffDayRow): Mark | null => p.mark ?? (d.saved || d.closed ? null : "PRESENT");
+/** On approved leave the whole day: there is nothing to mark. */
+export const isOnLeave = (p: Pick<StaffDayRow, "leave">) => !!p.leave && !p.leave.half;
+
+/** Whoever is marked as here on a day of whole leave has none on it, as the server has it. */
+const isHere = (mark: Mark | null) => mark === "PRESENT" || mark === "LATE" || mark === "HALF_DAY";
+
+/** The marks that somebody can get. With half a day of leave the mark is about the other half. A leave from the time when it was still marked here stays until it becomes another mark. While the school does not have the part Staff leave, nobody could cancel a leave, so it stands in the way of no mark. */
+export const staffOffers = (d: Pick<StaffDay, "has_leave">, p: Pick<StaffDayRow, "leave" | "mark">): Mark[] =>
+  isOnLeave(p) && d.has_leave ? [] : allMarks.filter((mark) => mark === p.mark || !((mark === "LEAVE" && d.has_leave) || (mark === "HALF_DAY" && p.leave?.half)));
+
+/** Before the first save everybody stands on present who is not on leave. Not on a day without school: there only those who worked get a mark. */
+export const staffStart = (d: Pick<StaffDay, "saved" | "closed">, p: StaffDayRow): Mark | null => p.mark ?? (d.saved || d.closed || isOnLeave(p) ? null : "PRESENT");
 
 /** What stands on the screen for somebody */
 export const staffMark = (d: Pick<StaffDay, "saved" | "closed">, marks: StaffMarks, p: StaffDayRow): Mark | null =>
   p.user_id in marks ? marks[p.user_id]! : staffStart(d, p);
+
+/** How many have each mark, as the server counts them: approved leave counts too, half a day of it as 0.5, and the mark beside it as the other half. `NONE`: neither a mark nor leave */
+export function staffCounts(d: Pick<StaffDay, "saved" | "closed" | "people">, marks: StaffMarks): Record<Mark | "NONE", number> {
+  const n = { PRESENT: 0, ABSENT: 0, LATE: 0, HALF_DAY: 0, LEAVE: 0, NONE: 0 };
+  for (const p of d.people) {
+    const mark = staffMark(d, marks, p);
+    if (isOnLeave(p) && !isHere(mark)) n.LEAVE++;
+    // The old mark says the whole day already
+    else if (p.leave?.half && mark !== "LEAVE") {
+      n.LEAVE += 0.5;
+      n[mark ?? "NONE"] += mark ? 0.5 : 1;
+    } else n[mark ?? "NONE"]++;
+  }
+  return n;
+}
 
 /** For whom these marks are different from what the day starts with */
 export const staffDiffering = (d: Pick<StaffDay, "saved" | "closed" | "people">, marks: StaffMarks) =>

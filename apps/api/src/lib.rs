@@ -20,6 +20,8 @@ pub mod seed;
 pub mod setup;
 pub mod staff;
 pub mod staff_attendance;
+pub mod staff_leave;
+pub mod substitutes;
 pub mod superadmin;
 pub mod timetable;
 
@@ -94,19 +96,33 @@ fn with(any: &'static [Permission], routes: OpenApiRouter<App>) -> OpenApiRouter
 
 /// These routes belong to a module: `module_off` while the school does not have it.
 fn part_of(module: Module, routes: OpenApiRouter<App>) -> OpenApiRouter<App> {
-    in_module(module, false, routes)
+    in_module(module, None, false, routes)
+}
+
+/// The same for routes that need two parts. They answer only while the school has both.
+fn part_of_both(module: Module, also: Module, routes: OpenApiRouter<App>) -> OpenApiRouter<App> {
+    in_module(module, Some(also), false, routes)
 }
 
 /// The same for routes that only show: they also answer when the module went off and left
 /// something behind. The handler sees that in `Auth::looking_back`.
 fn past_of(module: Module, routes: OpenApiRouter<App>) -> OpenApiRouter<App> {
-    in_module(module, true, routes)
+    in_module(module, None, true, routes)
 }
 
-fn in_module(module: Module, look_back: bool, routes: OpenApiRouter<App>) -> OpenApiRouter<App> {
+fn in_module(
+    module: Module,
+    also: Option<Module>,
+    look_back: bool,
+    routes: OpenApiRouter<App>,
+) -> OpenApiRouter<App> {
     // With a group a route would stay open when its own part is off
     assert!(!module.is_group(), "a route belongs to a part");
-    routes.layer(Extension(InModule { module, look_back }))
+    routes.layer(Extension(InModule {
+        module,
+        also,
+        look_back,
+    }))
 }
 
 /// A route that takes a file. It has its own limits, which look at `Allowed` too.
@@ -172,6 +188,13 @@ fn api() -> OpenApiRouter<App> {
         Module::StaffAttendance,
         new().routes(routes!(staff_attendance::my_days)),
     )
+    .merge(part_of(
+        Module::StaffLeave,
+        new()
+            .routes(routes!(staff_leave::my_leaves, staff_leave::ask))
+            .routes(routes!(staff_leave::cancel_mine))
+            .routes(routes!(staff_leave::list_types)),
+    ))
     .layer(Extension(Allowed(Need::Staff)));
     let groups = [
         with(
@@ -263,6 +286,45 @@ fn api() -> OpenApiRouter<App> {
             part_of(
                 Module::StaffAttendance,
                 new().routes(routes!(staff_attendance::save)),
+            ),
+        ),
+        with(
+            &[SeeStaffLeave],
+            past_of(
+                Module::StaffLeave,
+                new()
+                    .routes(routes!(staff_leave::list_leaves))
+                    .routes(routes!(staff_leave::one_leave))
+                    .routes(routes!(staff_leave::days_of_person)),
+            ),
+        ),
+        with(
+            &[DecideStaffLeave],
+            part_of(
+                Module::StaffLeave,
+                new()
+                    .routes(routes!(staff_leave::enter))
+                    .routes(routes!(staff_leave::decide))
+                    .routes(routes!(staff_leave::cancel))
+                    .routes(routes!(staff_leave::add_type))
+                    .routes(routes!(staff_leave::change_type))
+                    .routes(routes!(staff_leave::set_days_of_person)),
+            ),
+        ),
+        with(
+            &[SeeTimetable],
+            part_of_both(
+                Module::StaffLeave,
+                Module::Timetable,
+                new().routes(routes!(substitutes::lessons_to_cover)),
+            ),
+        ),
+        with(
+            &[ChangeTimetable],
+            part_of_both(
+                Module::StaffLeave,
+                Module::Timetable,
+                new().routes(routes!(substitutes::set_substitute)),
             ),
         ),
         with(

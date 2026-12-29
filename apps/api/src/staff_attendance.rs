@@ -1,21 +1,26 @@
 //! Attendance of the people who work here: one register for the whole school and day. The office
 //! marks it, everybody sees the own days, and payroll will count what is unpaid. Nobody gets a
-//! message. It uses the marks of the students' attendance, and nothing else of it.
+//! message. It uses the marks of the students' attendance, and nothing else of it. With the module
+//! Staff leave, approved leave stands here by itself: `counted` says what a mark is worth beside it.
 
 use crate::{
-    attendance::{Counts, LastSave, MayMark, MyClosedDay, MyDay, day_of, days_of},
-    auth::Auth,
+    attendance::{LastSave, MayMark, MyClosedDay, MyDay, day_of, days_of},
+    auth::{Auth, share_users},
     calendar::{Calendar, Closed},
-    db::{Change, SchoolDb, held_in_order},
+    db::{Change, SchoolDb},
     error::*,
     models::*,
+    modules::{Module, Modules},
     parents::reason_of,
     rights::{Permission, roles_by_user},
     setup::shared_year,
     staff::{Employment, breaks},
+    staff_leave::{HALF_DAY, LeaveDay, all_held_staff, approved, by_day, leave_on},
+    substitutes,
 };
 use axum::{Json, extract::Query, http::StatusCode};
 use chrono::{DateTime, Datelike, NaiveDate, SubsecRound, Utc};
+use rust_decimal::Decimal;
 use sea_orm::{sea_query::Condition, *};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -56,8 +61,57 @@ fn may_mark(on: NaiveDate, today: NaiveDate, saved: bool) -> MayMark {
 }
 
 /// Every write asks here. Later the month of an approved payroll is locked.
-async fn may_change(_db: &SchoolDb, _on: NaiveDate) -> Res<()> {
+pub(crate) async fn may_change(_db: &SchoolDb, _on: NaiveDate) -> Res<()> {
     Ok(())
+}
+
+/// What a stored mark says beside approved leave. On a day of whole leave there is none: an absence that
+/// was there before stays stored and says nothing. With half a day the mark is about the other half, and
+/// somebody marked with half a day was here for it.
+fn counted(mark: Option<Mark>, leave: Option<&LeaveDay>) -> Option<Mark> {
+    match leave {
+        None => mark,
+        Some(l) if l.half.is_none() => None,
+        Some(_) if mark == Some(Mark::HalfDay) => Some(Mark::Present),
+        Some(_) => mark,
+    }
+}
+
+/// How many days there are with each mark, and of leave. Beside half a day of leave a mark counts 0.5
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, ToSchema)]
+pub struct StaffCounts {
+    #[schema(value_type = f64)]
+    pub present: Decimal,
+    #[schema(value_type = f64)]
+    pub absent: Decimal,
+    #[schema(value_type = f64)]
+    pub late: Decimal,
+    /// Marked with half a day
+    pub half_day: u32,
+    /// Approved leave and days marked as leave. Half a day counts 0.5
+    #[schema(value_type = f64)]
+    pub leave: Decimal,
+}
+
+impl StaffCounts {
+    /// One day of one person. The mark is one of `counted`.
+    fn add(&mut self, mark: Option<Mark>, leave: Option<&LeaveDay>) {
+        // Beside half a day of leave the mark is about the other half
+        let part = match leave {
+            Some(_) => HALF_DAY,
+            None => Decimal::ONE,
+        };
+        match mark {
+            Some(Mark::Present) => self.present += part,
+            Some(Mark::Absent) => self.absent += part,
+            Some(Mark::Late) => self.late += part,
+            Some(Mark::HalfDay) => self.half_day += 1,
+            // From the time without the module. It says the whole day
+            Some(Mark::Leave) => return self.leave += Decimal::ONE,
+            None => {}
+        }
+        self.leave += leave.map_or(Decimal::ZERO, |l| l.fraction);
+    }
 }
 
 /// The newest save of a day. Its number is the version.
@@ -179,8 +233,27 @@ pub struct StaffDayRow {
     pub roles: Vec<Role>,
     /// False: the login is blocked
     pub is_active: bool,
-    /// Empty: no mark on this day
+    /// Empty: no mark on this day. Always so on a day of whole leave. Marked as here, it is none
     pub mark: Option<Mark>,
+    /// Approved leave on this day. A whole day of it takes no mark, half a day takes PRESENT, LATE or
+    /// ABSENT for the other half. With `has_leave` false both take every mark
+    pub leave: Option<DayLeave>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct DayLeave {
+    /// Empty: the whole day
+    pub half: Option<Half>,
+    /// Only for those who may see staff leave. Two halves can be two leaves
+    pub about: Vec<LeaveAbout>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct LeaveAbout {
+    pub leave_id: u64,
+    pub type_name: String,
+    pub type_name_hi: Option<String>,
+    pub reason: String,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -197,7 +270,10 @@ pub struct StaffDay {
     /// The whole school has no school, says the calendar. Also when it is marked: staff can work then
     pub closed: Option<Closed>,
     pub may: MayMark,
-    pub counts: Counts,
+    /// The school has the module Staff leave: LEAVE is no mark here any more, it is asked for there.
+    /// Switched off, approved leave still shows
+    pub has_leave: bool,
+    pub counts: StaffCounts,
     /// By name: who worked here on this day, and whoever has a mark on it
     pub people: Vec<StaffDayRow>,
 }
@@ -216,8 +292,22 @@ pub async fn day(a: Auth, Query(q): Query<DayQuery>) -> Res<Json<StaffDay>> {
     let marks = marks_of(db, on, on).await?;
     let people = people(db, on, on).await?;
     let mut roles = work_of(db, &people).await?;
-    let mut counts = Counts::default();
-    marks.values().for_each(|mark| counts.add(*mark, 1));
+    let taken = approved(db, (on, on), None).await?;
+    let leave = by_day(&taken, (on, on));
+    // Kind and reason are for those who may see staff leave
+    let mut about: HashMap<u64, Vec<LeaveAbout>> = HashMap::new();
+    if a.rights.has(Permission::SeeStaffLeave) {
+        for t in taken.into_iter().filter(|t| !t.days.is_empty()) {
+            let of_person = about.entry(t.leave.user_id).or_default();
+            of_person.push(LeaveAbout {
+                leave_id: t.leave.id,
+                type_name: t.kind.name,
+                type_name_hi: t.kind.name_hi,
+                reason: t.leave.reason,
+            });
+        }
+    }
+    let mut counts = StaffCounts::default();
     let by = last.as_ref().map(|l| l.marked_by);
     let by = users::Entity::find().filter(users::Column::Id.is_in(by));
     let by = db.one(by).await?;
@@ -238,19 +328,29 @@ pub async fn day(a: Auth, Query(q): Query<DayQuery>) -> Res<Json<StaffDay>> {
             by: by.map_or(String::new(), |u| u.name),
             corrected: l.corrected,
         }),
-        counts,
+        has_leave: Modules::load(db).await?.on(Module::StaffLeave),
         people: people
             .into_iter()
-            .map(|p| StaffDayRow {
-                user_id: p.id,
-                roles: roles.remove(&p.id).unwrap_or_default(),
-                mark: marks.get(&(p.id, on)).copied(),
-                login_id: p.login_id,
-                name: p.name,
-                job_title: p.job_title,
-                is_active: p.is_active,
+            .map(|p| {
+                let of_day = leave.get(&(p.id, on));
+                let mark = counted(marks.get(&(p.id, on)).copied(), of_day);
+                counts.add(mark, of_day);
+                StaffDayRow {
+                    user_id: p.id,
+                    roles: roles.remove(&p.id).unwrap_or_default(),
+                    mark,
+                    leave: of_day.map(|l| DayLeave {
+                        half: l.half,
+                        about: about.remove(&p.id).unwrap_or_default(),
+                    }),
+                    login_id: p.login_id,
+                    name: p.name,
+                    job_title: p.job_title,
+                    is_active: p.is_active,
+                }
             })
             .collect(),
+        counts,
     }))
 }
 
@@ -284,9 +384,10 @@ pub struct StaffMonthRow {
     pub joined_on: Option<NaiveDate>,
     /// The last working day
     pub left_on: Option<NaiveDate>,
-    /// Days with each mark
-    pub counts: Counts,
+    /// Days with each mark, and days of leave up to today
+    pub counts: StaffCounts,
     /// Days up to today without a mark, on which the school was not closed and this person worked here
+    /// and was not on leave the whole day
     pub open: u32,
 }
 
@@ -311,26 +412,29 @@ pub async fn month(a: Auth, Query(q): Query<MonthQuery>) -> Res<Json<StaffMonth>
     let people = people(db, first, last).await?;
     let mut roles = work_of(db, &people).await?;
     let calendar = Calendar::load(db, first, last).await?;
-    let days = first
-        .iter_days()
-        .take_while(|day| *day <= std::cmp::min(last, today));
-    let working: Vec<NaiveDate> = days
+    let leave = leave_on(db, first, last).await?;
+    let until = std::cmp::min(last, today);
+    let days = || first.iter_days().take_while(|day| *day <= until);
+    let working: HashSet<NaiveDate> = days()
         .filter(|day| calendar.closed(*day, None).is_none())
         .collect();
-    let mut counts: HashMap<u64, Counts> = HashMap::new();
-    for ((user, _), mark) in &marks {
-        counts.entry(*user).or_default().add(*mark, 1);
-    }
     let people = people.into_iter().map(|p| {
         let work = p.employment();
-        let open = working
-            .iter()
-            .filter(|day| work.works_on(**day) && !marks.contains_key(&(p.id, **day)));
+        let (mut counts, mut open) = (StaffCounts::default(), 0);
+        for day in days() {
+            let of_day = leave.get(&(p.id, day));
+            let mark = counted(marks.get(&(p.id, day)).copied(), of_day);
+            counts.add(mark, of_day);
+            let away = of_day.is_some_and(|l| l.half.is_none());
+            if mark.is_none() && !away && working.contains(&day) && work.works_on(day) {
+                open += 1;
+            }
+        }
         StaffMonthRow {
-            open: open.count() as u32,
+            open,
             user_id: p.id,
             roles: roles.remove(&p.id).unwrap_or_default(),
-            counts: counts.remove(&p.id).unwrap_or_default(),
+            counts,
             login_id: p.login_id,
             name: p.name,
             job_title: p.job_title,
@@ -402,10 +506,7 @@ pub async fn save(a: Auth, Json(b): Json<SaveStaffDay>) -> Res<Json<SavedStaffDa
     // The year, and then everybody who works here: two saves take turns, and nobody joins, leaves or
     // gets another joining date in between. The logins come after them
     shared_year(db).await?;
-    let q = staff_members::Entity::find()
-        .order_by_asc(M::UserId)
-        .lock_exclusive();
-    db.all(held_in_order(q)).await?;
+    all_held_staff(db).await?;
 
     let now = Utc::now();
     let today = day_of(now).ok_or(NOT_FOUND)?;
@@ -430,22 +531,43 @@ pub async fn save(a: Auth, Json(b): Json<SaveStaffDay>) -> Res<Json<SavedStaffDa
         return Err(bad("not_at_school_then"));
     }
     let marks = marks_of(db, b.on, b.on).await?;
-    let mut counts = Counts::default();
-    let mut steps = vec![];
+    let has_leave = Modules::load(db).await?.on(Module::StaffLeave);
+    let leave = leave_on(db, b.on, b.on).await?;
+    let (mut anything, mut steps) = (false, vec![]);
     for p in &people {
         let old = marks.get(&(p.id, b.on)).copied();
-        let new = wanted.get(&p.id).copied().unwrap_or(old);
-        if let Some(mark) = new {
-            counts.add(mark, 1);
+        let of_day = leave.get(&(p.id, b.on));
+        let mut new = wanted.get(&p.id).copied().unwrap_or(old);
+        if of_day.is_some_and(|l| l.half.is_none()) {
+            let marked = wanted.get(&p.id).is_some_and(|mark| mark.is_some());
+            // Without the module nobody could cancel the leave first
+            if marked && has_leave {
+                return Err(bad("on_leave"));
+            }
+            // Whoever sees the day does not see a mark from before the leave, and keeps it
+            if !marked {
+                new = old;
+            }
         }
+        if new != old && new == Some(Mark::HalfDay) && of_day.is_some() && has_leave {
+            return Err(bad("half_on_leave"));
+        }
+        if new != old && new == Some(Mark::Leave) && has_leave {
+            return Err(bad("use_leave"));
+        }
+        anything |= new.is_some() || of_day.is_some();
         if new != old {
             steps.push((p, old, new));
         }
     }
     // Taking the last mark away is a change, an empty page is none
-    if steps.is_empty() && counts == Counts::default() {
+    if steps.is_empty() && !anything {
         return Err(bad("no_staff_marked"));
     }
+    // Some of them may not have to take a lesson for others any more, and get a message
+    let days = (b.on, b.on);
+    let covering = substitutes::covering(db, days).await?;
+    share_users(db, covering.into_iter().chain([a.user.id])).await?;
 
     let changed = steps.iter().map(|(p, ..)| p.id);
     let q = staff_attendance::Entity::delete_many()
@@ -462,6 +584,7 @@ pub async fn save(a: Auth, Json(b): Json<SaveStaffDay>) -> Res<Json<SavedStaffDa
         })
     });
     db.insert_many(rows.collect()).await?;
+    substitutes::tidy(&a, days, None).await?;
     let version = db
         .insert(staff_attendance_saves::ActiveModel {
             on_date: Set(b.on),
@@ -474,6 +597,16 @@ pub async fn save(a: Auth, Json(b): Json<SaveStaffDay>) -> Res<Json<SavedStaffDa
 
     let entry = match last {
         None => {
+            // As the day is now: whoever was marked as here is not on leave any more
+            let (marks, leave) = (
+                marks_of(db, b.on, b.on).await?,
+                leave_on(db, b.on, b.on).await?,
+            );
+            let mut counts = StaffCounts::default();
+            for p in &people {
+                let (mark, of_day) = (marks.get(&(p.id, b.on)), leave.get(&(p.id, b.on)));
+                counts.add(counted(mark.copied(), of_day), of_day);
+            }
             let mut after = serde_json::to_value(counts).map_err(internal)?;
             after["date"] = json!(b.on);
             Some(("staff_attendance_marked", None, after))
@@ -516,10 +649,20 @@ pub struct MyStaffMonth {
     pub joined_on: Option<NaiveDate>,
     /// Only the days that were marked, oldest first
     pub days: Vec<MyDay>,
-    pub counts: Counts,
+    /// Approved leave in the whole month, also ahead, oldest first
+    pub leave: Vec<MyLeaveDay>,
+    /// Of the days up to today
+    pub counts: StaffCounts,
     /// Days of the whole month, also ahead, on which the whole school has no school. Without those
-    /// that were marked, oldest first
+    /// that were marked or on which I am on leave, oldest first
     pub closed: Vec<MyClosedDay>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct MyLeaveDay {
+    pub on: NaiveDate,
+    /// Empty: the whole day
+    pub half: Option<Half>,
 }
 
 /// One month of my own attendance, as somebody who works here
@@ -538,10 +681,23 @@ pub async fn my_days(a: Auth, Query(q): Query<MonthQuery>) -> Res<Json<MyStaffMo
         .column_as(A::OnDate, "on")
         .column_as(A::Status, "mark")
         .order_by_asc(A::OnDate);
-    let days: Vec<MyDay> = db.rows(q).await?;
-    let mut counts = Counts::default();
-    days.iter().for_each(|day| counts.add(day.mark, 1));
-    let marked: HashSet<NaiveDate> = days.iter().map(|d| d.on).collect();
+    let mut days: Vec<MyDay> = db.rows(q).await?;
+    let taken = approved(db, (first, last), Some(a.user.id)).await?;
+    let taken = by_day(&taken, (first, last)).into_iter();
+    let leave: BTreeMap<NaiveDate, LeaveDay> = taken.map(|((_, on), l)| (on, l)).collect();
+    days.retain_mut(|day| {
+        let mark = counted(Some(day.mark), leave.get(&day.on));
+        mark.map(|mark| day.mark = mark).is_some()
+    });
+    let marks: BTreeMap<NaiveDate, Mark> = days.iter().map(|d| (d.on, d.mark)).collect();
+    let mut counts = StaffCounts::default();
+    for on in first
+        .iter_days()
+        .take_while(|on| *on <= std::cmp::min(last, today))
+    {
+        counts.add(marks.get(&on).copied(), leave.get(&on));
+    }
+    let marked: HashSet<NaiveDate> = marks.into_keys().chain(leave.keys().copied()).collect();
     let calendar = Calendar::load(db, first, last).await?;
     let all = first.iter_days().take_while(|day| *day <= last);
     let closed = all.filter(|day| !marked.contains(day)).filter_map(|on| {
@@ -558,6 +714,10 @@ pub async fn my_days(a: Auth, Query(q): Query<MonthQuery>) -> Res<Json<MyStaffMo
         month,
         joined_on,
         days,
+        leave: leave
+            .into_iter()
+            .map(|(on, l)| MyLeaveDay { on, half: l.half })
+            .collect(),
         counts,
         closed,
     }))

@@ -7,8 +7,8 @@ You asked for it on 28/12/2026: "First we will build the calendar, holidays, tim
 | Who | What they do |
 | --- | --- |
 | School admin | On the panel: the times of the periods, and the week of each section. Prints both kinds of week, for a section and for a teacher |
-| Principal | Sees every section and every teacher on the panel, and prints |
-| Teacher | Sees the own week in the app, and the whole week of each section where they teach |
+| Principal | Sees every section and every teacher on the panel, and prints. Also sees who takes the lessons of a teacher who is away |
+| Teacher | Sees the own week in the app, with the lessons to take for others in the next 7 days, and the whole week of each section where they teach |
 | Parent, student | See the week of the own section in the app, with the name of each teacher |
 
 ## How the office fills it in
@@ -24,9 +24,13 @@ A lesson can stand without a teacher. It is marked until somebody is chosen.
 - **Nobody is in two rooms.** A teacher who has a lesson in another section at that time cannot be chosen, and the panel says where they are. This holds also when two people save at the same moment.
 - **Nobody overwrites the other.** When somebody else changed the week or the times since you opened the page, nothing is saved. You see how it is now, your own changes stay on the page, and you save again.
 - **The set-up and the timetable stay the same.** When another teacher is named for a subject, the lessons move to them. Where the new teacher is busy, or there are several to choose from, the lesson stands without a teacher, and the panel says how many those are. When a teacher is named for a subject that had none, they get its waiting lessons.
-- **A teacher leaves the school:** the lessons keep the name until the office chooses somebody else. After the last working day this teacher can no longer be chosen.
+- **A teacher leaves the school:** the lessons keep the name until the office chooses somebody else. After the last working day this teacher can no longer be chosen, and a substitute can take the lessons day by day.
 - A period that has lessons can be neither removed nor made a break. Lessons of an earlier school year hold it too.
 - The next school year begins with the same weeks, for the teachers it has.
+
+## When a teacher is away
+
+The office chooses who takes the lessons, on the page "Substitute teachers", from the teachers who are free then. It needs the parts Staff leave and Timetable, and the right "Change the timetable". The person gets a message, and the lesson stands in the own timetable of both. Teachers who look at the week of the section in the app see it there too. The timetable itself stays as it is, and families do not see the change. When the timetable changes, a substitute who is not needed any more goes, and hears of it. More in [STAFF_LEAVE.md](STAFF_LEAVE.md#the-rules-of-substitutes).
 
 ## Rights and module
 
@@ -37,7 +41,7 @@ A lesson can stand without a teacher. It is marked until somebody is chosen.
 ## Where it stands
 
 - **Data:** the tables `timetable_periods` and `timetable_entries`, which were there from the start. Since migration 0011 a lesson can stand without a teacher.
-- **Server:** `timetable.rs`.
+- **Server:** `timetable.rs`, and `substitutes.rs` for the days on which somebody else takes a lesson.
 - **Panel:** the page "Timetable". **App:** the page `timetable`. On a day without school it says why, from the [calendar](CALENDAR.md).
 
 ## What I chose for you
@@ -46,9 +50,9 @@ A lesson can stand without a teacher. It is marked until somebody is chosen.
 2. One set of times for the whole school and for every day. No shorter Saturday, and no other times for small classes.
 3. One subject and one teacher in a lesson. No groups, such as Hindi and Sanskrit at the same time.
 4. A teacher who is busy elsewhere cannot be chosen at all, not even after a warning.
-5. Nobody gets a message when the timetable changes.
+5. Nobody gets a message when the timetable changes, except a substitute who does not have to come any more.
 
-Not in this version: making a timetable by itself, a substitute for a teacher who is absent, and printing all sections at once.
+Not in this version: making a timetable by itself, and printing all sections at once.
 
 **Done when** (each has a test)
 

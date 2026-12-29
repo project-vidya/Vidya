@@ -13,6 +13,8 @@ use crate::{
     modules::active_students,
     rights::{Permission, Sections, locked_admins, not_the_last_admin},
     staff::{is_staff, roles_now},
+    staff_leave::held_staff,
+    substitutes,
     superadmin::today_in_india,
 };
 use axum::{
@@ -33,6 +35,16 @@ use utoipa::{IntoParams, ToSchema};
 pub async fn current_year(db: &SchoolDb) -> Res<academic_years::Model> {
     let q = academic_years::Entity::find().filter(academic_years::Column::IsCurrent.eq(true));
     db.one(q).await?.ok_or(bad("no_current_year"))
+}
+
+/// The school year a day lies in, also an earlier one or the next. Compared here and not in MySQL,
+/// which does not take every day that somebody can type.
+pub(crate) async fn year_on(
+    db: &SchoolDb,
+    day: chrono::NaiveDate,
+) -> Res<Option<academic_years::Model>> {
+    let mut all = db.all(academic_years::Entity::find()).await?.into_iter();
+    Ok(all.find(|y| (y.starts_on..=y.ends_on).contains(&day)))
 }
 
 /// Adds this year's class, section and roll number. Every join carries `school_id`.
@@ -388,6 +400,7 @@ pub async fn set_roles(
     }
     // First, so that what is read below is what the one before has left
     let admins = locked_admins(&a.db).await?;
+    held_staff(&a.db, &[user_id]).await?;
     let user =
         a.db.one(users::Entity::find_by_id(user_id))
             .await?
@@ -400,6 +413,7 @@ pub async fn set_roles(
     if !new.contains(&Role::SchoolAdmin) {
         not_the_last_admin(&a.db, &admins, user_id).await?;
     }
+    substitutes::hold_covering(&a, user_id).await?;
     let staff_only = user_roles::Entity::delete_many()
         .filter(user_roles::Column::UserId.eq(user_id))
         .filter(user_roles::Column::Role.is_in(STAFF.iter().copied()));
@@ -425,6 +439,8 @@ pub async fn set_roles(
         })
         .await?;
     }
+    // Who is no teacher any more takes no lesson for others
+    substitutes::tidy(&a, substitutes::from_today(), Some(user_id)).await?;
     let (before, after) = (json!({ "roles": old }), json!({ "roles": new }));
     a.db.audit(
         &a.actor,
@@ -459,6 +475,7 @@ pub async fn set_active(
         return Err(bad("not_yourself"));
     }
     let admins = locked_admins(&a.db).await?;
+    held_staff(&a.db, &[user_id]).await?;
     let user =
         a.db.one(users::Entity::find_by_id(user_id))
             .await?
@@ -467,6 +484,7 @@ pub async fn set_active(
     if !b.is_active {
         not_the_last_admin(&a.db, &admins, user_id).await?;
     }
+    substitutes::hold_covering(&a, user_id).await?;
     a.db.update(
         users::Entity::update_many()
             .col_expr(users::Column::IsActive, Expr::value(b.is_active))
@@ -476,6 +494,8 @@ pub async fn set_active(
     )
     .await?;
     sign_out_everywhere(&a.db, &[user_id]).await?;
+    // Nobody can tell a blocked login that it has a lesson to take
+    substitutes::tidy(&a, substitutes::from_today(), Some(user_id)).await?;
     let (before, after) = (
         json!({ "is_active": user.is_active, "blocked_by_hand": user.blocked_by_hand }),
         json!({ "is_active": b.is_active, "blocked_by_hand": !b.is_active }),

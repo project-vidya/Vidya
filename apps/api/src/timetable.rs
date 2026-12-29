@@ -13,6 +13,7 @@ use crate::{
     people::{active_enrolled, current_year},
     setup::{locked_year, name_of},
     staff::{roles_now, roles_today, who_left},
+    substitutes::{self, Covering},
     superadmin::today_in_india,
 };
 use axum::{
@@ -76,7 +77,7 @@ impl From<timetable_periods::Model> for Period {
     }
 }
 
-fn clock(time: NaiveTime) -> String {
+pub(crate) fn clock(time: NaiveTime) -> String {
     time.format("%H:%M").to_string()
 }
 
@@ -97,9 +98,13 @@ pub struct Lesson {
     /// Empty: nobody teaches it yet
     pub teacher: Option<String>,
     pub room: Option<String>,
+    /// Only in the own timetable of who works here: in the next 7 days this person takes it instead
+    #[sea_orm(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub covered_by: Option<String>,
 }
 
-async fn all_periods(db: &SchoolDb) -> Res<Vec<timetable_periods::Model>> {
+pub(crate) async fn all_periods(db: &SchoolDb) -> Res<Vec<timetable_periods::Model>> {
     let q = timetable_periods::Entity::find()
         .order_by_asc(P::StartsAt)
         .order_by_asc(P::Id);
@@ -176,7 +181,7 @@ pub(crate) fn class_of_section() -> RelationDef {
 
 /// These lessons of a year with every name, by weekday, then the time of the period. Every join
 /// carries `school_id`.
-async fn lessons(db: &SchoolDb, year: u64, which: SimpleExpr) -> Res<Vec<Lesson>> {
+pub(crate) async fn lessons(db: &SchoolDb, year: u64, which: SimpleExpr) -> Res<Vec<Lesson>> {
     use {classes::Column as Cl, sections::Column as Se, subjects::Column as Su};
     let period: RelationDef = timetable_entries::Entity::belongs_to(timetable_periods::Entity)
         .from((T::SchoolId, T::PeriodId))
@@ -543,6 +548,9 @@ pub struct MyTimetable {
     pub days: Vec<u8>,
     /// By weekday, then the time of the period
     pub lessons: Vec<Lesson>,
+    /// Without `student` and `section`: what I take for others who are away, in the next 7 days, by
+    /// time. The lesson shows here only
+    pub covering: Vec<Covering>,
     /// No school today, for this class. For a teacher's own lessons: for the whole school
     pub closed_today: Option<Closed>,
     /// With `student`: the section of the child, or none. Otherwise those where I teach a subject or
@@ -604,8 +612,13 @@ pub async fn my_timetable(a: Auth, Query(q): Query<MyTimetableQuery>) -> Res<Jso
         None if teacher => lessons(db, year.id, users::Column::Id.eq(a.user.id)).await?,
         None => vec![],
     };
+    // Families do not see who is away
+    let mut covering = vec![];
     if q.student.is_some() {
         lessons.iter_mut().for_each(|l| l.user_id = None);
+    } else if teacher {
+        covering = substitutes::next_days(db, year.id, a.user.id, &mut lessons).await?;
+        covering.retain(|_| q.section.is_none());
     }
     let closed_today = match (shown, q.student) {
         (None, None) => calendar.all_closed(today),
@@ -616,6 +629,7 @@ pub async fn my_timetable(a: Auth, Query(q): Query<MyTimetableQuery>) -> Res<Jso
         periods: shown_periods(db).await?,
         days: weekdays(db, &calendar, &year).await?,
         lessons,
+        covering,
         closed_today: closed_today.cloned(),
         sections,
     }))
@@ -733,6 +747,12 @@ pub async fn save_periods(a: Auth, Json(b): Json<SavePeriods>) -> Res<Json<Saved
     }
 
     let gone = old.iter().map(|o| o.id).filter(|id| !kept.contains_key(id));
+    let gone: Vec<u64> = gone.collect();
+    // Nobody could see any more who took a lesson then: that comes from the lessons, and no year has one
+    // in this period. The log keeps it, with the day, the period and both names
+    let q = lesson_substitutes::Entity::delete_many()
+        .filter(lesson_substitutes::Column::PeriodId.is_in(gone.iter().copied()));
+    db.delete(q).await?;
     let q = timetable_periods::Entity::delete_many().filter(P::Id.is_in(gone));
     db.delete(q).await?;
     for (id, (name, from, to, is_break)) in kept {
@@ -755,6 +775,8 @@ pub async fn save_periods(a: Auth, Json(b): Json<SavePeriods>) -> Res<Json<Saved
             },
         );
     db.insert_many(added.collect()).await?;
+    // Another time can put a period into the other half of the day
+    substitutes::tidy(&a, substitutes::from_today(), None).await?;
     let now = all_periods(db).await?;
     // Saved again as it was is no change
     if now != old {
@@ -921,6 +943,7 @@ pub async fn save_section(
         .filter(T::SectionId.eq(id));
     db.delete(q).await?;
     db.insert_many(rows).await?;
+    substitutes::tidy(&a, substitutes::from_today(), None).await?;
     let after = lessons(db, year, T::SectionId.eq(id)).await?;
     // Saved again as it was is no change
     if after != before {

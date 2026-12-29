@@ -65,6 +65,11 @@ pub enum Permission {
     /// Of everybody who works here. Everybody sees the own days without it
     SeeStaffAttendance,
     MarkStaffAttendance,
+    /// Who of the staff asks for leave, why, and how many days are left. Everybody sees the own
+    /// without it
+    SeeStaffLeave,
+    /// Also enter leave for somebody, and set the kinds of leave
+    DecideStaffLeave,
     /// Assignments of a section in every subject, and who has done them
     SeeHomework,
     /// Set, change, take back and check. A teacher only for the own subjects
@@ -149,6 +154,7 @@ impl Permission {
             ChangeStaff => &[SeeStaff],
             // Whoever can give a new password can also read what that login shows: a class teacher's
             // shows the codes too, marks attendance and sets homework, and everybody's the own days
+            // and the own leave
             ManageLogins => &[
                 SeeStudents,
                 SeeParentPhones,
@@ -160,6 +166,7 @@ impl Permission {
                 SeeHomework,
                 SetHomework,
                 SeeStaffAttendance,
+                SeeStaffLeave,
             ],
             // Whoever adds a parent gets the first password, and so sees what a parent sees, also the
             // attendance and the homework. The search also finds people who work here
@@ -197,6 +204,7 @@ impl Permission {
             // A correction is a register that is seen and saved
             CorrectAttendance => &[SeeStudents, SeeAttendance, MarkAttendance],
             MarkStaffAttendance => &[SeeStaffAttendance, SeeStaff],
+            DecideStaffLeave => &[SeeStaffLeave, SeeStaff],
             // Subjects and teachers are chosen from a list
             ChangeTimetable => &[SeeTimetable, SeeSchool, SeeStaff],
             ChangeBuses => &[SeeBuses, SeeStaff],
@@ -212,6 +220,7 @@ impl Permission {
             SeeBuses | ChangeBuses => Some(Module::Buses),
             SeeAttendance | MarkAttendance | CorrectAttendance => Some(Module::Attendance),
             SeeStaffAttendance | MarkStaffAttendance => Some(Module::StaffAttendance),
+            SeeStaffLeave | DecideStaffLeave => Some(Module::StaffLeave),
             SeeTimetable | ChangeTimetable => Some(Module::Timetable),
             SeeHomework | SetHomework => Some(Module::Assignments),
             _ => None,
@@ -232,7 +241,9 @@ impl Permission {
 fn start(role: Role, permission: Permission) -> Reach {
     match (role, permission) {
         (Role::SchoolAdmin, _) => Reach::School,
-        (Role::Principal, SeeLog | SeeAttendance | SeeHomework | SeeTimetable) => Reach::School,
+        (Role::Principal, SeeLog | SeeAttendance | SeeHomework | SeeTimetable | SeeStaffLeave) => {
+            Reach::School
+        }
         (
             Role::Principal | Role::Accountant,
             SeeStudents | SeeParentPhones | SeePrivateDetails | SeeStaff | SeeSchool | SeeBuses
@@ -681,6 +692,39 @@ pub struct Holder {
     pub ends_on: Option<NaiveDate>,
 }
 
+/// Everybody who works here today, with the roles, and what the school has changed for them.
+async fn who_works_here(db: &SchoolDb) -> Res<(HashMap<u64, Vec<Role>>, Changes)> {
+    let staff = roles_now(db).filter(user_roles::Column::Role.is_in(STAFF.iter().copied()));
+    let mut ids: Vec<u64> = db
+        .all(staff)
+        .await?
+        .into_iter()
+        .map(|r| r.user_id)
+        .collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let changes = Changes::load(db, &ids).await?;
+    Ok((roles_by_user(db, &ids).await?, changes))
+}
+
+fn with_right(
+    roles: &HashMap<u64, Vec<Role>>,
+    changes: &Changes,
+    permission: Permission,
+) -> HashMap<u64, Reach> {
+    let reach = |id: &u64, roles: &Vec<Role>| changes.rights(Some(*id), roles).reach(permission);
+    let all = roles.iter().map(|(id, roles)| (*id, reach(id, roles)));
+    all.filter(|(_, reach)| *reach > Reach::None).collect()
+}
+
+/// The user IDs of those who have this right today. Also of blocked logins.
+pub(crate) async fn holders(db: &SchoolDb, permission: Permission) -> Res<Vec<u64>> {
+    let (roles, changes) = who_works_here(db).await?;
+    Ok(with_right(&roles, &changes, permission)
+        .into_keys()
+        .collect())
+}
+
 /// Who has this right now, by name. Without blocked logins and those who have left.
 #[utoipa::path(get, path = "/access/permissions/{permission}/people", tag = "permissions",
     params(("permission" = Permission, Path), PageQuery), responses((status = 200, body = Page<Holder>)))]
@@ -697,22 +741,8 @@ pub async fn list_holders(
         login_id: String,
     }
     let db = &a.db;
-    let staff = roles_now(db).filter(user_roles::Column::Role.is_in(STAFF.iter().copied()));
-    let mut ids: Vec<u64> = db
-        .all(staff)
-        .await?
-        .into_iter()
-        .map(|r| r.user_id)
-        .collect();
-    ids.sort_unstable();
-    ids.dedup();
-    let roles = roles_by_user(db, &ids).await?;
-    let changes = Changes::load(db, &ids).await?;
-    let reach: HashMap<u64, Reach> = roles
-        .iter()
-        .map(|(id, roles)| (*id, changes.rights(Some(*id), roles).reach(permission)))
-        .filter(|(_, reach)| *reach > Reach::None)
-        .collect();
+    let (roles, changes) = who_works_here(db).await?;
+    let reach = with_right(&roles, &changes, permission);
     let holders = users::Entity::find()
         .filter(U::Id.is_in(reach.keys().copied()))
         .filter(U::IsActive.eq(true))

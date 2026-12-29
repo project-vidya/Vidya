@@ -19,6 +19,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { number, when } from "@/i18n";
 import { ReasonField } from "./Attendance";
 import { OneCode, PickedCodes, seesCode, seesCodes } from "./Codes";
+import { LeaveDays } from "./LeaveDays";
 import { give, LoginCard, LoginState } from "./LoginCard";
 import { ParentsPart, useParentLinks } from "./Parents";
 import { AddDialog, EditStaff, EditStudent, STAFF, StaffForm, StudentForm, today } from "./PersonForm";
@@ -357,6 +358,7 @@ export function StaffPage() {
                 // The login of somebody who has left opens nothing any more, but for the own children
                 canEdit={may(me, "MANAGE_LOGINS") && shown.user_id !== me.id && (!hasLeft(shown) || shown.roles.includes("PARENT"))} onDone={reload}
               />
+              {may(me, "SEE_STAFF_LEAVE") && <LeaveDays key={`leave-${shown.user_id}`} userId={shown.user_id} name={shown.name} />}
               {shown.left_on && <StillNamed key={`named-${shown.user_id}`} userId={shown.user_id} />}
               {changes && (
                 <div className="flex flex-wrap gap-2">

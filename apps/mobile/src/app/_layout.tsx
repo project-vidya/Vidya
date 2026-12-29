@@ -1,4 +1,4 @@
-import { Failure, retry } from "@vidya/shared";
+import { Failure, retry, type About } from "@vidya/shared";
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
 import { clearLastNotificationResponse, useLastNotificationResponse } from "expo-notifications";
 import { Stack, router } from "expo-router";
@@ -10,7 +10,8 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import "@/i18n";
 import { startAlerts } from "@/alerts";
 import { useSending } from "@/attendance";
-import { SessionProvider, hasPassword, may, seesAttendance, seesBus, seesHomework, seesMyDays, seesTimetable, useSession, uses } from "@/session";
+import { pageOf } from "@/messages";
+import { SessionProvider, hasPassword, may, seesAttendance, seesBus, seesHomework, seesMyDays, seesMyLeave, seesTimetable, useSession, uses } from "@/session";
 import { c } from "@/colors";
 
 void SplashScreen.preventAutoHideAsync();
@@ -40,8 +41,11 @@ function Screens() {
   useEffect(() => {
     if (!ready || !pressed) return;
     clearLastNotificationResponse();
-    router.navigate("/notifications");
-  }, [ready, pressed]);
+    const about = pressed.notification.request.content.data?.about as About | undefined;
+    // The page can be open already, with what was there before the message
+    void client.invalidateQueries({ queryKey: [about === "SUBSTITUTE" ? "timetable" : "leave"] });
+    router.navigate(pageOf(me, about ?? null) ?? "/notifications");
+  }, [me, ready, pressed]);
   return (
     <Stack screenOptions={{ headerShown: false, animation: "fade", contentStyle: { backgroundColor: c.ink } }}>
       <Stack.Protected guard={!me}>
@@ -63,6 +67,9 @@ function Screens() {
       </Stack.Protected>
       <Stack.Protected guard={ready && seesMyDays(me)}>
         <Stack.Screen name="my-days" />
+      </Stack.Protected>
+      <Stack.Protected guard={ready && seesMyLeave(me)}>
+        <Stack.Screen name="my-leave" />
       </Stack.Protected>
       <Stack.Protected guard={ready && uses(me, "CALENDAR")}>
         <Stack.Screen name="calendar" />

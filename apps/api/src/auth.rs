@@ -29,7 +29,10 @@ use sea_orm::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+use std::{
+    collections::BTreeSet,
+    net::{IpAddr, Ipv6Addr, SocketAddr},
+};
 use tokio::sync::Semaphore;
 use utoipa::ToSchema;
 
@@ -626,6 +629,20 @@ pub(crate) async fn lock_users(db: &SchoolDb, ids: Vec<u64>) -> Res<Vec<users::M
         .filter(users::Column::Id.is_in(ids))
         .order_by_asc(users::Column::Id)
         .lock_exclusive();
+    Ok(db.all(held_in_order(q)).await?)
+}
+
+/// The same for whoever only names them, such as with a message: shared, because nothing of them
+/// changes. Everybody who is named, also oneself, before the first row that names one of them.
+pub(crate) async fn share_users(
+    db: &SchoolDb,
+    ids: impl IntoIterator<Item = u64>,
+) -> Res<Vec<users::Model>> {
+    let ids: BTreeSet<u64> = ids.into_iter().collect();
+    let q = users::Entity::find()
+        .filter(users::Column::Id.is_in(ids))
+        .order_by_asc(users::Column::Id)
+        .lock_shared();
     Ok(db.all(held_in_order(q)).await?)
 }
 

@@ -10,6 +10,7 @@ use crate::{
     people::{active_enrolled, current_year},
     rights::Permission,
     staff::roles_now,
+    substitutes,
     superadmin::{today_in_india, year_of},
     timetable,
 };
@@ -778,6 +779,7 @@ pub async fn set_section_teachers(
     let first = b.subjects.iter().map(|s| s.subject_id);
     let first = first.filter(|s| !had.contains(s)).collect();
     let fitted = timetable::fit_teachers(db, year, Some(id), &first).await?;
+    substitutes::tidy(&a, substitutes::from_today(), None).await?;
     let before: Vec<_> = old.iter().map(|r| (r.subject_id, r.teacher_id)).collect();
     let after: Vec<_> = db
         .all(of_section())

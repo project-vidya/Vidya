@@ -5,9 +5,12 @@ export type Schema = components["schemas"];
 /** An answer from the server that is not a success. `code` has a text in hi.json and en.json. */
 export class Failure extends Error {
   code: string;
-  constructor(code: string) {
+  /** The days it is about, such as 2027-01-05, where the code speaks of days */
+  days: string[];
+  constructor(code: string, days: string[] = []) {
     super(code);
     this.code = code;
+    this.days = days;
   }
 }
 
@@ -133,8 +136,8 @@ async function send(url: string | Request, init?: RequestInit, wait?: number): P
 export async function get<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   const { data, error, response } = await call;
   if (response.ok) return data as T;
-  const code = (error as { code?: unknown } | undefined)?.code;
-  if (typeof code === "string") throw new Failure(code);
+  const { code, days } = (error ?? {}) as { code?: unknown; days?: string[] };
+  if (typeof code === "string") throw new Failure(code, days);
   throw new Failure(response.status >= 500 ? "server_error" : "unknown");
 }
 

@@ -1,4 +1,4 @@
-import { addMonths, dayText, isFound, isLost, monthText, staffChanges, staffDiffering, staffMark, staffStart, whyClosed, withStaffMark, type StaffChange, type StaffDay, type StaffDayRow, type StaffMarks } from "@vidya/shared";
+import { addMonths, dayText, isFound, isLost, isOnLeave, monthText, staffChanges, staffCounts, staffDiffering, staffMark, staffOffers, staffStart, whyClosed, withStaffMark, type StaffChange, type StaffDay, type StaffDayRow, type StaffMarks } from "@vidya/shared";
 import { keepPreviousData, useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Pencil } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
@@ -11,9 +11,10 @@ import { AskLeave, leave } from "@/common/AskLeave";
 import { DataTable, Heading, SearchBox, type Columns } from "@/common/DataTable";
 import { Note, today as todayHere } from "@/common/modules";
 import { Empty, FormError, Load, Spinner } from "@/common/states";
+import { Views } from "@/common/Views";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { errorText, number, when } from "@/i18n";
+import { errorText, localName, number, when } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { Box, DayBar, isDay, MARKS, markKey, NoticeBox, ReasonField, useDayName, type Mark } from "./Attendance";
 import { may, orNothing, useMe, useReload, uses } from "./session";
@@ -50,16 +51,7 @@ export function StaffAttendancePage() {
     <>
       <Heading title={t("nav.staffAttendance")} />
       {off && <p className="rounded-xl bg-black p-5 text-white">{t("moduleOff.look")}</p>}
-      <nav aria-label={t("staffPanel.views")} className="flex flex-wrap gap-2">
-        {VIEWS.map((v) => (
-          <Link
-            key={v} to={`?view=${v}`} aria-current={v === view ? "page" : undefined}
-            className="flex min-h-11 items-center rounded-lg border px-4 font-semibold aria-[current=page]:border-black aria-[current=page]:bg-black aria-[current=page]:text-white"
-          >
-            {t(`staffPanel.${v}`)}
-          </Link>
-        ))}
-      </nav>
+      <Views label={t("staffPanel.views")} now={view} of={VIEWS.map((v) => ({ view: v, text: t(`staffPanel.${v}`) }))} />
       {view === "month" ? <MonthView off={off} search={search} onSearch={setSearch} /> : <DayView off={off} search={search} onSearch={setSearch} />}
     </>
   );
@@ -220,13 +212,13 @@ function OneDay({ on, off, q, search, onSearch }: ViewProps & { on: string; q: D
             const { saved, closed } = base;
             const editing = can === "SAVE" || (can === "WITH_REASON" && correcting);
             const word = (mark: Mark) => t(`attendance.mark.${mark ?? "NONE"}`);
-            const all = base.people.map((p) => staffMark(base, marks, p));
+            const all = staffCounts(base, marks);
             // As it was saved: a line that goes while somebody marks would move the list under the mouse
-            const without = base.people.filter((p) => !p.mark).length;
+            const without = base.people.filter((p) => !p.mark && !isOnLeave(p)).length;
             const found = base.people.filter((p) => isFound(p, roles(p), search));
             const changes = staffChanges(base, marks);
             const change = (p: StaffDayRow, mark: Mark) => {
-              if (m.isPending) return;
+              if (m.isPending || (mark && !staffOffers(base, p).includes(mark))) return;
               if (m.isError) m.reset();
               setDraft((old) => {
                 const from = old ?? { base: now, marks: {} };
@@ -235,8 +227,10 @@ function OneDay({ on, off, q, search, onSearch }: ViewProps & { on: string; q: D
               });
             };
             const mine = refused ? staffDiffering(now, refused.mine) : [];
+            // Not for somebody whose leave was approved in the meantime
+            const possible = mine.filter((p) => { const mark = refused!.mine[p.user_id]!; return mark ? staffOffers(now, p).includes(mark) : !isOnLeave(p); });
             const putBack = () => {
-              setDraft({ base: now, marks: Object.fromEntries(mine.map((p) => [p.user_id, refused!.mine[p.user_id]!])) });
+              setDraft({ base: now, marks: Object.fromEntries(possible.map((p) => [p.user_id, refused!.mine[p.user_id]!])) });
               setCorrecting(can === "WITH_REASON");
               setRefused(null);
             };
@@ -246,9 +240,9 @@ function OneDay({ on, off, q, search, onSearch }: ViewProps & { on: string; q: D
                   <NoticeBox
                     title={t("attendancePanel.notSaved")} text={refused.text} onClose={() => setRefused(null)}
                     before={mine.length > 0 && t("attendancePanel.differs")}
-                    lines={mine.map((p) => t("attendancePanel.yours", { who: who(p), mine: word(refused.mine[p.user_id]!), now: word(staffStart(now, p)) }))}
+                    lines={mine.map((p) => t("attendancePanel.yours", { who: who(p), mine: word(refused.mine[p.user_id]!), now: isOnLeave(p) ? t("attendance.mark.LEAVE") : word(staffStart(now, p)) }))}
                   >
-                    {mine.length > 0 && can !== "NO" && <Button className="h-11" onClick={putBack}>{t("attendancePanel.again")}</Button>}
+                    {possible.length > 0 && can !== "NO" && <Button className="h-11" onClick={putBack}>{t("attendancePanel.again")}</Button>}
                   </NoticeBox>
                 )}
                 {saved && (
@@ -257,7 +251,7 @@ function OneDay({ on, off, q, search, onSearch }: ViewProps & { on: string; q: D
                       <span className="tabular-nums">{t("attendancePanel.savedBy", { who: saved.by, at: when(saved.at) })}</span>
                       {saved.corrected && <Badge variant="outline">{t("attendancePanel.corrected")}</Badge>}
                     </p>
-                    <Counts marks={all} />
+                    <Counts n={all} />
                     {closed && <Note>{t("attendancePanel.closedDay", { why: whyClosed(closed) })}</Note>}
                     {without > 0 && <Note>{t("staffPanel.withoutN", { n: number(without) })}</Note>}
                   </div>
@@ -277,12 +271,12 @@ function OneDay({ on, off, q, search, onSearch }: ViewProps & { on: string; q: D
                     {saved && can === "WITH_REASON" && !correcting && (
                       <Button className="h-11 justify-self-start" onClick={() => setCorrecting(true)}><Pencil aria-hidden /> {t("attendancePanel.correct")}</Button>
                     )}
-                    {!saved && <p className="rounded-xl bg-black p-5 text-white">{closed ? t("staffPanel.closedStart", { why: whyClosed(closed) }) : t("attendancePanel.start")}</p>}
+                    {!saved && <p className="rounded-xl bg-black p-5 text-white">{closed ? t("staffPanel.closedStart", { why: whyClosed(closed) }) : t(base.has_leave ? "staffPanel.startLeave" : "attendancePanel.start")}</p>}
                     <SearchBox label={t("staffPanel.search")} first={search} onSearch={onSearch} />
-                    {editing && <p className="hidden text-sm text-muted-foreground md:block">{t("staffPanel.keys")}</p>}
+                    {editing && <p className="hidden text-sm text-muted-foreground md:block">{t(base.has_leave ? "staffPanel.keysLeave" : "staffPanel.keys")}</p>}
                     {/* Not a grid: there the bar could not leave its own row, and would not stay in sight */}
                     <div className="flex min-w-0 flex-col gap-4">
-                      {found.length ? <People people={found} markOf={(p) => staffMark(base, marks, p)} changed={marks} onMark={editing ? change : undefined} />
+                      {found.length ? <People people={found} markOf={(p) => staffMark(base, marks, p)} offers={(p) => staffOffers(base, p)} changed={marks} onMark={editing ? change : undefined} />
                         : <Box><Empty title={t("people.none")} /></Box>}
                       {editing && (draft || !saved || correcting) && (
                         <div className="sticky bottom-3 z-10 grid gap-2">
@@ -294,7 +288,7 @@ function OneDay({ on, off, q, search, onSearch }: ViewProps & { on: string; q: D
                           )}
                           <div className="flex flex-wrap items-center gap-3 rounded-xl bg-black p-3 pl-5 text-white">
                             <div className="grid flex-1 basis-60 gap-1">
-                              <Counts marks={all} />
+                              <Counts n={all} />
                               <p role="status" className="font-semibold tabular-nums empty:hidden">{draft && t("attendancePanel.changedN", { n: number(Object.keys(marks).length) })}</p>
                             </div>
                             {correcting && (
@@ -325,14 +319,11 @@ function OneDay({ on, off, q, search, onSearch }: ViewProps & { on: string; q: D
 }
 
 /** How many have each mark. Nobody without one is not worth a word. */
-function Counts({ marks }: { marks: Mark[] }) {
+function Counts({ n }: { n: ReturnType<typeof staffCounts> }) {
   const { t } = useTranslation();
   return (
     <ul className="flex flex-wrap gap-x-5 gap-y-1">
-      {[...MARKS, null].map((mark) => {
-        const n = marks.filter((x) => x === mark).length;
-        return (mark || n > 0) && <li key={mark}>{t(`attendance.mark.${mark ?? "NONE"}`)}: <b className="tabular-nums">{number(n)}</b></li>;
-      })}
+      {([...MARKS, "NONE"] as const).map((mark) => (mark !== "NONE" || n.NONE > 0) && <li key={mark}>{t(`attendance.mark.${mark}`)}: <b className="tabular-nums">{number(n[mark])}</b></li>)}
     </ul>
   );
 }
@@ -373,21 +364,29 @@ function Person({ p, children }: { p: Pick<StaffDayRow, "name" | "login_id" | "j
 const COLUMNS = "@3xl:grid-cols-[minmax(10rem,1fr)_minmax(0,35rem)]";
 
 /** Without `onMark` it only shows. */
-function People({ people, markOf, changed, onMark }: { people: StaffDayRow[]; markOf: (p: StaffDayRow) => Mark; changed: StaffMarks; onMark?: (p: StaffDayRow, mark: Mark) => void }) {
+function People({ people, markOf, offers, changed, onMark }: {
+  people: StaffDayRow[]; markOf: (p: StaffDayRow) => Mark; offers: (p: StaffDayRow) => Schema["Mark"][]; changed: StaffMarks; onMark?: (p: StaffDayRow, mark: Mark) => void;
+}) {
   const { t } = useTranslation();
   return (
     <div className="@container min-w-0 rounded-xl border">
       <ul className="divide-y">
         {people.map((p) => {
           const mark = markOf(p);
+          // With approved leave only while the part Staff leave is off
+          const marks = onMark ? offers(p) : [];
           const word = t(`attendance.mark.${mark ?? "NONE"}`);
           return (
             <li
               key={p.user_id} onKeyDown={onMark && ((e) => markKey(e, (x) => onMark(p, x)))}
-              className={cn("grid items-center gap-x-4 gap-y-2 px-4 py-2.5", !onMark && "grid-cols-[minmax(0,1fr)_auto]", COLUMNS)}
+              className={cn("grid items-center gap-x-4 gap-y-2 px-4 py-2.5", !marks.length && "grid-cols-[minmax(0,1fr)_auto]", COLUMNS)}
             >
-              <Person p={p}>{p.user_id in changed && <span className="font-semibold text-foreground">{t("year.notSaved")}</span>}</Person>
-              {onMark ? <MarkChoice p={p} mark={mark} onMark={(x) => onMark(p, x)} />
+              <Person p={p}>
+                {p.user_id in changed && <span className="font-semibold text-foreground">{t("year.notSaved")}</span>}
+                {p.leave && <OnLeave leave={p.leave} whole={marks.length > 0} />}
+              </Person>
+              {onMark && marks.length > 0 ? <MarkChoice p={p} mark={mark} offers={marks} onMark={(x) => onMark(p, x)} />
+                : isOnLeave(p) ? <Badge variant="outline" className="h-7 border-black px-3 text-sm">{t("attendance.mark.LEAVE")}</Badge>
                 : mark === "PRESENT" ? <span>{word}</span> : <Badge variant={mark === "ABSENT" ? "default" : "outline"} className="h-7 px-3 text-sm">{word}</Badge>}
             </li>
           );
@@ -397,12 +396,27 @@ function People({ people, markOf, changed, onMark }: { people: StaffDayRow[]; ma
   );
 }
 
-/** The marks side by side, each with its sign over the word. Radio buttons, so the arrow keys work. Without a mark stands last and stays quiet. */
-function MarkChoice({ p, mark, onMark }: { p: StaffDayRow; mark: Mark; onMark: (mark: Mark) => void }) {
+/** Approved leave of this day: which half (`whole`: also that it is the whole day), and for those who may see it the kind, which leads to the leave itself. */
+function OnLeave({ leave, whole }: { leave: NonNullable<StaffDayRow["leave"]>; whole: boolean }) {
   const { t } = useTranslation();
   return (
-    <div role="radiogroup" aria-label={who(p)} className="grid min-w-0 grid-cols-3 gap-1.5 @lg:grid-cols-6">
-      {[...MARKS, null].map((x) => (
+    <span className="flex basis-full flex-wrap items-center gap-x-3 text-foreground">
+      {(leave.half || whole) && <b>{t("attendance.mark.LEAVE")}: {t(leave.half ? `leave.half.${leave.half}` : "leave.whole")}</b>}
+      {leave.about.map((x) => (
+        <Link key={x.leave_id} to={`/admin/staff-leave?id=${x.leave_id}`} title={x.reason} className="inline-flex min-h-8 items-center font-medium underline underline-offset-4 hover:text-primary">
+          {localName({ name: x.type_name, name_hi: x.type_name_hi })}
+        </Link>
+      ))}
+    </span>
+  );
+}
+
+/** The marks side by side, each with its sign over the word. Radio buttons, so the arrow keys work. Without a mark stands last and stays quiet. */
+function MarkChoice({ p, mark, offers, onMark }: { p: StaffDayRow; mark: Mark; offers: Schema["Mark"][]; onMark: (mark: Mark) => void }) {
+  const { t } = useTranslation();
+  return (
+    <div role="radiogroup" aria-label={who(p)} className={cn("grid min-w-0 gap-1.5", offers.length === 3 ? "grid-cols-4" : offers.length === 4 ? "grid-cols-3 @lg:grid-cols-5" : "grid-cols-3 @lg:grid-cols-6")}>
+      {[...offers, null].map((x) => (
         <label
           key={x}
           className={cn(

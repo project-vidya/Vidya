@@ -285,7 +285,8 @@ async fn every_role_can_log_in_at_both_schools() {
 /// the roles: Admin, pRincipal, aCcountant, Teacher, Driver, Other staff,
 /// Parent, Student. Then the permission
 /// that opens it, one of several with a | between, and nothing where no permission is asked. Last,
-/// the module it belongs to, and nothing for what every school has.
+/// the module it belongs to, both with a + between where it needs two, and nothing for what every
+/// school has.
 const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("GET /health", "open", "", ""),
     ("GET /ready", "open", "", ""),
@@ -378,6 +379,71 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
         "STAFF_ATTENDANCE",
     ),
     ("GET /me/staff-attendance", "ARCTDO", "", "STAFF_ATTENDANCE"),
+    ("GET /me/leaves", "ARCTDO", "", "STAFF_LEAVE"),
+    ("POST /me/leaves", "ARCTDO", "", "STAFF_LEAVE"),
+    ("PUT /me/leaves/{id}/cancel", "ARCTDO", "", "STAFF_LEAVE"),
+    ("GET /leave-types", "ARCTDO", "", "STAFF_LEAVE"),
+    (
+        "POST /leave-types",
+        "A",
+        "DECIDE_STAFF_LEAVE",
+        "STAFF_LEAVE",
+    ),
+    (
+        "PUT /leave-types/{id}",
+        "A",
+        "DECIDE_STAFF_LEAVE",
+        "STAFF_LEAVE",
+    ),
+    ("GET /staff-leaves", "AR", "SEE_STAFF_LEAVE", "STAFF_LEAVE"),
+    (
+        "POST /staff-leaves",
+        "A",
+        "DECIDE_STAFF_LEAVE",
+        "STAFF_LEAVE",
+    ),
+    (
+        "GET /staff-leaves/{id}",
+        "AR",
+        "SEE_STAFF_LEAVE",
+        "STAFF_LEAVE",
+    ),
+    (
+        "PUT /staff-leaves/{id}/decision",
+        "A",
+        "DECIDE_STAFF_LEAVE",
+        "STAFF_LEAVE",
+    ),
+    (
+        "PUT /staff-leaves/{id}/cancel",
+        "A",
+        "DECIDE_STAFF_LEAVE",
+        "STAFF_LEAVE",
+    ),
+    (
+        "GET /staff/{user_id}/leave-days",
+        "AR",
+        "SEE_STAFF_LEAVE",
+        "STAFF_LEAVE",
+    ),
+    (
+        "PUT /staff/{user_id}/leave-days",
+        "A",
+        "DECIDE_STAFF_LEAVE",
+        "STAFF_LEAVE",
+    ),
+    (
+        "GET /substitutes",
+        "AR",
+        "SEE_TIMETABLE",
+        "STAFF_LEAVE+TIMETABLE",
+    ),
+    (
+        "PUT /substitutes",
+        "A",
+        "CHANGE_TIMETABLE",
+        "STAFF_LEAVE+TIMETABLE",
+    ),
     ("GET /homework", "ART", "SEE_HOMEWORK", "ASSIGNMENTS"),
     ("GET /homework/{id}", "ART", "SEE_HOMEWORK", "ASSIGNMENTS"),
     ("GET /homework/places", "AT", "SET_HOMEWORK", "ASSIGNMENTS"),
@@ -539,6 +605,7 @@ const NEEDS: &[(&str, &[&str])] = &[
             "SEE_HOMEWORK",
             "SET_HOMEWORK",
             "SEE_STAFF_ATTENDANCE",
+            "SEE_STAFF_LEAVE",
         ],
     ),
     (
@@ -564,6 +631,8 @@ const NEEDS: &[(&str, &[&str])] = &[
         "MARK_STAFF_ATTENDANCE",
         &["SEE_STAFF_ATTENDANCE", "SEE_STAFF"],
     ),
+    ("SEE_STAFF_LEAVE", &[]),
+    ("DECIDE_STAFF_LEAVE", &["SEE_STAFF_LEAVE", "SEE_STAFF"]),
     ("SEE_HOMEWORK", &[]),
     ("SET_HOMEWORK", &[]),
     ("CHANGE_CALENDAR", &[]),
@@ -736,6 +805,9 @@ async fn abc_cannot_reach_xyz() {
         "/me",
         "/staff-attendance",
         "/staff-attendance/month",
+        "/staff-leaves",
+        "/leave-types",
+        "/substitutes",
     ] {
         let text = get(&app, path, &abc).await.to_string();
         assert!(!text.contains("(XYZ)"), "{path} shows XYZ: {text}");
@@ -833,6 +905,16 @@ async fn abc_cannot_reach_xyz() {
     let x_work = work(&[section], subject.as_u64().unwrap(), "Page 5 (XYZ)");
     let x_work = ok(&app, "POST", "/homework", &xyz, x_work).await["ids"][0].clone();
     open_every_day(&app, &abc).await;
+    open_every_day(&app, &xyz).await;
+    let kind = with(
+        leave_type("Study leave (XYZ)", None),
+        "days_per_year",
+        json!(3),
+    );
+    let x_kind = ok(&app, "POST", "/leave-types", &xyz, kind.clone()).await["id"].clone();
+    let x_helper = login(&app, "XYZ01", "H1").await;
+    let x_ask = asks(&x_kind, today(), today());
+    let x_leave = ok(&app, "POST", "/me/leaves", &x_helper, x_ask.clone()).await["id"].clone();
     let x_id = x_student["id"].clone();
     let guardian = get(&app, &format!("/students/{x_id}"), &xyz).await["parents"][0].clone();
     let teacher = get(&app, "/staff?search=T1", &xyz).await["rows"][0]["user_id"].clone();
@@ -849,6 +931,9 @@ async fn abc_cannot_reach_xyz() {
         get(&app, &format!("/timetable/sections/{section}"), &xyz).await,
         get(&app, &format!("/homework/{x_work}"), &xyz).await,
         get(&app, "/staff-attendance", &xyz).await["people"].clone(),
+        get(&app, "/leave-types", &xyz).await,
+        get(&app, &format!("/staff-leaves/{x_leave}"), &xyz).await,
+        get(&app, &format!("/staff/{staff}/leave-days"), &xyz).await,
     ];
     // Without it, changing rights is refused before anybody is looked up
     two_step("ABC01", true).await;
@@ -1009,6 +1094,36 @@ async fn abc_cannot_reach_xyz() {
             format!("/homework/{x_work}/checks"),
             json!({ "students": [{ "id": x_id, "status": "CHECKED" }] }),
         ),
+        ("PUT", format!("/leave-types/{x_kind}"), kind),
+        ("POST", "/me/leaves".into(), x_ask.clone()),
+        (
+            "POST",
+            "/staff-leaves".into(),
+            with(x_ask.clone(), "user_id", staff.clone()),
+        ),
+        ("GET", format!("/staff-leaves/{x_leave}"), json!({})),
+        (
+            "PUT",
+            format!("/staff-leaves/{x_leave}/decision"),
+            json!({ "approve": true, "seen": "" }),
+        ),
+        (
+            "PUT",
+            format!("/staff-leaves/{x_leave}/cancel"),
+            json!({ "reason": "x" }),
+        ),
+        ("PUT", format!("/me/leaves/{x_leave}/cancel"), json!({})),
+        ("GET", format!("/staff/{staff}/leave-days"), json!({})),
+        (
+            "PUT",
+            format!("/staff/{staff}/leave-days"),
+            json!({ "type_id": x_kind, "days": 30 }),
+        ),
+        (
+            "PUT",
+            "/substitutes".into(),
+            json!({ "on": today(), "section_id": section, "period_id": x_periods[0], "user_id": teacher }),
+        ),
     ] {
         let body = (method != "GET").then_some(body);
         let a = send(&app, method, &path, &abc, body).await;
@@ -1049,6 +1164,9 @@ async fn abc_cannot_reach_xyz() {
         get(&app, &format!("/timetable/sections/{section}"), &xyz).await,
         get(&app, &format!("/homework/{x_work}"), &xyz).await,
         get(&app, "/staff-attendance", &xyz).await["people"].clone(),
+        get(&app, "/leave-types", &xyz).await,
+        get(&app, &format!("/staff-leaves/{x_leave}"), &xyz).await,
+        get(&app, &format!("/staff/{staff}/leave-days"), &xyz).await,
     ];
     ok(&app, "PUT", log, &abc, json!({ "reach": "SCHOOL" })).await;
     two_step("ABC01", false).await;
@@ -1056,6 +1174,8 @@ async fn abc_cannot_reach_xyz() {
     assert_eq!(get(&app, "/timetable", &abc).await["periods"], json!([]));
     assert_eq!(get(&app, "/homework", &abc).await["total"], 0);
     periods(&app, &xyz, &[]).await;
+    let path = format!("/me/leaves/{x_leave}/cancel");
+    ok(&app, "PUT", &path, &x_helper, json!({})).await;
     assert!(
         !get(&app, "/subjects", &abc)
             .await
@@ -3595,6 +3715,7 @@ async fn nobody_gets_more_rights_through_somebody_else() {
         "MARK_ATTENDANCE",
         "SEE_HOMEWORK",
         "SET_HOMEWORK",
+        "SEE_STAFF_LEAVE",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
     }
@@ -3743,6 +3864,7 @@ async fn rights_that_rest_today_protect_a_login_too() {
         "MARK_ATTENDANCE",
         "SEE_HOMEWORK",
         "SET_HOMEWORK",
+        "SEE_STAFF_LEAVE",
         "SEE_TIMETABLE",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
@@ -3898,6 +4020,7 @@ async fn a_needed_right_for_some_sections_is_not_enough() {
         "SEE_HOMEWORK",
         "SET_HOMEWORK",
         "SEE_STAFF_ATTENDANCE",
+        "SEE_STAFF_LEAVE",
     ] {
         give(&app, &admin, teacher, right, "SCHOOL").await;
     }
@@ -4143,7 +4266,7 @@ async fn store_switch(
 
 /// Every part that is built, from the last column of `RIGHTS`.
 fn built() -> Vec<&'static str> {
-    let mut all: Vec<_> = RIGHTS.iter().map(|r| r.3).collect();
+    let mut all: Vec<_> = RIGHTS.iter().flat_map(|r| r.3.split('+')).collect();
     all.retain(|m| !m.is_empty());
     all.sort_unstable();
     all.dedup();
@@ -4174,7 +4297,9 @@ async fn module_off(app: &Router, tokens: &[&str]) -> Vec<&'static str> {
 }
 
 fn routes_of(module: &str) -> Vec<&'static str> {
-    let of = RIGHTS.iter().filter(|r| r.3 == module);
+    let of = RIGHTS
+        .iter()
+        .filter(|r| r.3.split('+').any(|m| m == module));
     of.map(|r| r.0).collect()
 }
 
@@ -4724,13 +4849,13 @@ async fn what_is_not_built_is_never_on() {
     for (module, on) in [
         ("STAFF", true),
         ("STAFF_ATTENDANCE", false),
-        ("PAYROLL", false),
+        ("STAFF_LEAVE", false),
         ("EXAMS", true),
         ("FEES", false),
     ] {
         switch(&app, &owner, school, module, json!(on)).await;
     }
-    let staff = ["STAFF_LEAVE"];
+    let staff = ["PAYROLL"];
     assert_eq!(
         see().await,
         json!([&["EXAMS"], &admissions[..], &staff].concat())
@@ -4781,7 +4906,8 @@ async fn a_module_switched_off_and_on_again_has_all_its_data() {
         switch(&app, &owner, school, module, json!(false)).await;
     }
     // Only the two marked routes answer, and only for those with the right
-    let mut closed: Vec<_> = built().into_iter().flat_map(routes_of).collect();
+    let closed = RIGHTS.iter().filter(|r| !r.3.is_empty());
+    let mut closed: Vec<_> = closed.map(|r| r.0).collect();
     closed.retain(|r| !["GET /notifications", "GET /bus-trips"].contains(r));
     let mut off = module_off(&app, &[&admin, &driver, &parent]).await;
     closed.sort_unstable();
@@ -4852,7 +4978,13 @@ async fn a_module_switched_off_and_on_again_has_all_its_data() {
 async fn every_school_begins_with_everything() {
     let app = app(63).await;
     let owner = owner(&app, "modules4@example.com").await;
-    let all = everyday_and(&["TIMETABLE", "ASSIGNMENTS", "BUSES", "STAFF_ATTENDANCE"]);
+    let all = everyday_and(&[
+        "TIMETABLE",
+        "ASSIGNMENTS",
+        "BUSES",
+        "STAFF_ATTENDANCE",
+        "STAFF_LEAVE",
+    ]);
     let soon = json!([
         "EXAMS",
         "STUDY",
@@ -4863,7 +4995,6 @@ async fn every_school_begins_with_everything() {
         "ENQUIRIES",
         "ADMISSION_FORMS",
         "ENROLMENT",
-        "STAFF_LEAVE",
         "PAYROLL"
     ]);
     let see = async |token: &str| {
@@ -4937,6 +5068,7 @@ async fn every_school_begins_with_everything() {
             "SEE_HOMEWORK" | "SET_HOMEWORK" => json!("ASSIGNMENTS"),
             "SEE_TIMETABLE" | "CHANGE_TIMETABLE" => json!("TIMETABLE"),
             "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" => json!("STAFF_ATTENDANCE"),
+            "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" => json!("STAFF_LEAVE"),
             "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" => json!("ATTENDANCE"),
             _ => Value::Null,
         };
@@ -5211,12 +5343,19 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "TIMETABLE",
             "ASSIGNMENTS",
             "BUSES",
-            "STAFF_ATTENDANCE"
+            "STAFF_ATTENDANCE",
+            "STAFF_LEAVE"
         ])
     );
     assert_eq!(
         on(&xyz).await,
-        everyday_and(&["TIMETABLE", "ASSIGNMENTS", "BUSES", "STAFF_ATTENDANCE"])
+        everyday_and(&[
+            "TIMETABLE",
+            "ASSIGNMENTS",
+            "BUSES",
+            "STAFF_ATTENDANCE",
+            "STAFF_LEAVE"
+        ])
     );
     assert_eq!(status(&app, "/notifications", &xyz).await, 200);
     let log = get(&app, "/audit-logs", &abc).await;
@@ -5251,12 +5390,19 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "CALENDAR",
             "TIMETABLE",
             "ASSIGNMENTS",
-            "STAFF_ATTENDANCE"
+            "STAFF_ATTENDANCE",
+            "STAFF_LEAVE"
         ])
     );
     assert_eq!(
         on(&xyz).await,
-        everyday_and(&["TIMETABLE", "ASSIGNMENTS", "BUSES", "STAFF_ATTENDANCE"])
+        everyday_and(&[
+            "TIMETABLE",
+            "ASSIGNMENTS",
+            "BUSES",
+            "STAFF_ATTENDANCE",
+            "STAFF_LEAVE"
+        ])
     );
 
     // Nothing a school may call changes what it has bought
@@ -5295,7 +5441,8 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "CALENDAR",
             "TIMETABLE",
             "ASSIGNMENTS",
-            "STAFF_ATTENDANCE"
+            "STAFF_ATTENDANCE",
+            "STAFF_LEAVE"
         ])
     );
 }
@@ -13834,7 +13981,7 @@ async fn the_office_marks_who_of_the_staff_is_there() {
     assert_eq!(day["version"], first);
     assert_eq!(
         day["counts"],
-        json!({ "present": 1, "absent": 1, "late": 0, "half_day": 0, "leave": 0 })
+        json!({ "present": 1.0, "absent": 1.0, "late": 0.0, "half_day": 0, "leave": 0.0 })
     );
     assert_eq!(
         (&day["saved"]["by"], &day["saved"]["corrected"]),
@@ -13894,7 +14041,7 @@ async fn the_office_marks_who_of_the_staff_is_there() {
     );
     let log = log_of(&app, &admin, "staff_attendance_marked").await;
     assert_eq!(log.len(), 1);
-    assert_eq!(log[0]["after_data"]["absent"], 1);
+    assert_eq!(log[0]["after_data"]["absent"], 1.0);
     // The last mark can be taken away again
     done(mark_staff(&app, &admin, today(), &[(helper, ""), (teacher, "")], None).await);
     let day = staff_day(&app, &admin, today()).await;
@@ -14032,7 +14179,7 @@ async fn a_day_lists_who_worked_here_then() {
     // Whoever has a mark stays in the list, also when the dates say something else later
     for ago in [2, 3] {
         let user = if ago == 2 { new } else { gone };
-        done(mark_staff(&app, &admin, days_ago(ago), &[(user, "LEAVE")], None).await);
+        done(mark_staff(&app, &admin, days_ago(ago), &[(user, "LATE")], None).await);
     }
     leaves(&app, &admin, gone, Some(days_ago(9))).await;
     assert_eq!(ids(3).await, ["ADMIN1", "H2", "H3"]);
@@ -14045,7 +14192,7 @@ async fn a_day_lists_who_worked_here_then() {
     let in_month = |ago: u64| days_ago(ago).format("%Y-%m").to_string() == month;
     let days = |from: u64, to: u64| (to..=from).filter(|ago| in_month(*ago)).count() as u64;
     let row = row_of(&list, gone);
-    assert_eq!(row["counts"]["leave"], 1);
+    assert_eq!(row["counts"]["late"], 1.0);
     assert_eq!(row["left_on"], json!(days_ago(9)));
     assert_eq!(row["open"], days(40, 9));
     assert_eq!(row_of(&list, blocked)["open"], days(40, 0));
@@ -14053,15 +14200,15 @@ async fn a_day_lists_who_worked_here_then() {
         let row = row_of(&list, new);
         assert_eq!(row["joined_on"], json!(days_ago(2)));
         assert_eq!(
-            (&row["counts"]["leave"], &row["open"]),
-            (&json!(1), &json!(days(2, 0) - 1))
+            (&row["counts"]["late"], &row["open"]),
+            (&json!(1.0), &json!(days(2, 0) - 1))
         );
     }
     // A day off is not open
     days_off(&app, &admin, json!(vec!["EVERY"; 7])).await;
     let list = get(&app, &path, &admin).await;
     assert_eq!(row_of(&list, blocked)["open"], 0);
-    assert_eq!(row_of(&list, gone)["counts"]["leave"], 1);
+    assert_eq!(row_of(&list, gone)["counts"]["late"], 1.0);
     for wrong in ["2026-13", "x"] {
         let path = format!("/staff-attendance/month?month={wrong}");
         assert_eq!(status(&app, &path, &admin).await, 422);
@@ -14106,8 +14253,8 @@ async fn a_helper_sees_nothing_but_the_own_days() {
         mine,
         json!({ "today": today(), "month": month, "joined_on": days_ago(20),
             "days": [{ "on": days_ago(1), "mark": "HALF_DAY" }],
-            "counts": { "present": 0, "absent": 0, "late": 0, "half_day": 1, "leave": 0 },
-            "closed": [] })
+            "counts": { "present": 0.0, "absent": 0.0, "late": 0.0, "half_day": 1, "leave": 0.0 },
+            "leave": [], "closed": [] })
     );
     // Days off, without the one that was marked
     days_off(&app, &admin, json!(vec!["EVERY"; 7])).await;
@@ -14512,4 +14659,1710 @@ async fn job_and_joining_date_come_by_form_and_excel() {
         );
     }
     assert_eq!(one("T1").await.1["qualification"], "B.Ed.");
+}
+
+// ── Staff leave ─────────────────────────────────────────────────────────────
+
+/// Paid when there is a number of days, and not for every day of the calendar.
+fn leave_type(name: &str, days: Option<f64>) -> Value {
+    json!({ "name": name, "name_hi": "छुट्टी", "is_paid": days.is_some(), "days_per_year": days,
+        "counts_days_off": false, "is_active": true })
+}
+
+async fn new_type(app: &Router, admin: &str, name: &str, days: Option<f64>) -> Value {
+    let b = leave_type(name, days);
+    ok(app, "POST", "/leave-types", admin, b).await["id"].clone()
+}
+
+/// Whole days. The reason must stand nowhere but on the pages of leave.
+fn asks(kind: &Value, from: chrono::NaiveDate, to: chrono::NaiveDate) -> Value {
+    json!({ "type_id": kind, "from_date": from, "to_date": to, "half": null, "reason": WHY_AWAY })
+}
+
+const WHY_AWAY: &str = "Knee operation";
+
+fn half(kind: &Value, on: chrono::NaiveDate, half: &str) -> Value {
+    with(asks(kind, on, on), "half", json!(half))
+}
+
+fn ahead(n: u64) -> chrono::NaiveDate {
+    today() + chrono::Days::new(n)
+}
+
+/// Asks for it. The ID of the leave.
+async fn ask_leave(app: &Router, token: &str, b: Value) -> u64 {
+    let a = ok(app, "POST", "/me/leaves", token, b).await;
+    a["id"].as_u64().unwrap()
+}
+
+/// Looks at a leave and answers it. A no gets a note.
+async fn answer_leave(app: &Router, token: &str, id: u64, approve: bool) -> Answer {
+    let seen = get(app, &format!("/staff-leaves/{id}"), token).await["version"].clone();
+    let note = (!approve).then_some("We need you here");
+    let b = json!({ "approve": approve, "note": note, "seen": seen });
+    let path = format!("/staff-leaves/{id}/decision");
+    send(app, "PUT", &path, token, Some(b)).await
+}
+
+/// Asks and gets a yes.
+async fn on_leave(app: &Router, admin: &str, token: &str, b: Value) -> u64 {
+    let id = ask_leave(app, token, b).await;
+    let a = answer_leave(app, admin, id, true).await;
+    assert_eq!(a.status, 204, "{}", a.body);
+    id
+}
+
+/// Has, used, waiting and left of a kind on the own page.
+async fn my_days_of(app: &Router, token: &str, kind: &Value) -> [Value; 4] {
+    let all = get(app, "/me/leaves", token).await["balance"].clone();
+    let mut all = all.as_array().unwrap().iter();
+    let b = all.find(|b| b["type_id"] == *kind).unwrap();
+    ["has", "used", "waiting", "left"].map(|key| b[key].clone())
+}
+
+/// A school as `school_with_days`, whose year also goes on for at least 90 days.
+async fn school_with_leave(app: &Router, code: &str) -> (String, u64, u64) {
+    let made = school_with_days(app, code).await;
+    set_year(code, days_ago(200), ahead(100)).await;
+    made
+}
+
+#[tokio::test]
+async fn staff_ask_for_leave_and_the_office_answers() {
+    use vidya_api::models::Role;
+    let app = app(190).await;
+    let school = "LEAVE1";
+    let (admin, ..) = school_with_leave(&app, school).await;
+    let (_, principal) = person(&app, school, "PRIN1", Role::Principal).await;
+    let (_, h1) = person(&app, school, "H1", Role::OtherStaff).await;
+    let (_, h2) = person(&app, school, "H2", Role::OtherStaff).await;
+    let (_, parent) = person(&app, school, "P1", Role::Parent).await;
+    // Nothing is made up: the school enters its kinds of leave
+    assert_eq!(get(&app, "/leave-types", &h1).await, json!([]));
+    let casual = new_type(&app, &admin, "Casual leave", Some(5.0)).await;
+    let unpaid = new_type(&app, &admin, "Unpaid leave", None).await;
+
+    let id = ask_leave(&app, &h1, asks(&casual, ahead(3), ahead(5))).await;
+    let days = my_days_of(&app, &h1, &casual).await;
+    assert_eq!(json!(days), json!([5.0, 0.0, 3.0, 2.0]));
+    // Who decides hears of it, without the kind and the reason. The principal only looks
+    let (to, title, body) = newest_message(school).await;
+    assert_eq!(to, ["ADMIN1"]);
+    assert!(title.contains("Person H1"), "{title}");
+    assert!(body.contains("Days: 3.") && body.contains(&typed(ahead(5))));
+    for secret in [WHY_AWAY, "Casual"] {
+        assert!(!format!("{title} {body}").contains(secret), "{body}");
+    }
+    let list = get(&app, "/staff-leaves?status=PENDING", &principal).await;
+    assert_eq!(list["total"], 1);
+    let row = &list["rows"][0];
+    assert_eq!(
+        (&row["login_id"], &row["type_name"], &row["reason"]),
+        (&json!("H1"), &json!("Casual leave"), &json!(WHY_AWAY))
+    );
+    assert_eq!(
+        (&row["days"], &row["by_office"]),
+        (&json!(3.0), &json!(false))
+    );
+    let one = get(&app, &format!("/staff-leaves/{id}"), &principal).await;
+    assert_eq!(
+        (&one["may_decide"], &one["lessons"], &one["away"]),
+        (&json!(false), &json!(0), &json!([]))
+    );
+    is(
+        answer_leave(&app, &principal, id, true).await,
+        403,
+        "forbidden",
+    );
+    let one = get(&app, &format!("/staff-leaves/{id}"), &admin).await;
+    assert_eq!(
+        (&one["may_decide"], &one["balance"][0]["left"]),
+        (&json!(true), &json!(2.0))
+    );
+
+    let a = answer_leave(&app, &admin, id, true).await;
+    assert_eq!(a.status, 204, "{}", a.body);
+    let (to, title, _) = newest_message(school).await;
+    assert_eq!(
+        (to, title.as_str()),
+        (vec!["H1".into()], "Leave approved / छुट्टी मंज़ूर")
+    );
+    let days = my_days_of(&app, &h1, &casual).await;
+    assert_eq!(json!(days), json!([5.0, 3.0, 0.0, 2.0]));
+    // Answered once
+    is(
+        answer_leave(&app, &admin, id, false).await,
+        409,
+        "leave_changed",
+    );
+
+    // A no needs a word for the person, who then has the days again
+    let id = ask_leave(&app, &h1, half(&casual, ahead(6), "FIRST")).await;
+    let version = get(&app, &format!("/staff-leaves/{id}"), &admin).await["version"].clone();
+    let path = format!("/staff-leaves/{id}/decision");
+    let b = json!({ "approve": false, "note": " ", "seen": version });
+    refused(&app, "PUT", &path, &admin, b, "leave_note_needed").await;
+    let b = json!({ "approve": true, "seen": "old" });
+    refused(&app, "PUT", &path, &admin, b, "leave_changed").await;
+    assert_eq!(json!(my_days_of(&app, &h1, &casual).await[2]), json!(0.5));
+    assert_eq!(answer_leave(&app, &admin, id, false).await.status, 204);
+    let (_, _, body) = newest_message(school).await;
+    assert!(body.contains("“We need you here”"));
+    let mine = get(&app, "/me/leaves", &h1).await;
+    assert_eq!(
+        (&mine["leaves"][0]["status"], &mine["leaves"][0]["note"]),
+        (&json!("REFUSED"), &json!("We need you here"))
+    );
+    assert_eq!(json!(my_days_of(&app, &h1, &casual).await[2]), json!(0.0));
+
+    // Everybody sees only the own ones, and changes only these
+    let other = ask_leave(&app, &h2, asks(&unpaid, ahead(4), ahead(4))).await;
+    let mine = get(&app, "/me/leaves", &h2).await;
+    assert_eq!(mine["leaves"].as_array().unwrap().len(), 1);
+    assert_eq!(mine["leaves"][0]["id"], other);
+    assert_eq!(mine["balance"][1]["left"], Value::Null, "no limit");
+    let path = format!("/me/leaves/{other}/cancel");
+    refused(&app, "PUT", &path, &h1, json!({}), "not_found").await;
+    assert_eq!(status(&app, "/staff-leaves", &h1).await, 403);
+    assert_eq!(status(&app, "/me/leaves", &parent).await, 403);
+    // The office sees who else is away then
+    let one = get(&app, &format!("/staff-leaves/{other}"), &admin).await;
+    assert_eq!(one["away"].as_array().unwrap().len(), 1);
+    assert_eq!(one["away"][0]["name"], "Person H1");
+    // Who is away in these days
+    let range = |from: u64, to: u64| {
+        let (from, to) = (ahead(from), ahead(to));
+        format!("/staff-leaves?status=APPROVED&from={from}&to={to}")
+    };
+    assert_eq!(get(&app, &range(5, 9), &principal).await["total"], 1);
+    assert_eq!(get(&app, &range(6, 9), &principal).await["total"], 0);
+    assert_eq!(status(&app, &range(9, 5), &principal).await, 422);
+
+    // Reason, kind and note stand in no log and in no message to others
+    ok(&app, "PUT", &path, &h2, json!({})).await;
+    let log = whole_log(school).await;
+    for action in ["leave_asked", "leave_decided", "leave_cancelled"] {
+        for entry in log_of(&app, &admin, action).await {
+            let text = entry.to_string();
+            assert!(text.contains("Person H"), "{text}");
+            for secret in ["Casual", "Unpaid", "We need you"] {
+                assert!(!text.contains(secret), "{secret} in {text}");
+            }
+        }
+    }
+    assert!(!log.contains(WHY_AWAY));
+    let last = log_of(&app, &admin, "leave_decided").await;
+    assert_eq!(
+        last[1]["after_data"],
+        json!({ "staff_id": "H1", "name": "Person H1", "from_date": ahead(3), "to_date": ahead(5),
+            "status": "APPROVED" })
+    );
+}
+
+#[tokio::test]
+async fn a_leave_is_checked_before_it_is_saved() {
+    use vidya_api::models::Role;
+    let app = app(191).await;
+    let school = "LEAVE2";
+    let (admin, ..) = school_with_leave(&app, school).await;
+    let (helper, h1) = person(&app, school, "H1", Role::OtherStaff).await;
+    let casual = new_type(&app, &admin, "Casual leave", Some(4.0)).await;
+    let sick = new_type(&app, &admin, "Sick leave", Some(1.5)).await;
+    let no = async |b: Value, code: &str| refused(&app, "POST", "/me/leaves", &h1, b, code).await;
+    let fine = asks(&casual, ahead(10), ahead(11));
+
+    for reason in ["  ".to_string(), "x".repeat(501)] {
+        no(
+            with(fine.clone(), "reason", json!(reason)),
+            "leave_reason_needed",
+        )
+        .await;
+    }
+    no(asks(&casual, ahead(11), ahead(10)), "dates_wrong").await;
+    no(with(fine.clone(), "half", json!("FIRST")), "half_one_day").await;
+    no(asks(&casual, ahead(99), ahead(101)), "leave_one_year").await;
+    no(asks(&casual, days_ago(61), days_ago(60)), "leave_too_old").await;
+    no(asks(&json!(0), ahead(10), ahead(10)), "not_found").await;
+    no(asks(&casual, ahead(10), ahead(14)), "leave_not_enough").await;
+
+    // A holiday takes no day, and one of only such days is no leave
+    let holiday = entry("HOLIDAY", ahead(20), ahead(21), &[]);
+    ok(&app, "POST", "/calendar", &admin, holiday).await;
+    no(asks(&casual, ahead(20), ahead(21)), "leave_no_days").await;
+    let long = ask_leave(&app, &h1, asks(&casual, ahead(19), ahead(23))).await;
+    assert_eq!(
+        json!(my_days_of(&app, &h1, &casual).await),
+        json!([4.0, 0.0, 3.0, 1.0])
+    );
+
+    // No two at once, whatever their kind, but two halves of a day are fine
+    no(asks(&sick, ahead(23), ahead(23)), "leave_overlaps").await;
+    no(half(&sick, ahead(23), "SECOND"), "leave_overlaps").await;
+    ask_leave(&app, &h1, half(&sick, ahead(12), "FIRST")).await;
+    no(half(&casual, ahead(12), "FIRST"), "leave_overlaps").await;
+    no(asks(&casual, ahead(12), ahead(12)), "leave_overlaps").await;
+    ask_leave(&app, &h1, half(&casual, ahead(12), "SECOND")).await;
+    // What waits counts too: half a day is left of one, and a whole one of the other
+    no(asks(&casual, ahead(13), ahead(13)), "leave_not_enough").await;
+    ask_leave(&app, &h1, half(&casual, ahead(13), "FIRST")).await;
+    // Taken back, the days are free again
+    for _ in 0..2 {
+        let path = format!("/me/leaves/{long}/cancel");
+        ok(&app, "PUT", &path, &h1, json!({})).await;
+    }
+    assert_eq!(json!(my_days_of(&app, &h1, &casual).await[3]), json!(3.0));
+
+    // A holiday entered later gives the day back
+    let id = on_leave(&app, &admin, &h1, asks(&casual, ahead(30), ahead(32))).await;
+    assert_eq!(
+        json!(my_days_of(&app, &h1, &casual).await),
+        json!([4.0, 3.0, 1.0, 0.0])
+    );
+    let holiday = entry("HOLIDAY", ahead(31), ahead(31), &[]);
+    ok(&app, "POST", "/calendar", &admin, holiday).await;
+    assert_eq!(
+        json!(my_days_of(&app, &h1, &casual).await),
+        json!([4.0, 2.0, 1.0, 1.0])
+    );
+    let one = get(&app, &format!("/staff-leaves/{id}"), &admin).await;
+    assert_eq!(one["days"], 2.0);
+
+    // The last working day cuts it, and a request for after it leaves the lists of the office
+    let after = ask_leave(&app, &h1, asks(&casual, ahead(40), ahead(40))).await;
+    let waiting = async || get(&app, "/staff-leaves?status=PENDING", &admin).await["total"].clone();
+    let before = waiting().await.as_u64().unwrap();
+    leaves(&app, &admin, helper, Some(ahead(30))).await;
+    assert_eq!(waiting().await, before - 1);
+    let one = get(&app, &format!("/staff-leaves/{id}"), &admin).await;
+    assert_eq!(one["days"], 1.0);
+    is(
+        answer_leave(&app, &admin, after, true).await,
+        422,
+        "leave_no_days",
+    );
+}
+
+#[tokio::test]
+async fn the_kinds_of_leave_and_the_days_of_one_person() {
+    use vidya_api::models::Role;
+    let app = app(192).await;
+    let school = "LEAVE3";
+    let (admin, ..) = school_with_leave(&app, school).await;
+    let (helper, h1) = person(&app, school, "H1", Role::OtherStaff).await;
+    let (_, h2) = person(&app, school, "H2", Role::OtherStaff).await;
+    let post =
+        async |b: Value, code: &str| refused(&app, "POST", "/leave-types", &admin, b, code).await;
+    for days in [-1.0, 0.3, 366.5, 7e28, -7e28] {
+        post(leave_type("Casual leave", Some(days)), "leave_days_wrong").await;
+    }
+    post(leave_type(" ", None), "name_wrong").await;
+    let casual = new_type(&app, &admin, "Casual leave", Some(2.0)).await;
+    post(leave_type("casual LEAVE", None), "already_exists").await;
+    let maternity = with(
+        leave_type("Maternity leave", Some(0.0)),
+        "counts_days_off",
+        json!(true),
+    );
+    let maternity = ok(&app, "POST", "/leave-types", &admin, maternity).await["id"].clone();
+    let path = format!("/leave-types/{casual}");
+    let used = async || {
+        let all = get(&app, "/leave-types", &h1).await;
+        let all = all.as_array().unwrap().iter();
+        all.map(|t| t["used"] == true).collect::<Vec<_>>()
+    };
+
+    // Until somebody has asked for it, all of it can change
+    let b = with(leave_type("Casual", Some(2.0)), "is_paid", json!(false));
+    ok(&app, "PUT", &path, &admin, b).await;
+    ok(&app, "PUT", &path, &admin, leave_type("Casual", Some(2.0))).await;
+    assert_eq!(used().await, [false, false]);
+    ask_leave(&app, &h1, asks(&casual, ahead(1), ahead(1))).await;
+    assert_eq!(used().await, [true, false]);
+    for (key, value) in [("is_paid", json!(false)), ("counts_days_off", json!(true))] {
+        let b = with(leave_type("Casual", Some(2.0)), key, value);
+        refused(&app, "PUT", &path, &admin, b, "leave_type_used").await;
+    }
+    let off = with(leave_type("Casual", Some(3.0)), "is_active", json!(false));
+    ok(&app, "PUT", &path, &admin, off).await;
+    let b = asks(&casual, ahead(2), ahead(2));
+    refused(&app, "POST", "/me/leaves", &h1, b, "leave_type_off").await;
+    // Who has used it still sees it, others do not
+    assert_eq!(
+        json!(my_days_of(&app, &h1, &casual).await),
+        json!([3.0, 0.0, 1.0, 2.0])
+    );
+    let mine = get(&app, "/me/leaves", &h2).await;
+    assert_eq!(mine["balance"].as_array().unwrap().len(), 1);
+
+    // Another number for one person, of a kind that nobody else has. Every day of it counts
+    let holiday = entry("HOLIDAY", ahead(10), ahead(12), &[]);
+    ok(&app, "POST", "/calendar", &admin, holiday).await;
+    let long = asks(&maternity, ahead(9), ahead(13));
+    refused(
+        &app,
+        "POST",
+        "/me/leaves",
+        &h1,
+        long.clone(),
+        "leave_not_enough",
+    )
+    .await;
+    let days = format!("/staff/{helper}/leave-days");
+    let set = |n: Value| json!({ "type_id": maternity, "days": n });
+    refused(
+        &app,
+        "PUT",
+        &days,
+        &admin,
+        set(json!(5.2)),
+        "leave_days_wrong",
+    )
+    .await;
+    let b = set(json!(7e28));
+    refused(&app, "PUT", &days, &admin, b, "leave_days_wrong").await;
+    ok(&app, "PUT", &days, &admin, set(json!(6.5))).await;
+    refused(
+        &app,
+        "POST",
+        "/me/leaves",
+        &h2,
+        long.clone(),
+        "leave_not_enough",
+    )
+    .await;
+    on_leave(&app, &admin, &h1, long).await;
+    assert_eq!(
+        json!(my_days_of(&app, &h1, &maternity).await),
+        json!([6.5, 5.0, 0.0, 1.5])
+    );
+    // Not below what is used, also not by going back to what the type says
+    for n in [json!(4.5), Value::Null] {
+        refused(&app, "PUT", &days, &admin, set(n), "leave_days_used").await;
+    }
+    ok(&app, "PUT", &days, &admin, set(json!(5))).await;
+    let page = get(&app, &days, &admin).await;
+    let row = page
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["type_id"] == maternity);
+    assert_eq!(
+        (&row.unwrap()["own"], &row.unwrap()["left"]),
+        (&json!(true), &json!(0.0))
+    );
+    // The log says whose days changed, and not of which kind
+    let log = log_of(&app, &admin, "leave_days_set").await;
+    assert_eq!(log.len(), 2);
+    assert!(!log[0].to_string().contains("Maternity"));
+    assert_eq!(log[0]["after_data"]["staff_id"], "H1");
+}
+
+#[tokio::test]
+async fn nobody_decides_about_the_own_leave_while_somebody_else_can() {
+    use vidya_api::models::Role;
+    let app = app(193).await;
+    let school = "LEAVE4";
+    let (admin, ..) = school_with_leave(&app, school).await;
+    let me = get(&app, "/me", &admin).await["id"].as_u64().unwrap();
+    let casual = new_type(&app, &admin, "Casual leave", Some(9.0)).await;
+    let mine = with(asks(&casual, ahead(5), ahead(5)), "user_id", json!(me));
+
+    // Alone in the office: allowed, and the log shows it
+    on_leave(&app, &admin, &admin, asks(&casual, ahead(1), ahead(1))).await;
+    let log = log_of(&app, &admin, "leave_decided").await;
+    assert_eq!(log[0]["after_data"]["staff_id"], log[0]["who_login"]);
+    assert_eq!(got(school, "ADMIN1").await, 0, "no message to oneself");
+
+    // With a second one, the first cannot do it in any way
+    let (second, a2) = person(&app, school, "A2", Role::SchoolAdmin).await;
+    let id = ask_leave(&app, &admin, asks(&casual, ahead(2), ahead(2))).await;
+    assert_eq!(newest_message(school).await.0, ["A2"]);
+    let one = get(&app, &format!("/staff-leaves/{id}"), &admin).await;
+    assert_eq!(one["may_decide"], false);
+    is(
+        answer_leave(&app, &admin, id, true).await,
+        422,
+        "not_yourself",
+    );
+    refused(
+        &app,
+        "POST",
+        "/staff-leaves",
+        &admin,
+        mine.clone(),
+        "not_yourself",
+    )
+    .await;
+    let b = json!({ "type_id": casual, "days": 30 });
+    let path = format!("/staff/{me}/leave-days");
+    refused(&app, "PUT", &path, &admin, b, "not_yourself").await;
+    let path = format!("/staff-leaves/{id}/cancel");
+    let b = json!({ "reason": "x" });
+    refused(&app, "PUT", &path, &admin, b.clone(), "not_yourself").await;
+    assert_eq!(answer_leave(&app, &a2, id, true).await.status, 204);
+    // The page offers it only to who can
+    let one = format!("/staff-leaves/{id}");
+    let may_cancel = async |token: &str| get(&app, &one, token).await["may_cancel"].clone();
+    let (_, principal) = person(&app, school, "PRIN1", Role::Principal).await;
+    let may = [
+        may_cancel(&admin).await,
+        may_cancel(&a2).await,
+        may_cancel(&principal).await,
+    ];
+    assert_eq!(json!(may), json!([false, true, false]));
+    let early = with(b.clone(), "from", json!(ahead(3)));
+    refused(&app, "PUT", &path, &admin, early, "not_yourself").await;
+    ok(&app, "PUT", &path, &a2, b).await;
+    assert_eq!(may_cancel(&a2).await, false);
+
+    // A blocked one is nobody who could
+    let path = format!("/users/{second}/active");
+    ok(&app, "PUT", &path, &admin, json!({ "is_active": false })).await;
+    ok(&app, "POST", "/staff-leaves", &admin, mine).await;
+}
+
+#[tokio::test]
+async fn two_decide_at_the_same_moment() {
+    use vidya_api::models::Role;
+    let app = busy_app(194).await;
+    let school = "LEAVE5";
+    let (admin, ..) = school_with_leave(&app, school).await;
+    let (_, second) = person(&app, school, "A2", Role::SchoolAdmin).await;
+    let (helper, h1) = person(&app, school, "H1", Role::OtherStaff).await;
+    let casual = new_type(&app, &admin, "Casual leave", Some(6.0)).await;
+    for round in 0..6 {
+        let on = ahead(10 + round);
+        // The same one sent twice is saved once
+        let b = asks(&casual, on, on);
+        let (x, y) = tokio::join!(
+            send(&app, "POST", "/me/leaves", &h1, Some(b.clone())),
+            send(&app, "POST", "/me/leaves", &h1, Some(b))
+        );
+        let (won, lost) = if x.status == 200 { (x, y) } else { (y, x) };
+        is(lost, 422, "leave_overlaps");
+        let id = won.body["id"].as_u64().unwrap();
+        // One says yes, one no, the person takes it back, and the office marks the day before
+        let path = format!("/me/leaves/{id}/cancel");
+        let register = staff_marks(&[(helper, "PRESENT")]);
+        let register = json!({ "on": days_ago(round), "based_on": null, "marks": register });
+        let (yes, no, back, marked) = tokio::join!(
+            answer_leave(&app, &admin, id, true),
+            answer_leave(&app, &second, id, false),
+            send(&app, "PUT", &path, &h1, Some(json!({}))),
+            send(&app, "POST", "/staff-attendance", &admin, Some(register)),
+        );
+        assert_eq!(marked.status, 200, "{}", marked.body);
+        let all = [&yes, &no, &back].map(|a| a.status.as_u16());
+        assert!(all.iter().all(|s| [204, 409].contains(s)), "{all:?}");
+        // The person can also take back what was approved a moment ago
+        let answers = all[..2].iter().filter(|s| **s == 204).count();
+        let mine = get(&app, "/me/leaves", &h1).await;
+        let now = &mine["leaves"][0]["status"];
+        match (all[0], all[1], all[2]) {
+            (_, 204, _) => assert_eq!(now, "REFUSED"),
+            (_, _, 204) => assert_eq!(now, "CANCELLED"),
+            _ => assert_eq!(now, "APPROVED"),
+        }
+        assert!(answers <= 1 && all.contains(&204), "{all:?}");
+    }
+    // Six at once for the last days: never more than there are
+    let has = my_days_of(&app, &h1, &casual).await[3].as_f64().unwrap();
+    let mut work = tokio::task::JoinSet::new();
+    for n in 0..7 {
+        let (app, h1, b) = (
+            app.clone(),
+            h1.clone(),
+            asks(&casual, ahead(30 + n), ahead(30 + n)),
+        );
+        work.spawn(async move { send(&app, "POST", "/me/leaves", &h1, Some(b)).await });
+    }
+    let mut saved = 0.0;
+    while let Some(a) = work.join_next().await {
+        match a.unwrap() {
+            a if a.status == 200 => saved += 1.0,
+            a => is(a, 422, "leave_not_enough"),
+        }
+    }
+    assert_eq!(saved, has);
+}
+
+#[tokio::test]
+async fn approved_leave_stands_in_the_staff_attendance() {
+    use vidya_api::models::Role;
+    let app = app(195).await;
+    let owner = owner(&app, "leave1@example.com").await;
+    let school = "LEAVE6";
+    let (admin, ..) = school_with_leave(&app, school).await;
+    let id = school_id(school).await;
+    let (_, accountant) = person(&app, school, "ACC1", Role::Accountant).await;
+    let (h1, t1) = person(&app, school, "H1", Role::OtherStaff).await;
+    let (h2, t2) = person(&app, school, "H2", Role::OtherStaff).await;
+    let casual = new_type(&app, &admin, "Casual leave", Some(20.0)).await;
+    let unpaid = new_type(&app, &admin, "Unpaid leave", None).await;
+    let mark = async |ago: u64, user: u64, mark: &str| {
+        mark_staff(&app, &admin, days_ago(ago), &[(user, mark)], Some("x")).await
+    };
+    let row =
+        async |ago: u64, user: u64| row_of(&staff_day(&app, &admin, days_ago(ago)).await, user);
+
+    // Without the module LEAVE is a mark like the others, and stays when the module comes
+    switch(&app, &owner, id, "STAFF_LEAVE", json!(false)).await;
+    done(mark(5, h1, "LEAVE").await);
+    assert_eq!(staff_day(&app, &admin, today()).await["has_leave"], false);
+    switch(&app, &owner, id, "STAFF_LEAVE", Value::Null).await;
+    assert_eq!(staff_day(&app, &admin, today()).await["has_leave"], true);
+    assert_eq!(
+        staff_day(&app, &admin, days_ago(5)).await["counts"]["leave"],
+        1.0
+    );
+    is(mark(4, h1, "LEAVE").await, 422, "use_leave");
+
+    // A whole day: no mark any more. One who was here cannot get it
+    done(mark(3, h1, "PRESENT").await);
+    done(mark(2, h1, "ABSENT").await);
+    let ask = ask_leave(&app, &t1, asks(&casual, days_ago(3), days_ago(1))).await;
+    let a = answer_leave(&app, &admin, ask, true).await;
+    assert_eq!(
+        a.body,
+        json!({ "code": "leave_day_worked", "days": [days_ago(3)] })
+    );
+    assert_eq!(a.status, 422);
+    done(mark(3, h1, "").await);
+    assert_eq!(answer_leave(&app, &admin, ask, true).await.status, 204);
+    for ago in 1..=3 {
+        let row = row(ago, h1).await;
+        assert_eq!(
+            (&row["mark"], &row["leave"]["half"]),
+            (&Value::Null, &Value::Null)
+        );
+        assert_eq!(row["leave"]["about"][0]["reason"], WHY_AWAY);
+        is(mark(ago, h1, "PRESENT").await, 422, "on_leave");
+    }
+    // The absence from before stays stored, counts nothing, and is not lost by a save for others
+    done(
+        mark_staff(
+            &app,
+            &admin,
+            days_ago(2),
+            &[(h1, ""), (h2, "PRESENT")],
+            Some("x"),
+        )
+        .await,
+    );
+    let counts = staff_day(&app, &admin, days_ago(2)).await["counts"].clone();
+    assert_eq!(
+        counts,
+        json!({ "present": 1.0, "absent": 0.0, "late": 0.0, "half_day": 0, "leave": 1.0 })
+    );
+    // Who may not see staff leave sees only that it is one
+    let day = staff_day(&app, &accountant, days_ago(2)).await;
+    assert_eq!(
+        row_of(&day, h1)["leave"],
+        json!({ "half": null, "about": [] })
+    );
+    assert!(!day.to_string().contains(WHY_AWAY));
+
+    // Half a day: the mark is for the other half
+    on_leave(&app, &admin, &t2, half(&casual, days_ago(1), "FIRST")).await;
+    is(mark(1, h2, "HALF_DAY").await, 422, "half_on_leave");
+    done(mark(1, h2, "LATE").await);
+    let there = row(1, h2).await;
+    assert_eq!(
+        (&there["mark"], &there["leave"]["half"]),
+        (&json!("LATE"), &json!("FIRST"))
+    );
+    // The other half too, of another kind, makes a whole day: not for somebody who was here
+    let second = ask_leave(&app, &t2, half(&unpaid, days_ago(1), "SECOND")).await;
+    is(
+        answer_leave(&app, &admin, second, true).await,
+        422,
+        "leave_day_worked",
+    );
+    done(mark(1, h2, "ABSENT").await);
+    assert_eq!(answer_leave(&app, &admin, second, true).await.status, 204);
+    let there = row(1, h2).await;
+    assert_eq!(
+        (&there["mark"], &there["leave"]["half"]),
+        (&Value::Null, &Value::Null)
+    );
+    assert_eq!(there["leave"]["about"].as_array().unwrap().len(), 2);
+
+    // The month of the office and the own one say the same. Leave ahead shows, and does not count yet
+    on_leave(&app, &admin, &t2, asks(&casual, ahead(1), ahead(1))).await;
+    let month = days_ago(1).format("%Y-%m").to_string();
+    let in_month = |day: chrono::NaiveDate| day.format("%Y-%m").to_string() == month;
+    let list = get(
+        &app,
+        &format!("/staff-attendance/month?month={month}"),
+        &admin,
+    )
+    .await;
+    let of_h1 = [5, 3, 2, 1]
+        .into_iter()
+        .filter(|ago| in_month(days_ago(*ago)));
+    let days = (0..=40).filter(|ago| in_month(days_ago(*ago))).count();
+    let n = of_h1.count();
+    assert_eq!(row_of(&list, h1)["counts"]["leave"], json!(n as f64));
+    assert_eq!(row_of(&list, h1)["open"], days - n);
+    let mine = get(&app, &format!("/me/staff-attendance?month={month}"), &t2).await;
+    let ahead_too = 1 + in_month(ahead(1)) as usize;
+    assert_eq!(mine["leave"].as_array().unwrap().len(), ahead_too);
+    assert_eq!(mine["leave"][0], json!({ "on": days_ago(1), "half": null }));
+    assert_eq!(mine["counts"], row_of(&list, h2)["counts"]);
+    assert_eq!(mine["counts"]["leave"], 1.0);
+
+    // Taken back after the yes: who decides hears of it, and not which leave it was
+    let mine = get(&app, "/me/leaves", &t2).await["leaves"][0]["id"].clone();
+    let path = format!("/me/leaves/{mine}/cancel");
+    ok(&app, "PUT", &path, &t2, json!({})).await;
+    let (to, title, body) = newest_message(school).await;
+    assert_eq!(to, ["ADMIN1"]);
+    assert!(
+        title.starts_with("Leave taken back: Person H2 / "),
+        "{title}"
+    );
+    assert!(body.contains("Person H2") && body.contains(&typed(ahead(1))));
+    for secret in [WHY_AWAY, "Casual"] {
+        assert!(!body.contains(secret), "{body}");
+    }
+    let kinds = async |token: &str| {
+        let all = get(&app, "/me/notifications", token).await["rows"].clone();
+        let all = all.as_array().unwrap().iter();
+        all.map(|m| m["kind"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        kinds(&admin).await[..2],
+        ["leave_taken_back", "leave_request"]
+    );
+    assert_eq!(kinds(&t2).await[0], "leave_answer");
+
+    // Begun, only the office cancels it. Then the old mark is there again
+    let path = format!("/me/leaves/{ask}/cancel");
+    refused(&app, "PUT", &path, &t1, json!({}), "leave_started").await;
+    let path = format!("/staff-leaves/{ask}/cancel");
+    refused(
+        &app,
+        "PUT",
+        &path,
+        &admin,
+        json!({ "reason": "" }),
+        "leave_note_needed",
+    )
+    .await;
+    ok(
+        &app,
+        "PUT",
+        &path,
+        &admin,
+        json!({ "reason": "Was here after all" }),
+    )
+    .await;
+    let (to, _, body) = newest_message(school).await;
+    assert_eq!(to, ["H1"]);
+    assert!(body.contains("Was here after all"));
+    assert!(!whole_log(school).await.contains("Was here after all"));
+    assert_eq!(row(2, h1).await["mark"], "ABSENT");
+    refused(
+        &app,
+        "PUT",
+        &path,
+        &admin,
+        json!({ "reason": "x" }),
+        "leave_changed",
+    )
+    .await;
+
+    // Switched off, the office can still look at what there was, and approved leave stays leave
+    switch(&app, &owner, id, "STAFF_LEAVE", json!(false)).await;
+    let list = get(&app, "/staff-leaves", &admin).await;
+    assert_eq!(list["total"], 4);
+    let one = format!("/staff-leaves/{}", list["rows"][0]["id"]);
+    assert_eq!(get(&app, &one, &admin).await["may_decide"], false);
+    is(
+        answer_leave(&app, &admin, ask, true).await,
+        403,
+        "module_off",
+    );
+    let a = send(&app, "GET", "/me/leaves", &t1, None).await;
+    is(a, 403, "module_off");
+    let there = row(1, h2).await;
+    assert_eq!(
+        (&there["mark"], &there["leave"]["half"]),
+        (&Value::Null, &Value::Null)
+    );
+}
+
+/// Counts of one person in the month of a day, as the office sees them.
+async fn month_of(app: &Router, admin: &str, user: u64, on: chrono::NaiveDate) -> Value {
+    let path = format!("/staff-attendance/month?month={}", on.format("%Y-%m"));
+    row_of(&get(app, &path, admin).await, user)["counts"].clone()
+}
+
+#[tokio::test]
+async fn a_day_that_was_worked_is_no_leave() {
+    use vidya_api::models::Role;
+    let app = app(200).await;
+    let owner = owner(&app, "leave3@example.com").await;
+    let school = "LEAVE7";
+    let (admin, ..) = school_with_leave(&app, school).await;
+    let id = school_id(school).await;
+    let (h1, t1) = person(&app, school, "H1", Role::OtherStaff).await;
+    let (h2, t2) = person(&app, school, "H2", Role::OtherStaff).await;
+    let casual = new_type(&app, &admin, "Casual leave", Some(20.0)).await;
+    let mark = async |on: chrono::NaiveDate, user: u64, mark: &str| {
+        mark_staff(&app, &admin, on, &[(user, mark)], Some("x")).await
+    };
+    let row = async |on: chrono::NaiveDate, user: u64| {
+        let row = row_of(&staff_day(&app, &admin, on).await, user);
+        (row["mark"].clone(), !row["leave"].is_null())
+    };
+    let used = async || my_days_of(&app, &t1, &casual).await[1].clone();
+
+    // A holiday in the middle of the leave, on which this person worked all the same
+    let on = days_ago(4);
+    let b = entry("HOLIDAY", on, on, &[]);
+    let holiday = ok(&app, "POST", "/calendar", &admin, b).await["id"].clone();
+    let b = asks(&casual, days_ago(5), days_ago(3));
+    let leave = on_leave(&app, &admin, &t1, b).await;
+    assert_eq!(used().await, 2.0);
+    done(mark(on, h1, "PRESENT").await);
+    // It was no holiday after all: the day is worked, not leave
+    let path = format!("/calendar/{holiday}");
+    ok(&app, "DELETE", &path, &admin, json!({})).await;
+    assert_eq!(row(on, h1).await, (json!("PRESENT"), false));
+    assert_eq!(used().await, 2.0);
+    let one = get(&app, &format!("/staff-leaves/{leave}"), &admin).await;
+    assert_eq!(one["days"], 2.0);
+    for part in ["LATE", "HALF_DAY"] {
+        done(mark(on, h1, part).await);
+        assert_eq!(row(on, h1).await, (json!(part), false));
+    }
+    // Absent: it is a day of leave again, which takes no mark
+    done(mark(on, h1, "ABSENT").await);
+    assert_eq!(row(on, h1).await, (Value::Null, true));
+    assert_eq!(used().await, 3.0);
+    is(mark(on, h1, "PRESENT").await, 422, "on_leave");
+
+    // What is not approved yet cannot be with such a day, also when it is the only one
+    done(mark(days_ago(2), h1, "HALF_DAY").await);
+    let worked = json!({ "code": "leave_day_worked", "days": [days_ago(2)] });
+    let b = asks(&casual, days_ago(2), days_ago(2));
+    let ask = ask_leave(&app, &t1, b.clone()).await;
+    assert_eq!(answer_leave(&app, &admin, ask, true).await.body, worked);
+    ok(
+        &app,
+        "PUT",
+        &format!("/me/leaves/{ask}/cancel"),
+        &t1,
+        json!({}),
+    )
+    .await;
+    let b = with(b, "user_id", json!(h1));
+    let a = send(&app, "POST", "/staff-leaves", &admin, Some(b)).await;
+    assert_eq!(a.body, worked);
+
+    // Half a day of leave and absent for the rest are one day, not one and a half
+    on_leave(&app, &admin, &t2, half(&casual, on, "FIRST")).await;
+    done(mark(on, h2, "ABSENT").await);
+    let counts = json!({ "present": 0.0, "absent": 0.5, "late": 0.0, "half_day": 0, "leave": 0.5 });
+    assert_eq!(month_of(&app, &admin, h2, on).await, counts);
+
+    // The part goes off. What was approved stays leave, and nobody can cancel it, so every mark is taken
+    switch(&app, &owner, id, "STAFF_LEAVE", json!(false)).await;
+    let first = days_ago(5);
+    assert_eq!(row(first, h1).await, (Value::Null, true));
+    done(mark(first, h1, "ABSENT").await);
+    assert_eq!(row(first, h1).await, (Value::Null, true));
+    done(mark(on, h2, "HALF_DAY").await);
+    assert_eq!(row(on, h2).await, (json!("PRESENT"), true));
+    // The first save of a day: the log has what the day is after it
+    let last = days_ago(3);
+    done(mark(last, h1, "PRESENT").await);
+    assert_eq!(row(last, h1).await, (json!("PRESENT"), false));
+    let log = log_of(&app, &admin, "staff_attendance_marked").await;
+    let after = &log[0]["after_data"];
+    assert_eq!(
+        (&after["date"], &after["present"], &after["leave"]),
+        (&json!(last), &json!(1.0), &json!(0.0))
+    );
+    switch(&app, &owner, id, "STAFF_LEAVE", Value::Null).await;
+    assert_eq!(used().await, 2.0);
+}
+
+#[tokio::test]
+async fn the_office_ends_a_leave_early() {
+    use vidya_api::models::Role;
+    let app = app(206).await;
+    let school = "LEAVE9";
+    let (admin, ..) = school_with_leave(&app, school).await;
+    let (h1, t1) = person(&app, school, "H1", Role::OtherStaff).await;
+    let casual = new_type(&app, &admin, "Casual leave", Some(20.0)).await;
+    let row = async |ago: u64| row_of(&staff_day(&app, &admin, days_ago(ago)).await, h1);
+
+    // The first day is a holiday, and from the day before yesterday on the person is back
+    let first = days_ago(5);
+    let b = entry("HOLIDAY", first, first, &[]);
+    ok(&app, "POST", "/calendar", &admin, b).await;
+    let ask = ask_leave(&app, &t1, asks(&casual, first, ahead(4))).await;
+    let path = format!("/staff-leaves/{ask}/cancel");
+    let from = |day: chrono::NaiveDate| json!({ "reason": "Back earlier", "from": day });
+    let no = async |day, code: &str| {
+        refused(&app, "PUT", &path, &admin, from(day), code).await;
+    };
+    // One that waits is answered or cancelled whole
+    no(days_ago(2), "leave_end_wrong").await;
+    assert_eq!(answer_leave(&app, &admin, ask, true).await.status, 204);
+    no(days_ago(6), "leave_end_wrong").await;
+    no(ahead(5), "leave_end_wrong").await;
+    no(days_ago(4), "leave_end_empty").await;
+    let b = with(from(days_ago(2)), "reason", json!(" "));
+    refused(&app, "PUT", &path, &admin, b, "leave_note_needed").await;
+    assert_eq!(my_days_of(&app, &t1, &casual).await[1], 9.0);
+
+    ok(&app, "PUT", &path, &admin, from(days_ago(2))).await;
+    let one = get(&app, &format!("/staff-leaves/{ask}"), &admin).await;
+    assert_eq!(
+        json!([one["status"], one["from_date"], one["to_date"], one["days"]]),
+        json!(["APPROVED", first, days_ago(3), 2.0])
+    );
+    let days = my_days_of(&app, &t1, &casual).await;
+    assert_eq!(json!(days), json!([20.0, 2.0, 0.0, 18.0]));
+    let (to, _, body) = newest_message(school).await;
+    assert_eq!(to, ["H1"]);
+    let said = format!(
+        "Your leave now ends on {} and not on {}.",
+        typed(days_ago(3)),
+        typed(ahead(4))
+    );
+    assert!(
+        body.contains(&said) && body.contains("“Back earlier”"),
+        "{body}"
+    );
+    let log = log_of(&app, &admin, "leave_ended").await;
+    let dates = |key: &str| {
+        (
+            log[0][key]["to_date"].clone(),
+            log[0][key]["status"].clone(),
+        )
+    };
+    let approved = json!("APPROVED");
+    assert_eq!(dates("before_data"), (json!(ahead(4)), approved.clone()));
+    assert_eq!(dates("after_data"), (json!(days_ago(3)), approved));
+    assert!(!whole_log(school).await.contains("Back earlier"));
+
+    // From then on the person can be marked, and ask for leave again. What was before stays leave
+    let mark = async |ago: u64| {
+        let marks = [(h1, "PRESENT")];
+        mark_staff(&app, &admin, days_ago(ago), &marks, Some("x")).await
+    };
+    done(mark(2).await);
+    assert_eq!(row(2).await["mark"], "PRESENT");
+    is(mark(3).await, 422, "on_leave");
+    ask_leave(&app, &t1, asks(&casual, ahead(1), ahead(1))).await;
+
+    // Its first day means all of it
+    ok(&app, "PUT", &path, &admin, from(first)).await;
+    let one = get(&app, &format!("/staff-leaves/{ask}"), &admin).await;
+    assert_eq!(
+        (&one["status"], &one["to_date"]),
+        (&json!("CANCELLED"), &json!(days_ago(3)))
+    );
+    assert_eq!(my_days_of(&app, &t1, &casual).await[1], 0.0);
+    no(days_ago(3), "leave_changed").await;
+
+    // Half a day has no part that could stay
+    let on = ahead(2);
+    let id = on_leave(&app, &admin, &t1, half(&casual, on, "FIRST")).await;
+    let path = format!("/staff-leaves/{id}/cancel");
+    let b = from(ahead(3));
+    refused(&app, "PUT", &path, &admin, b, "leave_end_wrong").await;
+}
+
+/// A school year besides the current one, past the API.
+async fn new_year(school: &str, starts_on: chrono::NaiveDate, ends_on: chrono::NaiveDate) {
+    use sea_orm::Set;
+    let db = school_db(school).await;
+    let row = vidya_api::models::academic_years::ActiveModel {
+        name: Set(starts_on.to_string()),
+        starts_on: Set(starts_on),
+        ends_on: Set(ends_on),
+        days_off: Set("-------".into()),
+        is_current: Set(false),
+        ..Default::default()
+    };
+    db.insert(row).await.unwrap();
+    db.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_leave_lies_in_any_school_year_that_is_there() {
+    use vidya_api::models::Role;
+    let app = app(201).await;
+    let school = "LEAVE8";
+    let (admin, ..) = school_with_leave(&app, school).await;
+    let (h1, t1) = person(&app, school, "H1", Role::OtherStaff).await;
+    let casual = new_type(&app, &admin, "Casual leave", Some(2.0)).await;
+    // This one began ten days ago
+    set_year(school, days_ago(10), ahead(50)).await;
+    new_year(school, days_ago(300), days_ago(11)).await;
+    let no = async |b: Value, code: &str| refused(&app, "POST", "/me/leaves", &t1, b, code).await;
+    no(asks(&casual, days_ago(11), days_ago(10)), "leave_one_year").await;
+    no(asks(&casual, days_ago(61), days_ago(61)), "leave_too_old").await;
+    no(asks(&casual, ahead(51), ahead(51)), "leave_one_year").await;
+    for far in ["-262143-01-01", "+262142-12-31"] {
+        let b = json!({ "type_id": casual, "from_date": far, "to_date": far, "reason": "x" });
+        no(b, "leave_one_year").await;
+    }
+
+    let far = "/staff-leaves?from=-262143-01-01&to=%2B262142-12-31";
+    assert_eq!(status(&app, far, &admin).await, 422);
+
+    // Ill on the last days of the old one: they count there and not in this one
+    let last = asks(&casual, days_ago(12), days_ago(11));
+    on_leave(&app, &admin, &t1, last).await;
+    let days = async |on: chrono::NaiveDate| {
+        let all = get(&app, &format!("/staff/{h1}/leave-days?on={on}"), &admin).await;
+        all[0]["left"].clone()
+    };
+    assert_eq!(json!(my_days_of(&app, &t1, &casual).await[3]), json!(2.0));
+    assert_eq!(
+        (days(days_ago(11)).await, days(today()).await),
+        (json!(0.0), json!(2.0))
+    );
+    no(
+        asks(&casual, days_ago(20), days_ago(20)),
+        "leave_not_enough",
+    )
+    .await;
+    // The office has no 60 days
+    let b = with(
+        asks(&casual, days_ago(200), days_ago(200)),
+        "user_id",
+        json!(h1),
+    );
+    refused(
+        &app,
+        "POST",
+        "/staff-leaves",
+        &admin,
+        b.clone(),
+        "leave_not_enough",
+    )
+    .await;
+    let unpaid = new_type(&app, &admin, "Unpaid leave", None).await;
+    let b = with(b, "type_id", unpaid);
+    ok(&app, "POST", "/staff-leaves", &admin, b).await;
+
+    // The next one, before it starts
+    new_year(school, ahead(51), ahead(400)).await;
+    ask_leave(&app, &t1, asks(&casual, ahead(51), ahead(52))).await;
+    no(asks(&casual, ahead(50), ahead(51)), "leave_one_year").await;
+    let mine = get(&app, "/me/leaves", &t1).await;
+    assert_eq!(mine["first_day"], json!(days_ago(60)));
+    let years = mine["years"].as_array().unwrap().iter();
+    let years: Vec<_> = years
+        .map(|y| (y["ends_on"].clone(), y["balance"][0]["left"].clone()))
+        .collect();
+    assert_eq!(
+        years,
+        [
+            (json!(days_ago(11)), json!(0.0)),
+            (json!(ahead(50)), json!(2.0)),
+            (json!(ahead(400)), json!(0.0))
+        ]
+    );
+}
+
+// ── Substitutes ─────────────────────────────────────────────────────────────
+
+/// Two sections, four periods and three teachers of a school, with the same lessons on every day of
+/// the week. T1 has 5-A in the periods 1 and 3 and 5-B in 2, T2 has 5-B in 1, T3 has no lesson, but
+/// is named for Maths in 5-B.
+struct Lessons {
+    admin: String,
+    sections: [u64; 2],
+    periods: Vec<u64>,
+    /// User ID and token of T1, T2 and T3
+    teachers: [(u64, String); 3],
+    leave: Value,
+}
+
+impl Lessons {
+    async fn new(app: &Router, school: &str) -> Self {
+        use vidya_api::models::Role;
+        let (admin, a, b) = school_with_leave(app, school).await;
+        let t1 = person(app, school, "T1", Role::Teacher).await;
+        let t2 = person(app, school, "T2", Role::Teacher).await;
+        let t3 = person(app, school, "T3", Role::Teacher).await;
+        let maths = new_subject(app, &admin, "Maths", "गणित").await;
+        let hindi = new_subject(app, &admin, "Hindi", "हिंदी").await;
+        names(app, &admin, a, &[(maths, t1.0)]).await;
+        names(
+            app,
+            &admin,
+            b,
+            &[(maths, t1.0), (maths, t3.0), (hindi, t2.0)],
+        )
+        .await;
+        let p = periods(app, &admin, DAY).await;
+        let days = || 1..=7;
+        let week = days()
+            .flat_map(|day| [p[0], p[3]].map(|period| lesson(day, period, maths, Some(t1.0))));
+        let week: Vec<_> = week.collect();
+        assert_eq!(set_week(app, &admin, a, &week).await, json!([]));
+        let week = days().flat_map(|day| {
+            [
+                lesson(day, p[0], hindi, Some(t2.0)),
+                lesson(day, p[1], maths, Some(t1.0)),
+            ]
+        });
+        let week: Vec<_> = week.collect();
+        assert_eq!(set_week(app, &admin, b, &week).await, json!([]));
+        let leave = new_type(app, &admin, "Casual leave", Some(20.0)).await;
+        Self {
+            admin,
+            sections: [a, b],
+            periods: p,
+            teachers: [t1, t2, t3],
+            leave,
+        }
+    }
+
+    /// Section, period and who takes it, 0 for nobody, of each lesson without its teacher.
+    async fn open(&self, app: &Router, on: chrono::NaiveDate) -> Vec<(u64, u64, u64)> {
+        let day = get(app, &format!("/substitutes?on={on}"), &self.admin).await;
+        let all = day["lessons"].as_array().unwrap().iter();
+        let id = |v: &Value| v.as_u64().unwrap_or(0);
+        all.map(|l| {
+            let by = id(&l["covered_by"]["user_id"]);
+            (id(&l["section_id"]), id(&l["period_id"]), by)
+        })
+        .collect()
+    }
+
+    async fn choose(
+        &self,
+        app: &Router,
+        on: chrono::NaiveDate,
+        (section, period): (usize, usize),
+        user: Option<u64>,
+    ) -> Answer {
+        let b = json!({ "on": on, "section_id": self.sections[section],
+            "period_id": self.periods[period], "user_id": user });
+        send(app, "PUT", "/substitutes", &self.admin, Some(b)).await
+    }
+}
+
+fn chosen(a: Answer) {
+    assert_eq!(a.status, 204, "{}", a.body);
+}
+
+#[tokio::test]
+async fn somebody_free_takes_the_lessons_of_a_teacher_on_leave() {
+    use vidya_api::models::Role;
+    let app = app(196).await;
+    let school = "SUBST1";
+    let s = Lessons::new(&app, school).await;
+    let [(u1, t1), (u2, t2), (u3, t3)] = &s.teachers;
+    let ([a, b], p) = (s.sections, &s.periods);
+    let on = ahead(2);
+    assert_eq!(s.open(&app, on).await, []);
+    is(
+        s.choose(&app, on, (0, 0), Some(*u3)).await,
+        422,
+        "teacher_is_here",
+    );
+    let id = ask_leave(&app, t1, asks(&s.leave, on, ahead(3))).await;
+    let one = get(&app, &format!("/staff-leaves/{id}"), &s.admin).await;
+    assert_eq!(one["lessons"], 6);
+    assert_eq!(s.open(&app, on).await, [], "not before it is approved");
+    assert_eq!(answer_leave(&app, &s.admin, id, true).await.status, 204);
+    assert_eq!(
+        s.open(&app, on).await,
+        [(a, p[0], 0), (b, p[1], 0), (a, p[3], 0)]
+    );
+
+    // T2 teaches in the first period. T3 is named for Maths, and T2 for the section 5-B
+    let day = get(&app, &format!("/substitutes?on={on}"), &s.admin).await;
+    let free = |n: usize| {
+        let all = day["lessons"][n]["free"].as_array().unwrap().iter();
+        let row = |t: &Value| {
+            let facts = ["teaches_subject", "teaches_section"].map(|k| t[k] == true);
+            (
+                t["user_id"].as_u64().unwrap(),
+                facts,
+                t["lessons"].as_u64().unwrap(),
+            )
+        };
+        all.map(row).collect::<Vec<_>>()
+    };
+    assert_eq!(free(0), [(*u3, [true, false], 0)]);
+    assert_eq!(free(1), [(*u3, [true, true], 0), (*u2, [false, true], 1)]);
+    assert_eq!(free(2), [(*u3, [true, false], 0), (*u2, [false, false], 1)]);
+    assert_eq!(day["lessons"][0]["absent"]["name"], "Person T1");
+    for busy in [*u1, *u2, 0] {
+        is(
+            s.choose(&app, on, (0, 0), Some(busy)).await,
+            422,
+            "teacher_not_free",
+        );
+    }
+    is(
+        s.choose(&app, on, (1, 0), Some(*u3)).await,
+        422,
+        "teacher_is_here",
+    );
+    is(
+        s.choose(&app, on, (0, 1), Some(*u3)).await,
+        404,
+        "not_found",
+    );
+
+    // Who takes it hears when, where, what and for whom, and nothing about the leave
+    chosen(s.choose(&app, on, (0, 0), Some(*u3)).await);
+    let (to, _, body) = newest_message(school).await;
+    assert_eq!(to, ["T3"]);
+    let day = typed(on);
+    for part in ["Person T1", "5-A", "Maths", "गणित", "08:00–08:40", &day] {
+        assert!(body.contains(part), "{part} in {body}");
+    }
+    assert!(!body.contains(WHY_AWAY) && !body.contains("leave") && !body.contains("छुट्टी"));
+    chosen(s.choose(&app, on, (0, 0), Some(*u3)).await);
+    assert_eq!(got(school, "T3").await, 1, "twice is no second message");
+    assert_eq!(s.open(&app, on).await[0], (a, p[0], *u3));
+
+    // It stands in both own timetables, and gives no rights over the class
+    let mine = get(&app, "/me/timetable", t3).await;
+    assert_eq!(mine["lessons"], json!([]));
+    let covering = &mine["covering"];
+    assert_eq!(covering.as_array().unwrap().len(), 1);
+    assert_eq!(
+        (
+            &covering[0]["on"],
+            &covering[0]["period_id"],
+            &covering[0]["teacher"]
+        ),
+        (&json!(on), &json!(p[0]), &json!("Person T1"))
+    );
+    let theirs = get(&app, "/me/timetable", t1).await;
+    assert_eq!(theirs["covering"], json!([]));
+    let all = theirs["lessons"].as_array().unwrap().iter();
+    let covered: Vec<_> = all.filter(|l| !l["covered_by"].is_null()).collect();
+    assert_eq!(covered.len(), 1);
+    assert_eq!(covered[0]["covered_by"], "Person T3");
+    let sections = get(&app, "/classes", t3).await;
+    assert!(
+        !sections.to_string().contains("\"name\":\"A\""),
+        "{sections}"
+    );
+    // A family sees nothing of it
+    let (row, _, first) = pupil(&app, &s.admin, "1", "A", "Geeta").await;
+    let (family, _) = settle(&app, school, &first, "mango tree 7").await;
+    let week = get(&app, &format!("/me/timetable?student={row}"), &family).await;
+    assert_eq!(week["covering"], json!([]));
+    assert!(!week.to_string().contains("Person T3"));
+
+    // Another one takes over, then nobody: each of them hears of it
+    chosen(s.choose(&app, on, (0, 3), Some(*u2)).await);
+    assert_eq!(got(school, "T2").await, 1);
+    chosen(s.choose(&app, on, (0, 3), Some(*u3)).await);
+    assert_eq!((got(school, "T2").await, got(school, "T3").await), (2, 2));
+    chosen(s.choose(&app, on, (0, 3), None).await);
+    assert_eq!(got(school, "T3").await, 3);
+    let log = log_of(&app, &s.admin, "substitute_set").await;
+    assert_eq!(log[0]["before_data"]["taken_by"], "Person T3");
+    assert_eq!(log[0]["after_data"]["taken_by"], Value::Null);
+
+    // The principal looks, a teacher does not even that
+    let (_, principal) = person(&app, school, "PRIN1", Role::Principal).await;
+    let day = get(&app, &format!("/substitutes?on={on}"), &principal).await;
+    assert_eq!(
+        (&day["may_change"], &day["lessons"][1]["free"]),
+        (&json!(false), &json!([]))
+    );
+    assert_eq!(status(&app, "/substitutes", t2).await, 403);
+    // Days back in the year can only be looked at, and none is too far ahead
+    let day = get(&app, &format!("/substitutes?on={}", days_ago(9)), &s.admin).await;
+    assert_eq!(day["may_change"], false);
+    is(
+        s.choose(&app, days_ago(1), (0, 0), None).await,
+        422,
+        "date_past",
+    );
+    is(
+        s.choose(&app, ahead(61), (0, 0), None).await,
+        422,
+        "day_too_far",
+    );
+    // Outside every school year there is nothing to do, and no error
+    for on in [days_ago(201).to_string(), "-262143-01-01".into()] {
+        let day = get(&app, &format!("/substitutes?on={on}"), &s.admin).await;
+        assert_eq!(
+            (&day["lessons"], &day["may_change"]),
+            (&json!([]), &json!(false))
+        );
+    }
+    let path = format!("/substitutes?on={}", ahead(61));
+    assert_eq!(status(&app, &path, &s.admin).await, 422);
+
+    // A day without school for one class
+    let class = class_id(&app, &s.admin, "5").await;
+    let id = ok(
+        &app,
+        "POST",
+        "/calendar",
+        &s.admin,
+        entry("HOLIDAY", on, on, &[class]),
+    )
+    .await;
+    assert_eq!(s.open(&app, on).await, []);
+    assert_eq!(get(&app, "/me/timetable", t3).await["covering"], json!([]));
+    let path = format!("/calendar/{}", id["id"]);
+    ok(&app, "DELETE", &path, &s.admin, json!({})).await;
+    assert_eq!(got(school, "T3").await, 4);
+    chosen(s.choose(&app, on, (0, 0), Some(*u3)).await);
+
+    // Taken back by the person, nobody has to come any more
+    ok(
+        &app,
+        "PUT",
+        &format!("/me/leaves/{}/cancel", one["id"]),
+        t1,
+        json!({}),
+    )
+    .await;
+    assert_eq!(s.open(&app, on).await, []);
+    assert_eq!(got(school, "T3").await, 6);
+    let last = get(&app, "/me/notifications", t3).await["rows"][0].clone();
+    let title = last["title"].as_str().unwrap();
+    assert!(title.starts_with("Extra lesson not needed"), "{title}");
+    assert_eq!(last["kind"], "substitute");
+    assert_eq!(substitute_rows(school).await, 0);
+}
+
+async fn substitute_rows(school: &str) -> u64 {
+    use sea_orm::EntityTrait;
+    let q = vidya_api::models::lesson_substitutes::Entity::find();
+    school_db(school).await.count(q).await.unwrap()
+}
+
+#[tokio::test]
+async fn a_substitute_goes_when_it_is_not_needed_any_more() {
+    let app = app(197).await;
+    let school = "SUBST2";
+    let s = Lessons::new(&app, school).await;
+    let [(u1, t1), (u2, t2), (u3, t3)] = &s.teachers;
+    let ([a, b], p) = (s.sections, &s.periods);
+    let mark = async |user: u64, mark: &str| {
+        done(mark_staff(&app, &s.admin, today(), &[(user, mark)], None).await)
+    };
+
+    // Marked absent today: the lessons are open, and closed again when it was a mistake
+    mark(*u1, "ABSENT").await;
+    assert_eq!(s.open(&app, today()).await.len(), 3);
+    chosen(s.choose(&app, today(), (0, 0), Some(*u3)).await);
+    chosen(s.choose(&app, today(), (0, 3), Some(*u2)).await);
+    // Who takes one is absent too: the lesson needs somebody else
+    mark(*u3, "ABSENT").await;
+    assert_eq!(
+        s.open(&app, today()).await,
+        [(a, p[0], 0), (b, p[1], 0), (a, p[3], *u2)]
+    );
+    assert_eq!(got(school, "T3").await, 2);
+    mark(*u3, "PRESENT").await;
+    mark(*u1, "LATE").await;
+    assert_eq!(s.open(&app, today()).await, []);
+    assert_eq!(
+        (got(school, "T2").await, substitute_rows(school).await),
+        (2, 0)
+    );
+
+    // Half a day: the periods that begin before the middle of the day, 09:10, or the others
+    let (first, second) = (ahead(4), ahead(5));
+    on_leave(&app, &s.admin, t1, half(&s.leave, first, "FIRST")).await;
+    let id = on_leave(&app, &s.admin, t1, half(&s.leave, second, "SECOND")).await;
+    assert_eq!(s.open(&app, first).await, [(a, p[0], 0), (b, p[1], 0)]);
+    assert_eq!(s.open(&app, second).await, [(a, p[3], 0)]);
+    let one = get(&app, &format!("/staff-leaves/{id}"), &s.admin).await;
+    assert_eq!(one["lessons"], 1);
+    chosen(s.choose(&app, second, (0, 3), Some(*u3)).await);
+
+    // Leave of who takes it, half a day at another time, changes nothing. At this time it does
+    on_leave(&app, &s.admin, t3, half(&s.leave, second, "FIRST")).await;
+    assert_eq!(s.open(&app, second).await, [(a, p[3], *u3)]);
+    on_leave(&app, &s.admin, t3, half(&s.leave, second, "SECOND")).await;
+    assert_eq!(s.open(&app, second).await, [(a, p[3], 0)]);
+    is(
+        s.choose(&app, second, (0, 3), Some(*u3)).await,
+        422,
+        "teacher_not_free",
+    );
+
+    // The timetable changes: the lesson is somebody else's now, or gone
+    chosen(s.choose(&app, second, (0, 3), Some(*u2)).await);
+    let had = got(school, "T2").await;
+    let maths = get(&app, "/subjects", &s.admin).await;
+    let mut maths = maths.as_array().unwrap().iter();
+    let maths = maths.find(|m| m["name"] == "Maths").unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    names(&app, &s.admin, a, &[(maths, *u3)]).await;
+    assert_eq!(got(school, "T2").await, had + 1);
+    assert_eq!(substitute_rows(school).await, 0);
+    // The lesson of T3, who is on leave then too, goes from the week
+    chosen(s.choose(&app, second, (0, 3), Some(*u2)).await);
+    assert_eq!(set_week(&app, &s.admin, a, &[]).await, json!([]));
+    assert_eq!(got(school, "T2").await, had + 3);
+    assert_eq!(substitute_rows(school).await, 0);
+
+    // Who leaves the school takes nothing any more, and the own lessons need somebody
+    chosen(s.choose(&app, first, (1, 1), Some(*u3)).await);
+    leaves(&app, &s.admin, *u3, Some(ahead(1))).await;
+    assert_eq!(s.open(&app, first).await, [(b, p[1], 0)]);
+    leaves(&app, &s.admin, *u2, Some(ahead(1))).await;
+    assert_eq!(s.open(&app, first).await, [(b, p[0], 0), (b, p[1], 0)]);
+    assert_eq!(s.open(&app, ahead(1)).await, []);
+    let _ = t2;
+}
+
+/// A lesson of T1 in the first period of 5-A that T3 took on a day that is over, past the API.
+async fn took_before(school: &str, s: &Lessons, on: chrono::NaiveDate) {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
+    use vidya_api::models::{academic_years as y, lesson_substitutes as l, teachers as t};
+    let db = school_db(school).await;
+    let year = y::Entity::find().filter(y::Column::IsCurrent.eq(true));
+    let year = db.one(year).await.unwrap().unwrap().id;
+    let mut ids = vec![];
+    for (user, _) in [&s.teachers[0], &s.teachers[2]] {
+        let q = t::Entity::find().filter(t::Column::UserId.eq(*user));
+        ids.push(db.one(q).await.unwrap().unwrap().id);
+    }
+    let row = l::ActiveModel {
+        on_date: Set(on),
+        academic_year_id: Set(year),
+        section_id: Set(s.sections[0]),
+        period_id: Set(s.periods[0]),
+        absent_teacher_id: Set(ids[0]),
+        teacher_id: Set(ids[1]),
+        created_by: Set(s.teachers[0].0),
+        ..Default::default()
+    };
+    db.insert(row).await.unwrap();
+    db.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn who_cannot_come_any_more_takes_no_lesson() {
+    let app = app(202).await;
+    let school = "SUBST5";
+    let s = Lessons::new(&app, school).await;
+    let [(u1, t1), (u2, _), (u3, _)] = &s.teachers;
+    let ([a, b], p) = (s.sections, &s.periods);
+    let (on, before) = (ahead(2), days_ago(2));
+    on_leave(&app, &s.admin, t1, asks(&s.leave, on, on)).await;
+    let nobody = [(a, p[0], 0), (b, p[1], 0), (a, p[3], 0)];
+    done(mark_staff(&app, &s.admin, before, &[(*u1, "ABSENT")], None).await);
+    took_before(school, &s, before).await;
+    let was = [(a, p[0], *u3), (b, p[1], 0), (a, p[3], 0)];
+    assert_eq!(s.open(&app, before).await, was);
+
+    // Blocked, and then allowed again
+    chosen(s.choose(&app, on, (0, 0), Some(*u3)).await);
+    chosen(s.choose(&app, on, (0, 3), Some(*u2)).await);
+    let path = format!("/users/{u3}/active");
+    ok(&app, "PUT", &path, &s.admin, json!({ "is_active": false })).await;
+    let of_two = [(a, p[0], 0), (b, p[1], 0), (a, p[3], *u2)];
+    assert_eq!(s.open(&app, on).await, of_two);
+    assert_eq!(substitute_rows(school).await, 2);
+    assert_eq!(got(school, "T3").await, 2);
+    // What is over stays as it was
+    assert_eq!(s.open(&app, before).await, was);
+    ok(&app, "PUT", &path, &s.admin, json!({ "is_active": true })).await;
+    assert_eq!(s.open(&app, on).await, of_two);
+
+    // Another role
+    let path = format!("/staff/{u2}/roles");
+    let b = json!({ "roles": ["ACCOUNTANT"] });
+    ok(&app, "PUT", &path, &s.admin, b).await;
+    assert_eq!(s.open(&app, on).await, nobody);
+    assert_eq!(substitute_rows(school).await, 1);
+    let (to, title, _) = newest_message(school).await;
+    assert_eq!(to, ["T2"]);
+    assert!(title.starts_with("Extra lesson not needed"), "{title}");
+    is(
+        s.choose(&app, on, (0, 3), Some(*u2)).await,
+        422,
+        "teacher_not_free",
+    );
+}
+
+#[tokio::test]
+async fn a_day_that_closes_needs_no_substitute() {
+    let app = app(203).await;
+    let school = "SUBST6";
+    let s = Lessons::new(&app, school).await;
+    let [(_, t1), _, (u3, t3)] = &s.teachers;
+    let on = ahead(2);
+    on_leave(&app, &s.admin, t1, asks(&s.leave, on, on)).await;
+    let mut had = 0;
+    // T3 has the lesson, and hears that it is not needed
+    let mut gone = async |what: &str| {
+        had += 2;
+        assert_eq!(got(school, "T3").await, had, "{what}");
+        assert_eq!(substitute_rows(school).await, 0, "{what}");
+    };
+    let take = async || chosen(s.choose(&app, on, (0, 0), Some(*u3)).await);
+    let change = async |method: &str, path: &str, b: Value| {
+        ok(&app, method, path, &s.admin, b).await["id"].clone()
+    };
+
+    take().await;
+    let b = entry("HOLIDAY", on, on, &[]);
+    let id = change("POST", "/calendar", b.clone()).await;
+    gone("a holiday").await;
+    let path = format!("/calendar/{id}");
+    change("PUT", &path, entry("HOLIDAY", ahead(9), ahead(9), &[])).await;
+    take().await;
+    change("PUT", &path, b).await;
+    gone("a holiday that moves").await;
+    // An extra school day opens it, until it is removed. The message to all goes out with it
+    let extra = change("POST", "/calendar", entry("SCHOOL_DAY", on, on, &[])).await;
+    take().await;
+    change("DELETE", &format!("/calendar/{extra}"), json!({})).await;
+    gone("an extra school day").await;
+    change("DELETE", &path, json!({})).await;
+    take().await;
+    let year = get(&app, "/calendar", &s.admin).await["year"]["id"].clone();
+    let b = json!({ "year": year, "days_off": vec!["EVERY"; 7] });
+    change("PUT", "/calendar/days-off", b).await;
+    gone("a weekly day off").await;
+    assert_eq!(get(&app, "/me/timetable", t3).await["covering"], json!([]));
+}
+
+#[tokio::test]
+async fn a_substitute_stays_for_the_days_before_a_leave_ends_early() {
+    let app = app(207).await;
+    let school = "SUBST9";
+    let s = Lessons::new(&app, school).await;
+    let [(_, t1), _, (u3, _)] = &s.teachers;
+    let id = on_leave(&app, &s.admin, t1, asks(&s.leave, ahead(2), ahead(4))).await;
+    for n in 2..=4 {
+        chosen(s.choose(&app, ahead(n), (0, 0), Some(*u3)).await);
+    }
+    let path = format!("/staff-leaves/{id}/cancel");
+    let b = json!({ "reason": "x", "from": ahead(3) });
+    ok(&app, "PUT", &path, &s.admin, b).await;
+    assert_eq!(substitute_rows(school).await, 1);
+    assert_eq!(s.open(&app, ahead(2)).await[0].2, *u3);
+    assert_eq!(s.open(&app, ahead(3)).await, []);
+    // One message for each lesson, and one for each that is not needed any more
+    assert_eq!(got(school, "T3").await, 5);
+}
+
+#[tokio::test]
+async fn a_period_of_the_past_can_be_removed() {
+    let app = app(204).await;
+    let school = "SUBST7";
+    let s = Lessons::new(&app, school).await;
+    let [(_, t1), (u2, _), _] = &s.teachers;
+    let on = ahead(2);
+    let id = on_leave(&app, &s.admin, t1, half(&s.leave, on, "SECOND")).await;
+    chosen(s.choose(&app, on, (0, 3), Some(*u2)).await);
+    // Earlier in the day the last period belongs to the first half: T1 is there
+    let old = get(&app, "/timetable", &s.admin).await;
+    let mut all = old["periods"].clone();
+    for (n, (from, to)) in [
+        ("08:00", "08:10"),
+        ("08:10", "08:20"),
+        ("08:20", "08:30"),
+        ("08:30", "20:00"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        all[n]["starts_at"] = json!(from);
+        all[n]["ends_at"] = json!(to);
+    }
+    let b = json!({ "version": old["periods_version"], "periods": all });
+    ok(&app, "PUT", "/timetable/periods", &s.admin, b).await;
+    assert_eq!(substitute_rows(school).await, 0);
+    assert_eq!(got(school, "T2").await, 2);
+    let path = format!("/staff-leaves/{id}/cancel");
+    ok(&app, "PUT", &path, &s.admin, json!({ "reason": "x" })).await;
+
+    took_before(school, &s, days_ago(2)).await;
+    for section in s.sections {
+        assert_eq!(set_week(&app, &s.admin, section, &[]).await, json!([]));
+    }
+    let now = get(&app, "/timetable", &s.admin).await;
+    let mut left = now["periods"].as_array().unwrap().clone();
+    left.retain(|p| p["id"] != s.periods[0]);
+    let b = json!({ "version": now["periods_version"], "periods": left });
+    ok(&app, "PUT", "/timetable/periods", &s.admin, b).await;
+    assert_eq!(substitute_rows(school).await, 0);
+}
+
+#[tokio::test]
+async fn a_lesson_is_not_taken_in_the_moment_it_cannot_be() {
+    let app = busy_app(205).await;
+    let school = "SUBST8";
+    let s = Lessons::new(&app, school).await;
+    let [(_, t1), (u2, _), (u3, _)] = &s.teachers;
+    let last = asks(&s.leave, ahead(3), ahead(14));
+    on_leave(&app, &s.admin, t1, last).await;
+    for round in 0..12 {
+        let on = ahead(3 + round);
+        let holiday = with(entry("HOLIDAY", on, on, &[]), "tell", json!(true));
+        let active = |yes: bool| json!({ "is_active": yes });
+        let path = format!("/users/{u3}/active");
+        let (x, y, closed, blocked) = tokio::join!(
+            s.choose(&app, on, (0, 0), Some(*u3)),
+            s.choose(&app, on, (0, 3), Some(*u2)),
+            send(&app, "POST", "/calendar", &s.admin, Some(holiday)),
+            send(&app, "PUT", &path, &s.admin, Some(active(false))),
+        );
+        assert_eq!(
+            (closed.status.as_u16(), blocked.status.as_u16()),
+            (200, 204)
+        );
+        for a in [x, y] {
+            let code = a.body["code"].as_str().unwrap_or("");
+            assert!(
+                a.status == 204 || ["teacher_not_free", "not_found"].contains(&code),
+                "{}",
+                a.body
+            );
+        }
+        assert_eq!(substitute_rows(school).await, 0, "round {round}");
+        ok(&app, "PUT", &path, &s.admin, active(true)).await;
+    }
+    // On an open day, T3 is blocked and T2 gets another role, each time a little later
+    let on = ahead(20);
+    on_leave(&app, &s.admin, t1, asks(&s.leave, on, on)).await;
+    let (login, roles) = (format!("/users/{u3}/active"), format!("/staff/{u2}/roles"));
+    let role = |role: &str| Some(json!({ "roles": [role] }));
+    for round in 0..24 {
+        let later = || tokio::time::sleep(Duration::from_millis(round));
+        let (x, y, blocked, other) = tokio::join!(
+            s.choose(&app, on, (0, 0), Some(*u3)),
+            s.choose(&app, on, (0, 3), Some(*u2)),
+            send(
+                &app,
+                "PUT",
+                &login,
+                &s.admin,
+                Some(json!({ "is_active": false }))
+            ),
+            async {
+                later().await;
+                send(&app, "PUT", &roles, &s.admin, role("ACCOUNTANT")).await
+            },
+        );
+        assert_eq!((blocked.status.as_u16(), other.status.as_u16()), (204, 204));
+        for a in [x, y] {
+            assert!(
+                a.status == 204 || a.body["code"] == "teacher_not_free",
+                "{}",
+                a.body
+            );
+        }
+        assert_eq!(substitute_rows(school).await, 0, "round {round}");
+        ok(&app, "PUT", &login, &s.admin, json!({ "is_active": true })).await;
+        ok(&app, "PUT", &roles, &s.admin, role("TEACHER").unwrap()).await;
+    }
+}
+
+#[tokio::test]
+async fn substitutes_need_leave_and_timetable() {
+    let app = app(198).await;
+    let owner = owner(&app, "leave2@example.com").await;
+    let school = "SUBST3";
+    let s = Lessons::new(&app, school).await;
+    let [(_, t1), _, (u3, t3)] = &s.teachers;
+    let id = school_id(school).await;
+    let on = ahead(1);
+    let leave = on_leave(&app, &s.admin, t1, asks(&s.leave, on, on)).await;
+    chosen(s.choose(&app, on, (0, 0), Some(*u3)).await);
+    for module in ["STAFF_LEAVE", "TIMETABLE"] {
+        switch(&app, &owner, id, module, json!(false)).await;
+        let a = send(&app, "GET", "/substitutes", &s.admin, None).await;
+        is(a, 403, "module_off");
+        is(s.choose(&app, on, (0, 0), None).await, 403, "module_off");
+        if module == "STAFF_LEAVE" {
+            // What was chosen rests, also when the timetable is saved
+            assert_eq!(get(&app, "/me/timetable", t3).await["covering"], json!([]));
+            let week = section_week(&app, &s.admin, s.sections[1]).await["lessons"].clone();
+            let week = week.as_array().unwrap().iter();
+            let id = |l: &Value, key: &str| l[key].as_u64().unwrap();
+            let week = week.map(|l| {
+                let day = id(l, "weekday") as u8;
+                lesson(
+                    day,
+                    id(l, "period_id"),
+                    id(l, "subject_id"),
+                    l["user_id"].as_u64(),
+                )
+            });
+            let week: Vec<_> = week.collect();
+            set_week(&app, &s.admin, s.sections[1], &week).await;
+        } else {
+            let one = get(&app, &format!("/staff-leaves/{leave}"), &s.admin).await;
+            assert_eq!(one["lessons"], Value::Null);
+        }
+        switch(&app, &owner, id, module, Value::Null).await;
+        assert_eq!(s.open(&app, on).await[0].2, *u3);
+    }
+}
+
+#[tokio::test]
+async fn one_teacher_takes_one_lesson_at_a_time() {
+    let app = busy_app(199).await;
+    let school = "SUBST4";
+    let s = Lessons::new(&app, school).await;
+    let [(_, t1), (u2, t2), (u3, t3)] = &s.teachers;
+    let p = &s.periods;
+    for round in 0..6 {
+        let on = ahead(3 + round);
+        // T1 and T2 are away, so both sections need somebody in the first period, and only T3 is here
+        on_leave(&app, &s.admin, t1, asks(&s.leave, on, on)).await;
+        let of_t2 = on_leave(&app, &s.admin, t2, asks(&s.leave, on, on)).await;
+        let (x, y) = tokio::join!(
+            s.choose(&app, on, (0, 0), Some(*u3)),
+            s.choose(&app, on, (1, 0), Some(*u3)),
+        );
+        let (won, lost) = if x.status == 204 { (x, y) } else { (y, x) };
+        chosen(won);
+        is(lost, 422, "teacher_not_free");
+
+        // Two for the same lesson, one of whom comes back in this moment, and one goes on leave
+        let b = half(&s.leave, on, "FIRST");
+        let b = with(b, "user_id", json!(u3));
+        let path = format!("/me/leaves/{of_t2}/cancel");
+        let (x, y, back, away) = tokio::join!(
+            s.choose(&app, on, (1, 1), Some(*u2)),
+            s.choose(&app, on, (1, 1), Some(*u3)),
+            send(&app, "PUT", &path, t2, Some(json!({}))),
+            send(&app, "POST", "/staff-leaves", &s.admin, Some(b)),
+        );
+        assert_eq!((back.status.as_u16(), away.status.as_u16()), (204, 200));
+        for a in [x, y] {
+            assert!(
+                a.status == 204 || a.body["code"] == "teacher_not_free",
+                "{}",
+                a.body
+            );
+        }
+        // Nobody who is away takes a lesson, and nothing is left that is not needed
+        let open = s.open(&app, on).await;
+        assert_eq!(open.len(), 3, "round {round}");
+        assert!(
+            open.iter().all(|l| l.2 == 0 || (l.1 == p[1] && l.2 == *u2)),
+            "{open:?}"
+        );
+        let shown = open.iter().filter(|l| l.2 > 0).count() as u64;
+        assert_eq!(substitute_rows(school).await, shown, "round {round}");
+        chosen(s.choose(&app, on, (1, 1), None).await);
+        assert_eq!(get(&app, "/me/timetable", t3).await["covering"], json!([]));
+    }
 }
