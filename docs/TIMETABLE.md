@@ -24,6 +24,7 @@ A lesson can stand without a teacher. It is marked until somebody is chosen.
 - **Nobody is in two rooms.** A teacher who has a lesson in another section at that time cannot be chosen, and the panel says where they are. This holds also when two people save at the same moment.
 - **Nobody overwrites the other.** When somebody else changed the week or the times since you opened the page, nothing is saved. You see how it is now, your own changes stay on the page, and you save again.
 - **The set-up and the timetable stay the same.** When another teacher is named for a subject, the lessons move to them. Where the new teacher is busy, or there are several to choose from, the lesson stands without a teacher, and the panel says how many those are. When a teacher is named for a subject that had none, they get its waiting lessons.
+- **A teacher leaves the school:** the lessons keep the name until the office chooses somebody else. After the last working day this teacher can no longer be chosen.
 - A period that has lessons can be neither removed nor made a break. Lessons of an earlier school year hold it too.
 - The next school year begins with the same weeks, for the teachers it has.
 

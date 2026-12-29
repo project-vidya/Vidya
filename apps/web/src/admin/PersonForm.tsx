@@ -15,7 +15,7 @@ import { useReload } from "./session";
 
 type Saved = (saved: Schema["Saved"]) => void;
 
-export const STAFF: Schema["Role"][] = ["SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT", "TEACHER", "DRIVER"];
+export const STAFF: Schema["Role"][] = ["SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT", "TEACHER", "DRIVER", "OTHER_STAFF"];
 
 /** The box for a new person: the form, and after saving the code of a student and the first passwords, which are shown once. `next`: said with them, what can be done then. */
 export function AddDialog({ open, title, text, next, onClose, children }: {
@@ -248,7 +248,7 @@ export function StaffForm({ staff, onCancel, onSaved }: { staff?: Schema["StaffD
   const teaches = roles.includes("TEACHER");
   const submit = (e: SyntheticEvent<HTMLFormElement>) => {
     const s = text(e);
-    const own = { name: s("name"), phone: s("phone"), email: s("email"), qualification: s("qualification"), joined: s("joined") };
+    const own = { name: s("name"), job: s("job"), phone: s("phone"), email: s("email"), qualification: s("qualification"), joined: s("joined") };
     m.mutate(staff ? own : { ...own, id: s("id"), role: roles.join(",") });
   };
   const must = (key: string) => `${t(key)} *`;
@@ -274,12 +274,9 @@ export function StaffForm({ staff, onCancel, onSaved }: { staff?: Schema["StaffD
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label={t("people.phone")} help={t("people.phoneHelp")} name="phone" type="tel" defaultValue={staff?.phone ?? ""} maxLength={16} error={wrong("phone")} />
         <Field label={t("people.email")} name="email" type="email" defaultValue={staff?.email ?? ""} maxLength={190} error={wrong("email")} />
-        {teaches && (
-          <>
-            <Field label={t("people.qualification")} name="qualification" defaultValue={staff?.qualification ?? ""} maxLength={150} error={wrong("qualification")} />
-            <Field label={t("people.joined")} name="joined" type="date" min="1930-01-01" max={today()} defaultValue={staff?.joined_on ?? ""} error={wrong("joined")} />
-          </>
-        )}
+        <Field label={t("people.job")} name="job" defaultValue={staff?.job_title ?? ""} maxLength={60} error={wrong("job")} />
+        <Field label={t("people.joined")} name="joined" type="date" min="1930-01-01" max={today()} defaultValue={staff?.joined_on ?? ""} error={wrong("joined")} />
+        {teaches && <Field label={t("people.qualification")} name="qualification" defaultValue={staff?.qualification ?? ""} maxLength={150} error={wrong("qualification")} />}
       </div>
       <Footer m={m} onCancel={onCancel} disabled={!roles.length} />
     </form>

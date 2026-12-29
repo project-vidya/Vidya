@@ -18,6 +18,8 @@ pub mod people;
 pub mod rights;
 pub mod seed;
 pub mod setup;
+pub mod staff;
+pub mod staff_attendance;
 pub mod superadmin;
 pub mod timetable;
 
@@ -166,6 +168,11 @@ fn api() -> OpenApiRouter<App> {
                 .routes(routes!(bus::place)),
         ))
         .layer(Extension(Allowed(Need::Role(Role::Driver))));
+    let staff = part_of(
+        Module::StaffAttendance,
+        new().routes(routes!(staff_attendance::my_days)),
+    )
+    .layer(Extension(Allowed(Need::Staff)));
     let groups = [
         with(
             &[SeeStudents],
@@ -196,6 +203,7 @@ fn api() -> OpenApiRouter<App> {
             new()
                 .routes(routes!(byhand::add_staff))
                 .routes(routes!(byhand::change_staff))
+                .routes(routes!(staff::set_leaving))
                 .routes(routes!(import::staff_template)),
         ),
         with(
@@ -239,6 +247,22 @@ fn api() -> OpenApiRouter<App> {
             part_of(
                 Module::Attendance,
                 new().routes(routes!(attendance::take_back)),
+            ),
+        ),
+        with(
+            &[SeeStaffAttendance],
+            past_of(
+                Module::StaffAttendance,
+                new()
+                    .routes(routes!(staff_attendance::day))
+                    .routes(routes!(staff_attendance::month)),
+            ),
+        ),
+        with(
+            &[MarkStaffAttendance],
+            part_of(
+                Module::StaffAttendance,
+                new().routes(routes!(staff_attendance::save)),
             ),
         ),
         with(
@@ -389,6 +413,7 @@ fn api() -> OpenApiRouter<App> {
         .merge(everyone)
         .merge(not_students)
         .merge(driver)
+        .merge(staff)
         .merge(open)
         .merge(owner)
         .layer(from_fn(limits::small))

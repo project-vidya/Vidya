@@ -6,7 +6,7 @@ import { StyleSheet, View } from "react-native";
 import { api } from "@/api";
 import { c } from "@/colors";
 import { Dates, MonthGrid, MonthStepper, Who } from "@/MonthGrid";
-import { useMe } from "@/session";
+import { useMe, worksHere } from "@/session";
 import { TopBar } from "@/TopBar";
 import { Box, ErrorLine, Heading, Loading, Problem, Screen, T, usePull } from "@/ui";
 
@@ -15,8 +15,9 @@ const load = (student?: number) => get(api.GET("/api/v1/calendar", { params: { q
 /** The school year, a month at a time. A family sees what is for the class of the child, all others the whole school. */
 export default function Calendar() {
   const { t } = useTranslation();
-  const { roles, students } = useMe();
-  const staff = roles.some((r) => r !== "PARENT" && r !== "STUDENT");
+  const me = useMe();
+  const { students } = me;
+  const staff = worksHere(me);
   const [chosen, setChosen] = useState<number>();
   const child = students.find((x) => x.id === chosen) ?? (staff ? undefined : students[0]);
   /** Empty: this month */

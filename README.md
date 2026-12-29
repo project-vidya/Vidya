@@ -2,7 +2,7 @@
 
 White-label school management for India: one server, many schools, each school with its own app name and colours. Rust server, React web panels, React Native apps, MySQL.
 
-Now ready: Phase 1 (server, panels), the first part of Phase 2 (school set-up), the base of the mobile app, notifications, the live school bus, attendance, the school calendar, the timetable and assignments. What comes next is in [docs/PLAN.md](docs/PLAN.md), first the 7 changes in [docs/PHASE_1_REDESIGN.md](docs/PHASE_1_REDESIGN.md), of which the first four, permissions as switches, modules by plan, student codes and parent links, are built. Services, costs and accounts you need are in [docs/RESOURCES.md](docs/RESOURCES.md).
+Now ready: Phase 1 (server, panels), the first part of Phase 2 (school set-up), the base of the mobile app, notifications, the live school bus, attendance, the school calendar, the timetable, assignments and staff attendance. What comes next is in [docs/PLAN.md](docs/PLAN.md), first the 7 changes in [docs/PHASE_1_REDESIGN.md](docs/PHASE_1_REDESIGN.md), of which the first four, permissions as switches, modules by plan, student codes and parent links, are built. Services, costs and accounts you need are in [docs/RESOURCES.md](docs/RESOURCES.md).
 
 ## Run it
 
@@ -54,7 +54,7 @@ This takes the names from the server, draws the icon, and stops when something i
 **Set up the school:** as school admin on the panel.
 
 - School set-up: classes and sections, subjects, and for each section the class teacher and who teaches what.
-- Students, Staff: "Add" for one person, press a name to change it. "Has left the school" blocks the logins; "Has come back" allows them again.
+- Students, Staff: "Add" for one person, press a name to change it. For a student, "Has left the school" blocks the logins; "Has come back" allows them again. For staff, "Leaves the school" asks for the last working day: the login closes by itself after it, and "Came back" opens it again. Helpers, guards and peons get the role "Other staff".
 - At the end of the year, School set-up, School year: add the next year, choose for every section who goes up, stays, has passed out or leaves, then start the new year. Until then nothing changes. **After the start there is no way back.** Roll numbers are empty in the new year.
 
 **Decide who may do what:** as school admin on the panel, switch on two-step login under My account, then open Rights. There stands what principal, accountant and teachers may do, and "Who has this?" at each right. For one person open Staff and press the name; a right can have a last day. A teacher sees only the students of the sections they are named for under School set-up.
@@ -70,6 +70,8 @@ This takes the names from the server, draws the icon, and stops when something i
 **Make the timetable:** first say who teaches which subject in each section, on the panel under School set-up. Then open Timetable, set the times of the periods once for the whole school, and fill in the week of each section. A teacher who has a lesson elsewhere at that time cannot be chosen. Teachers see their own week in the app, families the week of their child, and every week can be printed.
 
 **Set assignments:** a teacher who is named for a subject under School set-up opens Assignments in the app, chooses the classes, writes what is to be done and until when. Students and parents see it at once; a message goes out only when the teacher ticks it. Afterwards the teacher notes who has done it, with a remark if wanted, and the family sees that too. The office does the same for every class on the panel under Assignments.
+
+**Mark the staff:** on the panel open Staff attendance. On a new day everybody stands on present: change only who is not, and save. It needs internet. A day that was saved before asks for a reason, and so does one more than 7 days ago; after 60 days nothing can be changed. "Month" counts the days of each person. Staff see their own days in the app under "My attendance". More in [docs/STAFF_ATTENDANCE.md](docs/STAFF_ATTENDANCE.md).
 
 **Sell parts of the app:** in the Super Admin panel open Plans and make a plan with whole groups, such as LMS or Transport, or single parts of them, and the number of students you want. Then open Schools and press "Plan" at a school to put it on a plan, or to give or take a group or one part for that school alone, with a last day if you like. Every school starts on "Everything". The admin of a school sees its plan on the page Plan, and can hide a group or a part there.
 
@@ -113,6 +115,7 @@ Only on your computer: in production the server refuses to load them. Password f
 | | `ACC1` | Accountant |
 | | `T1` | Teacher, also a parent |
 | | `D1` | Bus driver |
+| | `H1` | Helper, a peon |
 | | `P1001` | Mother of two children. `P1002` opens the same login |
 | | `P1001-2` | Father of `1001` |
 | | none | Students `1001`, `1002`, `1003`: only a code and no password, in the app: `AAA222`, `BBB333`, `CCC444` |

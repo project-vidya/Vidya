@@ -4,7 +4,7 @@
 //! `fit_teachers` keeps it so when the set-up changes. The timetable itself gives no rights.
 
 use crate::{
-    auth::{Auth, my_students, roles_of},
+    auth::{Auth, my_students},
     calendar::{Calendar, Closed},
     crypto,
     db::SchoolDb,
@@ -12,6 +12,7 @@ use crate::{
     models::*,
     people::{active_enrolled, current_year},
     setup::{locked_year, name_of},
+    staff::{roles_now, roles_today, who_left},
     superadmin::today_in_india,
 };
 use axum::{
@@ -251,7 +252,7 @@ struct Named {
     teacher_id: u64,
     user_id: u64,
     name: String,
-    /// The login is open
+    /// The login is open, and this teacher has not left
     is_active: bool,
 }
 
@@ -278,7 +279,11 @@ async fn named(db: &SchoolDb, year: u64, section: Option<u64>) -> Res<Vec<Named>
         .column_as(U::IsActive, "is_active")
         .order_by_asc(U::Name)
         .order_by_asc(U::Id);
-    Ok(db.rows(q).await?)
+    let mut rows: Vec<Named> = db.rows(q).await?;
+    let left = who_left(db).await?;
+    rows.iter_mut()
+        .for_each(|n| n.is_active &= !left.contains(&n.user_id));
+    Ok(rows)
 }
 
 // ── The office looks ────────────────────────────────────────────────────────
@@ -312,7 +317,7 @@ pub struct TimetableOverview {
     pub days: Vec<u8>,
     /// In the order of the classes
     pub sections: Vec<SectionLessons>,
-    /// Who teaches and has an open login, and whoever still has lessons, by name
+    /// Who teaches here now and has an open login, and whoever still has lessons, by name
     pub teachers: Vec<TeacherLessons>,
 }
 
@@ -335,7 +340,7 @@ pub async fn overview(a: Auth) -> Res<Json<TimetableOverview>> {
     let q = teachers::Entity::find().filter(teachers::Column::Id.is_in(of_teacher.keys().copied()));
     let teachers = db.all(q).await?.into_iter();
     let lessons: HashMap<u64, u64> = teachers.map(|t| (t.user_id, of_teacher[&t.id])).collect();
-    let q = user_roles::Entity::find().filter(R::Role.eq(Role::Teacher));
+    let q = roles_now(db).filter(R::Role.eq(Role::Teacher));
     let role: HashSet<u64> = db.all(q).await?.into_iter().map(|r| r.user_id).collect();
     let q = users::Entity::find()
         .filter(U::Id.is_in(role.iter().chain(lessons.keys()).copied()))
@@ -376,7 +381,7 @@ pub async fn overview(a: Auth) -> Res<Json<TimetableOverview>> {
 pub struct ChoiceTeacher {
     pub user_id: u64,
     pub name: String,
-    /// The login is open. Nobody else is chosen without being asked for
+    /// The login is open, and this teacher has not left. Nobody else is chosen without being asked for
     pub is_active: bool,
 }
 
@@ -497,7 +502,10 @@ pub async fn of_teacher(a: Auth, Path(user_id): Path<u64>) -> Res<Json<TeacherTi
     let user = user.ok_or(NOT_FOUND)?;
     let year = current_year(db).await?;
     let lessons = lessons(db, year.id, users::Column::Id.eq(user_id)).await?;
-    let teaches = user.is_active && roles_of(db, user_id).await?.contains(&Role::Teacher);
+    let teaches = user.is_active
+        && roles_today(db, user_id)
+            .await?
+            .is_some_and(|r| r.contains(&Role::Teacher));
     if lessons.is_empty() && !teaches {
         return Err(NOT_FOUND);
     }

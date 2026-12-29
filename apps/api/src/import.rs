@@ -5,7 +5,7 @@
 
 use crate::{
     App,
-    auth::{Auth, find_login, lock_users},
+    auth::{Auth, find_login, if_open, lock_users},
     byhand::{lonely_parents, set_logins},
     codes::{self, Code},
     crypto::{self, FirstPassword},
@@ -95,6 +95,7 @@ pub(crate) const STAFF_COLUMNS: &[Column] = &[
     col("id", "Staff ID", true, "T12"),
     col("name", "Name", true, "Ravi Sharma"),
     col("role", "Role", true, "Teacher"),
+    col("job", "Job title", false, "Maths teacher"),
     col("phone", "Phone", false, "9876543210"),
     col("email", "Email", false, ""),
     col("qualification", "Qualification", false, "M.Sc., B.Ed."),
@@ -1339,23 +1340,49 @@ pub async fn import_students(
 pub(crate) struct NewStaff {
     pub(crate) row: usize,
     pub(crate) login: NewLogin,
+    pub(crate) job: Option<String>,
     pub(crate) qualification: Option<String>,
     pub(crate) joined: Option<NaiveDate>,
 }
 
+const ROLE_WORDS: &[(Role, &[&str])] = &[
+    (Role::Teacher, &["Teacher", "शिक्षक", "अध्यापक"]),
+    (Role::Principal, &["Principal", "प्रधानाचार्य"]),
+    (Role::Accountant, &["Accountant", "लेखाकार"]),
+    (Role::Driver, &["Driver", "चालक", "ड्राइवर"]),
+    (Role::SchoolAdmin, &["Admin", "School admin", "एडमिन"]),
+    (
+        Role::OtherStaff,
+        &[
+            "Other",
+            "Other staff",
+            "Helper",
+            "Clerk",
+            "Peon",
+            "Guard",
+            "अन्य",
+            "अन्य स्टाफ़",
+            "सहायक",
+            "क्लर्क",
+            "लिपिक",
+            "चपरासी",
+            "गार्ड",
+            "चौकीदार",
+        ],
+    ),
+];
+
 fn staff_roles(s: &str) -> Option<Vec<Role>> {
+    // Both sides through `plain`: it drops the sign that joins two Hindi letters
+    let role = |typed: &str| {
+        let typed = plain(typed);
+        let mut all = ROLE_WORDS.iter();
+        let found = all.find(|(_, words)| words.iter().any(|w| plain(w) == typed))?;
+        Some(found.0)
+    };
     let mut roles = s
         .split([',', '/', '+'])
-        .map(|r| {
-            Some(match plain(r).as_str() {
-                "teacher" | "शिक्षक" | "अध्यापक" => Role::Teacher,
-                "principal" | "प्रधानाचार्य" => Role::Principal,
-                "accountant" | "लेखाकार" => Role::Accountant,
-                "driver" | "चालक" | "ड्राइवर" => Role::Driver,
-                "admin" | "schooladmin" | "एडमिन" => Role::SchoolAdmin,
-                _ => return None,
-            })
-        })
+        .map(role)
         .collect::<Option<Vec<_>>>()?;
     roles.sort_by_key(|r| *r as u8);
     roles.dedup();
@@ -1394,6 +1421,7 @@ pub(crate) fn check_staff(sheet: &Sheet) -> (Vec<NewStaff>, Vec<RowError>) {
                 password: Some(r.password("password")),
                 roles: r.parse("role", staff_roles).unwrap_or_default(),
             },
+            job: r.get("job", 60),
             qualification: r.get("qualification", 150),
             joined: r.parse("joined", clean_date),
         });
@@ -1447,25 +1475,32 @@ pub(crate) async fn save_staff(
 ) -> Res<(Vec<NewLogin>, HashMap<String, u64>)> {
     let (logins, details): (Vec<_>, Vec<_>) = new
         .into_iter()
-        .map(|s| (s.login, (s.qualification, s.joined)))
+        .map(|s| (s.login, (s.job, s.qualification, s.joined)))
         .unzip();
     let users = add_logins(db, &logins).await?;
+    let work = logins.iter().zip(&details);
+    let work = work.map(|(l, (job, _, joined))| staff_members::ActiveModel {
+        user_id: Set(users[&l.login_id]),
+        job_title: Set(job.clone()),
+        joined_on: Set(*joined),
+        ..Default::default()
+    });
+    db.insert_many(work.collect()).await?;
     let rows = logins
         .iter()
         .zip(details)
         .filter(|(l, _)| l.roles.contains(&Role::Teacher))
-        .map(|(l, (qualification, joined_on))| teachers::ActiveModel {
+        .map(|(l, (_, qualification, _))| teachers::ActiveModel {
             user_id: Set(users[&l.login_id]),
             employee_no: Set(l.login_id.clone()),
             qualification: Set(qualification),
-            joined_on: Set(joined_on),
             ..Default::default()
         });
     db.insert_many(rows.collect()).await?;
     Ok((logins, users))
 }
 
-/// Check or save an Excel file of teachers, office staff and drivers
+/// Check or save an Excel file of the people who work here
 #[utoipa::path(post, path = "/imports/staff", tag = "excel", params(ImportQuery),
     request_body(content = ImportForm, content_type = "multipart/form-data"),
     responses((status = 200, body = ImportResult), (status = 422, body = ApiError)))]
@@ -1546,12 +1581,14 @@ pub async fn check_recipients(
             r.wrong("id", "twice_in_file");
             continue;
         }
-        match find_login(&a.db, &login_id).await? {
-            Some(u) if u.is_active => people.push(Recipient {
+        let found = find_login(&a.db, &login_id).await?;
+        let blocked = found.is_some();
+        match if_open(&a.db, found).await? {
+            Some(u) => people.push(Recipient {
                 login_id,
                 name: u.name,
             }),
-            Some(_) => r.wrong("id", "login_blocked"),
+            None if blocked => r.wrong("id", "login_blocked"),
             None => r.wrong("id", "id_unknown"),
         }
     }
@@ -1678,7 +1715,16 @@ mod tests {
             staff_roles("Teacher, driver").unwrap(),
             [Role::Teacher, Role::Driver]
         );
-        assert!(staff_roles("Parent").is_none());
+        assert_eq!(
+            staff_roles("Peon/ प्रधानाचार्य").unwrap(),
+            [Role::Principal, Role::OtherStaff]
+        );
+        for (role, words) in ROLE_WORDS {
+            for word in *words {
+                assert_eq!(staff_roles(word).unwrap(), [*role], "{word}");
+            }
+        }
+        assert!(staff_roles("Parent").is_none() && staff_roles("").is_none());
     }
 
     /// A file that write_sheet cannot make: cells anywhere, of any kind.

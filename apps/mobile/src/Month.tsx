@@ -12,7 +12,8 @@ import { useMe } from "./session";
 import { TopBar } from "./TopBar";
 import { Box, ErrorLine, Heading, Loading, Problem, Screen, T, usePull } from "./ui";
 
-type Data = Schema["MyMonth"];
+/** What a month of a child and one of somebody who works here have in common */
+type Data = Pick<Schema["MyMonth"], "today" | "days" | "counts" | "closed">;
 const load = (student: number, month?: string) => get(api.GET("/api/v1/me/attendance", { params: { query: { student, month } } }));
 
 /** A family looks at one month of one child, a student at the own one. */
@@ -26,25 +27,34 @@ export function Month({ top }: { top?: ReactNode }) {
   );
 }
 
-function Child({ child, onChild, top }: { child: Me["students"][number]; onChild: (id?: number) => void; top?: ReactNode }) {
+const Child = ({ child, onChild, top }: { child: Me["students"][number]; onChild: (id?: number) => void; top?: ReactNode }) => (
+  <Months
+    title="home.attendance" note="attendance.onlyMarked" of={child.id} load={(month) => load(child.id, month)} first={(d) => d.year_starts_on.slice(0, 7)}
+    top={<>{top}<Who child={child} onChoose={onChild} /></>}
+  />
+);
+
+/** A page with one month after the other. `of`: whose, `first`: the first month there is, `title` and `note` are names of texts. */
+export function Months<D extends Data>({ title, note, of, load, first: firstOf, top, more }: {
+  title: string; note: string; of: number | "me"; load: (month?: string) => Promise<D>; first: (d: D) => string; top?: ReactNode; more?: (d: D) => ReactNode;
+}) {
   const { t } = useTranslation();
   const today = useToday();
   /** Empty: this month, which the server knows best */
   const [picked, setPicked] = useState<string | null>(null);
-  const q = useQuery({ queryKey: ["attendance", "month", child.id, picked ?? "now"], queryFn: () => load(child.id, picked ?? undefined), placeholderData: keepPreviousData });
+  const q = useQuery({ queryKey: ["attendance", "month", of, picked ?? "now"], queryFn: () => load(picked ?? undefined), placeholderData: keepPreviousData });
   // From when to when there are months. Stays while another month is loading, or cannot be loaded
-  const [bounds, setBounds] = useState<Data>();
+  const [bounds, setBounds] = useState<D>();
   if (q.data && q.data !== bounds) setBounds(q.data);
   const last = (bounds?.today ?? today).slice(0, 7);
-  const first = bounds?.year_starts_on.slice(0, 7) ?? last;
+  const first = bounds ? firstOf(bounds) : last;
   const month = picked ?? last;
   const go = (next: string) => setPicked(next === last ? null : next);
   // What is shown until the new month is there belongs to another one, perhaps to another child
   const data = q.isPlaceholderData ? undefined : q.data;
   return (
-    <Screen row={<TopBar />} title={t("home.attendance")} refreshControl={usePull(q.refetch)}>
+    <Screen row={<TopBar />} title={t(title)} refreshControl={usePull(q.refetch)}>
       {top}
-      <Who child={child} onChoose={onChild} />
       {q.isPending ? <Loading /> : !bounds ? <Problem error={q.error} retry={() => void q.refetch()} /> : (
         <>
           <MonthStepper month={month} first={first} last={last} go={go} />
@@ -55,7 +65,8 @@ function Child({ child, onChild, top }: { child: Me["students"][number]; onChild
               <Days month={month} data={data} today={bounds.today} />
               {data && <Totals data={data} />}
               {data && <Holidays list={holidays(data.closed)} />}
-              <T kind="small" color={c.muted}>{t("attendance.onlyMarked")}</T>
+              {data && more?.(data)}
+              <T kind="small" color={c.muted}>{t(note)}</T>
             </>
           )}
         </>

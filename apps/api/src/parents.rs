@@ -75,6 +75,8 @@ pub struct Person {
     /// By the office, so that no child who comes opens it. Otherwise it opens with one who is at the
     /// school
     pub blocked_by_hand: bool,
+    /// Also of somebody who has left: the login stays one of the staff, and is neither closed nor
+    /// renamed for a child, so that they can come back
     pub works_here: bool,
     /// You cannot link this person: it is you, or somebody with more rights than you
     pub not_by_you: bool,

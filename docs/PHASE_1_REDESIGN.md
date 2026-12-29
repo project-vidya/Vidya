@@ -251,7 +251,7 @@ Two kinds of switches are easy to mix up:
 | See the activity log | yes | yes | | |
 | Change permissions | always, and nobody else | | | |
 
-The right for student codes came with step 3: admin for the school, class teacher for the own section. The one for parent links came with step 4: admin only. The three for attendance came with it, see [ATTENDANCE.md](ATTENDANCE.md#rights-and-module). The rights for gradebook, report cards, old years and "open as" are added by the step that builds them, because each one needs code that checks it.
+The right for student codes came with step 3: admin for the school, class teacher for the own section. The one for parent links came with step 4: admin only. The three for attendance came with it, see [ATTENDANCE.md](ATTENDANCE.md#rights-and-module), and so did the two for staff attendance, see [STAFF_ATTENDANCE.md](STAFF_ATTENDANCE.md#rights-and-module). The rights for gradebook, report cards, old years and "open as" are added by the step that builds them, because each one needs code that checks it.
 
 **How it works**
 
@@ -260,7 +260,7 @@ The right for student codes came with step 3: admin for the school, class teache
 - **One person:** a right set for a person replaces what the role says for it, up or down. After the last day the role decides again.
 - **Some rights need others.** Changing a student needs seeing everything about them, because the form writes every field back. Without the needed ones the right does nothing, and the page says so.
 - **Parents and students** always see only their own. They have no switches, and no staff right can be given to them. A teacher whose child studies here sees the child as a parent, and their classes as a teacher. Neither makes the other wider.
-- **Drivers** keep what they have: their own trips. A single driver can be given a right.
+- **Drivers** keep what they have: their own trips. **Other staff**, such as helpers and guards, have no rights at the start. A single person of both can be given one.
 - **Own roles** such as "Receptionist" come later. The tables are ready: `access_roles` has a name for them, and what is new then is only who has such a role.
 
 **Where it stands**
@@ -274,7 +274,7 @@ The right for student codes came with step 3: admin for the school, class teache
 
 1. Only a school admin changes permissions, and needs two-step login for it. An admin's own rights cannot be made smaller. Giving roles to staff works without two-step login, as before.
 2. Whoever may give new passwords, block logins or change staff cannot do it to somebody with more rights, and cannot add staff with more rights, by hand or by Excel. Otherwise one right would open all others.
-3. There is always at least one active school admin, also when two admins remove each other at the same moment.
+3. There is always at least one active school admin who is not leaving, also when two admins remove each other at the same moment.
 4. Every change is in the log, before and after. It works on the next request.
 5. Phone numbers, addresses and government numbers that somebody may not see are never sent to the panel, not only hidden there.
 
@@ -321,7 +321,7 @@ So you can take LMS away from a school and still leave it the timetable, or give
 | Transport | Live bus | Stops and alerts | Higher plan or extra |
 | Fees | - | Fee records, receipts, online payment | Higher plan or extra |
 | Admissions | - | Enquiries, admission forms, applicant to student | Higher plan or extra |
-| Staff | - | Staff attendance, staff leave, payroll | Higher plan or extra |
+| Staff | Staff attendance | Staff leave, payroll | Higher plan or extra |
 
 - **Leave of a student** comes with attendance, leave of the staff with the group Staff.
 - **The calendar** was part of the notices before. Now a school can hide one and keep the other.

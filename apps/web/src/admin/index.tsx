@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bell, Bus, CalendarCheck, CalendarDays, FileSpreadsheet, GraduationCap, History, IdCard, KeyRound, Layers, LayoutDashboard, NotebookPen, School, ShieldCheck, Table2, UserRound, UsersRound } from "lucide-react";
+import { Bell, Bus, CalendarCheck, CalendarDays, FileSpreadsheet, GraduationCap, History, IdCard, KeyRound, Layers, LayoutDashboard, NotebookPen, School, ShieldCheck, Table2, UserRound, UserRoundCheck, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes } from "react-router";
 import { get, school } from "@/api";
@@ -21,6 +21,7 @@ import { PlanPage } from "./Plan";
 import { RequestsPage } from "./Requests";
 import { RightsPage } from "./Rights";
 import { SetupPage } from "./Setup";
+import { StaffAttendancePage } from "./StaffAttendance";
 import { TimetablePage } from "./Timetable";
 import { SchoolSession, logout, may, useMe, uses } from "./session";
 
@@ -42,6 +43,7 @@ function Panel() {
     { show: may(me, "SEE_TIMETABLE"), path: "timetable", icon: Table2, text: "timetable", page: <TimetablePage />, module: "TIMETABLE" as const },
     { show: may(me, "SEE_HOMEWORK"), path: "homework", icon: NotebookPen, text: "homework", page: <HomeworkPage />, module: "ASSIGNMENTS" as const },
     { show: may(me, "SEE_STAFF"), path: "staff", icon: UsersRound, text: "staff", page: <StaffPage /> },
+    { show: may(me, "SEE_STAFF_ATTENDANCE"), path: "staff-attendance", icon: UserRoundCheck, text: "staffAttendance", page: <StaffAttendancePage />, module: "STAFF_ATTENDANCE" as const },
     { show: may(me, "SEE_SCHOOL"), path: "setup", icon: School, text: "setup", page: <SetupPage /> },
     { show: may(me, "SEE_BUSES"), path: "buses", icon: Bus, text: "buses", page: <BusesPage />, module: "BUSES" as const },
     { show: may(me, "SEND_NOTIFICATIONS"), path: "notifications", icon: Bell, text: "notifications", page: <NotificationsPage />, module: "NOTICES" as const },
