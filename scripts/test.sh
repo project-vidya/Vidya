@@ -99,6 +99,31 @@ my vidya_test < apps/api/migrations/0010_calendar.sql
 got=$(my vidya_test -e "SELECT e.kind, e.title, e.from_date, e.to_date, y.days_off, (SELECT COUNT(*) FROM calendar_entry_classes)
   FROM calendar_entries e JOIN academic_years y ON y.school_id = e.school_id")
 [ "$got" = $'HOLIDAY\tDiwali\t2026-11-08\t2026-11-09\t------E\t0' ] || { echo "Migration 0010 changed a holiday: $got"; exit 1; }
+# An old module name becomes the names of what was in it, with the switch, its end, its reason and who set
+# it. Plans 1 to 3 have all seven old names, from 0006 on. School 2 hides only the notices
+my vidya_test <<'SQL'
+INSERT INTO plans (id, name) VALUES (11, 'Two'), (12, 'Notices only'), (13, 'Three single');
+INSERT INTO plan_features (plan_id, feature) VALUES (11, 'LEARNING'), (11, 'BUSES'), (12, 'NOTICES'),
+  (13, 'LEARNING'), (13, 'EXAMS'), (13, 'ATTENDANCE');
+INSERT INTO super_admins (id, email, name, password_hash) VALUES (1, 'x', 'x', 'x');
+INSERT INTO school_features (school_id, feature, is_enabled, ends_on, reason, set_by, set_at) VALUES
+  (1, 'LEARNING', FALSE, '2027-03-31', 'बाद में', 1, '2026-12-01 10:00:00.5'), (1, 'NOTICES', FALSE, NULL, NULL, NULL, '2026-12-02'),
+  (1, 'BUSES', TRUE, '2027-01-31', 'Trial', 1, '2026-12-03'), (2, 'FEES', TRUE, NULL, NULL, NULL, '2026-12-04');
+INSERT INTO users (id, school_id, name, login_id) VALUES (21, 2, 'Admin', 'A');
+INSERT INTO school_hidden_features (school_id, feature, hidden_by, hidden_at) VALUES (1, 'LEARNING', 3, '2026-12-05'),
+  (1, 'BUSES', 4, '2026-12-06'), (2, 'NOTICES', 21, '2026-12-07');
+SQL
+my vidya_test < apps/api/migrations/*_module_groups.sql
+got=$(my vidya_test -e "SELECT p.id, GROUP_CONCAT(f.feature ORDER BY f.feature) FROM plans p LEFT JOIN plan_features f ON f.plan_id = p.id
+  WHERE NOT p.includes_all GROUP BY p.id ORDER BY p.id")
+all=FEES,LMS,TRANSPORT
+[ "$got" = "$(printf "1\t$all\n2\t$all\n3\t$all\n11\tASSIGNMENTS,TIMETABLE,TRANSPORT\n12\tNULL\n13\tASSIGNMENTS,EXAMS,TIMETABLE")" ] || { echo "The migration of the module groups changed a plan: $got"; exit 1; }
+got=$(my vidya_test -e "SELECT school_id, feature, is_enabled, ends_on, reason, set_by, set_at FROM school_features ORDER BY school_id, feature")
+learning='0\t2027-03-31\tबाद में\t1\t2026-12-01 10:00:00.500' notices='0\tNULL\tNULL\tNULL\t2026-12-02 00:00:00.000'
+[ "$got" = "$(printf "1\tASSIGNMENTS\t$learning\n1\tCALENDAR\t$notices\n1\tNOTICES\t$notices\n1\tTIMETABLE\t$learning
+1\tTRANSPORT\t1\t2027-01-31\tTrial\t1\t2026-12-03 00:00:00.000\n2\tFEES\t1\tNULL\tNULL\tNULL\t2026-12-04 00:00:00.000")" ] || { echo "The migration of the module groups changed a switch: $got"; exit 1; }
+got=$(my vidya_test -e "SELECT school_id, feature, hidden_by, DATE(hidden_at) FROM school_hidden_features ORDER BY school_id, feature")
+[ "$got" = "$(printf '1\tASSIGNMENTS\t3\t2026-12-05\n1\tTIMETABLE\t3\t2026-12-05\n1\tTRANSPORT\t4\t2026-12-06\n2\tCALENDAR\t21\t2026-12-07\n2\tNOTICES\t21\t2026-12-07')" ] || { echo "The migration of the module groups changed what a school hides: $got"; exit 1; }
 my vidya_test -e "DROP DATABASE vidya_test; CREATE DATABASE vidya_test CHARACTER SET utf8mb4"
 
 cargo run -q --manifest-path apps/api/Cargo.toml --locked -- migrate

@@ -357,50 +357,50 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
         "ATTENDANCE",
     ),
     ("GET /me/attendance", "ARCTDPS", "", "ATTENDANCE"),
-    ("GET /homework", "ART", "SEE_HOMEWORK", "LEARNING"),
-    ("GET /homework/{id}", "ART", "SEE_HOMEWORK", "LEARNING"),
-    ("GET /homework/places", "AT", "SET_HOMEWORK", "LEARNING"),
-    ("POST /homework", "AT", "SET_HOMEWORK", "LEARNING"),
-    ("PUT /homework/{id}", "AT", "SET_HOMEWORK", "LEARNING"),
-    ("DELETE /homework/{id}", "AT", "SET_HOMEWORK", "LEARNING"),
+    ("GET /homework", "ART", "SEE_HOMEWORK", "ASSIGNMENTS"),
+    ("GET /homework/{id}", "ART", "SEE_HOMEWORK", "ASSIGNMENTS"),
+    ("GET /homework/places", "AT", "SET_HOMEWORK", "ASSIGNMENTS"),
+    ("POST /homework", "AT", "SET_HOMEWORK", "ASSIGNMENTS"),
+    ("PUT /homework/{id}", "AT", "SET_HOMEWORK", "ASSIGNMENTS"),
+    ("DELETE /homework/{id}", "AT", "SET_HOMEWORK", "ASSIGNMENTS"),
     (
         "PUT /homework/{id}/checks",
         "AT",
         "SET_HOMEWORK",
-        "LEARNING",
+        "ASSIGNMENTS",
     ),
-    ("GET /me/homework", "ARCTDPS", "", "LEARNING"),
-    ("GET /calendar", "ARCTDPS", "", "NOTICES"),
-    ("POST /calendar", "A", "CHANGE_CALENDAR", "NOTICES"),
-    ("PUT /calendar/{id}", "A", "CHANGE_CALENDAR", "NOTICES"),
-    ("DELETE /calendar/{id}", "A", "CHANGE_CALENDAR", "NOTICES"),
-    ("PUT /calendar/days-off", "A", "CHANGE_CALENDAR", "NOTICES"),
-    ("GET /timetable", "AR", "SEE_TIMETABLE", "LEARNING"),
+    ("GET /me/homework", "ARCTDPS", "", "ASSIGNMENTS"),
+    ("GET /calendar", "ARCTDPS", "", "CALENDAR"),
+    ("POST /calendar", "A", "CHANGE_CALENDAR", "CALENDAR"),
+    ("PUT /calendar/{id}", "A", "CHANGE_CALENDAR", "CALENDAR"),
+    ("DELETE /calendar/{id}", "A", "CHANGE_CALENDAR", "CALENDAR"),
+    ("PUT /calendar/days-off", "A", "CHANGE_CALENDAR", "CALENDAR"),
+    ("GET /timetable", "AR", "SEE_TIMETABLE", "TIMETABLE"),
     (
         "GET /timetable/sections/{id}",
         "AR",
         "SEE_TIMETABLE",
-        "LEARNING",
+        "TIMETABLE",
     ),
     (
         "GET /timetable/teachers/{user_id}",
         "AR",
         "SEE_TIMETABLE",
-        "LEARNING",
+        "TIMETABLE",
     ),
     (
         "PUT /timetable/periods",
         "A",
         "CHANGE_TIMETABLE",
-        "LEARNING",
+        "TIMETABLE",
     ),
     (
         "PUT /timetable/sections/{id}",
         "A",
         "CHANGE_TIMETABLE",
-        "LEARNING",
+        "TIMETABLE",
     ),
-    ("GET /me/timetable", "ARCTDPS", "", "LEARNING"),
+    ("GET /me/timetable", "ARCTDPS", "", "TIMETABLE"),
     ("GET /notifications", "A", "SEND_NOTIFICATIONS", "NOTICES"),
     ("POST /notifications", "A", "SEND_NOTIFICATIONS", "NOTICES"),
     ("GET /imports/students/template", "A", "CHANGE_STUDENTS", ""),
@@ -4043,7 +4043,12 @@ async fn switch(app: &Router, owner: &str, school: u64, module: &str, on: Value)
 }
 
 /// A switch with a last day, past the API, which refuses one that is over.
-async fn store_switch(school: u64, module: &str, on: bool, ends_on: chrono::NaiveDate) {
+async fn store_switch(
+    school: u64,
+    module: &str,
+    on: bool,
+    ends_on: impl Into<Option<chrono::NaiveDate>>,
+) {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
     use vidya_api::{models::school_features as f, modules::Module};
     let module: Module = serde_json::from_value(json!(module)).unwrap();
@@ -4056,7 +4061,7 @@ async fn store_switch(school: u64, module: &str, on: bool, ends_on: chrono::Naiv
         school_id: Set(school),
         feature: Set(module),
         is_enabled: Set(on),
-        ends_on: Set(Some(ends_on)),
+        ends_on: Set(ends_on.into()),
         ..Default::default()
     })
     .await
@@ -4064,7 +4069,7 @@ async fn store_switch(school: u64, module: &str, on: bool, ends_on: chrono::Naiv
     p.commit().await.unwrap();
 }
 
-/// Every module that is built, from the last column of `RIGHTS`.
+/// Every part that is built, from the last column of `RIGHTS`.
 fn built() -> Vec<&'static str> {
     let mut all: Vec<_> = RIGHTS.iter().map(|r| r.3).collect();
     all.retain(|m| !m.is_empty());
@@ -4101,6 +4106,30 @@ fn routes_of(module: &str) -> Vec<&'static str> {
     of.map(|r| r.0).collect()
 }
 
+/// The parts that are in every plan, and more.
+fn everyday_and(more: &[&str]) -> Value {
+    json!([&["ATTENDANCE", "NOTICES", "CALENDAR"], more].concat())
+}
+
+/// The line of a module on the page of a school admin, or of the platform owner.
+fn line<'a>(page: &'a Value, module: &str) -> &'a Value {
+    let mut all = page["modules"].as_array().unwrap().iter();
+    let line = all.find(|m| m["module"] == module);
+    line.unwrap_or_else(|| panic!("no {module} in {page}"))
+}
+
+/// What stands on the page, in its order.
+fn modules_on(page: &Value) -> Value {
+    let all = page["modules"].as_array().unwrap().iter();
+    all.map(|m| m["module"].clone()).collect()
+}
+
+async fn hide(app: &Router, admin: &str, module: &str, hidden: bool) -> StatusCode {
+    let path = format!("/plan/modules/{module}");
+    let b = json!({ "hidden": hidden });
+    send(app, "PUT", &path, admin, Some(b)).await.status
+}
+
 #[tokio::test]
 async fn a_module_that_is_off_refuses_all_its_routes() {
     use vidya_api::models::Role;
@@ -4111,24 +4140,21 @@ async fn a_module_that_is_off_refuses_all_its_routes() {
         .as_array()
         .unwrap()
         .iter()
-        .filter(|m| m["built"] == true)
+        .filter(|m| m["built"] == true && m["group"] != Value::Null)
         .map(|m| m["module"].as_str().unwrap())
         .collect();
     known.sort_unstable();
-    assert_eq!(known, built(), "RIGHTS names the modules that are built");
+    assert_eq!(known, built(), "RIGHTS names the parts that are built");
     for (i, module) in built().into_iter().enumerate() {
         let code = format!("MOD1{i}");
-        let admin = school_without_plan(&app, &code).await;
+        let admin = new_school(&app, &code).await;
         let (_, driver) = person(&app, &code, "D1", Role::Driver).await;
         let (_, parent) = person(&app, &code, "P1", Role::Parent).await;
         let people = [admin.as_str(), &driver, &parent];
-        let mut others = built();
-        others.retain(|m| *m != module);
-        let plan = add_plan(&app, &owner, &format!("Without {module}"), &others).await;
         let school = school_id(&code).await;
-        put_on(&app, &owner, school, &plan).await;
+        switch(&app, &owner, school, module, json!(false)).await;
         assert_eq!(module_off(&app, &people).await, routes_of(module));
-        switch(&app, &owner, school, module, json!(true)).await;
+        switch(&app, &owner, school, module, Value::Null).await;
         assert!(module_off(&app, &people).await.is_empty(), "{module} is on");
     }
 }
@@ -4146,9 +4172,9 @@ async fn the_switch_goes_before_the_plan_and_hiding_only_takes_away() {
         let path = format!("/super/schools/{school}/plan");
         let page = get(&app, &path, &owner).await;
         let rows = page["modules"].as_array().unwrap().iter();
-        let rows: Vec<_> = rows.filter(|m| m["on"] == true).collect();
-        let rows: Vec<_> = rows.iter().map(|m| m["module"].clone()).collect();
-        assert_eq!(me, json!(rows));
+        let rows = rows.filter(|m| m["on"] == true && m["group"] != Value::Null);
+        let rows: Value = rows.map(|m| m["module"].clone()).collect();
+        assert_eq!(me, rows);
         for (module, path) in [("NOTICES", "/notifications"), ("BUSES", "/bus-trips")] {
             let a = send(&app, "GET", path, &admin, None).await;
             let has = me.as_array().unwrap().contains(&json!(module));
@@ -4156,102 +4182,494 @@ async fn the_switch_goes_before_the_plan_and_hiding_only_takes_away() {
         }
         me
     };
-    let (none, notices, both) = (json!([]), json!(["NOTICES"]), json!(["NOTICES", "BUSES"]));
+    let (none, small, big) = (json!([]), everyday_and(&[]), everyday_and(&["BUSES"]));
     let today = vidya_api::superadmin::today_in_india();
     let yesterday = today.pred_opt().unwrap();
 
     // No plan: nothing, also not by a switch
-    assert_eq!(on().await, none);
-    switch(&app, &owner, school, "BUSES", json!(true)).await;
-    assert_eq!(on().await, none);
-    assert_eq!(get(&app, "/plan", &admin).await["plan"], Value::Null);
-    switch(&app, &owner, school, "BUSES", Value::Null).await;
+    for module in ["BUSES", "TRANSPORT", "EVERYDAY"] {
+        switch(&app, &owner, school, module, json!(true)).await;
+        assert_eq!(on().await, none);
+        assert_eq!(hide(&app, &admin, module, true).await, 404);
+        switch(&app, &owner, school, module, Value::Null).await;
+    }
+    let page = get(&app, "/plan", &admin).await;
+    assert_eq!((&page["plan"], &page["modules"]), (&Value::Null, &none));
 
     // By the plan
-    let small = add_plan(&app, &owner, "Small", &["NOTICES"]).await;
-    let big = add_plan(&app, &owner, "Big", &["NOTICES", "BUSES", "FEES"]).await;
-    put_on(&app, &owner, school, &small).await;
-    assert_eq!(on().await, notices);
+    let without = add_plan(&app, &owner, "Small", &[]).await;
+    let with = add_plan(&app, &owner, "Big", &["BUSES", "FEES"]).await;
+    put_on(&app, &owner, school, &without).await;
+    assert_eq!(on().await, small);
 
     // Outside the plan, until the end of the last day
     switch(&app, &owner, school, "BUSES", json!(true)).await;
-    assert_eq!(on().await, both);
+    assert_eq!(on().await, big);
     store_switch(school, "BUSES", true, today).await;
-    assert_eq!(on().await, both);
+    assert_eq!(on().await, big);
     let page = get(&app, "/plan", &admin).await;
+    let row = |module: &str, group: Value, ends_on: Value| {
+        json!({ "module": module, "group": group, "has": true, "on": true, "hidden": false,
+            "ends_on": ends_on, "old_data": false })
+    };
+    let everyday = |module: &str| row(module, json!("EVERYDAY"), Value::Null);
     assert_eq!(
         page["modules"],
         json!([
-            { "module": "NOTICES", "on": true, "hidden": false, "ends_on": null, "old_data": false },
-            { "module": "BUSES", "on": true, "hidden": false, "ends_on": today, "old_data": false },
+            row("EVERYDAY", Value::Null, Value::Null),
+            everyday("ATTENDANCE"),
+            everyday("NOTICES"),
+            everyday("CALENDAR"),
+            row("TRANSPORT", Value::Null, Value::Null),
+            row("BUSES", json!("TRANSPORT"), json!(today)),
         ])
     );
     store_switch(school, "BUSES", true, yesterday).await;
-    assert_eq!(on().await, notices);
+    assert_eq!(on().await, small);
     // The school is not told what it does not have
     let page = get(&app, "/plan", &admin).await;
-    assert_eq!(page["modules"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        modules_on(&page),
+        json!(["EVERYDAY", "ATTENDANCE", "NOTICES", "CALENDAR"])
+    );
     assert_eq!(
         (&page["plan"], &page["student_limit"], &page["students"]),
         (&json!("Small"), &json!(500), &json!(0))
     );
     assert_eq!(get(&app, "/dashboard", &admin).await["student_limit"], 500);
     let path = format!("/super/schools/{school}/plan");
-    let buses = async || get(&app, &path, &owner).await["modules"][4].clone();
     assert_eq!(
-        buses().await,
-        json!({ "module": "BUSES", "built": true, "by_plan": false, "switch": null,
-            "hidden": false, "on": false })
+        *line(&get(&app, &path, &owner).await, "BUSES"),
+        json!({ "module": "BUSES", "group": "TRANSPORT", "built": true, "by_plan": false,
+            "switch": null, "hidden": false, "on": false })
     );
 
-    // Taken away, until the end of the last day
+    // Taken away, until the end of the last day, also what is in every plan
+    let quiet = json!(["ATTENDANCE", "CALENDAR"]);
     store_switch(school, "NOTICES", false, today).await;
-    assert_eq!(on().await, none);
+    assert_eq!(on().await, quiet);
     store_switch(school, "NOTICES", false, yesterday).await;
-    assert_eq!(on().await, notices);
+    assert_eq!(on().await, small);
     switch(&app, &owner, school, "NOTICES", json!(false)).await;
-    assert_eq!(on().await, none);
+    assert_eq!(on().await, quiet);
 
     // Another plan: it holds at once, and what was switched for this school stays
-    put_on(&app, &owner, school, &big).await;
-    assert_eq!(on().await, json!(["BUSES"]));
+    put_on(&app, &owner, school, &with).await;
+    assert_eq!(on().await, json!(["ATTENDANCE", "CALENDAR", "BUSES"]));
     switch(&app, &owner, school, "NOTICES", Value::Null).await;
-    assert_eq!(on().await, both);
+    assert_eq!(on().await, big);
 
     // Hidden by the school and shown again
-    let hide = async |module: &str, hidden: bool| {
-        let path = format!("/plan/modules/{module}");
-        let b = json!({ "hidden": hidden });
-        send(&app, "PUT", &path, &admin, Some(b)).await.status
-    };
-    assert_eq!(hide("BUSES", true).await, 204);
-    assert_eq!(hide("BUSES", true).await, 204, "twice is no mistake");
-    assert_eq!(on().await, notices);
+    assert_eq!(hide(&app, &admin, "BUSES", true).await, 204);
+    assert_eq!(on().await, small);
     let page = get(&app, "/plan", &admin).await;
-    let row = &page["modules"][1];
+    let row = line(&page, "BUSES");
     assert_eq!((&row["on"], &row["hidden"]), (&json!(false), &json!(true)));
     // Neither hiding nor showing gives a school what it has not bought
     switch(&app, &owner, school, "BUSES", json!(true)).await;
-    assert_eq!(on().await, notices, "the owner does not undo the hiding");
+    assert_eq!(on().await, small, "the owner does not undo the hiding");
     switch(&app, &owner, school, "BUSES", json!(false)).await;
-    assert_eq!(hide("BUSES", false).await, 404);
-    assert_eq!(on().await, notices);
+    assert_eq!(hide(&app, &admin, "BUSES", false).await, 404);
+    assert_eq!(on().await, small);
     switch(&app, &owner, school, "BUSES", Value::Null).await;
-    assert_eq!(on().await, notices, "still hidden");
-    assert_eq!(hide("BUSES", false).await, 204);
-    assert_eq!(on().await, both);
+    assert_eq!(on().await, small, "still hidden");
+    assert_eq!(hide(&app, &admin, "BUSES", false).await, 204);
+    assert_eq!(on().await, big);
+}
 
-    // Not built is never on: not by the plan, not by a switch. The school only hears "soon"
-    let soon = async || get(&app, "/me", &admin).await["soon"].clone();
-    assert_eq!(soon().await, json!(["FEES"]));
-    switch(&app, &owner, school, "EXAMS", json!(true)).await;
-    switch(&app, &owner, school, "FEES", json!(false)).await;
-    assert_eq!(soon().await, json!(["EXAMS"]));
-    assert_eq!(on().await, both);
-    assert_eq!(hide("EXAMS", true).await, 404);
-    assert_eq!(hide("STUDY", true).await, 404);
-    let page = get(&app, "/plan", &admin).await;
-    assert_eq!(page["modules"].as_array().unwrap().len(), 2);
+/// The own switch of a part, else the one of its group, else the plan.
+#[tokio::test]
+async fn a_part_goes_before_its_group_and_that_before_the_plan() {
+    let app = app(68).await;
+    let owner = owner(&app, "modules8@example.com").await;
+    let code = "PART1";
+    let admin = school_without_plan(&app, code).await;
+    let school = school_id(code).await;
+    let path = format!("/super/schools/{school}/plan");
+    // Are the buses on, for the person, their route and the owner. And the other part of the group,
+    // which only the group and the plan can give
+    let see = async |what: &str| {
+        let me = get(&app, "/me", &admin).await;
+        let has = |list: &str, module: &str| me[list].as_array().unwrap().contains(&json!(module));
+        let (on, stops) = (has("modules", "BUSES"), has("soon", "BUS_STOPS"));
+        let a = send(&app, "GET", "/bus-trips", &admin, None).await;
+        match on {
+            true => assert_eq!(a.status, 200, "{what}: {}", a.body),
+            false => assert_eq!(a.body["code"], "module_off", "{what}"),
+        }
+        let page = get(&app, &path, &owner).await;
+        for module in ["TRANSPORT", "BUSES"] {
+            assert_eq!(line(&page, module)["on"], on, "{what}: {module}");
+        }
+        (on, stops, page)
+    };
+    // Of each row: what holds without a switch of the part, with one that gives it, with one that
+    // takes it away
+    let (t, f, none) = (json!(true), json!(false), Value::Null);
+    let parts = [&none, &t, &f];
+    for (i, (plan, rows)) in [
+        (
+            "TRANSPORT",
+            [
+                (&none, [true, true, false]),
+                (&t, [true, true, false]),
+                (&f, [false, true, false]),
+            ],
+        ),
+        (
+            "BUSES",
+            [
+                (&none, [true, true, false]),
+                (&t, [true, true, false]),
+                (&f, [false, true, false]),
+            ],
+        ),
+        (
+            "",
+            [
+                (&none, [false, true, false]),
+                (&t, [true, true, false]),
+                (&f, [false, true, false]),
+            ],
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let names: Vec<_> = Some(plan).filter(|p| !p.is_empty()).into_iter().collect();
+        let id = add_plan(&app, &owner, &format!("Table {i}"), &names).await;
+        put_on(&app, &owner, school, &id).await;
+        for (group, wanted) in rows {
+            switch(&app, &owner, school, "TRANSPORT", group.clone()).await;
+            for (part, wanted) in parts.into_iter().zip(wanted) {
+                switch(&app, &owner, school, "BUSES", part.clone()).await;
+                let what = format!("plan {plan:?}, group {group}, part {part}");
+                let (on, stops, page) = see(&what).await;
+                assert_eq!(on, wanted, "{what}");
+                let of_group = group.as_bool().unwrap_or(plan == "TRANSPORT");
+                assert_eq!(stops, of_group, "{what}: the other part");
+                // Each switch stands only under its own name
+                let (all, buses) = (line(&page, "TRANSPORT"), line(&page, "BUSES"));
+                assert_eq!(
+                    (&all["switch"]["on"], &buses["switch"]["on"]),
+                    (group, part)
+                );
+                assert_eq!(all["by_plan"], plan == "TRANSPORT", "{what}");
+                assert_eq!(buses["by_plan"], !plan.is_empty(), "{what}");
+            }
+        }
+    }
+
+    // One that has ended is none: then the next in line decides. No plan names it here
+    let yesterday = vidya_api::superadmin::today_in_india().pred_opt();
+    for (group, part, wanted) in [
+        ((true, None), (false, yesterday), true),
+        ((false, None), (true, yesterday), false),
+        ((true, yesterday), (false, yesterday), false),
+        ((false, yesterday), (true, None), true),
+    ] {
+        store_switch(school, "TRANSPORT", group.0, group.1).await;
+        store_switch(school, "BUSES", part.0, part.1).await;
+        let what = format!("group {group:?}, part {part:?}");
+        let (on, _, page) = see(&what).await;
+        assert_eq!(on, wanted, "{what}");
+        for (module, switch) in [("TRANSPORT", group), ("BUSES", part)] {
+            let shown = line(&page, module)["switch"] != Value::Null;
+            assert_eq!(shown, switch.1.is_none(), "{what}: {module}");
+        }
+    }
+}
+
+/// The school is told a last day only when nothing else gives it the part from then on.
+#[tokio::test]
+async fn the_last_day_is_the_one_after_which_nothing_gives_it() {
+    let app = app(69).await;
+    let owner = owner(&app, "modules9@example.com").await;
+    let code = "PART2";
+    let admin = school_without_plan(&app, code).await;
+    let school = school_id(code).await;
+    let today = vidya_api::superadmin::today_in_india();
+    let (a, b) = (
+        today.checked_add_days(chrono::Days::new(5)),
+        today.checked_add_days(chrono::Days::new(9)),
+    );
+    let nothing = add_plan(&app, &owner, "Ends 0", &[]).await;
+    let part = add_plan(&app, &owner, "Ends 1", &["BUSES"]).await;
+    let group = add_plan(&app, &owner, "Ends 2", &["TRANSPORT"]).await;
+    for (what, plan, of_group, of_part, ends) in [
+        ("the part alone", &nothing, None, Some((true, a)), a),
+        ("the group alone", &nothing, Some((true, b)), None, b),
+        (
+            "then the group",
+            &nothing,
+            Some((true, b)),
+            Some((true, a)),
+            b,
+        ),
+        (
+            "the group is over before",
+            &nothing,
+            Some((true, a)),
+            Some((true, b)),
+            b,
+        ),
+        (
+            "the group has no end",
+            &nothing,
+            Some((true, None)),
+            Some((true, a)),
+            None,
+        ),
+        (
+            "the part has no end",
+            &nothing,
+            Some((true, a)),
+            Some((true, None)),
+            None,
+        ),
+        (
+            "then the plan, by the part",
+            &part,
+            None,
+            Some((true, a)),
+            None,
+        ),
+        (
+            "then the plan, by the group",
+            &group,
+            Some((true, b)),
+            Some((true, a)),
+            None,
+        ),
+        (
+            "then the group takes it",
+            &part,
+            Some((false, b)),
+            Some((true, a)),
+            a,
+        ),
+        (
+            "what the group takes is back before",
+            &part,
+            Some((false, a)),
+            Some((true, b)),
+            None,
+        ),
+        ("the plan alone", &group, None, None, None),
+    ] {
+        put_on(&app, &owner, school, plan).await;
+        for (module, set) in [("TRANSPORT", of_group), ("BUSES", of_part)] {
+            match set {
+                Some((on, end)) => store_switch(school, module, on, end).await,
+                None => switch(&app, &owner, school, module, Value::Null).await,
+            }
+        }
+        let page = get(&app, "/plan", &admin).await;
+        let row = line(&page, "BUSES");
+        assert_eq!(
+            (&row["on"], &row["ends_on"]),
+            (&json!(true), &json!(ends)),
+            "{what}"
+        );
+        // Its parts can end on different days
+        assert_eq!(line(&page, "TRANSPORT")["ends_on"], Value::Null, "{what}");
+    }
+}
+
+#[tokio::test]
+async fn a_group_is_hidden_and_shown_and_its_parts_stay_as_they_were() {
+    let app = app(57).await;
+    let owner = owner(&app, "modules10@example.com").await;
+    let code = "PART3";
+    let admin = school_without_plan(&app, code).await;
+    let school = school_id(code).await;
+    let plan = add_plan(&app, &owner, "Hide", &["TRANSPORT", "FEES"]).await;
+    put_on(&app, &owner, school, &plan).await;
+    let hide = async |module: &str, hidden: bool| hide(&app, &admin, module, hidden).await;
+    // What is on. Of each: hidden, on, for the school (only under exactly this name) and the owner
+    let see = async |modules: &[&str]| {
+        let me = get(&app, "/me", &admin).await;
+        let mine = get(&app, "/plan", &admin).await;
+        let path = format!("/super/schools/{school}/plan");
+        let owners = get(&app, &path, &owner).await;
+        let of = |page: &Value, m: &str| {
+            let row = line(page, m);
+            [row["hidden"] == true, row["on"] == true]
+        };
+        let rows: Vec<_> = modules
+            .iter()
+            .map(|m| (of(&mine, m), of(&owners, m)))
+            .collect();
+        let has = modules.iter().all(|m| line(&mine, m)["has"] == true);
+        assert!(has, "hidden is not gone");
+        (me["modules"].clone(), me["soon"].clone(), rows)
+    };
+    let (yes, no) = (true, false);
+    let bus = ["TRANSPORT", "BUSES"];
+    let fees = ["FEE_RECORDS", "FEE_RECEIPTS", "ONLINE_PAYMENT"];
+    let stops_and_fees = json!([&["BUS_STOPS"], &fees[..]].concat());
+
+    // The whole group, twice: no mistake, and one line in the log
+    assert_eq!(hide("TRANSPORT", true).await, 204);
+    assert_eq!(hide("TRANSPORT", true).await, 204);
+    let (on, soon, rows) = see(&bus).await;
+    assert_eq!((on, soon), (everyday_and(&[]), json!(fees)));
+    assert_eq!(rows, [([yes, no], [yes, no]), ([no, no], [yes, no])]);
+    let a = send(&app, "GET", "/bus-trips", &admin, None).await;
+    assert_eq!(a.body["code"], "module_off");
+    let log = log_of(&app, &admin, "module_hidden_or_shown").await;
+    assert_eq!(log.len(), 1);
+    assert_eq!(
+        log[0]["after_data"],
+        json!({ "module": "TRANSPORT", "hidden": true })
+    );
+
+    // Now also the part itself. The group comes back without it
+    assert_eq!(hide("BUSES", true).await, 204);
+    assert_eq!(hide("TRANSPORT", false).await, 204);
+    assert_eq!(hide("TRANSPORT", false).await, 204);
+    let (on, soon, rows) = see(&bus).await;
+    assert_eq!((on, soon), (everyday_and(&[]), stops_and_fees.clone()));
+    assert_eq!(rows, [([no, no], [no, no]), ([yes, no], [yes, no])]);
+    assert_eq!(hide("BUSES", false).await, 204);
+    let (on, soon, rows) = see(&bus).await;
+    assert_eq!((on, soon), (everyday_and(&["BUSES"]), stops_and_fees));
+    assert_eq!(rows, [([no, yes], [no, yes]); 2]);
+
+    // The same with what is in every plan
+    assert_eq!(hide("NOTICES", true).await, 204);
+    assert_eq!(hide("EVERYDAY", true).await, 204);
+    assert_eq!(see(&bus).await.0, json!(["BUSES"]));
+    assert_eq!(hide("EVERYDAY", false).await, 204);
+    let (on, _, rows) = see(&["EVERYDAY", "NOTICES"]).await;
+    assert_eq!(on, json!(["ATTENDANCE", "CALENDAR", "BUSES"]));
+    assert_eq!(rows, [([no, yes], [no, yes]), ([yes, no], [yes, no])]);
+
+    // Nothing of it bought, or nothing of it built
+    switch(&app, &owner, school, "TRANSPORT", json!(false)).await;
+    for module in ["TRANSPORT", "BUSES", "LMS", "FEES"] {
+        for hidden in [true, false] {
+            assert_eq!(hide(module, hidden).await, 404, "{module}");
+        }
+    }
+    // One part given is enough to hide the group
+    switch(&app, &owner, school, "BUSES", json!(true)).await;
+    assert_eq!(hide("TRANSPORT", true).await, 204);
+    assert_eq!(see(&bus).await.0, json!(["ATTENDANCE", "CALENDAR"]));
+}
+
+#[tokio::test]
+async fn a_plan_names_whole_groups_and_single_parts() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+    use vidya_api::models::plan_features as f;
+    let app = app(58).await;
+    let owner = owner(&app, "modules11@example.com").await;
+    let edited = add_plan(&app, &owner, "Tidy", &[]).await;
+    let lms = ["TIMETABLE", "ASSIGNMENTS", "EXAMS", "STUDY"];
+    for (i, (named, kept)) in [
+        // Every part is the group, also when it is named too
+        (&lms[..], &["LMS"][..]),
+        (&["EXAMS", "LMS", "BUSES"], &["LMS", "BUSES"]),
+        (&["BUS_STOPS", "TRANSPORT", "BUSES"], &["TRANSPORT"]),
+        // Some parts stay single
+        (&["EXAMS"], &["EXAMS"]),
+        (&lms[1..], &lms[1..]),
+        // What is in every plan is not kept
+        (&["EVERYDAY"], &[]),
+        (&["NOTICES", "STUDY", "CALENDAR"], &["STUDY"]),
+        (&["NOTICES", "CALENDAR", "ATTENDANCE"], &[]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let made = add_plan(&app, &owner, &format!("Tidy {i}"), named).await;
+        let b = json!({ "name": "Tidy", "max_students": i + 1, "modules": named });
+        ok(&app, "PUT", &format!("/super/plans/{edited}"), &owner, b).await;
+        let all = get(&app, "/super/plans", &owner).await;
+        let log = get(&app, "/super/audit-logs", &owner).await;
+        for (id, action) in [(&edited, "plan_edited"), (&made, "plan_added")] {
+            let mut plans = all["plans"].as_array().unwrap().iter();
+            let plan = plans.find(|p| p["id"] == *id).unwrap();
+            let shown = [&["EVERYDAY"], kept].concat();
+            assert_eq!(plan["modules"], json!(shown), "{action} {named:?}");
+            let q = f::Entity::find().filter(f::Column::PlanId.eq(id.as_u64().unwrap()));
+            let stored = platform().await.all(q).await.unwrap();
+            let mut stored: Vec<_> = stored.iter().map(|f| json!(f.feature)).collect();
+            let mut wanted: Vec<_> = kept.iter().map(|m| json!(m)).collect();
+            stored.sort_by_key(Value::to_string);
+            wanted.sort_by_key(Value::to_string);
+            assert_eq!(stored, wanted, "{action} {named:?}");
+            let mut log = log.as_array().unwrap().iter();
+            let row = log.find(|r| r["action"] == action && r["entity_id"] == *id);
+            assert_eq!(row.unwrap()["after_data"]["modules"], json!(kept));
+        }
+    }
+}
+
+/// A name can be bought before it is there. The school then only hears "soon".
+#[tokio::test]
+async fn what_is_not_built_is_never_on() {
+    let app = app(59).await;
+    let owner = owner(&app, "modules12@example.com").await;
+    let code = "PART4";
+    let admin = school_without_plan(&app, code).await;
+    let school = school_id(code).await;
+    let all = get(&app, "/super/plans", &owner).await["modules"].clone();
+    let rows = all.as_array().unwrap().iter();
+    let missing = rows.filter(|m| m["built"] == false);
+    let missing: Vec<&str> = missing.map(|m| m["module"].as_str().unwrap()).collect();
+    assert!(
+        ["ADMISSIONS", "PAYROLL"]
+            .iter()
+            .all(|m| missing.contains(m))
+    );
+    let see = async || {
+        let me = get(&app, "/me", &admin).await;
+        assert_eq!(me["modules"], everyday_and(&[]));
+        let path = format!("/super/schools/{school}/plan");
+        let page = get(&app, &path, &owner).await;
+        for module in &missing {
+            let row = line(&page, module);
+            assert_eq!((&row["built"], &row["on"]), (&json!(false), &json!(false)));
+            assert_eq!(hide(&app, &admin, module, true).await, 404, "{module}");
+        }
+        let mine = modules_on(&get(&app, "/plan", &admin).await);
+        assert_eq!(
+            mine,
+            json!(["EVERYDAY", "ATTENDANCE", "NOTICES", "CALENDAR"])
+        );
+        me["soon"].clone()
+    };
+    // By the plan, a group and a part of another
+    let plan = add_plan(&app, &owner, "Early", &["ADMISSIONS", "FEE_RECEIPTS"]).await;
+    put_on(&app, &owner, school, &plan).await;
+    let admissions = ["ENQUIRIES", "ADMISSION_FORMS", "ENROLMENT"];
+    assert_eq!(
+        see().await,
+        json!([&["FEE_RECEIPTS"], &admissions[..]].concat())
+    );
+    // By a switch: a group without one of its parts, a part alone, and a group taken away
+    for (module, on) in [
+        ("STAFF", true),
+        ("PAYROLL", false),
+        ("EXAMS", true),
+        ("FEES", false),
+    ] {
+        switch(&app, &owner, school, module, json!(on)).await;
+    }
+    let staff = ["STAFF_ATTENDANCE", "STAFF_LEAVE"];
+    assert_eq!(
+        see().await,
+        json!([&["EXAMS"], &admissions[..], &staff].concat())
+    );
+    // Every name at once
+    for module in &missing {
+        switch(&app, &owner, school, module, json!(true)).await;
+    }
+    let rows = all.as_array().unwrap().iter();
+    let parts = rows.filter(|m| m["built"] == false && m["group"] != Value::Null);
+    let parts: Value = parts.map(|m| m["module"].clone()).collect();
+    assert_eq!(see().await, parts);
 }
 
 #[tokio::test]
@@ -4305,13 +4723,15 @@ async fn a_module_switched_off_and_on_again_has_all_its_data() {
     (still["live"], still["open_now"]) = (Value::Null, json!(false));
     assert_eq!(old[0], still);
     assert_eq!(get(&app, "/notifications", &admin).await, sent);
-    let page = get(&app, "/plan", &admin).await["modules"].clone();
-    assert_eq!(page.as_array().unwrap().len(), 2);
-    for row in page.as_array().unwrap() {
-        assert_eq!(
-            (&row["on"], &row["old_data"]),
-            (&json!(false), &json!(true))
-        );
+    let page = get(&app, "/plan", &admin).await;
+    assert_eq!(
+        modules_on(&page),
+        json!(["EVERYDAY", "NOTICES", "TRANSPORT", "BUSES"])
+    );
+    for row in page["modules"].as_array().unwrap() {
+        assert_eq!((&row["has"], &row["on"]), (&json!(false), &json!(false)));
+        // There is something of the parts. The group is only their heading
+        assert_eq!(row["old_data"], row["group"] != Value::Null);
     }
 
     // Receiving is part of the base
@@ -4359,8 +4779,21 @@ async fn a_module_switched_off_and_on_again_has_all_its_data() {
 async fn every_school_begins_with_everything() {
     let app = app(63).await;
     let owner = owner(&app, "modules4@example.com").await;
-    let all = json!(["NOTICES", "ATTENDANCE", "LEARNING", "BUSES"]);
-    let soon = json!(["EXAMS", "FEES", "STUDY"]);
+    let all = everyday_and(&["TIMETABLE", "ASSIGNMENTS", "BUSES"]);
+    let soon = json!([
+        "EXAMS",
+        "STUDY",
+        "BUS_STOPS",
+        "FEE_RECORDS",
+        "FEE_RECEIPTS",
+        "ONLINE_PAYMENT",
+        "ENQUIRIES",
+        "ADMISSION_FORMS",
+        "ENROLMENT",
+        "STAFF_ATTENDANCE",
+        "STAFF_LEAVE",
+        "PAYROLL"
+    ]);
     let see = async |token: &str| {
         let me = get(&app, "/me", token).await;
         assert_eq!((&me["modules"], &me["soon"]), (&all, &soon));
@@ -4426,10 +4859,11 @@ async fn every_school_begins_with_everything() {
     let access = get(&app, "/access", &abc).await["permissions"].clone();
     for p in access.as_array().unwrap() {
         let module = match p["permission"].as_str().unwrap() {
-            "SEND_NOTIFICATIONS" | "CHANGE_CALENDAR" => json!("NOTICES"),
+            "SEND_NOTIFICATIONS" => json!("NOTICES"),
+            "CHANGE_CALENDAR" => json!("CALENDAR"),
             "SEE_BUSES" | "CHANGE_BUSES" => json!("BUSES"),
-            "SEE_HOMEWORK" | "SET_HOMEWORK" => json!("LEARNING"),
-            "SEE_TIMETABLE" | "CHANGE_TIMETABLE" => json!("LEARNING"),
+            "SEE_HOMEWORK" | "SET_HOMEWORK" => json!("ASSIGNMENTS"),
+            "SEE_TIMETABLE" | "CHANGE_TIMETABLE" => json!("TIMETABLE"),
             "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" => json!("ATTENDANCE"),
             _ => Value::Null,
         };
@@ -4454,7 +4888,7 @@ async fn the_owner_makes_plans_and_both_logs_show_it() {
     assert_eq!(
         plan(&id).await,
         json!({ "id": id, "name": "Middle", "max_students": 500, "includes_all": false,
-            "is_active": true, "modules": ["NOTICES", "BUSES"], "schools": 0 })
+            "is_active": true, "modules": ["EVERYDAY", "BUSES"], "schools": 0 })
     );
     for (b, code) in [
         (save(" ", json!(1), json!([])), "name_wrong"),
@@ -4473,7 +4907,7 @@ async fn the_owner_makes_plans_and_both_logs_show_it() {
     let b = save("Middle 2", Value::Null, json!(["NOTICES", "STUDY"]));
     ok(&app, "PUT", &path, &owner, b.clone()).await;
     let changed = plan(&id).await;
-    assert_eq!(changed["modules"], json!(["NOTICES", "STUDY"]));
+    assert_eq!(changed["modules"], json!(["EVERYDAY", "STUDY"]));
     assert_eq!(
         (&changed["name"], &changed["max_students"]),
         (&json!("Middle 2"), &Value::Null)
@@ -4487,7 +4921,17 @@ async fn the_owner_makes_plans_and_both_logs_show_it() {
     let all = all.as_array().unwrap().iter();
     let everything: Vec<_> = all.filter(|p| p["includes_all"] == true).collect();
     assert_eq!(everything.len(), 1);
-    assert_eq!(everything[0]["modules"].as_array().unwrap().len(), 7);
+    assert_eq!(
+        everything[0]["modules"],
+        json!([
+            "EVERYDAY",
+            "LMS",
+            "TRANSPORT",
+            "FEES",
+            "ADMISSIONS",
+            "STAFF"
+        ])
+    );
     let fixed = format!("/super/plans/{}", everything[0]["id"]);
     refused(&app, "PUT", &fixed, &owner, b.clone(), "plan_fixed").await;
     let retire = json!({ "is_active": false });
@@ -4497,10 +4941,7 @@ async fn the_owner_makes_plans_and_both_logs_show_it() {
     // Retired: its schools keep it, others do not get it
     let active = format!("{path}/active");
     ok(&app, "PUT", &active, &owner, retire).await;
-    assert_eq!(
-        get(&app, "/me", &admin).await["modules"],
-        json!(["NOTICES"])
-    );
+    assert_eq!(get(&app, "/me", &admin).await["modules"], everyday_and(&[]));
     put_on(&app, &owner, school, &id).await; // already there
     let abc = format!("/super/schools/{}/plan", school_id("ABC01").await);
     let to = json!({ "plan_id": id });
@@ -4537,9 +4978,8 @@ async fn the_owner_makes_plans_and_both_logs_show_it() {
     let trial = b(Some(today), " Free for the first days ");
     ok(&app, "PUT", &path, &owner, trial.clone()).await;
     ok(&app, "PUT", &path, &owner, trial).await; // twice is one line in the log
-    let row = get(&app, &page, &owner).await["modules"][4].clone();
     assert_eq!(
-        row["switch"],
+        line(&get(&app, &page, &owner).await, "BUSES")["switch"],
         json!({ "on": true, "ends_on": today, "reason": "Free for the first days" })
     );
 
@@ -4690,9 +5130,20 @@ async fn a_school_changes_only_what_it_hides_itself() {
     let hide = json!({ "hidden": true });
     ok(&app, "PUT", "/plan/modules/NOTICES", &abc, hide.clone()).await;
     let on = async |token: &str| get(&app, "/me", token).await["modules"].clone();
-    let all = ["NOTICES", "ATTENDANCE", "LEARNING", "BUSES"];
-    assert_eq!(on(&abc).await, json!(all[1..]));
-    assert_eq!(on(&xyz).await, json!(all));
+    assert_eq!(
+        on(&abc).await,
+        json!([
+            "ATTENDANCE",
+            "CALENDAR",
+            "TIMETABLE",
+            "ASSIGNMENTS",
+            "BUSES"
+        ])
+    );
+    assert_eq!(
+        on(&xyz).await,
+        everyday_and(&["TIMETABLE", "ASSIGNMENTS", "BUSES"])
+    );
     assert_eq!(status(&app, "/notifications", &xyz).await, 200);
     let log = get(&app, "/audit-logs", &abc).await;
     assert_eq!(
@@ -4716,11 +5167,17 @@ async fn a_school_changes_only_what_it_hides_itself() {
 
     // The owner sees who hides what, and one school's switch is not the other's
     let page = get(&app, &format!("/super/schools/{id}/plan"), &owner).await;
-    let row = &page["modules"][0];
+    let row = line(&page, "NOTICES");
     assert_eq!((&row["hidden"], &row["on"]), (&json!(true), &json!(false)));
     switch(&app, &owner, id, "BUSES", json!(false)).await;
-    assert_eq!(on(&abc).await, json!(["ATTENDANCE", "LEARNING"]));
-    assert_eq!(on(&xyz).await, json!(all));
+    assert_eq!(
+        on(&abc).await,
+        json!(["ATTENDANCE", "CALENDAR", "TIMETABLE", "ASSIGNMENTS"])
+    );
+    assert_eq!(
+        on(&xyz).await,
+        everyday_and(&["TIMETABLE", "ASSIGNMENTS", "BUSES"])
+    );
 
     // Nothing a school may call changes what it has bought
     let plan = get(&app, &format!("/super/schools/{other}/plan"), &owner).await;
@@ -4751,7 +5208,10 @@ async fn a_school_changes_only_what_it_hides_itself() {
         let a = send(&app, method, &path, &abc, Some(body)).await;
         assert_eq!(a.status, 401, "{method} {path}");
     }
-    assert_eq!(on(&abc).await, json!(["ATTENDANCE", "LEARNING"]));
+    assert_eq!(
+        on(&abc).await,
+        json!(["ATTENDANCE", "CALENDAR", "TIMETABLE", "ASSIGNMENTS"])
+    );
 }
 
 /// As in `a_right_taken_away_while_a_file_is_read_refuses_it`: the one connection is handed out in
@@ -10509,11 +10969,12 @@ async fn without_the_module_nothing_is_closed() {
     assert!(closed.as_array().unwrap().len() >= 28);
     assert_eq!(on_day(&app, &t1, a, on).await.1, "NO");
 
-    let hide = async |hidden: bool| {
-        let path = "/plan/modules/NOTICES";
-        ok(&app, "PUT", path, &admin, json!({ "hidden": hidden })).await;
-    };
-    hide(true).await;
+    // It does not hang on the messages of the office
+    assert_eq!(hide(&app, &admin, "NOTICES", true).await, 204);
+    assert_eq!(on_day(&app, &t1, a, on).await.1, "NO");
+    assert_eq!(get(&app, &month, &mother).await["closed"], closed);
+    assert_eq!(hide(&app, &admin, "NOTICES", false).await, 204);
+    assert_eq!(hide(&app, &admin, "CALENDAR", true).await, 204);
     assert_eq!(on_day(&app, &t1, a, on).await, (None, "SAVE".into()));
     assert_eq!(get(&app, &month, &mother).await["closed"], json!([]));
     done(mark(&app, &t1, a, days_ago(1), &[(one, "PRESENT")], None).await);
@@ -10534,7 +10995,7 @@ async fn without_the_module_nothing_is_closed() {
         );
     }
     // Shown again, everything is there
-    hide(false).await;
+    assert_eq!(hide(&app, &admin, "CALENDAR", false).await, 204);
     let calendar = get(&app, "/calendar", &admin).await;
     assert_eq!(entries_of(&calendar), [id.as_u64().unwrap()]);
     assert_eq!(on_day(&app, &t1, a, on).await.1, "NO");
@@ -10766,6 +11227,21 @@ async fn a_calendar_message_reaches_whom_it_concerns() {
     let (to, _, body) = newest_message(school).await;
     assert_eq!(to, with_staff(&["1", "2", geeta, kamla]));
     assert!(body.contains("for class 5") && body.contains("Event at school for class 6"));
+
+    // It is a message of the office: without that part the calendar changes only without one
+    assert_eq!(hide(&app, &admin, "NOTICES", true).await, 204);
+    let before = get(&app, "/calendar", &admin).await;
+    let b = entry("EVENT", on, on, &[six]);
+    for (method, path) in [("POST", "/calendar"), ("PUT", of_six.as_str())] {
+        let b = told(b.clone());
+        is(
+            send(&app, method, path, &admin, Some(b)).await,
+            403,
+            "module_off",
+        );
+    }
+    assert_eq!(get(&app, "/calendar", &admin).await, before);
+    assert_eq!(ok(&app, "PUT", &of_six, &admin, b).await["told"], 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -11367,7 +11843,7 @@ async fn the_timetable_shows_the_days_with_school() {
     assert_eq!(set_week(&app, &admin, b, &monday).await, json!([]));
     assert_eq!(days().await, json!([1, 2, 3, 4, 5, 6, 7]));
     // Without the calendar: Monday to Saturday, and where there is a lesson
-    let path = "/plan/modules/NOTICES";
+    let path = "/plan/modules/CALENDAR";
     ok(&app, "PUT", path, &admin, json!({ "hidden": true })).await;
     assert_eq!(days().await, json!([1, 2, 3, 4, 5, 6]));
     let sunday = [lesson(7, p[0], maths, None)];
@@ -11942,7 +12418,7 @@ async fn a_timetable_that_is_switched_off_can_still_be_looked_at() {
     names(&app, &admin, a, &[(maths, u1)]).await;
     let p = periods(&app, &admin, DAY).await;
     let off = async |hidden: bool| {
-        let path = "/plan/modules/LEARNING";
+        let path = "/plan/modules/TIMETABLE";
         ok(&app, "PUT", path, &admin, json!({ "hidden": hidden })).await;
     };
     // Periods alone are nothing to look back at
@@ -12868,13 +13344,13 @@ async fn work_that_is_switched_off_can_still_be_looked_at() {
     let (u1, t1) = person(&app, school, "T1", Role::Teacher).await;
     names(&app, &admin, a, &[(maths, u1)]).await;
     let off = async |hidden: bool| {
-        let path = "/plan/modules/LEARNING";
+        let path = "/plan/modules/ASSIGNMENTS";
         ok(&app, "PUT", path, &admin, json!({ "hidden": hidden })).await;
     };
     let old_data = async || {
         let page = get(&app, "/plan", &admin).await["modules"].clone();
         let mut all = page.as_array().unwrap().iter();
-        all.find(|m| m["module"] == "LEARNING").unwrap()["old_data"].clone()
+        all.find(|m| m["module"] == "ASSIGNMENTS").unwrap()["old_data"].clone()
     };
     // What was taken back is nothing to look back at
     let id = set_work(&app, &t1, a, maths, "Mistake").await;

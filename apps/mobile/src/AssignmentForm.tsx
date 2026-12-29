@@ -19,7 +19,7 @@ export function AssignmentForm({ id }: { id?: number }) {
   const { t } = useTranslation();
   const places = usePlaces();
   const one = useAssignment(id ?? 0, !!id);
-  const calendar = useQuery({ queryKey: ["calendar", "whole"], queryFn: () => get(api.GET("/api/v1/calendar")), enabled: uses(useMe(), "NOTICES") });
+  const calendar = useQuery({ queryKey: ["calendar", "whole"], queryFn: () => get(api.GET("/api/v1/calendar")), enabled: uses(useMe(), "CALENDAR") });
   const error = places.error ?? one.error;
   // Without the calendar it works too, only no day has a note
   const ready = places.data && (!id || one.data) && !calendar.isLoading;

@@ -25,6 +25,8 @@ function useWords() {
   const label = (k: string) => (i18n.exists(`audit.field.${k}`) ? t(`audit.field.${k}`) : k.replaceAll("_", " "));
   /** What the calendar says with codes, in words */
   const codes = (k: "kind" | "days_off", x: unknown) => [x].flat().map((code) => t(`calendarPanel.${k === "kind" ? k : "often"}.${String(code)}`));
+  /** Parts of the app by name. An old entry can hold a name that no longer exists: it stays as it is */
+  const modules = (x: unknown) => [x].flat().map((code) => (i18n.exists(`modules.${String(code)}.name`) ? t(`modules.${String(code)}.name`) : code));
   /** Sunita Devi (P1001, Mother, First contact, sees Asha Kumar (1001)) */
   const person = (v: Thing): string => {
     const children = Array.isArray(v.children) ? v.children : [];
@@ -41,6 +43,7 @@ function useWords() {
     `${weekdayName(weekday)}, ${String(period)}: ${[subject, teacher, room && t("timetablePanel.inRoom", { room })].filter(Boolean).join(", ")}`;
   const value = (v: unknown): string =>
     v == null ? "-"
+      : typeof v === "boolean" ? t(v ? "app.yes" : "app.no")
       : Array.isArray(v) ? v.map(value).join(v.some(isThing) ? "; " : ", ") || "-"
       : isPerson(v) ? person(v)
       : isLesson(v) ? lesson(v)
@@ -53,7 +56,7 @@ function useWords() {
     const who = isPerson(v) && isDeep(v);
     return [
       ...(who ? [person({ name, student_id, login_id })] : []),
-      ...Object.entries(who ? rest : v).map(([k, x]) => `${label(k)}: ${value(k === "kind" || k === "days_off" ? codes(k, x) : x)}`),
+      ...Object.entries(who ? rest : v).map(([k, x]) => `${label(k)}: ${value(k === "kind" || k === "days_off" ? codes(k, x) : k === "module" || k === "modules" ? modules(x) : x)}`),
     ];
   };
   return { lines };

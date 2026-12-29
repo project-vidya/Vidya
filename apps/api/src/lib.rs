@@ -92,14 +92,18 @@ fn with(any: &'static [Permission], routes: OpenApiRouter<App>) -> OpenApiRouter
 
 /// These routes belong to a module: `module_off` while the school does not have it.
 fn part_of(module: Module, routes: OpenApiRouter<App>) -> OpenApiRouter<App> {
-    let look_back = false;
-    routes.layer(Extension(InModule { module, look_back }))
+    in_module(module, false, routes)
 }
 
 /// The same for routes that only show: they also answer when the module went off and left
 /// something behind. The handler sees that in `Auth::looking_back`.
 fn past_of(module: Module, routes: OpenApiRouter<App>) -> OpenApiRouter<App> {
-    let look_back = true;
+    in_module(module, true, routes)
+}
+
+fn in_module(module: Module, look_back: bool, routes: OpenApiRouter<App>) -> OpenApiRouter<App> {
+    // With a group a route would stay open when its own part is off
+    assert!(!module.is_group(), "a route belongs to a part");
     routes.layer(Extension(InModule { module, look_back }))
 }
 
@@ -134,14 +138,16 @@ fn api() -> OpenApiRouter<App> {
             new().routes(routes!(attendance::my_month)),
         ))
         .merge(part_of(
-            Module::Notices,
+            Module::Calendar,
             new().routes(routes!(calendar::get_calendar)),
         ))
         .merge(part_of(
-            Module::Learning,
-            new()
-                .routes(routes!(timetable::my_timetable))
-                .routes(routes!(homework::my_homework)),
+            Module::Timetable,
+            new().routes(routes!(timetable::my_timetable)),
+        ))
+        .merge(part_of(
+            Module::Assignments,
+            new().routes(routes!(homework::my_homework)),
         ))
         .layer(Extension(Allowed(Need::Anyone)));
     // A student has no password, and shows no bus: a code can be read by others
@@ -238,7 +244,7 @@ fn api() -> OpenApiRouter<App> {
         with(
             &[SeeHomework],
             past_of(
-                Module::Learning,
+                Module::Assignments,
                 new()
                     .routes(routes!(homework::list))
                     .routes(routes!(homework::one)),
@@ -247,7 +253,7 @@ fn api() -> OpenApiRouter<App> {
         with(
             &[SetHomework],
             part_of(
-                Module::Learning,
+                Module::Assignments,
                 new()
                     .routes(routes!(homework::places))
                     .routes(routes!(homework::set))
@@ -258,7 +264,7 @@ fn api() -> OpenApiRouter<App> {
         with(
             &[ChangeCalendar],
             part_of(
-                Module::Notices,
+                Module::Calendar,
                 new()
                     .routes(routes!(calendar::add_entry))
                     .routes(routes!(calendar::change_entry, calendar::delete_entry))
@@ -268,7 +274,7 @@ fn api() -> OpenApiRouter<App> {
         with(
             &[SeeTimetable],
             past_of(
-                Module::Learning,
+                Module::Timetable,
                 new()
                     .routes(routes!(timetable::overview))
                     .routes(routes!(timetable::of_section))
@@ -278,7 +284,7 @@ fn api() -> OpenApiRouter<App> {
         with(
             &[ChangeTimetable],
             part_of(
-                Module::Learning,
+                Module::Timetable,
                 new()
                     .routes(routes!(timetable::save_periods))
                     .routes(routes!(timetable::save_section)),

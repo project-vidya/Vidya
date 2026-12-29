@@ -34,7 +34,7 @@ const pages: [to: Href, LucideIcon, text: string, who?: (me: Me) => boolean][] =
   ["/attendance", CalendarCheck, "home.attendance", seesAttendance],
   ["/homework", BookOpen, "home.homework", seesHomework],
   ["/timetable", CalendarClock, "home.timetable", seesTimetable],
-  ["/calendar", CalendarDays, "home.calendar", (me) => uses(me, "NOTICES")],
+  ["/calendar", CalendarDays, "home.calendar", (me) => uses(me, "CALENDAR")],
   ["/bus", Bus, "home.bus", seesBus],
   ["/send", Send, "notify.write", (me) => may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES")],
   ["/account", UserRound, "nav.account"],

@@ -78,7 +78,7 @@ They come from the school calendar, see [CALENDAR.md](CALENDAR.md).
 - "Correct attendance" needs the other two for the whole school. Whoever may change classes and teachers, or give new passwords, needs both too, because naming a class teacher or opening a teacher's login gives them. Whoever may change students, move them up, or link parents and children needs "See attendance".
 - **Rights you have changed before:** a right does nothing while one that it needs is missing. A person or role that has one of these rights without the new ones needs them too, on the page Rights. The start values of all roles are right already.
 - Whoever may look up student codes can log in as that child, and then sees the days of the child too. That is so for everything a student sees.
-- **Module "Attendance":** in the plan "Everything", so every school has it now. Switched off, the server refuses it. Nobody marks, families see nothing, and the office can still look at what is there. Nothing is deleted.
+- **Module "Attendance":** a part of the group Everyday, which is in every plan. Switched off, the server refuses it. Nobody marks, families see nothing, and the office can still look at what is there. Nothing is deleted.
 - **A student login** shows the own days and totals: no names of others, no teacher, no reason.
 
 ## Where it stands

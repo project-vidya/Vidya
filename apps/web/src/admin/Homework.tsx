@@ -37,7 +37,7 @@ const who = (s: HomeworkStudent) => `${localName(s)} (${s.student_id})`;
 export function HomeworkPage() {
   const { t } = useTranslation();
   const me = useMe();
-  const off = !uses(me, "LEARNING");
+  const off = !uses(me, "ASSIGNMENTS");
   const sets = !off && may(me, "SET_HOMEWORK");
   const [params] = useSearchParams();
   const id = Number(params.get("id"));

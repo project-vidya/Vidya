@@ -71,7 +71,7 @@ This takes the names from the server, draws the icon, and stops when something i
 
 **Set assignments:** a teacher who is named for a subject under School set-up opens Assignments in the app, chooses the classes, writes what is to be done and until when. Students and parents see it at once; a message goes out only when the teacher ticks it. Afterwards the teacher notes who has done it, with a remark if wanted, and the family sees that too. The office does the same for every class on the panel under Assignments.
 
-**Sell parts of the app:** in the Super Admin panel open Plans and make a plan with the parts and the number of students you want. Then open Schools and press "Plan" at a school to put it on a plan, or to give or take one part for that school alone, with a last day if you like. Every school starts on "Everything". The admin of a school sees its plan on the page Plan, and can hide a part there.
+**Sell parts of the app:** in the Super Admin panel open Plans and make a plan with whole groups, such as LMS or Transport, or single parts of them, and the number of students you want. Then open Schools and press "Plan" at a school to put it on a plan, or to give or take a group or one part for that school alone, with a last day if you like. Every school starts on "Everything". The admin of a school sees its plan on the page Plan, and can hide a group or a part there.
 
 **See a bus live:**
 

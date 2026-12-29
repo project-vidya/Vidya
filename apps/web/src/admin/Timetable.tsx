@@ -26,7 +26,7 @@ const NAME_MAX = 30;
 export function TimetablePage() {
   const { t } = useTranslation();
   const me = useMe();
-  const off = !uses(me, "LEARNING");
+  const off = !uses(me, "TIMETABLE");
   const changes = !off && may(me, "CHANGE_TIMETABLE");
   const [params] = useSearchParams();
   const section = Number(params.get("section"));

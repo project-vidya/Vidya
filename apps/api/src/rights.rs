@@ -201,10 +201,12 @@ impl Permission {
     /// Without this module the right opens nothing new.
     fn module(self) -> Option<Module> {
         match self {
-            SendNotifications | ChangeCalendar => Some(Module::Notices),
+            SendNotifications => Some(Module::Notices),
+            ChangeCalendar => Some(Module::Calendar),
             SeeBuses | ChangeBuses => Some(Module::Buses),
             SeeAttendance | MarkAttendance | CorrectAttendance => Some(Module::Attendance),
-            SeeHomework | SetHomework | SeeTimetable | ChangeTimetable => Some(Module::Learning),
+            SeeTimetable | ChangeTimetable => Some(Module::Timetable),
+            SeeHomework | SetHomework => Some(Module::Assignments),
             _ => None,
         }
     }

@@ -743,7 +743,16 @@
       "checked": "Done",
       "redo": "To do again",
       "not_done": "Not done",
-      "check_removed": "Check taken away"
+      "check_removed": "Check taken away",
+      "module": "Part of the app",
+      "modules": "Parts of the app",
+      "hidden": "Hidden",
+      "on": "Given",
+      "ends_on": "Last day",
+      "reason": "Reason",
+      "plan": "Plan",
+      "student_limit": "Student limit",
+      "active": "Active"
     }
   },
   "account": {
@@ -1114,37 +1123,107 @@
     "started": "{{year}} has started"
   },
   "modules": {
-    "NOTICES": {
-      "name": "Notifications",
-      "line": "The office writes to the whole school or to some people, and sees who has read it.",
-      "off": "Nobody can send notifications. Those already sent stay, and people can still read theirs."
+    "EVERYDAY": {
+      "name": "Everyday",
+      "line": "What every school needs each day: attendance, notifications and the calendar."
     },
     "ATTENDANCE": {
       "name": "Attendance",
       "line": "Attendance of each class on every day. The parents of an absent child get a message.",
       "off": "Nobody can mark attendance, and families do not see it. What was marked stays, and the office can still look at it."
     },
-    "LEARNING": {
-      "name": "Assignments and timetable",
-      "line": "Assignments for each class and who has done them, and the timetable.",
-      "off": "Nobody can set assignments or change the timetable. Families see neither, and teachers do not see their timetable. What is there stays, and the office can still look at it."
+    "NOTICES": {
+      "name": "Notifications",
+      "line": "The office writes to the whole school or to some people, and sees who has read it.",
+      "off": "The office cannot send notifications. Those already sent stay, and people can still read theirs. Messages about attendance and assignments still go out."
+    },
+    "CALENDAR": {
+      "name": "Calendar and holidays",
+      "line": "Holidays, events and extra school days, for everybody at the school. On a holiday no attendance is needed.",
+      "off": "Nobody sees the calendar, and no day is closed for attendance. What was entered stays."
+    },
+    "LMS": {
+      "name": "LMS",
+      "line": "Learning: timetable, assignments, exams and study content."
+    },
+    "TIMETABLE": {
+      "name": "Timetable",
+      "line": "The timetable of each class.",
+      "off": "Nobody can change the timetable, and teachers and families do not see it. What is there stays, and the office can still look at it."
+    },
+    "ASSIGNMENTS": {
+      "name": "Assignments",
+      "line": "Assignments for each class, and who has done them.",
+      "off": "Nobody can set assignments or note who has done them, and families see none. What is there stays, and the office can still look at it."
     },
     "EXAMS": {
-      "name": "Exams",
+      "name": "Exams and report cards",
       "line": "Gradebook of each class, and report cards."
     },
+    "STUDY": {
+      "name": "Study content",
+      "line": "Chapter notes, question banks and tests."
+    },
+    "TRANSPORT": {
+      "name": "Transport",
+      "line": "The school buses: trips, the live map and the stops."
+    },
     "BUSES": {
-      "name": "Buses",
+      "name": "Live bus",
       "line": "Bus trips, and where the bus is now on a map.",
       "off": "No bus trip can be started, and nobody sees where a bus is, parents included."
     },
+    "BUS_STOPS": {
+      "name": "Stops and alerts",
+      "line": "The stops of each bus, and a message to parents when the bus is near."
+    },
     "FEES": {
       "name": "Fees",
-      "line": "Fees of the students, paying online, and receipts."
+      "line": "Fees of the students, receipts, and paying online."
     },
-    "STUDY": {
-      "name": "Study",
-      "line": "Chapter notes, question banks and tests."
+    "FEE_RECORDS": {
+      "name": "Fee records",
+      "line": "What each student has to pay, and what is paid."
+    },
+    "FEE_RECEIPTS": {
+      "name": "Receipts",
+      "line": "A receipt for each payment."
+    },
+    "ONLINE_PAYMENT": {
+      "name": "Online payment",
+      "line": "Parents pay the fees online."
+    },
+    "ADMISSIONS": {
+      "name": "Admissions",
+      "line": "New students, from the first question to the first day."
+    },
+    "ENQUIRIES": {
+      "name": "Enquiries",
+      "line": "Families who ask about a place at the school."
+    },
+    "ADMISSION_FORMS": {
+      "name": "Admission forms",
+      "line": "The form that a family fills in for a new student."
+    },
+    "ENROLMENT": {
+      "name": "Applicant to student",
+      "line": "An applicant with a place becomes a student, without typing everything again."
+    },
+    "STAFF": {
+      "name": "Staff",
+      "line": "Attendance, leave and salaries of the staff."
+    },
+    "STAFF_ATTENDANCE": {
+      "name": "Staff attendance",
+      "line": "Who of the staff is there on each day."
+    },
+    "STAFF_LEAVE": {
+      "name": "Staff leave",
+      "line": "Staff ask for leave, and the school says yes or no."
+    },
+    "PAYROLL": {
+      "name": "Payroll",
+      "line": "The salary of each month, and salary slips."
     },
     "BASE": {
       "name": "Base",
@@ -1167,7 +1246,7 @@
     "inside": "In the plan",
     "later": "In the plan, but not built yet",
     "outside": "Not in the plan",
-    "onlyBase": "Only the base",
+    "onlyBase": "Only what is in every plan",
     "fixed": "This plan cannot be changed or retired.",
     "inUse": "Schools are on this plan, so it cannot be changed. Copy it to a new plan, change that one, and move the schools to it.",
     "copy": "Copy to a new plan",
@@ -1185,9 +1264,9 @@
     "limit": "Student limit",
     "limitHelp": "Leave it empty if there is no limit. Above it no student is refused: you and the school only see a note.",
     "parts": "Parts of the app",
-    "partsHelp": "The base is always there. You can choose a part that is not built yet, but no school gets it before it is there.",
+    "partsHelp": "A tick at a group ticks all its parts. A whole group also gets the parts that are added to it later. You can choose what is not built yet, but no school gets it before it is there.",
     "notBuilt": "Not built yet",
-    "notBuiltText": "No school has these. What you set here holds as soon as the part is there.",
+    "notBuiltText": "No school has these. What you set here holds as soon as a part is there.",
     "students": "Students",
     "of": "{{n}} (limit: {{limit}})",
     "withoutLeft": "Those who have left are not counted.",
@@ -1211,25 +1290,35 @@
     "tooMany": "The school has {{n}} students, more than this plan is for. No student is refused.",
     "logged": "The school can read this change in its own activity log.",
     "loggedReason": "The school can read this change and the reason in its own activity log.",
-    "ownText": "What the school has now, and why. You can give it a part outside its plan, or take one away.",
+    "ownText": "What the school has now, and why. You can give it a group or a single part outside its plan, or take one away. What is set for a part goes before what is set for its group.",
     "yes": "The school has it",
     "no": "The school does not have it",
+    "some": "The school has some parts of it",
+    "partsOf": "Parts of {{name}}: {{n}}",
     "hidden": "Hidden by the school. Its admin can show it again.",
     "why": {
       "plan": "In the plan",
       "notPlan": "Not in the plan",
+      "everyPlan": "In every plan",
+      "partly": "Only some parts are in the plan",
       "given": "Given to this school, outside the plan",
       "both": "In the plan, and given to this school too",
-      "taken": "Taken away from this school"
+      "taken": "Taken away from this school",
+      "groupGiven": "Given with the whole group {{group}}",
+      "groupTaken": "Taken away with the whole group {{group}}",
+      "before": "Set for this part itself. This goes before what is set for {{group}}."
     },
     "reasonIs": "Reason: {{text}}",
     "forSchool": "For this school",
     "asPlan": "As the plan says",
+    "asGroup": "As its group",
+    "ownParts": "These parts have their own setting and do not follow the group",
     "give": "Give it",
     "take": "Take it away",
     "willGet": "The school gets it at once.",
     "willLose": "The school loses it at once.",
     "lastDayHelp": "After this day the plan decides again. Leave it empty if there is no end.",
+    "lastDayHelpPart": "After this day its group decides again, or else the plan. Leave it empty if there is no end.",
     "reason": "Reason (may stay empty)",
     "mine": {
       "title": "Plan of the school",
@@ -1239,10 +1328,12 @@
       "noPlanText": "What stands below as “Always there” works all the same.",
       "reached": "The limit of your plan is reached. You can still add new students.",
       "parts": "Parts of the app",
-      "partsText": "Hide what your school does not use. Nothing is deleted, and you can show it again.",
+      "partsText": "Hide what your school does not use, a whole group or one part of it. Nothing is deleted, and you can show it again.",
       "always": "Always there",
       "shown": "Shown",
       "hidden": "Hidden",
+      "withGroup": "Hidden with its group",
+      "groupHidden": "All its parts are hidden with it. When you show it again, each part is as it was before.",
       "lastDay": "Your school has this until the end of {{date}}",
       "hide": "Hide",
       "hideAsk": "Hide “{{name}}”?",
