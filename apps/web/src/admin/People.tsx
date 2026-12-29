@@ -17,7 +17,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { when } from "@/i18n";
 import { AddDialog, EditStaff, EditStudent, STAFF, StaffForm, StudentForm } from "./PersonForm";
-import { can, useMe, useReload } from "./session";
+import { day, PersonRights } from "./Rights";
+import { may, useMe, useReload } from "./session";
 
 type Student = Schema["StudentRow"];
 type Staff = Schema["StaffRow"];
@@ -50,7 +51,10 @@ function useFilters() {
 
 export function StudentsPage() {
   const { t } = useTranslation();
-  const admin = can(useMe(), "SCHOOL_ADMIN");
+  const me = useMe();
+  const changes = may(me, "CHANGE_STUDENTS");
+  const givesLogins = may(me, "MANAGE_LOGINS");
+  const sends = may(me, "SEND_NOTIFICATIONS");
   const reload = useReload();
   const go = useNavigate();
   const { params, set, onSearch, page } = useFilters();
@@ -103,7 +107,7 @@ export function StudentsPage() {
     },
     { id: "login", header: t("people.login"), cell: ({ row: { original: s } }) => <LoginState active={s.is_active} used={s.has_logged_in} /> },
   ];
-  if (admin) {
+  if (givesLogins || sends) {
     columns.unshift({
       id: "pick",
       header: () => <Checkbox checked={allPicked} onCheckedChange={(on) => toggle(rows, on)} aria-label={t("people.selectAll")} />,
@@ -116,6 +120,8 @@ export function StudentsPage() {
   const studentLogins = chosen.flatMap((s) => s.user_id ?? []);
   const parentLogins = [...new Set(chosen.flatMap((s) => s.parents.flatMap((p) => p.user_id ?? [])))];
   const sections = classes.data?.find((c) => c.id === query.class_id)?.sections ?? [];
+  // A teacher whom the school has not named for any section yet
+  const noOwnClass = !may(me, "SEE_STUDENTS", true) && classes.data?.length === 0;
   const done = () => { setPicked(new Map()); void reload(); };
   const shown = rows.find((r) => r.id === open);
   const close = () => { setOpen(null); setEditing(false); };
@@ -138,7 +144,7 @@ export function StudentsPage() {
 
   return (
     <>
-      <Heading title={t("nav.students")}>{admin && <Button className="h-11" onClick={() => setAdding(true)}><Plus aria-hidden /> {t("people.addStudent")}</Button>}</Heading>
+      <Heading title={t("nav.students")}>{changes && <Button className="h-11" onClick={() => setAdding(true)}><Plus aria-hidden /> {t("people.addStudent")}</Button>}</Heading>
       <div className="flex flex-wrap gap-3">
         <SearchBox label={t("people.searchStudents")} first={params.get("search")} onSearch={onSearch} />
         <NativeSelect aria-label={t("people.class")} value={params.get("class") ?? ""} onChange={(e) => set({ class: e.target.value, section: "" })}>
@@ -157,11 +163,13 @@ export function StudentsPage() {
       {chosen.length > 0 && (
         <div className="sticky top-16 z-10 flex flex-wrap items-center gap-3 rounded-xl bg-black p-3 pl-5 text-white md:top-3">
           <b className="flex-1">{t("people.selected", { n: chosen.length })}</b>
-          <Button onClick={() => void go("/admin/notifications", { state: chosen.map((s) => s.student_id).join(", ") })}><Bell aria-hidden /> {t("notify.toPicked")}</Button>
-          <NewPasswords count={studentLogins.length} give={give(studentLogins)} onDone={done}>
-            {(start) => <Button onClick={start}><KeyRound aria-hidden /> {t("people.newForStudents")}</Button>}
-          </NewPasswords>
-          {parentLogins.length > 0 && (
+          {sends && <Button onClick={() => void go("/admin/notifications", { state: chosen.map((s) => s.student_id).join(", ") })}><Bell aria-hidden /> {t("notify.toPicked")}</Button>}
+          {givesLogins && (
+            <NewPasswords count={studentLogins.length} give={give(studentLogins)} onDone={done}>
+              {(start) => <Button onClick={start}><KeyRound aria-hidden /> {t("people.newForStudents")}</Button>}
+            </NewPasswords>
+          )}
+          {givesLogins && parentLogins.length > 0 && (
             <NewPasswords count={parentLogins.length} give={give(parentLogins)} onDone={done}>
               {(start) => <Button onClick={start}><KeyRound aria-hidden /> {t("people.newForParents")}</Button>}
             </NewPasswords>
@@ -177,7 +185,7 @@ export function StudentsPage() {
               <Pager page={page} total={d.total} onPage={(p) => set({ page: String(p) })} />
             </>
           ) : (
-            <div className="rounded-xl border"><Empty title={t("people.none")} text={t("people.noneText")} /></div>
+            <div className="rounded-xl border"><Empty title={t(noOwnClass ? "people.noOwnClass" : "people.none")} text={t(noOwnClass ? "people.noOwnClassText" : "people.noneText")} /></div>
           )
         }
       </Load>
@@ -206,15 +214,16 @@ export function StudentsPage() {
               </DialogHeader>
               <LoginCard
                 title={t("people.student")} name={shown.name} loginId={shown.student_id} userId={shown.user_id}
-                active={shown.is_active} used={shown.has_logged_in} canEdit={admin} onDone={reload}
+                active={shown.is_active} used={shown.has_logged_in} canEdit={givesLogins} onDone={reload}
               />
               {shown.parents.map((p) => (
                 <LoginCard
                   key={p.user_id ?? p.name} title={t(`relation.${p.relation}`)} name={p.name} loginId={p.login_id} phone={p.phone}
-                  userId={p.user_id} active={p.is_active} used={p.has_logged_in} canEdit={admin} onDone={reload}
+                  userId={p.user_id} active={p.is_active} used={p.has_logged_in} canEdit={givesLogins} onDone={reload}
                 />
               ))}
-              {admin && (
+              <StudentDetails id={shown.id} />
+              {changes && (
                 <div className="flex flex-wrap gap-2">
                   <Button variant="outline" className="h-11" onClick={() => setEditing(true)}><Pencil aria-hidden /> {t("app.change")}</Button>
                   <Button variant="outline" className="h-11" onClick={() => setStatus(shown, left ? "ACTIVE" : "LEFT")}>
@@ -228,6 +237,36 @@ export function StudentsPage() {
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+/** Without what is empty. The server leaves out what this person may not see. */
+function StudentDetails({ id }: { id: number }) {
+  const { t } = useTranslation();
+  // Not the key of the form, which must never start with old values
+  const q = useQuery({ queryKey: ["admin", "student-details", id], queryFn: () => get(school.GET("/api/v1/students/{id}", { params: { path: { id } } })) });
+  return (
+    // While loading as high as one line of it, so that the box hardly moves
+    <div className="empty:hidden [&>[role=alert]]:p-4 [&>[role=status]]:p-4">
+      <Load q={q}>
+        {(s) => {
+          const details = [
+            ["dob", s.dob && day(s.dob)], ["gender", s.gender && t(`gender.${s.gender}`)], ["blood", s.blood], ["ppp", s.ppp],
+            ["srn", s.srn], ["pen", s.pen], ["apaar", s.apaar], ["address", s.address],
+          ].filter(([, v]) => v);
+          return details.length > 0 && (
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-xl border p-4">
+              {details.map(([k, v]) => (
+                <div key={k} className={k === "address" ? "col-span-2 min-w-0" : "min-w-0"}>
+                  <dt className="text-sm text-muted-foreground">{t(`people.${k}`)}</dt>
+                  <dd className="font-semibold break-words tabular-nums">{v}</dd>
+                </div>
+              ))}
+            </dl>
+          );
+        }}
+      </Load>
+    </div>
   );
 }
 
@@ -271,7 +310,7 @@ function LoginCard({ title, name, loginId, phone, userId, active, used, canEdit,
 export function StaffPage() {
   const { t } = useTranslation();
   const me = useMe();
-  const admin = can(me, "SCHOOL_ADMIN");
+  const changes = may(me, "CHANGE_STAFF");
   const reload = useReload();
   const { params, set, onSearch, page } = useFilters();
   const [open, setOpen] = useState<number | null>(null);
@@ -304,7 +343,7 @@ export function StaffPage() {
   const close = () => { setOpen(null); setEditing(false); };
   return (
     <>
-      <Heading title={t("nav.staff")}>{admin && <Button className="h-11" onClick={() => setAdding(true)}><Plus aria-hidden /> {t("people.addStaff")}</Button>}</Heading>
+      <Heading title={t("nav.staff")}>{changes && <Button className="h-11" onClick={() => setAdding(true)}><Plus aria-hidden /> {t("people.addStaff")}</Button>}</Heading>
       <div className="flex flex-wrap gap-3">
         <SearchBox label={t("people.searchStaff")} first={params.get("search")} onSearch={onSearch} />
         <NativeSelect aria-label={t("people.role")} value={role ?? ""} onChange={(e) => set({ role: e.target.value })}>
@@ -346,10 +385,11 @@ export function StaffPage() {
               <LoginCard
                 title={shown.roles.map((r) => t(`role.${r}`)).join(", ")} name={shown.name} loginId={shown.login_id} phone={shown.phone}
                 userId={shown.user_id} active={shown.is_active} used={shown.has_logged_in}
-                canEdit={admin && shown.user_id !== me.id} onDone={reload}
+                canEdit={may(me, "MANAGE_LOGINS") && shown.user_id !== me.id} onDone={reload}
               />
-              {admin && <Button variant="outline" className="h-11 w-fit" onClick={() => setEditing(true)}><Pencil aria-hidden /> {t("app.change")}</Button>}
-              {admin && <Roles key={shown.user_id} staff={shown} onDone={reload} />}
+              {changes && <Button variant="outline" className="h-11 w-fit" onClick={() => setEditing(true)}><Pencil aria-hidden /> {t("app.change")}</Button>}
+              {may(me, "CHANGE_PERMISSIONS") && <Roles key={shown.user_id} staff={shown} onDone={reload} />}
+              {may(me, "CHANGE_PERMISSIONS") && <PersonRights key={`rights-${shown.user_id}`} userId={shown.user_id} />}
             </>
           ))}
         </DialogContent>

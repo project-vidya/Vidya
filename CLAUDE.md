@@ -1,6 +1,6 @@
 # ProjectVidya
 
-White-label school platform. `apps/api` Rust (Axum, SeaORM, MySQL), `apps/web` React panels, `apps/mobile` Expo app, one build per school, `packages/shared` API types, login client and Hindi/English texts for web and app. Plan and phases: `docs/PLAN.md`. Next, planned and not built: `docs/PHASE_1_REDESIGN.md`; what it marks as a proposal or open decision needs the owner's yes before code. Ask the owner before a new phase, before changing the stack, and before deleting data.
+White-label school platform. `apps/api` Rust (Axum, SeaORM, MySQL), `apps/web` React panels, `apps/mobile` Expo app, one build per school, `packages/shared` API types, login client and Hindi/English texts for web and app. Plan and phases: `docs/PLAN.md`. In work: `docs/PHASE_1_REDESIGN.md`, 7 steps, step 1 (permissions) is built. Each next step, and what it marks as a proposal, needs the owner's yes before code. Ask the owner before a new phase, before changing the stack, and before deleting data.
 
 ## Commands
 - `npm run dev`: MySQL 3310, API 8900, web 5173. `npm test`: every check. Run it before saying a phase is done.
@@ -38,7 +38,8 @@ A wrong plan is not a weak model: if the report says the plan does not fit, plan
 - Handlers get school data only through `Auth.db` (`SchoolDb`), which adds `school_id` to everything. Never take a school from a body, query or header.
 - Never open a second connection or wait for something slow while `Auth.db` is open: use `a.away(...)`.
 - A new table: `school_id`, primary key `(school_id, id)`, links as `(school_id, x_id)`, its model through `table!` in `models.rs`. Migrations are plain SQL in `apps/api/migrations`; never edit one that has run in production.
-- A new route: put it in the right role group in `lib.rs` and add it to `RIGHTS` in `tests/api.rs`, or the test fails.
+- A new route: put it under its permission in `lib.rs` and add it to `RIGHTS` in `tests/api.rs`, or the test fails.
+- Rights (`rights.rs`): ask for a permission, never for a role. Whatever shows students goes through `a.sections(permission, year)`, so that a teacher gets only their own sections. Whatever lets somebody act on another login calls `a.must_cover` first. A new permission needs a start value for each role, its `needs`, and a name and line in `rights` of both language files.
 - A route that takes a file goes into the group `files` in `lib.rs`, which has its own limits.
 - Errors are codes. Each code needs a text in `packages/shared/src/en.json` and `hi.json`; a test checks it.
 - Never log passwords, tokens, codes or ID numbers. Never store Aadhaar numbers.

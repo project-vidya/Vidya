@@ -13,6 +13,7 @@ use crate::{
     },
     models::*,
     people::{NewPassword, current_year},
+    rights::Permission,
     setup::{locked_year, next_year},
     superadmin::today_in_india,
 };
@@ -164,13 +165,7 @@ fn by_field(known: &'static [Column], errors: &[RowError]) -> Vec<FieldError> {
 
 /// By hand, a class or section is never made by the way.
 fn unknown_class(checked: &crate::import::Students) -> Option<FieldError> {
-    let s = checked.new.first()?;
-    if s.class.is_empty() || checked.section_of(s).is_some() {
-        return None;
-    }
-    let (class, _) = checked.added.first()?;
-    let has_class = checked.has_class(class);
-    let field = if has_class { "section" } else { "class" };
+    let field = checked.unknown_class(checked.new.first()?)?;
     Some(field_error(field, "not_found"))
 }
 
@@ -275,6 +270,7 @@ pub async fn add_student(a: Auth, Json(b): Json<StudentForm>) -> Res<Json<Saved>
 pub struct GuardianRow {
     pub guardian_id: u64,
     pub name: String,
+    /// Empty also for those who may not see it
     pub phone: Option<String>,
     /// MOTHER, FATHER or GUARDIAN
     pub relation: String,
@@ -288,6 +284,7 @@ pub struct StudentDetail {
     pub name_hi: Option<String>,
     pub dob: Option<NaiveDate>,
     pub gender: Option<String>,
+    /// Empty also for those who may not see it, as are the address and the numbers below
     pub blood: Option<String>,
     pub address: Option<String>,
     pub srn: Option<String>,
@@ -354,6 +351,17 @@ pub async fn get_student(a: Auth, Path(id): Path<u64>) -> Res<Json<StudentDetail
     let s = student(db, id).await?;
     let year = current_year(db).await?.id;
     let e = enrolment(db, year, id).await?;
+    let section_id = e.as_ref().map(|e| e.section_id);
+    let covers = async |p| Res::Ok(a.sections(p, year).await?.has(section_id));
+    if !covers(Permission::SeeStudents).await? {
+        return Err(NOT_FOUND);
+    }
+    let mut parents = parents_of(db, id).await?;
+    if !covers(Permission::SeeParentPhones).await? {
+        parents.iter_mut().for_each(|p| p.phone = None);
+    }
+    let private = covers(Permission::SeePrivateDetails).await?;
+    let shown = |detail: Option<String>| detail.filter(|_| private);
     let (mut class_name, mut section_name) = (None, None);
     if let Some(e) = &e {
         let q = classes::Entity::find_by_id(e.class_id);
@@ -362,9 +370,9 @@ pub async fn get_student(a: Auth, Path(id): Path<u64>) -> Res<Json<StudentDetail
         section_name = db.one(q).await?.map(|s| s.name);
     }
     Ok(Json(StudentDetail {
-        parents: parents_of(db, id).await?,
+        parents,
         class_id: e.as_ref().map(|e| e.class_id),
-        section_id: e.as_ref().map(|e| e.section_id),
+        section_id,
         roll_no: e.and_then(|e| e.roll_no),
         class_name,
         section_name,
@@ -374,12 +382,12 @@ pub async fn get_student(a: Auth, Path(id): Path<u64>) -> Res<Json<StudentDetail
         name_hi: s.name_hi,
         dob: s.date_of_birth,
         gender: s.gender,
-        blood: s.blood_group,
-        address: s.address,
-        srn: s.srn,
-        ppp: s.ppp_family_id,
-        pen: s.pen,
-        apaar: s.apaar_id,
+        blood: shown(s.blood_group),
+        address: shown(s.address),
+        srn: shown(s.srn),
+        ppp: shown(s.ppp_family_id),
+        pen: shown(s.pen),
+        apaar: shown(s.apaar_id),
         status: s.status,
         admitted_on: s.admitted_on,
         left_on: s.left_on,
@@ -449,7 +457,7 @@ fn check_parent(
 
 /// Change a student. The student ID is the login and never changes.
 #[utoipa::path(put, path = "/students/{id}", tag = "people", params(("id" = u64, Path)),
-    responses((status = 200, body = Saved), (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError)))]
+    responses((status = 200, body = Saved), (status = 403, body = ApiError), (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn change_student(
     a: Auth,
     Path(id): Path<u64>,
@@ -556,6 +564,8 @@ pub async fn change_student(
             db.update(q).await?;
             let q = guardians::Entity::find_by_id(now.guardian_id);
             if let Some(user) = db.one(q).await?.and_then(|g| g.user_id) {
+                // A parent can work here too
+                a.must_cover(&[user]).await?;
                 let q = users::Entity::update_many()
                     .col_expr(users::Column::Name, Expr::value(name.clone()))
                     .col_expr(users::Column::Phone, Expr::value(phone.clone()))
@@ -745,7 +755,7 @@ fn teachers_only(roles: &[Role], s: &NewStaff) -> Vec<FieldError> {
 pub async fn add_staff(a: Auth, Json(b): Json<StaffForm>) -> Res<Json<Saved>> {
     let db = &a.db;
     let sheet = one_row(STAFF_COLUMNS, &b, &[])?;
-    let (new, errors) = check_staff_against_school(db, &sheet).await?;
+    let (new, errors) = check_staff_against_school(db, &sheet, &a.rights).await?;
     let mut errors = by_field(STAFF_COLUMNS, &errors);
     for s in new.iter().filter(|s| !s.login.roles.is_empty()) {
         errors.extend(teachers_only(&s.login.roles, s));
@@ -845,7 +855,7 @@ pub struct StaffChange {
 
 /// Change a staff member
 #[utoipa::path(put, path = "/staff/{user_id}", tag = "people", params(("user_id" = u64, Path)),
-    responses((status = 200, body = Saved), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
+    responses((status = 200, body = Saved), (status = 403, body = ApiError), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn change_staff(
     a: Auth,
     Path(user_id): Path<u64>,
@@ -853,6 +863,7 @@ pub async fn change_staff(
 ) -> Res<Json<Saved>> {
     let db = &a.db;
     let old = staff(db, user_id).await?;
+    a.must_cover(&[user_id]).await?;
     // The check wants an ID and a role. Neither changes here
     let fixed = [("id", old.login_id.as_str()), ("role", "teacher")];
     let (new, errors) = check_staff(&one_row(STAFF_COLUMNS, &b, &fixed)?);

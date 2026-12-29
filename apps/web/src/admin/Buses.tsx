@@ -13,7 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { number } from "@/i18n";
-import { can, useMe } from "./session";
+import { may, useMe } from "./session";
 
 // The map is big, so it loads only on this page
 const BusMap = lazy(() => import("./BusMap"));
@@ -21,7 +21,7 @@ type Trip = Schema["BusTrip"];
 
 export function BusesPage() {
   const { t } = useTranslation();
-  const admin = can(useMe(), "SCHOOL_ADMIN");
+  const changes = may(useMe(), "CHANGE_BUSES");
   const [open, setOpen] = useState<Trip | "new" | null>(null);
   const q = useQuery({ queryKey: ["admin", "buses"], queryFn: () => get(school.GET("/api/v1/bus-trips")), refetchInterval: 10_000 });
   const onMap = useMemo(
@@ -45,11 +45,11 @@ export function BusesPage() {
         return r.is_active ? <span className={r.live ? "font-semibold" : "text-muted-foreground"}>{t(s.key, { at: s.at })}</span> : t("bus.off");
       },
     },
-    ...(admin ? [{ id: "edit", header: "", cell: ({ row }) => <Button variant="outline" onClick={() => setOpen(row.original)}><Pencil aria-hidden /> {t("bus.change")}</Button> } satisfies Columns<Trip>[number]] : []),
+    ...(changes ? [{ id: "edit", header: "", cell: ({ row }) => <Button variant="outline" onClick={() => setOpen(row.original)}><Pencil aria-hidden /> {t("bus.change")}</Button> } satisfies Columns<Trip>[number]] : []),
   ];
   return (
     <>
-      <Heading title={t("bus.title")}>{admin && <Button onClick={() => setOpen("new")}><Plus aria-hidden /> {t("bus.add")}</Button>}</Heading>
+      <Heading title={t("bus.title")}>{changes && <Button onClick={() => setOpen("new")}><Plus aria-hidden /> {t("bus.add")}</Button>}</Heading>
       <Load q={q}>
         {(rows) => rows.length ? (
           <>

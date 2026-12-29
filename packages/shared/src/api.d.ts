@@ -4,6 +4,91 @@
  */
 
 export interface paths {
+    "/api/v1/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All permissions, and what each role may do in this school */
+        get: operations["get_access"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access/people/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What one staff member may do, and why */
+        get: operations["get_person"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access/people/{user_id}/{permission}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Give one staff member more or less than the role */
+        put: operations["set_person_right"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access/permissions/{permission}/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who has this right now, by name. Without blocked logins. */
+        get: operations["list_holders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access/roles/{role}/{permission}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change what a role may do in this school */
+        put: operations["set_role_right"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit-logs": {
         parameters: {
             query?: never;
@@ -168,7 +253,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Classes and sections, with the number of students this year */
+        /** Classes and sections, with the number of students this year. A teacher sees the own ones. */
         get: operations["list_classes"];
         put?: never;
         /** Add a class with its sections */
@@ -686,7 +771,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Students, with class and parents */
+        /** Students, with class and parents. A teacher sees those of the own sections. */
         get: operations["list_students"];
         put?: never;
         /** Add one student, with the parent */
@@ -961,6 +1046,10 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Access: {
+            permissions: components["schemas"]["PermissionInfo"][];
+            roles: components["schemas"]["RoleRights"][];
+        };
         AdminRow: {
             is_active: boolean;
             login_id: string;
@@ -1091,9 +1180,22 @@ export interface components {
             /** Format: int64 */
             guardian_id: number;
             name: string;
+            /** @description Empty also for those who may not see it */
             phone?: string | null;
             /** @description MOTHER, FATHER or GUARDIAN */
             relation: string;
+        };
+        Holder: {
+            /** Format: date */
+            ends_on?: string | null;
+            login_id: string;
+            name: string;
+            /** @description Set for this person, not by the role */
+            own: boolean;
+            reach: components["schemas"]["Reach"];
+            roles: components["schemas"]["Role"][];
+            /** Format: int64 */
+            user_id: number;
         };
         ImportForm: {
             /** Format: binary */
@@ -1174,6 +1276,8 @@ export interface components {
             login_id: string;
             must_change_password: boolean;
             name: string;
+            /** @description What this person may do now. Rights that are not there are not listed. */
+            rights: components["schemas"]["Right"][];
             roles: components["schemas"]["Role"][];
             school: components["schemas"]["Brand"];
             /** @description A parent's children, or the student themself. */
@@ -1271,6 +1375,31 @@ export interface components {
          * @enum {string}
          */
         Outcome: "STUDYING" | "PROMOTED" | "REPEATED" | "LEFT" | "PASSED_OUT";
+        /** @description Set for one person, in place of what the roles say */
+        OwnRight: {
+            /**
+             * Format: date
+             * @description The last day it holds
+             */
+            ends_on?: string | null;
+            reach: components["schemas"]["Reach"];
+        };
+        Page_Holder: {
+            rows: {
+                /** Format: date */
+                ends_on?: string | null;
+                login_id: string;
+                name: string;
+                /** @description Set for this person, not by the role */
+                own: boolean;
+                reach: components["schemas"]["Reach"];
+                roles: components["schemas"]["Role"][];
+                /** Format: int64 */
+                user_id: number;
+            }[];
+            /** Format: int64 */
+            total: number;
+        };
         Page_RequestRow: {
             rows: {
                 /** Format: date-time */
@@ -1363,10 +1492,37 @@ export interface components {
             is_active: boolean;
             login_id?: string | null;
             name: string;
+            /** @description Empty also for those who may not see it */
             phone?: string | null;
             relation: string;
             /** Format: int64 */
             user_id?: number | null;
+        };
+        /** @enum {string} */
+        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
+        PermissionInfo: {
+            /** @description Cannot be given to anybody but a school admin */
+            admin_only: boolean;
+            /** @description Can also be given for the own class (CLASS) or for all sections taught (TAUGHT) */
+            by_section: boolean;
+            /** @description Does nothing without these, each for the whole school */
+            needs: components["schemas"]["Permission"][];
+            permission: components["schemas"]["Permission"];
+        };
+        PersonAccess: {
+            login_id: string;
+            name: string;
+            rights: components["schemas"]["PersonRight"][];
+            roles: components["schemas"]["Role"][];
+            /** Format: int64 */
+            user_id: number;
+        };
+        PersonRight: {
+            by_role: components["schemas"]["Reach"];
+            /** @description What holds now. NONE also when a needed right is missing */
+            now: components["schemas"]["Reach"];
+            own?: components["schemas"]["OwnRight"] | null;
+            permission: components["schemas"]["Permission"];
         };
         Place: {
             /** Format: double */
@@ -1374,6 +1530,11 @@ export interface components {
             /** Format: double */
             lng: number;
         };
+        /**
+         * @description How far a right goes. Ordered: a later one includes the earlier ones.
+         * @enum {string}
+         */
+        Reach: "NONE" | "CLASS" | "TAUGHT" | "SCHOOL";
         Recipient: {
             login_id: string;
             /** @description As the school knows this person, so that the sender can compare. */
@@ -1409,8 +1570,17 @@ export interface components {
             name_hi?: string | null;
             student_id: string;
         };
+        Right: {
+            permission: components["schemas"]["Permission"];
+            reach: components["schemas"]["Reach"];
+        };
         /** @enum {string} */
         Role: "SCHOOL_ADMIN" | "PRINCIPAL" | "ACCOUNTANT" | "TEACHER" | "DRIVER" | "PARENT" | "STUDENT";
+        RoleRights: {
+            /** @description As set, also those that do nothing because a needed one is missing */
+            rights: components["schemas"]["Right"][];
+            role: components["schemas"]["Role"];
+        };
         RowError: {
             code: string;
             column: string;
@@ -1515,6 +1685,17 @@ export interface components {
         SetActive: {
             is_active: boolean;
         };
+        SetPersonRight: {
+            /**
+             * Format: date
+             * @description The last day it holds. Empty: without an end
+             */
+            ends_on?: string | null;
+            reach?: components["schemas"]["Reach"] | null;
+        };
+        SetRoleRight: {
+            reach: components["schemas"]["Reach"];
+        };
         SetRoles: {
             roles: components["schemas"]["Role"][];
         };
@@ -1600,6 +1781,7 @@ export interface components {
             /** Format: date */
             admitted_on?: string | null;
             apaar?: string | null;
+            /** @description Empty also for those who may not see it, as are the address and the numbers below */
             blood?: string | null;
             /**
              * Format: int64
@@ -1745,6 +1927,166 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    get_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Access"];
+                };
+            };
+        };
+    };
+    get_person: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonAccess"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_person_right: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+                permission: components["schemas"]["Permission"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPersonRight"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_holders: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                permission: components["schemas"]["Permission"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_Holder"];
+                };
+            };
+        };
+    };
+    set_role_right: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role: components["schemas"]["Role"];
+                permission: components["schemas"]["Permission"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetRoleRight"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     list_audit: {
         parameters: {
             query?: {
@@ -3076,6 +3418,14 @@ export interface operations {
                     "application/json": components["schemas"]["Saved"];
                 };
             };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3252,6 +3602,14 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Saved"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             404: {
@@ -3686,6 +4044,14 @@ export interface operations {
                     "application/json": components["schemas"]["NewPassword"][];
                 };
             };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3716,6 +4082,14 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
             };
             404: {
                 headers: {

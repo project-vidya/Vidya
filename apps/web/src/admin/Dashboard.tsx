@@ -7,7 +7,7 @@ import { Heading } from "@/common/DataTable";
 import { Empty, Load } from "@/common/states";
 import { buttonVariants } from "@/components/ui/button";
 import { number, localName } from "@/i18n";
-import { can, useMe } from "./session";
+import { may, useMe } from "./session";
 
 function Tile({ icon: Icon, label, value, to }: { icon: LucideIcon; label: string; value: number; to?: string }) {
   const inside = (
@@ -24,7 +24,9 @@ function Tile({ icon: Icon, label, value, to }: { icon: LucideIcon; label: strin
 export function DashboardPage() {
   const { t } = useTranslation();
   const me = useMe();
-  const admin = can(me, "SCHOOL_ADMIN");
+  const seesStudents = may(me, "SEE_STUDENTS");
+  const seesStaff = may(me, "SEE_STAFF");
+  const adds = may(me, "CHANGE_STUDENTS");
   const q = useQuery({ queryKey: ["admin", "dashboard"], queryFn: () => get(school.GET("/api/v1/dashboard")) });
   return (
     <Load q={q}>
@@ -32,17 +34,17 @@ export function DashboardPage() {
         <>
           <Heading title={localName(me.school)} text={t("dashboard.year", { year: d.year })} />
           <section className="grid grid-cols-2 gap-3 lg:grid-cols-3">
-            <Tile icon={GraduationCap} label={t("dashboard.students")} value={d.students} to="/admin/students" />
+            <Tile icon={GraduationCap} label={t("dashboard.students")} value={d.students} to={seesStudents ? "/admin/students" : undefined} />
             <Tile icon={UsersRound} label={t("dashboard.parents")} value={d.parents} />
-            <Tile icon={UserRoundCheck} label={t("dashboard.teachers")} value={d.teachers} to="/admin/staff?role=TEACHER" />
-            <Tile icon={Bus} label={t("dashboard.office")} value={d.staff} to="/admin/staff" />
+            <Tile icon={UserRoundCheck} label={t("dashboard.teachers")} value={d.teachers} to={seesStaff ? "/admin/staff?role=TEACHER" : undefined} />
+            <Tile icon={Bus} label={t("dashboard.office")} value={d.staff} to={seesStaff ? "/admin/staff" : undefined} />
             <Tile icon={KeyRound} label={t("dashboard.neverLoggedIn")} value={d.never_logged_in} />
-            <Tile icon={KeyRound} label={t("dashboard.requests")} value={d.password_requests} to={admin ? "/admin/requests" : undefined} />
+            <Tile icon={KeyRound} label={t("dashboard.requests")} value={d.password_requests} to={may(me, "MANAGE_LOGINS") ? "/admin/requests" : undefined} />
           </section>
           {d.classes.length === 0 ? (
             <div className="rounded-xl border">
-              <Empty title={t("dashboard.empty")} text={admin ? t("dashboard.emptyText") : undefined}>
-                {admin && (
+              <Empty title={t("dashboard.empty")} text={adds ? t("dashboard.emptyText") : undefined}>
+                {adds && (
                   <Link to="/admin/import" className={buttonVariants({ size: "lg", className: "mt-3" })}>
                     <FileSpreadsheet aria-hidden /> {t("dashboard.start")}
                   </Link>
@@ -57,16 +59,17 @@ export function DashboardPage() {
                   <li key={c.id} className="rounded-xl border p-4">
                     <p className="text-lg font-bold">{t("people.class")} {c.name}</p>
                     <ul className="mt-2 flex flex-wrap gap-2">
-                      {c.sections.map((s) => (
-                        <li key={s.id}>
-                          <Link
-                            to={`/admin/students?class=${c.id}&section=${s.id}`}
-                            className="inline-flex min-h-10 items-center gap-2 rounded-lg border bg-secondary px-3 hover:border-primary"
-                          >
-                            {t("dashboard.section", { name: s.name })} <b className="tabular-nums">{number(s.students)}</b>
-                          </Link>
-                        </li>
-                      ))}
+                      {c.sections.map((s) => {
+                        const inside = <>{t("dashboard.section", { name: s.name })} <b className="tabular-nums">{number(s.students)}</b></>;
+                        const box = "inline-flex min-h-10 items-center gap-2 rounded-lg border bg-secondary px-3";
+                        return (
+                          <li key={s.id}>
+                            {may(me, "SEE_STUDENTS", true)
+                              ? <Link to={`/admin/students?class=${c.id}&section=${s.id}`} className={`${box} hover:border-primary`}>{inside}</Link>
+                              : <span className={box}>{inside}</span>}
+                          </li>
+                        );
+                      })}
                     </ul>
                   </li>
                 ))}

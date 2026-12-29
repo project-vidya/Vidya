@@ -8,6 +8,7 @@ use crate::{
     import::{bare_class, class_key, class_order},
     models::*,
     people::{active_enrolled, current_year},
+    rights::Permission,
     superadmin::{today_in_india, year_of},
 };
 use axum::{Json, extract::Path, http::StatusCode};
@@ -830,6 +831,10 @@ pub async fn move_up_plan(a: Auth, Path(id): Path<u64>) -> Res<Json<MoveUpPlan>>
     let db = &a.db;
     section(db, id).await?;
     let year = current_year(db).await?;
+    let may_see = a.sections(Permission::SeeStudents, year.id).await?;
+    if !may_see.has(Some(id)) {
+        return Err(NOT_FOUND);
+    }
     let next = next_year(db, &year).await?;
     let q = active_enrolled(year.id)
         .filter(En::SectionId.eq(id))

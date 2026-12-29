@@ -10,14 +10,14 @@ import { ActivityIndicator, Image, Linking, RefreshControl, ScrollView, StyleShe
 import { api, type Me } from "@/api";
 import { c } from "@/colors";
 import { icons } from "@/icons";
-import { useMe } from "@/session";
+import { may, useMe } from "@/session";
 import { Thought } from "@/Thought";
 import { TopBar } from "@/TopBar";
 import { Block, Blocks, Box, Button, Card, Heading, Rise, Screen, Shine, T, Tile } from "@/ui";
 
 const loadDashboard = () => get(api.GET("/api/v1/dashboard"));
 
-/** The parts of the app, the most important first. One with a page can be pressed, the others say "Soon" until they are built. */
+/** The parts of the app, the most important first. One with a page can be pressed, the others say "Soon" until they are built. By role, not by right: they are about what a person is, like the own children or driving a bus. */
 const parts: { key: keyof typeof icons; text?: string; to?: Href; roles: Me["roles"] }[] = [
   { key: "bus", text: "trip", to: "/bus", roles: ["DRIVER"] },
   { key: "attendance", roles: ["PARENT", "STUDENT", "TEACHER"] },
@@ -44,7 +44,7 @@ export default function Home() {
   const { t } = useTranslation();
   const me = useMe();
   const is = (...roles: Me["roles"]) => me.roles.some((r) => roles.includes(r));
-  const office = is("SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT");
+  const office = may(me, "SEE_SCHOOL");
   const client = useQueryClient();
   const [pulled, setPulled] = useState(false);
   const dashboard = useQuery({ queryKey: ["dashboard"], queryFn: loadDashboard, enabled: office });
@@ -80,7 +80,7 @@ export default function Home() {
 
       <Rise at={2} style={s.part}>
         <Heading>{t("home.actions")}</Heading>
-        {is("SCHOOL_ADMIN") && <Card icon={icons.send} text={t("notify.write")} onPress={() => router.push("/send")} />}
+        {may(me, "SEND_NOTIFICATIONS") && <Card icon={icons.send} text={t("notify.write")} onPress={() => router.push("/send")} />}
         <View style={s.pair}>
           {phone && <Card icon={icons.call} text={t("home.callSchool")} small={phone} onPress={() => void Linking.openURL(`tel:${phone.replace(/[^\d+]/g, "")}`)} />}
           <Card icon={icons.password} text={t("account.password")} onPress={() => router.push("/password")} />
