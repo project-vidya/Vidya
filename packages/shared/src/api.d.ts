@@ -134,7 +134,8 @@ export interface paths {
         put?: never;
         /**
          * Ask the school office for a new password
-         * @description Free: no SMS. The answer is the same whether or not the ID exists.
+         * @description Free: no SMS. The answer is the same whether or not the ID exists. Nothing happens for a student,
+         *     who has a code instead.
          */
         post: operations["forgot"];
         delete?: never;
@@ -194,6 +195,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/phone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A name for this phone, before the first student logs in on it
+         * @description Its own call, so that a login whose answer was lost can be tried again as the same phone.
+         */
+        post: operations["new_phone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/refresh": {
         parameters: {
             query?: never;
@@ -205,6 +226,27 @@ export interface paths {
         put?: never;
         /** Get a new access token. The refresh token changes too. */
         post: operations["refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/student-login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Log in as a student, with the code from the school
+         * @description For the app only. `student_id_needed`: many wrong codes came in, send the student ID too.
+         *     `too_many_phones`: the code is right, but was used on many new phones today.
+         */
+        post: operations["student_login"];
         delete?: never;
         options?: never;
         head?: never;
@@ -798,6 +840,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/student-codes/new": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give new codes. The old ones stop working and every phone of these students is logged out */
+        post: operations["renew"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/student-codes/show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look up the codes of a section or of some students, by roll number
+         * @description Whoever has a code can log in as that child, so every look stands in the activity log.
+         */
+        post: operations["show"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/students": {
         parameters: {
             query?: never;
@@ -1103,7 +1182,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Give new first passwords */
+        /** Give new first passwords. Not to students, who have a code */
         post: operations["reset_passwords"];
         delete?: never;
         options?: never;
@@ -1262,11 +1341,26 @@ export interface components {
             qr_png: string;
             secret: string;
         };
+        CodesOf: {
+            /** @enum {string} */
+            of: "SECTION";
+            /** Format: int64 */
+            section_id: number;
+        } | {
+            /** @enum {string} */
+            of: "STUDENTS";
+            student_ids: number[];
+        };
         Dashboard: {
             classes: components["schemas"]["ClassRow"][];
             /**
+             * @description So many wrong student codes in the last hour that somebody is guessing. Until they stop,
+             *     students need their ID too
+             */
+            code_guessing: boolean;
+            /**
              * Format: int64
-             * @description Logins still on their first password.
+             * @description Logins still on their first password, and students who never used their code.
              */
             never_logged_in: number;
             /** Format: int64 */
@@ -1334,7 +1428,7 @@ export interface components {
             error_count: number;
             /** @description The first 200. Nothing is saved while there is one. */
             errors: components["schemas"]["RowError"][];
-            /** @description Excel file with IDs and first passwords, base64. Only when saved, and only this once. */
+            /** @description Excel file with IDs, student codes and first passwords, base64. Only when saved, and only this once. */
             logins_xlsx?: string | null;
             /** @description Classes that are in the file but not in the school yet. Saving adds them. */
             new_classes: string[];
@@ -1377,7 +1471,7 @@ export interface components {
             /** @description Six digits, only when the user has switched on two-step login. */
             code?: string | null;
             /**
-             * @description Student ID, P + student ID, or staff ID.
+             * @description P + student ID, or staff ID. Students log in with a code.
              * @example P1001
              */
             login_id: string;
@@ -1526,6 +1620,10 @@ export interface components {
             /** Format: int64 */
             user_id: number;
         };
+        NewPhone: {
+            /** @description Keep it on the phone, also after logging out, and send it with every student login. */
+            phone: string;
+        };
         NewSchool: {
             /** @example ADMIN1 */
             admin_login_id: string;
@@ -1657,7 +1755,7 @@ export interface components {
         };
         Page_StudentRow: {
             rows: (components["schemas"]["MyStudent"] & {
-                /** @description False until the first password has been replaced. */
+                /** @description False until the code has been used, or the password from before there were codes */
                 has_logged_in: boolean;
                 is_active: boolean;
                 parents: components["schemas"]["ParentRow"][];
@@ -1689,7 +1787,7 @@ export interface components {
             user_id?: number | null;
         };
         /** @enum {string} */
-        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
+        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "STUDENT_CODES" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
         PermissionInfo: {
             /** @description Cannot be given to anybody but a school admin */
             admin_only: boolean;
@@ -1842,9 +1940,10 @@ export interface components {
             weekdays: number;
         };
         Saved: {
+            code?: components["schemas"]["StudentCode"] | null;
             /** @description Nothing is saved while there is one */
             errors: components["schemas"]["FieldError"][];
-            /** @description First passwords of new logins, shown this once */
+            /** @description First passwords of new logins, shown this once. Students have none */
             logins: components["schemas"]["NewPassword"][];
         };
         SchoolCreated: {
@@ -1904,6 +2003,8 @@ export interface components {
             students: number;
         };
         SectionRow: {
+            /** @description This person may see and renew the codes of its students */
+            codes: boolean;
             /** Format: int64 */
             id: number;
             name: string;
@@ -2039,7 +2140,7 @@ export interface components {
             /** Format: int64 */
             user_id: number;
         };
-        /** @description The student form without the ID and the passwords */
+        /** @description The student form without the ID and the password */
         StudentChange: {
             address?: string | null;
             apaar?: string | null;
@@ -2055,6 +2156,15 @@ export interface components {
             roll?: string | null;
             section?: string | null;
             srn?: string | null;
+        };
+        StudentCode: {
+            /** @description Empty when the student has none, or when it cannot be opened any more: make a new one */
+            code?: string | null;
+            /** Format: date-time */
+            made_at?: string | null;
+            student: components["schemas"]["MyStudent"];
+            /** @description Somebody has logged in with it */
+            used: boolean;
         };
         StudentDetail: {
             address?: string | null;
@@ -2105,7 +2215,6 @@ export interface components {
             name_hi?: string | null;
             parent?: string | null;
             parent_password?: string | null;
-            password?: string | null;
             pen?: string | null;
             phone?: string | null;
             ppp?: string | null;
@@ -2114,8 +2223,29 @@ export interface components {
             section?: string | null;
             srn?: string | null;
         };
+        StudentLogin: {
+            /**
+             * @description Small letters, spaces and hyphens are fine.
+             * @example K7M4XP
+             */
+            code: string;
+            /**
+             * @description What `/auth/phone` gave this phone, for whichever student logs in on it. Without it the phone
+             *     counts as a new one each time.
+             */
+            phone?: string | null;
+            /**
+             * @description Which kind of phone, for the message to the parents.
+             * @example Redmi Note 12
+             */
+            phone_name?: string | null;
+            /** @example ABC01 */
+            school_code: string;
+            /** @description Only after the answer `student_id_needed`. */
+            student_id?: string | null;
+        };
         StudentRow: components["schemas"]["MyStudent"] & {
-            /** @description False until the first password has been replaced. */
+            /** @description False until the code has been used, or the password from before there were codes */
             has_logged_in: boolean;
             is_active: boolean;
             parents: components["schemas"]["ParentRow"][];
@@ -2540,6 +2670,25 @@ export interface operations {
             };
         };
     };
+    new_phone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewPhone"];
+                };
+            };
+        };
+    };
     refresh: {
         parameters: {
             query?: never;
@@ -2562,6 +2711,45 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    student_login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudentLogin"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3824,6 +4012,84 @@ export interface operations {
             };
         };
     };
+    renew: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodesOf"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentCode"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodesOf"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentCode"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     list_students: {
         parameters: {
             query?: {
@@ -4654,6 +4920,14 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

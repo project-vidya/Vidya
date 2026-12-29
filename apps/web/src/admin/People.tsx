@@ -16,6 +16,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { when } from "@/i18n";
+import { OneCode, PickedCodes, seesCode, seesCodes } from "./Codes";
 import { AddDialog, EditStaff, EditStudent, STAFF, StaffForm, StudentForm } from "./PersonForm";
 import { day, PersonRights } from "./Rights";
 import { may, useMe, useReload, uses } from "./session";
@@ -25,10 +26,11 @@ type Staff = Schema["StaffRow"];
 
 const give = (ids: number[]) => () => get(school.POST("/api/v1/users/reset-passwords", { body: { user_ids: ids } }));
 
-function LoginState({ active, used }: { active: boolean; used: boolean }) {
+/** `coded`: a student, who has a code and no first password */
+function LoginState({ active, used, coded }: { active: boolean; used: boolean; coded?: boolean }) {
   const { t } = useTranslation();
   if (!active) return <Badge variant="destructive">{t("people.blocked")}</Badge>;
-  return used ? <Badge variant="success">{t("people.active")}</Badge> : <Badge variant="outline">{t("people.firstPassword")}</Badge>;
+  return used ? <Badge variant="success">{t("people.active")}</Badge> : <Badge variant="outline">{t(coded ? "dashboard.neverLoggedIn" : "people.firstPassword")}</Badge>;
 }
 
 /** Page, search and filters live in the address, so Back and a shared link work. */
@@ -105,9 +107,9 @@ export function StudentsPage() {
         </span>
       )),
     },
-    { id: "login", header: t("people.login"), cell: ({ row: { original: s } }) => <LoginState active={s.is_active} used={s.has_logged_in} /> },
+    { id: "login", header: t("people.login"), cell: ({ row: { original: s } }) => <LoginState active={s.is_active} used={s.has_logged_in} coded /> },
   ];
-  if (givesLogins || sends) {
+  if (givesLogins || sends || seesCodes(me)) {
     columns.unshift({
       id: "pick",
       header: () => <Checkbox checked={allPicked} onCheckedChange={(on) => toggle(rows, on)} aria-label={t("people.selectAll")} />,
@@ -117,7 +119,7 @@ export function StudentsPage() {
     });
   }
   const chosen = [...picked.values()];
-  const studentLogins = chosen.flatMap((s) => s.user_id ?? []);
+  const withCode = chosen.filter((s) => seesCode(me, classes.data, s)).map((s) => s.id);
   const parentLogins = [...new Set(chosen.flatMap((s) => s.parents.flatMap((p) => p.user_id ?? [])))];
   const sections = classes.data?.find((c) => c.id === query.class_id)?.sections ?? [];
   // A teacher whom the school has not named for any section yet
@@ -164,11 +166,7 @@ export function StudentsPage() {
         <div className="sticky top-16 z-10 flex flex-wrap items-center gap-3 rounded-xl bg-black p-3 pl-5 text-white md:top-3">
           <b className="flex-1">{t("people.selected", { n: chosen.length })}</b>
           {sends && <Button onClick={() => void go("/admin/notifications", { state: chosen.map((s) => s.student_id).join(", ") })}><Bell aria-hidden /> {t("notify.toPicked")}</Button>}
-          {givesLogins && (
-            <NewPasswords count={studentLogins.length} give={give(studentLogins)} onDone={done}>
-              {(start) => <Button onClick={start}><KeyRound aria-hidden /> {t("people.newForStudents")}</Button>}
-            </NewPasswords>
-          )}
+          {withCode.length > 0 && <PickedCodes students={withCode} picked={chosen.length} />}
           {givesLogins && parentLogins.length > 0 && (
             <NewPasswords count={parentLogins.length} give={give(parentLogins)} onDone={done}>
               {(start) => <Button onClick={start}><KeyRound aria-hidden /> {t("people.newForParents")}</Button>}
@@ -214,8 +212,10 @@ export function StudentsPage() {
               </DialogHeader>
               <LoginCard
                 title={t("people.student")} name={shown.name} loginId={shown.student_id} userId={shown.user_id}
-                active={shown.is_active} used={shown.has_logged_in} canEdit={givesLogins} onDone={reload}
-              />
+                active={shown.is_active} used={shown.has_logged_in} canEdit={givesLogins} onDone={reload} coded
+              >
+                {seesCode(me, classes.data, shown) && <OneCode key={shown.id} student={shown} />}
+              </LoginCard>
               {shown.parents.map((p) => (
                 <LoginCard
                   key={p.user_id ?? p.name} title={t(`relation.${p.relation}`)} name={p.name} loginId={p.login_id} phone={p.phone}
@@ -270,9 +270,10 @@ function StudentDetails({ id }: { id: number }) {
   );
 }
 
-function LoginCard({ title, name, loginId, phone, userId, active, used, canEdit, onDone, children }: {
+/** `coded`: a student. The code stands in `children`, and there is no password to give. */
+function LoginCard({ title, name, loginId, phone, userId, active, used, canEdit, onDone, coded, children }: {
   title: string; name: string; loginId?: string | null; phone?: string | null; userId?: number | null;
-  active: boolean; used: boolean; canEdit: boolean; onDone: () => void; children?: ReactNode;
+  active: boolean; used: boolean; canEdit: boolean; onDone: () => void; coded?: boolean; children?: ReactNode;
 }) {
   const { t } = useTranslation();
   const block = useMutation({
@@ -288,16 +289,18 @@ function LoginCard({ title, name, loginId, phone, userId, active, used, canEdit,
           <p className="font-semibold">{name}</p>
           {phone && <a href={`tel:+91${phone}`} className="tabular-nums underline underline-offset-4">{phone}</a>}
         </div>
-        <LoginState active={active} used={used} />
+        <LoginState active={active} used={used} coded={coded} />
       </div>
-      {loginId && <p>{t("people.loginId")}: <b className="tabular-nums">{loginId}</b></p>}
+      {loginId && <p>{t(coded ? "people.studentId" : "people.loginId")}: <b className="tabular-nums">{loginId}</b></p>}
       {children}
       <FormError error={block.error} />
       {canEdit && userId && (
         <div className="flex flex-wrap gap-2">
-          <NewPasswords count={1} give={give([userId])} onDone={onDone}>
-            {(start) => <Button onClick={start}><KeyRound aria-hidden /> {t("people.newPassword")}</Button>}
-          </NewPasswords>
+          {!coded && (
+            <NewPasswords count={1} give={give([userId])} onDone={onDone}>
+              {(start) => <Button onClick={start}><KeyRound aria-hidden /> {t("people.newPassword")}</Button>}
+            </NewPasswords>
+          )}
           <Button variant="outline" disabled={block.isPending} onClick={() => block.mutate(!active)}>
             {active ? <Ban aria-hidden /> : <Check aria-hidden />} {active ? t("people.block") : t("people.allow")}
           </Button>

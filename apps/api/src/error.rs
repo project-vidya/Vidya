@@ -29,7 +29,7 @@ pub const fn bad(code: &'static str) -> ApiError {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let wait = self.status == StatusCode::TOO_MANY_REQUESTS;
+        let wait = self.code == TOO_MANY.code;
         let mut r = (self.status, Json(self)).into_response();
         if wait {
             // The tries of the last 15 minutes are the ones counted

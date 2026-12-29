@@ -2,7 +2,7 @@
 //! A place is taken and shown only between the driver's Start and Stop, and only in the hours the school set.
 
 use crate::{
-    auth::{Auth, find_login, my_students},
+    auth::{Auth, find_login, my_children},
     db::SchoolDb,
     error::*,
     models::*,
@@ -22,7 +22,7 @@ use utoipa::ToSchema;
 
 const STUDENTS_MAX: usize = 200;
 
-fn now_in_india() -> NaiveDateTime {
+pub(crate) fn now_in_india() -> NaiveDateTime {
     (Utc::now() + TimeDelta::minutes(330)).naive_utc()
 }
 
@@ -177,7 +177,7 @@ pub async fn my_trips(a: Auth) -> Res<Json<Vec<BusTrip>>> {
     .await?;
     // A child who has left is on no bus
     let children = students::Entity::find()
-        .filter(my_students(&a).await?)
+        .filter(my_children(&a).await?)
         .filter(students::Column::Status.eq("ACTIVE"));
     let children: Vec<u64> =
         a.db.all(children)

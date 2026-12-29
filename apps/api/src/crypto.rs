@@ -8,6 +8,7 @@ use argon2::{
     password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use hmac::{Hmac, Mac};
 use rand::Rng;
 use sha2::{Digest, Sha256};
 use std::sync::LazyLock;
@@ -137,11 +138,19 @@ pub fn random_token() -> String {
     URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>())
 }
 
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 pub fn sha256(s: &str) -> String {
-    Sha256::digest(s)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    hex(&Sha256::digest(s))
+}
+
+/// Like `sha256`, but nobody can work it out without the key. `text` begins with what it is for.
+pub fn keyed_hash(key: &[u8; 32], text: &str) -> String {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("any key length is fine");
+    mac.update(text.as_bytes());
+    hex(&mac.finalize().into_bytes())
 }
 
 pub fn encrypt(key: &[u8; 32], plain: &[u8]) -> Vec<u8> {
@@ -209,6 +218,17 @@ mod tests {
             assert!(!right("nobody", Some(h)).await);
         }
         assert!(!right("nobody", None).await);
+    }
+
+    #[test]
+    fn the_keyed_hash_is_hmac_sha256() {
+        // Worked out with OpenSSL
+        let hash = keyed_hash(&[0x0b; 32], "Hi There");
+        assert_eq!(
+            hash,
+            "198a607eb44bfbc69903a0f1cf2bbdc5ba0aa3f3d9ae3c1c7a3b1696a0b68cf7"
+        );
+        assert_ne!(hash, keyed_hash(&[0x0c; 32], "Hi There"));
     }
 
     #[test]

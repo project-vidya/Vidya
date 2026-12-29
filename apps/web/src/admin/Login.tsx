@@ -72,7 +72,7 @@ export function LoginPage({ onLogin }: { onLogin: () => void }) {
             </div>
             <Field
               label={t("login.id")}
-              help={t("login.idHelp")}
+              help={t("codes.loginHelp")}
               name="username"
               value={id}
               onChange={(e) => setId(e.target.value)}
@@ -112,7 +112,7 @@ export function LoginPage({ onLogin }: { onLogin: () => void }) {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("login.forgotTitle")}</DialogTitle>
-            <DialogDescription>{t("login.forgotText")}</DialogDescription>
+            <DialogDescription>{t("login.forgotText")} {t("codes.forgotHelp")}</DialogDescription>
           </DialogHeader>
           <Forgot code={code} id={id} onClose={() => setForgot(false)} />
         </DialogContent>
@@ -141,7 +141,7 @@ function Forgot({ code, id, onClose }: { code: string; id: string; onClose: () =
   return (
     <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); m.mutate(new FormData(e.currentTarget)); }}>
       <Field label={t("login.schoolCode")} name="school" defaultValue={code} maxLength={20} required />
-      <Field label={t("login.id")} help={t("login.idHelp")} name="id" defaultValue={id} maxLength={40} required />
+      <Field label={t("login.id")} help={t("codes.loginHelp")} name="id" defaultValue={id} maxLength={40} required />
       <FormError error={m.error} />
       <Button type="submit" size="lg" disabled={m.isPending}>{t("login.forgotButton")}</Button>
     </form>

@@ -133,7 +133,9 @@ table!(school school_branding "school_branding" {
 });
 table!(school users "users" {
     #[sea_orm(primary_key)] id: u64,
-    school_id: u64, name: String, login_id: String, password_hash: String,
+    school_id: u64, name: String, login_id: String,
+    /// Empty for students, who log in with a code
+    password_hash: Option<String>,
     must_change_password: bool, session_epoch: u32, phone: Option<String>, email: Option<String>,
     totp_secret_enc: Option<Vec<u8>>, totp_enabled: bool, totp_last_step: Option<u64>,
     is_active: bool, last_login_at: Option<DateTimeUtc>,
@@ -163,6 +165,17 @@ table!(school refresh_tokens "refresh_tokens" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, user_id: u64, family: String, token_hash: String, device: Option<String>,
     expires_at: DateTimeUtc, used_at: Option<DateTimeUtc>, revoked_at: Option<DateTimeUtc>,
+});
+table!(school student_codes "student_codes" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, student_id: u64, code_hash: String, code_enc: Option<Vec<u8>>,
+    created_at: DateTimeUtc, created_by: Option<u64>, replaced_at: Option<DateTimeUtc>,
+});
+table!(school student_code_phones "student_code_phones" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] code_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] phone_hash: String,
+    name: String, first_used_at: DateTimeUtc,
 });
 table!(school password_requests "password_requests" {
     #[sea_orm(primary_key)] id: u64,

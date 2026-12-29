@@ -45,7 +45,7 @@ test("a bus that is silent for three minutes is called old", () => {
 });
 
 test("moving up suggests the same section of the next class, and the last class passes out", () => {
-  const section = (id: number, name: string) => ({ id, name, students: 0 });
+  const section = (id: number, name: string) => ({ id, name, students: 0, codes: false });
   const classes = [
     { id: 1, name: "1", sections: [section(11, "A"), section(12, "B")] },
     { id: 2, name: "2", sections: [section(21, "A"), section(22, "B")] },

@@ -12,30 +12,29 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { NativeSelectOption } from "@/components/ui/native-select";
 import { useReload } from "./session";
 
-type NewPassword = Schema["NewPassword"];
-type Saved = (logins: NewPassword[]) => void;
+type Saved = (saved: Schema["Saved"]) => void;
 
 export const STAFF: Schema["Role"][] = ["SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT", "TEACHER", "DRIVER"];
 
-/** The box for a new person: the form, and after saving the first passwords, shown once. */
+/** The box for a new person: the form, and after saving the code of a student and the first passwords, which are shown once. */
 export function AddDialog({ open, title, text, onClose, children }: {
   open: boolean; title: string; text?: string; onClose: () => void; children: (saved: Saved) => ReactNode;
 }) {
-  const [list, setList] = useState<NewPassword[]>();
-  const close = () => { setList(undefined); onClose(); };
+  const [made, setMade] = useState<Schema["Saved"]>();
+  const close = () => { setMade(undefined); onClose(); };
   return (
     // Passwords that arrive after the box was closed still show. A click beside it loses nothing.
-    <Dialog open={open || !!list} onOpenChange={(o) => !o && close()} disablePointerDismissal>
-      <DialogContent data-print={list ? "" : undefined} showCloseButton={!list}>
-        {list ? (
-          <Passwords list={list} onClose={close} />
+    <Dialog open={open || !!made} onOpenChange={(o) => !o && close()} disablePointerDismissal>
+      <DialogContent data-print={made ? "" : undefined} showCloseButton={!made}>
+        {made ? (
+          <Passwords list={made.logins} student={made.code} onClose={close} />
         ) : (
           <>
             <DialogHeader>
               <DialogTitle>{title}</DialogTitle>
               {text && <DialogDescription>{text}</DialogDescription>}
             </DialogHeader>
-            {children((logins) => (logins.length ? setList(logins) : close()))}
+            {children((r) => (r.logins.length || r.code ? setMade(r) : close()))}
           </>
         )}
       </DialogContent>
@@ -50,11 +49,13 @@ function useSave<B>(send: (body: B) => Promise<Schema["Saved"]>, onSaved: Saved)
   const form = useRef<HTMLFormElement>(null);
   const m = useMutation({
     mutationFn: send,
+    // The answer holds a code and a password: forgotten with the form
+    gcTime: 0,
     onSuccess: (r) => {
       if (r.errors.length) return;
       toast.success(t("app.saved"));
       void reload();
-      onSaved(r.logins);
+      onSaved(r);
     },
   });
   useEffect(() => { form.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(); }, [m.data]);
@@ -137,7 +138,7 @@ export function StudentForm({ student, onCancel, onSaved }: { student?: Schema["
           <form ref={form} onSubmit={submit} className="grid gap-4">
             <p className="text-sm text-muted-foreground">{t("people.mustFill")}</p>
             <div className="grid gap-4 sm:grid-cols-2">
-              {!student && <Field label={must("people.studentId")} help={t("people.idHelp")} name="id" maxLength={30} autoCapitalize="characters" required error={wrong("id")} />}
+              {!student && <Field label={must("people.studentId")} help={t("codes.idHelp")} name="id" maxLength={30} autoCapitalize="characters" required error={wrong("id")} />}
               <Field label={must("people.name")} name="name" defaultValue={student?.name} maxLength={100} required error={wrong("name")} />
               <Field label={t("people.nameHi")} name="name_hi" lang="hi" defaultValue={student?.name_hi ?? ""} maxLength={100} error={wrong("name_hi")} />
               <SelectField label={needsClass ? must("people.class") : t("people.class")} name="class" value={cls} onChange={(e) => setCls(e.target.value)} required={needsClass} error={wrong("class")}>

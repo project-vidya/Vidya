@@ -68,12 +68,17 @@
   * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
 
-/* Printing a password list prints only the list, over as many pages as it needs */
+/* Printing a list of passwords or codes prints only the list, over as many pages as it needs */
+@page { margin: 12mm; }
 @media print {
+  /* An open box locks the page behind it, which would cut the paper after the first screen */
+  html, body { position: static !important; height: auto !important; width: auto !important; overflow: visible !important; }
   body:has([data-print]) :is(#root, [data-slot="dialog-overlay"], [data-noprint]) { display: none !important; }
   body:has([data-print]) * { visibility: hidden; }
   body [data-print], body [data-print] * { visibility: visible; }
   body [data-print] { position: absolute; inset: 0 0 auto 0; translate: none; max-width: none; max-height: none; overflow: visible; box-shadow: none; }
   body [data-print] ul { max-height: none; overflow: visible; }
   body [data-print] li { break-inside: avoid; }
+  /* Not inside a box: it flows like a page of its own */
+  body [data-print="page"] { position: static; }
 }

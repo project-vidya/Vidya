@@ -1,12 +1,13 @@
 //! Excel in, logins out. Admins never type students one by one.
 //!
 //! The same file is sent twice: first only to be checked, then to be saved. Nothing is saved while
-//! any row is wrong. Saving returns a sheet with every new ID and first password, once.
+//! any row is wrong. Saving returns a sheet with every new ID, student code and first password, once.
 
 use crate::{
     App,
     auth::{Auth, find_login},
     byhand::{lonely_parents, set_logins},
+    codes::{self, Code},
     crypto::{self, FirstPassword},
     db::SchoolDb,
     error::*,
@@ -84,7 +85,6 @@ pub(crate) const STUDENT_COLUMNS: &[Column] = &[
     col("ppp", "Family ID", false, ""),
     col("pen", "PEN", false, ""),
     col("apaar", "APAAR ID", false, ""),
-    col("password", "Student password", false, ""),
     col("parent_password", "Parent password", false, ""),
 ];
 pub(crate) const STAFF_COLUMNS: &[Column] = &[
@@ -121,7 +121,7 @@ pub struct ImportResult {
     pub new_parents: usize,
     /// First rows as the server understood them.
     pub sample: Vec<Vec<String>>,
-    /// Excel file with IDs and first passwords, base64. Only when saved, and only this once.
+    /// Excel file with IDs, student codes and first passwords, base64. Only when saved, and only this once.
     pub logins_xlsx: Option<String>,
 }
 
@@ -488,7 +488,6 @@ pub(crate) struct NewStudent {
     pub(crate) ppp: Option<String>,
     pub(crate) pen: Option<String>,
     pub(crate) apaar: Option<String>,
-    pub(crate) password: FirstPassword,
     pub(crate) parent_password: FirstPassword,
 }
 
@@ -536,7 +535,6 @@ fn check_students(sheet: &Sheet) -> (Vec<NewStudent>, Vec<RowError>) {
             ppp: r.get("ppp", 20),
             pen: r.get("pen", 20),
             apaar: r.get("apaar", 20),
-            password: r.password("password"),
             parent_password: r.password("parent_password"),
         };
         if !s.id.is_empty() && !ids.insert(s.id.clone()) {
@@ -592,25 +590,32 @@ pub(crate) struct NewLogin {
     pub(crate) name: String,
     pub(crate) phone: Option<String>,
     pub(crate) email: Option<String>,
-    pub(crate) password: FirstPassword,
+    /// None for a student, who gets a code
+    pub(crate) password: Option<FirstPassword>,
     pub(crate) roles: Vec<Role>,
 }
 
+impl NewLogin {
+    /// To hand out. Only this once.
+    pub(crate) fn password_text(&self) -> String {
+        let password = self.password.as_ref();
+        password.map_or(String::new(), |p| p.text.clone())
+    }
+}
+
 async fn add_logins(db: &SchoolDb, logins: &[NewLogin]) -> Res<HashMap<String, u64>> {
-    let hashes = crypto::hash_all(logins.iter().map(|l| l.password.clone()).collect()).await?;
-    let rows = logins
-        .iter()
-        .zip(hashes)
-        .map(|(l, hash)| users::ActiveModel {
-            name: Set(l.name.clone()),
-            login_id: Set(l.login_id.clone()),
-            password_hash: Set(hash),
-            must_change_password: Set(true),
-            phone: Set(l.phone.clone()),
-            email: Set(l.email.clone()),
-            is_active: Set(true),
-            ..Default::default()
-        });
+    let passwords = logins.iter().filter_map(|l| l.password.clone()).collect();
+    let mut hashes = crypto::hash_all(passwords).await?.into_iter();
+    let rows = logins.iter().map(|l| users::ActiveModel {
+        name: Set(l.name.clone()),
+        login_id: Set(l.login_id.clone()),
+        password_hash: Set(l.password.as_ref().and_then(|_| hashes.next())),
+        must_change_password: Set(l.password.is_some()),
+        phone: Set(l.phone.clone()),
+        email: Set(l.email.clone()),
+        is_active: Set(true),
+        ..Default::default()
+    });
     db.insert_many(rows.collect()).await?;
     let ids = login_ids(db, logins.iter().map(|l| l.login_id.clone()).collect()).await?;
     let roles = logins.iter().flat_map(|l| {
@@ -816,12 +821,22 @@ pub(crate) async fn check_against_school(
     })
 }
 
-/// Saves rows without errors: classes, logins, students, parents. Gives back the new logins' IDs.
+/// What saving students has made.
+pub(crate) struct SavedStudents {
+    /// The new logins' user IDs, by login ID
+    pub(crate) users: HashMap<String, u64>,
+    /// By student ID
+    pub(crate) codes: HashMap<String, Code>,
+}
+
+/// Saves rows without errors: classes, logins, students with their codes, parents.
 pub(crate) async fn save_students(
-    db: &SchoolDb,
+    a: &Auth,
+    key: &[u8; 32],
     year: u64,
     checked: &Students,
-) -> Res<HashMap<String, u64>> {
+) -> Res<SavedStudents> {
+    let db = &a.db;
     let Students { new, added, .. } = checked;
     let new_parents: Vec<&NewStudent> = checked.new_parents.iter().map(|i| &new[*i]).collect();
     let (mut parents, mut class_ids, mut section_ids) = (
@@ -879,7 +894,7 @@ pub(crate) async fn save_students(
             name: s.name.clone(),
             phone: None,
             email: None,
-            password: s.password.clone(),
+            password: None,
             roles: vec![Role::Student],
         })
         .collect();
@@ -888,7 +903,7 @@ pub(crate) async fn save_students(
         name: s.parent.clone(),
         phone: s.phone.clone(),
         email: None,
-        password: s.parent_password.clone(),
+        password: Some(s.parent_password.clone()),
         roles: vec![Role::Parent],
     }));
     let users = add_logins(db, &logins).await?;
@@ -932,6 +947,12 @@ pub(crate) async fn save_students(
             guardian_of.insert(g.user_id, g.id);
         }
     }
+    let ids: Vec<u64> = new.iter().map(|s| student_of[&s.id]).collect();
+    let mut codes = codes::give(db, key, &ids, Some(a.user.id)).await?;
+    let codes = student_of
+        .iter()
+        .filter_map(|(no, id)| Some((no.clone(), codes.remove(id)?)))
+        .collect();
     let rows = new.iter().map(|s| {
         let class_id = class_ids[&class_key(&s.class)];
         student_enrollments::ActiveModel {
@@ -956,7 +977,7 @@ pub(crate) async fn save_students(
         ..Default::default()
     });
     db.insert_many(rows.collect()).await?;
-    Ok(users)
+    Ok(SavedStudents { users, codes })
 }
 
 /// Check or save an Excel file of students and parents
@@ -992,7 +1013,7 @@ pub async fn import_students(
         return Ok(Json(out));
     }
 
-    let users = save_students(db, year, &checked).await?;
+    let SavedStudents { users, codes } = save_students(&a, &app.data_key, year, &checked).await?;
     let new = &checked.new;
     let after = json!({ "students": new.len(), "parents": checked.new_parents.len(), "new_classes": out.new_classes });
     db.audit(
@@ -1013,7 +1034,7 @@ pub async fn import_students(
             s.roll.map_or(String::new(), |r| r.to_string()),
             s.name.clone(),
             s.id.clone(),
-            s.password.text.clone(),
+            codes[&s.id].text().into(),
             s.parent.clone(),
             format!("P{}", s.id),
             match own_parent {
@@ -1028,7 +1049,7 @@ pub async fn import_students(
         "Roll no",
         "Student name",
         "Student ID",
-        "Student password",
+        "Student code",
         "Parent name",
         "Parent ID",
         "Parent password",
@@ -1096,7 +1117,7 @@ pub(crate) fn check_staff(sheet: &Sheet) -> (Vec<NewStaff>, Vec<RowError>) {
                         && !e.contains(' ');
                     ok.then(|| e.to_lowercase())
                 }),
-                password: r.password("password"),
+                password: Some(r.password("password")),
                 roles: r.parse("role", staff_roles).unwrap_or_default(),
             },
             qualification: r.get("qualification", 150),
@@ -1185,7 +1206,7 @@ pub async fn import_staff(
         .await?;
     let lines = logins
         .iter()
-        .map(|l| vec![l.name.clone(), l.login_id.clone(), l.password.text.clone()]);
+        .map(|l| vec![l.name.clone(), l.login_id.clone(), l.password_text()]);
     let file = write_sheet(&["Name", "Staff ID", "Password"], lines).map_err(internal)?;
     out.logins_xlsx = Some(STANDARD.encode(file));
     out.saved = true;
@@ -1475,7 +1496,7 @@ mod tests {
             [
                 (3, "Student name", "empty"),
                 (3, "Parent phone", "not_understood"),
-                (3, "Student password", "password_length"),
+                (3, "Parent password", "password_length"),
                 (3, "Student ID", "twice_in_file"),
                 (3, "Roll no", "twice_in_file"),
             ]

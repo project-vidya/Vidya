@@ -1,6 +1,7 @@
 //! Two demo schools, so mixed-up data or branding is easy to see. Refused in production.
 
 use crate::{
+    codes::{self, Code},
     crypto,
     db::{Db, SchoolId},
     error::Res,
@@ -9,11 +10,13 @@ use crate::{
 };
 use sea_orm::*;
 
-/// Demo password of every seeded login, also in the README.
+/// Demo password of every seeded login but the students, also in the README.
 pub const PASSWORD: &str = "Demo-School-1";
+/// Student ID and code. The same in both schools on purpose: each opens the child of its own school.
+pub const CODES: [(&str, &str); 3] = [("1001", "AAA222"), ("1002", "BBB333"), ("1003", "CCC444")];
 pub const SUPER_EMAIL: &str = "owner@example.com";
 
-pub async fn run(db: &Db) -> Res<()> {
+pub async fn run(db: &Db, key: &[u8; 32]) -> Res<()> {
     if db.school_by_code("ABC01").await?.is_some() {
         tracing::info!("demo data is already there");
         return Ok(());
@@ -65,11 +68,11 @@ pub async fn run(db: &Db) -> Res<()> {
         subscribe_to_all(&p, *id).await?;
     }
     p.commit().await?;
-    school(db, ids[0], "ABC", "#0A0C11", &hash).await?;
-    school(db, ids[1], "XYZ", "#08704E", &hash).await
+    school(db, key, ids[0], "ABC", "#0A0C11", &hash).await?;
+    school(db, key, ids[1], "XYZ", "#08704E", &hash).await
 }
 
-async fn school(db: &Db, id: u64, tag: &str, color: &str, hash: &str) -> Res<()> {
+async fn school(db: &Db, key: &[u8; 32], id: u64, tag: &str, color: &str, hash: &str) -> Res<()> {
     let db = db.school(SchoolId::trusted(id)).await?;
     db.insert(school_branding::ActiveModel {
         app_name: Set(format!("{tag} School")),
@@ -96,7 +99,7 @@ async fn school(db: &Db, id: u64, tag: &str, color: &str, hash: &str) -> Res<()>
                 login_id: Set(login.into()),
                 name: Set(format!("{name} ({tag})")),
                 phone: Set(Some("01662-000000".into())),
-                password_hash: Set(hash.into()),
+                password_hash: Set((roles != [Role::Student]).then(|| hash.into())),
                 must_change_password: Set(false),
                 is_active: Set(true),
                 ..Default::default()
@@ -188,6 +191,12 @@ async fn school(db: &Db, id: u64, tag: &str, color: &str, hash: &str) -> Res<()>
             ..Default::default()
         })
         .await?;
+        let mut fixed = CODES.iter().filter(|(id, _)| *id == no);
+        let fixed = || {
+            let code = fixed.next().and_then(|(_, code)| Code::typed(code));
+            code.expect("one code for each demo student")
+        };
+        codes::give_from(&db, key, &[student], None, fixed).await?;
     }
     Ok(db.commit().await?)
 }

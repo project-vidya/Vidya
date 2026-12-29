@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import type { Schema } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { CodeSigns } from "./CodeSigns";
 import { FormError } from "./states";
 
 type NewPassword = Schema["NewPassword"];
@@ -55,29 +56,45 @@ export function NewPasswords({ count, give, onDone, children }: {
   );
 }
 
-/** New passwords with Copy and Print. The DialogContent around it needs `data-print`. */
-export function Passwords({ list, onClose }: { list: NewPassword[]; onClose: () => void }) {
+/** New passwords with Copy and Print, and the code of a new student. The DialogContent around it needs `data-print`. */
+export function Passwords({ list, student, onClose }: { list: NewPassword[]; student?: Schema["StudentCode"] | null; onClose: () => void }) {
   const { t } = useTranslation();
   const copy = async () => {
-    await navigator.clipboard.writeText(list.map((p) => `${p.name}\t${p.login_id}\t${p.password}`).join("\n"));
+    const lines = list.map((p) => `${p.name}\t${p.login_id}\t${p.password}`);
+    if (student?.code) lines.unshift(`${student.student.name}\t${student.student.student_id}\t${student.code}`);
+    await navigator.clipboard.writeText(lines.join("\n"));
     toast.success(t("app.copied"));
   };
-  return <PasswordList list={list} onCopy={copy} onClose={onClose} />;
+  return <PasswordList list={list} student={student} onCopy={copy} onClose={onClose} />;
 }
 
-export function PasswordList({ list, onCopy, onClose }: { list: NewPassword[]; onCopy: () => void; onClose: () => void }) {
+export function PasswordList({ list, student, onCopy, onClose }: {
+  list: NewPassword[]; student?: Schema["StudentCode"] | null; onCopy: () => void; onClose: () => void;
+}) {
   const { t } = useTranslation();
+  const row = "flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border bg-secondary px-4 py-3";
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{t("people.newTitle")}</DialogTitle>
-        <DialogDescription>{t("people.newText")}</DialogDescription>
+        <DialogTitle>{student ? t("codes.savedTitle", { name: student.student.name }) : t("people.newTitle")}</DialogTitle>
+        {/* The code can be looked up later, the password cannot */}
+        <DialogDescription>{t(!student ? "people.newText" : list.length ? "codes.savedText" : "codes.savedKnown")}</DialogDescription>
       </DialogHeader>
       <ul className="grid max-h-[50dvh] gap-2 overflow-y-auto print:max-h-none">
+        {student && (
+          <li className={row}>
+            <span>
+              <b className="block">{student.student.name}</b>
+              <span className="text-muted-foreground">{t("codes.ofStudent")}</span>
+            </span>
+            {student.code ? <CodeSigns code={student.code} /> : t("codes.none")}
+          </li>
+        )}
         {list.map((p) => (
-          <li key={p.user_id} className="flex flex-wrap items-center justify-between gap-x-4 rounded-lg border bg-secondary px-4 py-3">
+          <li key={p.user_id} className={row}>
             <span>
               <b className="block">{p.name}</b>
+              {student && <span className="block text-muted-foreground">{t("codes.ofParent")}</span>}
               <span className="text-muted-foreground">{p.login_id}</span>
             </span>
             <code className="text-xl font-bold tracking-wider">{p.password}</code>

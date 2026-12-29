@@ -19,7 +19,7 @@ import { Button, Choice, ErrorLine, IconButton, Loading, Picture, Popup, Problem
 type Trip = Schema["BusTrip"];
 const load = async () => ({ trips: await get(api.GET("/api/v1/me/bus-trips")), sending: await sendingTrip() });
 
-/** The map is the page. The driver starts and stops in the bar at the bottom, parents and students see their bus and its driver there. */
+/** The map is the page. The driver starts and stops in the bar at the bottom, parents see the bus of their children and its driver there. */
 export default function BusScreen() {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();

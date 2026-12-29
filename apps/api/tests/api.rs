@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, future::IntoFuture, net::SocketAddr, sync::Arc, time::Duration};
 use tower::ServiceExt;
 use vidya_api::{
-    Settings,
+    Settings, codes,
     db::Db,
     import::{list_file, staff_file, student_file},
     openapi, router, seed,
@@ -95,9 +95,30 @@ async fn try_login(app: &Router, school: &str, id: &str, password: &str) -> Answ
     send(app, "POST", "/auth/login", "", Some(b)).await
 }
 
+/// `more`: fields besides the school and the code.
+async fn try_code(app: &Router, school: &str, code: &str, more: Value) -> Answer {
+    let mut b = json!({ "school_code": school, "code": code });
+    for (k, v) in more.as_object().unwrap() {
+        b[k] = v.clone();
+    }
+    send(app, "POST", "/auth/student-login", "", Some(b)).await
+}
+
+/// Always the same phone, for the demo students: a code may be used on a few new ones a day only.
+fn one_phone() -> Value {
+    json!({ "phone": "D".repeat(43) })
+}
+
+/// The demo students log in with their code, all others with the demo password.
 async fn login(app: &Router, school: &str, id: &str) -> String {
-    let a = try_login(app, school, id, seed::PASSWORD).await;
-    assert_eq!(a.body["status"], "ok", "{school} {id}: {}", a.body);
+    let demo = ["ABC01", "XYZ01"].contains(&school);
+    let mut codes = seed::CODES.iter().filter(|_| demo);
+    let a = match codes.find(|(student, _)| *student == id) {
+        Some((_, code)) => try_code(app, school, code, one_phone()).await,
+        None => try_login(app, school, id, seed::PASSWORD).await,
+    };
+    assert_eq!(a.status, 200, "{school} {id}: {}", a.body);
+    assert_eq!(a.body["must_change_password"], false, "{school} {id}");
     a.body["access_token"].as_str().unwrap().into()
 }
 
@@ -127,7 +148,7 @@ fn students(rows: &[[&str; 8]]) -> Vec<u8> {
         .iter()
         .map(
             |[id, name, class, section, roll, parent, relation, phone]| {
-                let mut r = vec![""; 19];
+                let mut r = vec![""; 18];
                 (r[0], r[1], r[3], r[4], r[5]) = (id, name, class, section, roll);
                 (r[10], r[11], r[12]) = (parent, relation, phone);
                 r
@@ -137,7 +158,7 @@ fn students(rows: &[[&str; 8]]) -> Vec<u8> {
     student_file(&rows)
 }
 
-/// The password column of the sheet that saving returns, by login ID.
+/// What opens each login of the sheet that saving returns, by login ID: a code or a password.
 fn passwords(result: &Value) -> BTreeMap<String, String> {
     use calamine::{Reader, Xlsx};
     let file = STANDARD
@@ -204,6 +225,8 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("GET /ready", "open", "", ""),
     ("GET /schools/{code}/branding", "open", "", ""),
     ("POST /auth/login", "open", "", ""),
+    ("POST /auth/phone", "open", "", ""),
+    ("POST /auth/student-login", "open", "", ""),
     ("POST /auth/refresh", "open", "", ""),
     ("POST /auth/logout", "open", "", ""),
     ("POST /auth/forgot", "open", "", ""),
@@ -221,10 +244,10 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ),
     ("GET /super/audit-logs", "super", "", ""),
     ("GET /me", "ARCTDPS", "", ""),
-    ("POST /auth/change-password", "ARCTDPS", "", ""),
+    ("POST /auth/change-password", "ARCTDP", "", ""),
     ("POST /auth/logout-all", "ARCTDPS", "", ""),
-    ("POST /me/two-step/setup", "ARCTDPS", "", ""),
-    ("PUT /me/two-step", "ARCTDPS", "", ""),
+    ("POST /me/two-step/setup", "ARCTDP", "", ""),
+    ("PUT /me/two-step", "ARCTDP", "", ""),
     ("GET /me/notifications", "ARCTDPS", "", ""),
     ("PUT /me/notifications/seen", "ARCTDPS", "", ""),
     ("GET /dashboard", "ARC", "SEE_SCHOOL", ""),
@@ -236,6 +259,8 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("PUT /users/{user_id}/active", "A", "MANAGE_LOGINS", ""),
     ("POST /users/reset-passwords", "A", "MANAGE_LOGINS", ""),
     ("GET /password-requests", "A", "MANAGE_LOGINS", ""),
+    ("POST /student-codes/show", "AT", "STUDENT_CODES", ""),
+    ("POST /student-codes/new", "AT", "STUDENT_CODES", ""),
     ("GET /notifications", "A", "SEND_NOTIFICATIONS", "NOTICES"),
     ("POST /notifications", "A", "SEND_NOTIFICATIONS", "NOTICES"),
     ("GET /imports/students/template", "A", "CHANGE_STUDENTS", ""),
@@ -257,7 +282,7 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("GET /bus-trips", "ARC", "SEE_BUSES", "BUSES"),
     ("POST /bus-trips", "A", "CHANGE_BUSES", "BUSES"),
     ("PUT /bus-trips/{id}", "A", "CHANGE_BUSES", "BUSES"),
-    ("GET /me/bus-trips", "ARCTDPS", "", "BUSES"),
+    ("GET /me/bus-trips", "ARCTDP", "", "BUSES"),
     ("POST /me/bus-trips/{id}/start", "D", "", "BUSES"),
     ("POST /me/bus-trips/{id}/stop", "D", "", ""),
     ("POST /me/bus-trips/{id}/place", "D", "", "BUSES"),
@@ -328,7 +353,12 @@ const NEEDS: &[(&str, &[&str])] = &[
     ("SEE_PRIVATE_DETAILS", &[]),
     (
         "CHANGE_STUDENTS",
-        &["SEE_STUDENTS", "SEE_PARENT_PHONES", "SEE_PRIVATE_DETAILS"],
+        &[
+            "SEE_STUDENTS",
+            "SEE_PARENT_PHONES",
+            "SEE_PRIVATE_DETAILS",
+            "STUDENT_CODES",
+        ],
     ),
     ("SEE_STAFF", &[]),
     ("CHANGE_STAFF", &["SEE_STAFF"]),
@@ -339,8 +369,10 @@ const NEEDS: &[(&str, &[&str])] = &[
             "SEE_PARENT_PHONES",
             "SEE_PRIVATE_DETAILS",
             "SEE_STAFF",
+            "STUDENT_CODES",
         ],
     ),
+    ("STUDENT_CODES", &[]),
     ("SEE_SCHOOL", &[]),
     (
         "CHANGE_CLASSES",
@@ -350,6 +382,7 @@ const NEEDS: &[(&str, &[&str])] = &[
             "SEE_PARENT_PHONES",
             "SEE_PRIVATE_DETAILS",
             "SEE_STAFF",
+            "STUDENT_CODES",
         ],
     ),
     (
@@ -359,6 +392,7 @@ const NEEDS: &[(&str, &[&str])] = &[
             "SEE_STUDENTS",
             "SEE_PARENT_PHONES",
             "SEE_PRIVATE_DETAILS",
+            "STUDENT_CODES",
         ],
     ),
     ("SEND_NOTIFICATIONS", &[]),
@@ -851,12 +885,19 @@ async fn excel_to_first_login() {
         try_login(&app, "ABC01", "P2002", "mango tree 7").await.body["status"],
         "ok"
     );
-    // The student's own password is a different one
-    assert_ne!(pw["2001"], pw["P2001"]);
+    // The student has a code, which is no password
+    assert_eq!(pw["2001"].len(), 6);
+    let a = try_login(&app, "ABC01", "2001", &pw["2001"]).await;
+    assert_eq!(a.body["code"], "bad_login");
+    let a = try_code(&app, "ABC01", &pw["2001"], json!({})).await;
     assert_eq!(
-        try_login(&app, "ABC01", "2001", &pw["2001"]).await.body["status"],
-        "ok"
+        (a.status, &a.body["must_change_password"]),
+        (StatusCode::OK, &json!(false))
     );
+    let me = get(&app, "/me", a.body["access_token"].as_str().unwrap()).await;
+    assert_eq!(me["login_id"], "2001");
+    let list = get(&app, "/students?search=2001", &admin).await;
+    assert_eq!(list["rows"][0]["has_logged_in"], true);
     let me = try_login(&app, "ABC01", "P2003", &pw["P2003"]).await;
     let me = get(&app, "/me", me.body["access_token"].as_str().unwrap()).await;
     assert_eq!(
@@ -975,8 +1016,10 @@ async fn notifications_reach_the_chosen_people_only() {
     let titles = async |school: &str, id: &str| {
         let i = get(&app, "/me/notifications", &login(&app, school, id).await).await;
         let rows = i["rows"].as_array().unwrap().clone();
+        // Not what the server writes when a child logs in
         rows.iter()
             .map(|r| r["title"].as_str().unwrap().to_string())
+            .filter(|t| !t.starts_with("New phone: "))
             .collect::<Vec<_>>()
     };
 
@@ -1120,15 +1163,16 @@ async fn only_the_right_people_see_the_bus() {
     assert_eq!(parent[0]["registration_no"], "HR39A1234");
     assert!(parent[0]["driver_phone"].is_string());
     assert_eq!(parent[0]["students"].as_array().unwrap().len(), 2);
-    // A child sees only itself on the bus
-    let child = bus("ABC01", "1002").await;
-    assert_eq!(child[0]["students"].as_array().unwrap().len(), 1);
-    for (school, who) in [
-        ("ABC01", "1003"),
-        ("ABC01", "T1"),
-        ("XYZ01", "P1001"),
-        ("XYZ01", "D1"),
-    ] {
+    // A student sees no bus and no driver: others may know the code
+    for id in ["1002", "1003"] {
+        let t = login(&app, "ABC01", id).await;
+        let a = send(&app, "GET", "/me/bus-trips", &t, None).await;
+        assert_eq!(
+            (a.status.as_u16(), &a.body["code"]),
+            (403, &json!("forbidden"))
+        );
+    }
+    for (school, who) in [("ABC01", "T1"), ("XYZ01", "P1001"), ("XYZ01", "D1")] {
         assert_eq!(bus(school, who).await, json!([]), "{school} {who}");
     }
     let other = login(&app, "XYZ01", "D1").await;
@@ -1153,7 +1197,13 @@ async fn only_the_right_people_see_the_bus() {
         "bus_outside_hours"
     );
     assert_eq!(bus("ABC01", "P1001").await[0]["live"], Value::Null);
-    assert_eq!(bus("ABC01", "1002").await, json!([]), "taken off the bus");
+    let left = bus("ABC01", "P1001").await[0]["students"].clone();
+    assert_eq!(
+        left.as_array().unwrap().len(),
+        1,
+        "one was taken off the bus"
+    );
+    assert_eq!(left[0]["student_id"], "1001");
 }
 
 #[tokio::test]
@@ -1312,18 +1362,18 @@ async fn guessing_is_slowed_down_without_locking_others_out() {
     let guesser = app(8).await;
     for _ in 0..5 {
         assert_eq!(
-            try_login(&guesser, "ABC01", "1002", "wrong").await.status,
+            try_login(&guesser, "ABC01", "P1001", "wrong").await.status,
             401
         );
     }
     assert_eq!(
-        try_login(&guesser, "ABC01", "1002", seed::PASSWORD)
+        try_login(&guesser, "ABC01", "P1001", seed::PASSWORD)
             .await
             .status,
         429
     );
-    let child_at_home = app(9).await;
-    login(&child_at_home, "ABC01", "1002").await;
+    let parent_at_home = app(9).await;
+    login(&parent_at_home, "ABC01", "P1001").await;
 }
 
 #[tokio::test]
@@ -1334,8 +1384,8 @@ async fn two_step_login() {
     let saved = upload(&app, "/imports/students?save=true", &admin, &file)
         .await
         .body;
-    let pw = passwords(&saved)["2101"].clone();
-    let t = try_login(&app, "ABC01", "2101", &pw).await.body["access_token"]
+    let pw = passwords(&saved)["P2101"].clone();
+    let t = try_login(&app, "ABC01", "P2101", &pw).await.body["access_token"]
         .as_str()
         .unwrap()
         .to_string();
@@ -1360,10 +1410,10 @@ async fn two_step_login() {
     );
 
     assert_eq!(
-        try_login(&app, "ABC01", "2101", seed::PASSWORD).await.body["status"],
+        try_login(&app, "ABC01", "P2101", seed::PASSWORD).await.body["status"],
         "code_needed"
     );
-    let b = json!({ "school_code": "ABC01", "login_id": "2101", "password": seed::PASSWORD, "code": code });
+    let b = json!({ "school_code": "ABC01", "login_id": "P2101", "password": seed::PASSWORD, "code": code });
     let a = send(&app, "POST", "/auth/login", "", Some(b)).await;
     assert_eq!(a.body["code"], "bad_code", "a code works once");
 }
@@ -1480,11 +1530,14 @@ async fn a_whole_school_logs_in_at_once() {
     for i in 0..120u8 {
         let app = app.clone();
         work.spawn(async move {
-            let (_, id) = ROLES[i as usize % 7];
+            let (role, id) = ROLES[i as usize % 7];
             if i % 5 == 0 {
                 try_login(&app, "XYZ01", &format!("X{i}"), "wrong").await;
             }
-            try_login(&app, "XYZ01", id, seed::PASSWORD).await.status
+            match role {
+                "STUDENT" => try_code(&app, "XYZ01", "AAA222", one_phone()).await.status,
+                _ => try_login(&app, "XYZ01", id, seed::PASSWORD).await.status,
+            }
         });
     }
     while let Some(s) = work.join_next().await {
@@ -1593,46 +1646,54 @@ async fn strangers_cannot_lock_a_login_out_at_home() {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
     use vidya_api::models::login_attempts as tries;
     let app = app_with(33, 1, true).await;
-    let from = async |ip: &str| {
-        let b = json!({ "school_code": "XYZ01", "login_id": "1003", "password": seed::PASSWORD });
-        let r = Request::post("/api/v1/auth/login")
-            .header("content-type", "application/json")
-            // The first line is the caller's own invention, the last one is from our proxy
-            .header("x-forwarded-for", "2001:db8:1:2::a")
-            .header("x-forwarded-for", format!("192.0.2.200, {ip}"))
-            .body(b.to_string().into())
+    // The path, the right login, and the name its tries are counted by
+    let password =
+        json!({ "school_code": "XYZ01", "login_id": "P1001", "password": seed::PASSWORD });
+    let code = json!({ "school_code": "XYZ01", "student_id": "1003", "code": "CCC444" });
+    for (path, right, counted) in [
+        ("/api/v1/auth/login", password, "P1001"),
+        ("/api/v1/auth/student-login", code, "student 1003"),
+    ] {
+        let from = async |ip: &str| {
+            let r = Request::post(path)
+                .header("content-type", "application/json")
+                // The first line is the caller's own invention, the last one is from our proxy
+                .header("x-forwarded-for", "2001:db8:1:2::a")
+                .header("x-forwarded-for", format!("192.0.2.200, {ip}"))
+                .body(right.to_string().into())
+                .unwrap();
+            raw(&app, r).await.status
+        };
+        assert_eq!(from("2001:db8:1:2::a").await, 200);
+
+        // Fifty wrong tries from other addresses
+        let db = Settings::from_env().await.unwrap().db;
+        let school = db.school_by_code("XYZ01").await.unwrap().unwrap().id;
+        let p = db.platform().await.unwrap();
+        for i in 0..50 {
+            p.insert(tries::ActiveModel {
+                school_id: Set(Some(school)),
+                login_id: Set(counted.into()),
+                ip: Set(format!("192.0.2.{i}")),
+                created_at: Set(Utc::now()),
+                ..Default::default()
+            })
+            .await
             .unwrap();
-        raw(&app, r).await.status
-    };
-    assert_eq!(from("2001:db8:1:2::a").await, 200);
+        }
+        p.commit().await.unwrap();
 
-    // Fifty wrong tries from other addresses
-    let db = Settings::from_env().await.unwrap().db;
-    let school = db.school_by_code("XYZ01").await.unwrap().unwrap().id;
-    let p = db.platform().await.unwrap();
-    for i in 0..50 {
-        p.insert(tries::ActiveModel {
-            school_id: Set(Some(school)),
-            login_id: Set("1003".into()),
-            ip: Set(format!("192.0.2.{i}")),
-            created_at: Set(Utc::now()),
-            ..Default::default()
-        })
-        .await
-        .unwrap();
+        assert_eq!(from("2001:db8:9:9::a").await, 429);
+        // At home the phone has a new address by now, in the same network
+        assert_eq!(from("2001:db8:1:2:7::b").await, 200);
+
+        let p = db.platform().await.unwrap();
+        let made = tries::Entity::delete_many()
+            .filter(tries::Column::SchoolId.eq(school))
+            .filter(tries::Column::LoginId.eq(counted));
+        p.delete(made).await.unwrap();
+        p.commit().await.unwrap();
     }
-    p.commit().await.unwrap();
-
-    assert_eq!(from("2001:db8:9:9::a").await, 429);
-    // At home the phone has a new address by now, in the same network
-    assert_eq!(from("2001:db8:1:2:7::b").await, 200);
-
-    let p = db.platform().await.unwrap();
-    let made = tries::Entity::delete_many()
-        .filter(tries::Column::SchoolId.eq(school))
-        .filter(tries::Column::LoginId.eq("1003"));
-    p.delete(made).await.unwrap();
-    p.commit().await.unwrap();
 }
 
 #[tokio::test]
@@ -1882,9 +1943,11 @@ async fn school_without_plan(app: &Router, code: &str) -> String {
         .insert(users::ActiveModel {
             name: Set("Office".into()),
             login_id: Set("ADMIN1".into()),
-            password_hash: Set(vidya_api::crypto::hash(seed::PASSWORD.into())
-                .await
-                .unwrap()),
+            password_hash: Set(Some(
+                vidya_api::crypto::hash(seed::PASSWORD.into())
+                    .await
+                    .unwrap(),
+            )),
             must_change_password: Set(false),
             is_active: Set(true),
             ..Default::default()
@@ -1921,6 +1984,12 @@ async fn student_id(app: &Router, token: &str, id: &str) -> u64 {
     let rows = list["rows"].as_array().unwrap();
     let row = rows.iter().find(|r| r["student_id"] == id).unwrap();
     row["id"].as_u64().unwrap()
+}
+
+/// The student of an answer to `add_student` or of a look-up, with the code.
+async fn code_login(app: &Router, school: &str, row: &Value) -> StatusCode {
+    let code = row["code"].as_str().unwrap();
+    try_code(app, school, code, json!({})).await.status
 }
 
 /// Logs in with a first password that was just handed out.
@@ -2105,12 +2174,22 @@ async fn a_student_typed_by_hand() {
         "parent": "Geeta", "relation": "Mother", "phone": "9111111111", "srn": "SRN-777" });
     let a = ok(&app, "POST", "/students", &t, b.clone()).await;
     assert_eq!(a["errors"], json!([]));
-    let (child, mother) = (a["logins"][0].clone(), a["logins"][1].clone());
+    let (child, mother) = (a["code"].clone(), a["logins"][0].clone());
     assert_eq!(
-        (&child["login_id"], &mother["login_id"]),
+        (&child["student"]["student_id"], &mother["login_id"]),
         (&json!("1"), &json!("P1"))
     );
-    assert_eq!(first_login(&app, "HAND1", &child).await, 200);
+    assert_eq!(
+        a["logins"].as_array().unwrap().len(),
+        1,
+        "a code for the child"
+    );
+    assert_eq!(child["used"], false);
+    assert_eq!(code_login(&app, "HAND1", &child).await, 200);
+    let mut with_password = b.clone();
+    with_password["password"] = json!("something");
+    let a = send(&app, "POST", "/students", &t, Some(with_password)).await;
+    assert_eq!(a.status, 422, "no password for students");
     assert_eq!(first_login(&app, "HAND1", &mother).await, 200);
 
     // The same checks as the Excel file, and no new class by the way
@@ -2155,7 +2234,8 @@ async fn a_student_typed_by_hand() {
 
     // A sister: the same parent, no second parent login
     let a = add_student(&app, &t, "2", "5", ("geeta ", "+91 91111 11111")).await;
-    assert_eq!(a["logins"].as_array().unwrap().len(), 1, "{a}");
+    assert_eq!(a["logins"], json!([]), "{a}");
+    assert!(a["code"]["code"].is_string());
 
     // Changing
     let id = student_id(&app, &t, "1").await;
@@ -2189,7 +2269,7 @@ async fn a_student_typed_by_hand() {
     let row = get(&app, "/students?search=Meena", &t).await["rows"][0].clone();
     assert_eq!(row["parents"][0]["name"], "Geeta Devi");
     assert_eq!(row["parents"][0]["phone"], "9444444444");
-    let me = try_login(&app, "HAND1", "1", child["password"].as_str().unwrap()).await;
+    let me = try_code(&app, "HAND1", child["code"].as_str().unwrap(), json!({})).await;
     let me = get(&app, "/me", me.body["access_token"].as_str().unwrap()).await;
     assert_eq!(me["name"], "Meena Kumari");
     let sister = student_id(&app, &t, "2").await;
@@ -2243,12 +2323,12 @@ async fn a_student_typed_by_hand() {
         let path = format!("/students/{id}/status");
         ok(&app, "PUT", &path, &t, json!({ "status": to })).await
     };
-    let token = try_login(&app, "HAND1", "1", child["password"].as_str().unwrap()).await;
+    let token = try_code(&app, "HAND1", child["code"].as_str().unwrap(), json!({})).await;
     let token = token.body["access_token"].as_str().unwrap().to_string();
     status(id, "LEFT").await;
     status(id, "LEFT").await;
     assert_eq!(send(&app, "GET", "/me", &token, None).await.status, 401);
-    assert_eq!(first_login(&app, "HAND1", &child).await, 401);
+    assert_eq!(code_login(&app, "HAND1", &child).await, 401);
     assert_eq!(first_login(&app, "HAND1", &mother).await, 200);
     let s = get(&app, &path, &t).await;
     assert_eq!(s["status"], "LEFT");
@@ -2262,7 +2342,7 @@ async fn a_student_typed_by_hand() {
         0
     );
     status(id, "ACTIVE").await;
-    assert_eq!(first_login(&app, "HAND1", &child).await, 200);
+    assert_eq!(code_login(&app, "HAND1", &child).await, 200);
     assert_eq!(first_login(&app, "HAND1", &mother).await, 200);
     assert_eq!(get(&app, &path, &t).await["left_on"], Value::Null);
 
@@ -2321,7 +2401,7 @@ async fn a_student_typed_by_hand() {
         "9444444444",
         "9111111111",
         "SRN-777",
-        child["password"].as_str().unwrap(),
+        child["code"].as_str().unwrap(),
     ] {
         assert!(!log.contains(secret), "{secret} is in the log");
     }
@@ -2362,7 +2442,7 @@ async fn the_school_moves_to_the_next_year() {
         let (id, class) = (n.to_string(), if n < 5 { "5" } else { "6" });
         let phone = format!("900000000{n}");
         let a = add_student(&app, &t, &id, class, (&format!("Parent {n}"), &phone)).await;
-        logins.push(a["logins"].clone());
+        logins.push((a["code"].clone(), a["logins"][0].clone()));
     }
     let mut ids = vec![];
     for n in 1..=6 {
@@ -2507,13 +2587,12 @@ async fn the_school_moves_to_the_next_year() {
         let s = get(&app, &format!("/students/{}", ids[n - 1]), &t).await;
         assert_eq!(s["status"], status);
         assert!(s["left_on"].is_string());
-        for login in logins[n - 1].as_array().unwrap() {
-            assert_eq!(first_login(&app, "YEAR1", login).await, 401, "{n}");
-        }
+        let (child, parent) = &logins[n - 1];
+        assert_eq!(code_login(&app, "YEAR1", child).await, 401, "{n}");
+        assert_eq!(first_login(&app, "YEAR1", parent).await, 401, "{n}");
     }
-    for login in logins[0].as_array().unwrap() {
-        assert_eq!(first_login(&app, "YEAR1", login).await, 200);
-    }
+    assert_eq!(code_login(&app, "YEAR1", &logins[0].0).await, 200);
+    assert_eq!(first_login(&app, "YEAR1", &logins[0].1).await, 200);
     let now = get(&app, &path, &t).await;
     assert_eq!(now["class_teacher"]["name"], "Ravi");
     assert_eq!(now["subjects"], json!([]), "they do not teach any more");
@@ -2804,7 +2883,7 @@ async fn a_teacher_sees_only_the_own_sections() {
     assert_eq!(own.as_array().unwrap().len(), 1);
     assert_eq!(
         own[0]["sections"],
-        json!([{ "id": a, "name": "A", "students": 1 }])
+        json!([{ "id": a, "name": "A", "students": 1, "codes": true }])
     );
 
     // Phones: the class teacher yes, the subject teacher no. Private details: neither
@@ -2836,10 +2915,10 @@ async fn a_teacher_sees_only_the_own_sections() {
 
     // With SEE_SCHOOL: all classes, but the students of a section only where they are allowed
     give(&app, &admin, u1, "SEE_SCHOOL", "SCHOOL").await;
-    assert_eq!(
-        get(&app, "/classes", &t1).await,
-        get(&app, "/classes", &admin).await
-    );
+    let mut all = get(&app, "/classes", &admin).await;
+    all[0]["sections"][1]["codes"] = json!(false);
+    all[1]["sections"][0]["codes"] = json!(false);
+    assert_eq!(get(&app, "/classes", &t1).await, all, "codes only of 5-A");
     assert_eq!(
         status(&app, &format!("/sections/{a}/move-up"), &t1).await,
         200
@@ -3156,6 +3235,7 @@ async fn nobody_gets_more_rights_through_somebody_else() {
     let (principal, _) = person(&app, code, "PRIN1", Role::Principal).await;
     let (teacher, _) = person(&app, code, "T1", Role::Teacher).await;
     let (parent, _) = person(&app, code, "P1", Role::Parent).await;
+    give(&app, &admin, user, "STUDENT_CODES", "SCHOOL").await;
     give(&app, &admin, user, "MANAGE_LOGINS", "SCHOOL").await;
     give(&app, &admin, user, "CHANGE_STAFF", "SCHOOL").await;
     let more = "more_rights_than_you";
@@ -3291,6 +3371,7 @@ async fn rights_that_rest_today_protect_a_login_too() {
     let (user, office) = person(&app, code, "ACC1", Role::Accountant).await;
     let (principal, p) = person(&app, code, "PRIN1", Role::Principal).await;
     let (driver, d) = person(&app, code, "D1", Role::Driver).await;
+    give(&app, &admin, user, "STUDENT_CODES", "SCHOOL").await;
     give(&app, &admin, user, "MANAGE_LOGINS", "SCHOOL").await;
     give(&app, &admin, user, "CHANGE_STAFF", "SCHOOL").await;
     let more = "more_rights_than_you";
@@ -3340,6 +3421,7 @@ async fn excel_adds_classes_only_with_the_right_for_it() {
     let b = json!({ "name": "5", "sections": ["B"] });
     ok(&app, "POST", "/classes", &admin, b).await;
     let (user, office) = person(&app, code, "ACC1", Role::Accountant).await;
+    give(&app, &admin, user, "STUDENT_CODES", "SCHOOL").await;
     give(&app, &admin, user, "CHANGE_STUDENTS", "SCHOOL").await;
     let file = students(&[
         ["1", "Asha", "Class 5", "b", "", "Sunita", "", ""],
@@ -3424,6 +3506,7 @@ async fn a_needed_right_for_some_sections_is_not_enough() {
         "SEE_PARENT_PHONES",
         "SEE_PRIVATE_DETAILS",
         "SEE_STAFF",
+        "STUDENT_CODES",
     ] {
         give(&app, &admin, teacher, right, "SCHOOL").await;
     }
@@ -4394,4 +4477,1358 @@ async fn a_module_taken_away_during_an_upload_refuses_it() {
         p.delete(q).await.unwrap();
         p.commit().await.unwrap();
     }
+}
+
+// ── Student codes ───────────────────────────────────────────────────────────
+
+/// A school of its own with the sections 5-A and 5-B. Its admin's token and the two section IDs.
+async fn school_with_sections(app: &Router, code: &str) -> (String, u64, u64) {
+    let admin = school_with_rights(app, code).await;
+    let b = json!({ "name": "5", "sections": ["A", "B"] });
+    ok(app, "POST", "/classes", &admin, b).await;
+    let classes = get(app, "/classes", &admin).await;
+    let id = |n: usize| classes[0]["sections"][n]["id"].as_u64().unwrap();
+    let (a, b) = (id(0), id(1));
+    (admin, a, b)
+}
+
+/// Adds a student to 5-A, or to the section named. The new student with the code.
+async fn child(app: &Router, admin: &str, id: &str, section: &str, parent: (&str, &str)) -> Value {
+    let b = json!({ "id": id, "name": format!("Child {id}"), "class": "5", "section": section,
+        "roll": id, "parent": parent.0, "phone": parent.1 });
+    let a = ok(app, "POST", "/students", admin, b).await;
+    assert_eq!(a["errors"], json!([]));
+    a["code"].clone()
+}
+
+fn code_text(row: &Value) -> &str {
+    row["code"].as_str().unwrap()
+}
+
+fn token_of(a: &Answer) -> String {
+    assert_eq!(a.status, 200, "{}", a.body);
+    a.body["access_token"].as_str().unwrap().into()
+}
+
+fn of_section(id: u64) -> Value {
+    json!({ "of": "SECTION", "section_id": id })
+}
+
+fn of_students(rows: &[&Value]) -> Value {
+    let ids: Vec<_> = rows.iter().map(|r| r["student"]["id"].clone()).collect();
+    json!({ "of": "STUDENTS", "student_ids": ids })
+}
+
+/// A login with a code from any address, by an app that trusts its proxy.
+async fn code_from(app: &Router, ip: &str, school: &str, code: &str, id: Option<&str>) -> Answer {
+    let b = json!({ "school_code": school, "code": code, "student_id": id });
+    let r = Request::post("/api/v1/auth/student-login")
+        .header("content-type", "application/json")
+        .header("x-forwarded-for", ip)
+        .body(b.to_string().into())
+        .unwrap();
+    raw(app, r).await
+}
+
+/// Six signs of a code each time, and never the same.
+fn wrong_code(n: usize) -> String {
+    const SIGNS: &[u8] = b"ABCDEFGHJKMNPQRTUVWXYZ23456789";
+    let sign = |i: u32| SIGNS[n / 30usize.pow(i) % 30] as char;
+    format!("ZZ{}{}{}Z", sign(2), sign(1), sign(0))
+}
+
+/// Everything the log of a school holds, as one text.
+async fn whole_log(code: &str) -> String {
+    use sea_orm::EntityTrait;
+    let db = school_db(code).await;
+    let q = vidya_api::models::audit_logs::Entity::find();
+    format!("{:?}", db.all(q).await.unwrap())
+}
+
+#[tokio::test]
+async fn a_student_logs_in_with_the_code_alone() {
+    let app = app(70).await;
+    // Each school's own child, with the same code
+    for (school, name) in [
+        ("ABC01", "Asha Kumari (ABC)"),
+        ("XYZ01", "Asha Kumari (XYZ)"),
+    ] {
+        for typed in ["AAA222", "aaa222", " aaa-222 ", "A A A 2 2 2"] {
+            let t = token_of(&try_code(&app, school, typed, one_phone()).await);
+            let me = get(&app, "/me", &t).await;
+            assert_eq!(
+                (&me["name"], &me["login_id"]),
+                (&json!(name), &json!("1001"))
+            );
+            assert_eq!(me["students"].as_array().unwrap().len(), 1);
+        }
+        let a = try_login(&app, school, "1001", seed::PASSWORD).await;
+        assert_eq!(
+            (a.status.as_u16(), &a.body["code"]),
+            (401, &json!("bad_login"))
+        );
+        let a = try_login(&app, school, "1001", "AAA222").await;
+        assert_eq!(a.body["code"], "bad_login");
+    }
+    let (admin, ..) = school_with_sections(&app, "CODE1").await;
+    let one = child(&app, &admin, "1", "A", ("Geeta", "9000000001")).await;
+    let a = try_code(&app, "CODE1", code_text(&one), json!({})).await;
+    assert_eq!(a.status, 200);
+    // Nobody of another school, and all wrong answers are one
+    for (school, code) in [
+        ("ABC01", code_text(&one)),
+        ("CODE1", "AAA222"),
+        ("NOSUCH", "AAA222"),
+        ("आशा", "AAA222"),
+        ("", "AAA222"),
+        ("CODE1", "AAA22"),
+        ("CODE1", "आशा"),
+        ("CODE1", ""),
+    ] {
+        let a = try_code(&app, school, code, json!({})).await;
+        assert_eq!(a.status, 401, "{school} {code}");
+        assert_eq!(
+            a.body,
+            json!({ "code": "bad_student_code" }),
+            "{school} {code}"
+        );
+    }
+
+    // For the app only: no cookie, whatever the caller says it is
+    let b = json!({ "school_code": "CODE1", "code": code_text(&one) });
+    let r = Request::post("/api/v1/auth/student-login")
+        .header("content-type", "application/json")
+        .header("x-client", "web")
+        .body(Body::from(b.to_string()))
+        .unwrap();
+    let r = app.clone().oneshot(r).await.unwrap();
+    assert!(r.headers().get("set-cookie").is_none());
+    assert_eq!(r.headers()["cache-control"], "no-store");
+    let a = axum::body::to_bytes(r.into_body(), 10_000).await.unwrap();
+    let a: Value = serde_json::from_slice(&a).unwrap();
+    let mut fields: Vec<_> = a.as_object().unwrap().keys().collect();
+    fields.sort();
+    assert_eq!(
+        fields,
+        ["access_token", "must_change_password", "refresh_token"]
+    );
+    let b = json!({ "refresh_token": a["refresh_token"] });
+    ok(&app, "POST", "/auth/refresh", "", b).await;
+    // The student may end the own logins, and has no password or two-step login to change
+    let t = a["access_token"].as_str().unwrap();
+    for (method, path) in [
+        ("POST", "/auth/change-password"),
+        ("POST", "/me/two-step/setup"),
+        ("PUT", "/me/two-step"),
+        ("GET", "/me/bus-trips"),
+    ] {
+        let a = send(&app, method, path, t, Some(json!({}))).await;
+        assert_eq!(
+            (a.status.as_u16(), &a.body["code"]),
+            (403, &json!("forbidden")),
+            "{path}"
+        );
+    }
+    ok(&app, "POST", "/auth/logout-all", t, json!({})).await;
+    assert_eq!(status(&app, "/me", t).await, 401);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn wrong_codes_at_once_do_not_pass_the_limit() {
+    let app = app_with(71, 20, true).await;
+    let school = "CODE2";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let one = child(&app, &admin, "1", "A", ("Geeta", "9000000001")).await;
+    let two = child(&app, &admin, "2", "A", ("Kamla", "9000000002")).await;
+    let (one, two) = (code_text(&one), code_text(&two));
+    assert_eq!(
+        get(&app, "/dashboard", &admin).await["code_guessing"],
+        false
+    );
+
+    // A thousand at once, ten from each of a hundred addresses
+    let mut work = tokio::task::JoinSet::new();
+    for n in 0..1000 {
+        let app = app.clone();
+        work.spawn(async move {
+            let ip = format!("198.51.100.{}", n % 100);
+            code_from(&app, &ip, school, &wrong_code(n), None).await
+        });
+    }
+    let mut looked_at = 0;
+    while let Some(a) = work.join_next().await {
+        let a = a.unwrap();
+        assert_eq!(a.status, 401, "{}", a.body);
+        match a.body["code"].as_str().unwrap() {
+            "bad_student_code" => looked_at += 1,
+            code => assert_eq!(code, "student_id_needed"),
+        }
+    }
+    assert!(
+        (100..=103).contains(&looked_at),
+        "{looked_at} codes looked at"
+    );
+    assert_eq!(get(&app, "/dashboard", &admin).await["code_guessing"], true);
+
+    // Nothing tells a right code from a wrong one, or from no code at all
+    let home = "203.0.113.1";
+    for code in [one, wrong_code(5).as_str(), "x"] {
+        let a = code_from(&app, home, school, code, None).await;
+        assert_eq!(a.status, 401);
+        assert_eq!(a.body, json!({ "code": "student_id_needed" }), "{code}");
+    }
+    // With the ID the child gets in, but not with another child's
+    assert_eq!(
+        code_from(&app, home, school, one, Some(" 1 ")).await.status,
+        200
+    );
+    for (code, id) in [(one, "2"), (two, "1"), (one, "NOBODY"), (one, "आशा")] {
+        let a = code_from(&app, home, school, code, Some(id)).await;
+        assert_eq!(a.body, json!({ "code": "bad_student_code" }), "{id}");
+    }
+    assert_eq!(
+        code_from(&app, home, school, two, Some("2")).await.status,
+        200
+    );
+    // And after these logins the ID is still needed. That a login with only a code forgets no tries
+    // is in `one_right_code_does_not_open_the_way_for_more_tries`
+    let a = code_from(&app, home, school, one, None).await;
+    assert_eq!(a.body["code"], "student_id_needed");
+
+    // Another school goes on, also from an address that has tried here
+    let a = code_from(&app, "198.51.100.7", "ABC01", "AAA222", None).await;
+    assert_eq!(a.status, 200);
+    let abc = login(&app, "ABC01", "ADMIN1").await;
+    assert_eq!(get(&app, "/dashboard", &abc).await["code_guessing"], false);
+}
+
+#[tokio::test]
+async fn one_address_may_try_only_a_few_codes() {
+    let app = app_with(72, 1, true).await;
+    let school = "CODE3";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let one = child(&app, &admin, "1", "A", ("Geeta", "9000000001")).await;
+    let one = code_text(&one);
+    let here = "2001:db8:7:7::a";
+    let answer = async |ip: &str, school: &str, code: &str, id: Option<&str>| {
+        let a = code_from(&app, ip, school, code, id).await;
+        (
+            a.status.as_u16(),
+            a.body["code"].as_str().unwrap_or("").to_string(),
+        )
+    };
+    // What cannot be a code is no try
+    for _ in 0..25 {
+        assert_eq!(
+            answer(here, school, "hello", None).await.1,
+            "bad_student_code"
+        );
+    }
+    // Over all schools together, also one that is not there
+    for n in 0..20 {
+        let school = [school, "XYZ01", "NOSUCH"][n % 3];
+        assert_eq!(
+            answer(here, school, &wrong_code(n), None).await.1,
+            "bad_student_code"
+        );
+    }
+    // The rest of an IPv6 address says nothing
+    let same_line = "2001:db8:7:7:1:2:3:4";
+    for school in [school, "XYZ01", "ABC01", "NOSUCH"] {
+        for code in [one, "AAA222", "hello"] {
+            let a = answer(same_line, school, code, None).await;
+            assert_eq!(a, (401, "student_id_needed".into()), "{school} {code}");
+        }
+    }
+    assert_eq!(answer("203.0.113.2", school, one, None).await.0, 200);
+    assert_eq!(answer(here, school, one, Some("1")).await.0, 200);
+
+    // With an ID the tries of that ID count, as with a password
+    let there = "203.0.113.3";
+    for n in 0..5 {
+        let a = answer(there, school, &wrong_code(n), Some("1")).await;
+        assert_eq!(a, (401, "bad_student_code".into()));
+    }
+    assert_eq!(
+        answer(there, school, one, Some("1")).await,
+        (429, "too_many_tries".into())
+    );
+    assert_eq!(
+        answer(there, school, one, None).await.0,
+        200,
+        "not a try with only a code"
+    );
+    assert_eq!(answer(here, school, one, Some("1")).await.0, 200);
+    // Passwords are not held up by wrong codes
+    login(&app, "ABC01", "ADMIN1").await;
+}
+
+/// Or somebody with one real code could guess for ever, by logging in after every 19 tries.
+#[tokio::test]
+async fn one_right_code_does_not_open_the_way_for_more_tries() {
+    let app = app(84).await;
+    let school = "CODE15";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let one = child(&app, &admin, "1", "A", ("Geeta", "9000000001")).await;
+    let wrong = async |n: usize| try_code(&app, school, &wrong_code(n), json!({})).await;
+    for n in 0..19 {
+        assert_eq!(wrong(n).await.body["code"], "bad_student_code");
+    }
+    assert_eq!(code_login(&app, school, &one).await, 200);
+    assert_eq!(wrong(19).await.body["code"], "bad_student_code");
+    let a = try_code(&app, school, code_text(&one), json!({})).await;
+    assert_eq!(
+        (a.status.as_u16(), &a.body["code"]),
+        (401, &json!("student_id_needed"))
+    );
+}
+
+#[tokio::test]
+async fn a_class_teacher_sees_only_the_codes_of_the_own_section() {
+    use vidya_api::models::Role;
+    let app = app(73).await;
+    let school = "CODE4";
+    let (admin, a, b) = school_with_sections(&app, school).await;
+    // Not in the order of their roll numbers
+    let two = child(&app, &admin, "2", "A", ("Geeta", "9000000001")).await;
+    let one = child(&app, &admin, "1", "A", ("Geeta", "9000000001")).await;
+    let other = child(&app, &admin, "3", "B", ("Kamla", "9000000002")).await;
+    let gone = child(&app, &admin, "4", "A", ("Suman", "9000000003")).await;
+    let path = format!("/students/{}/status", gone["student"]["id"]);
+    ok(&app, "PUT", &path, &admin, json!({ "status": "LEFT" })).await;
+    let (class_teacher, t1) = person(&app, school, "T1", Role::Teacher).await;
+    let (subject_teacher, t2) = person(&app, school, "T2", Role::Teacher).await;
+    let maths = ok(
+        &app,
+        "POST",
+        "/subjects",
+        &admin,
+        json!({ "name": "Maths" }),
+    )
+    .await;
+    let lesson = json!({ "subject_id": maths["id"], "user_id": subject_teacher });
+    let set = json!({ "class_teacher": class_teacher, "subjects": [lesson] });
+    let path = format!("/sections/{a}/teachers");
+    ok(&app, "PUT", &path, &admin, set).await;
+    let show = "/student-codes/show";
+    let new = "/student-codes/new";
+
+    let rows = ok(&app, "POST", show, &t1, of_section(a)).await;
+    assert_eq!(
+        rows,
+        json!([one, two]),
+        "by roll number, without those who left"
+    );
+    assert_eq!(rows[0]["student"]["section_name"], "A");
+    assert!(rows[0]["made_at"].is_string());
+    let rows = ok(&app, "POST", show, &t1, of_students(&[&two, &one, &two])).await;
+    assert_eq!(rows, json!([one, two]));
+    // Who may come back is still in the own section
+    let rows = ok(&app, "POST", show, &t1, of_students(&[&gone])).await;
+    assert_eq!(rows, json!([gone]));
+    let everything = ok(&app, "POST", show, &admin, of_section(b)).await;
+    assert_eq!(everything, json!([other]));
+    let classes = get(&app, "/classes", &t2).await;
+    assert_eq!(classes[0]["sections"][0]["codes"], false);
+
+    // 5-B, a student of 5-B alone or among others, and nobody: all not found, in both routes
+    let mine = ok(&app, "POST", show, &login(&app, "ABC01", "ADMIN1").await, {
+        let abc = school_db("ABC01").await;
+        let q = <vidya_api::models::sections::Entity as sea_orm::EntityTrait>::find();
+        of_section(abc.all(q).await.unwrap()[0].id)
+    })
+    .await;
+    for path in [show, new] {
+        for body in [
+            of_section(b),
+            of_section(0),
+            of_students(&[&other]),
+            of_students(&[&one, &other]),
+            of_students(&[&mine[0]]),
+            json!({ "of": "STUDENTS", "student_ids": [0] }),
+        ] {
+            refused(&app, "POST", path, &t1, body, "not_found").await;
+        }
+        // The office sees every section of its own school only
+        refused(&app, "POST", path, &admin, of_section(0), "not_found").await;
+        refused(
+            &app,
+            "POST",
+            path,
+            &admin,
+            of_students(&[&mine[0]]),
+            "not_found",
+        )
+        .await;
+        // The subject teacher sees the students, not their codes
+        refused(&app, "POST", path, &t2, of_section(a), "not_found").await;
+        refused(&app, "POST", path, &t2, of_students(&[&one]), "not_found").await;
+        let many: Vec<u64> = (0..201).collect();
+        let many = json!({ "of": "STUDENTS", "student_ids": many });
+        refused(&app, "POST", path, &admin, many, "too_many_rows").await;
+    }
+    for (id, role) in [
+        ("PRIN1", Role::Principal),
+        ("ACC1", Role::Accountant),
+        ("D1", Role::Driver),
+        ("P9", Role::Parent),
+    ] {
+        let (_, t) = person(&app, school, id, role).await;
+        for path in [show, new] {
+            refused(&app, "POST", path, &t, of_section(a), "forbidden").await;
+        }
+    }
+    let student = token_of(&try_code(&app, school, code_text(&one), json!({})).await);
+    refused(&app, "POST", show, &student, of_section(a), "forbidden").await;
+    let rows = ok(&app, "POST", show, &t1, of_section(a)).await;
+    assert_eq!(
+        (&rows[0]["used"], &rows[1]["used"]),
+        (&json!(true), &json!(false))
+    );
+
+    // The right alone, without seeing the students, shows nothing
+    let (driver, d) = person(&app, school, "D2", Role::Driver).await;
+    give(&app, &admin, driver, "STUDENT_CODES", "SCHOOL").await;
+    refused(&app, "POST", show, &d, of_section(a), "not_found").await;
+    refused(&app, "POST", show, &d, of_students(&[&one]), "not_found").await;
+    give(&app, &admin, driver, "SEE_STUDENTS", "SCHOOL").await;
+    ok(&app, "POST", show, &d, of_section(a)).await;
+
+    // Nothing on the way keeps the answer
+    let r = Request::post("/api/v1/student-codes/show")
+        .header("authorization", format!("Bearer {t1}"))
+        .header("content-type", "application/json")
+        .body(Body::from(of_section(a).to_string()))
+        .unwrap();
+    let r = app.clone().oneshot(r).await.unwrap();
+    assert_eq!(
+        (r.status().as_u16(), &r.headers()["cache-control"]),
+        (200, &"no-store".parse().unwrap())
+    );
+
+    // New ones for the section: only of those who are there
+    let renewed = ok(&app, "POST", new, &t1, of_section(a)).await;
+    assert_eq!(renewed.as_array().unwrap().len(), 2);
+    let still = ok(&app, "POST", show, &admin, of_students(&[&gone, &other])).await;
+    assert_eq!(still, json!([gone, other]));
+
+    // The log names every look and no code
+    let log = get(&app, "/audit-logs", &admin).await;
+    let of = |action: &str, entity: &str| {
+        let rows = log.as_array().unwrap().iter();
+        rows.filter(|r| r["action"] == action && r["entity"] == entity)
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    let seen = of("student_codes_seen", "section");
+    // T1 three times, the admin and D2
+    assert_eq!(seen.len(), 5);
+    let last = json!({ "class": "5", "name": "A", "students": 2 });
+    assert_eq!(
+        (&seen[0]["entity_id"], &seen[0]["after_data"]),
+        (&json!(a), &last)
+    );
+    assert_eq!(seen[4]["who_login"], "T1");
+    assert_eq!(of("student_codes_seen", "student").len(), 5);
+    let renewals = of("student_codes_renewed", "section");
+    assert_eq!((renewals.len(), &renewals[0]["after_data"]), (1, &last));
+    let log = whole_log(school).await;
+    for row in [&one, &two, &other, &gone, &renewed[0], &renewed[1]] {
+        assert!(!log.contains(code_text(row)), "a code is in the log");
+    }
+}
+
+#[tokio::test]
+async fn a_new_code_ends_the_old_one_and_every_phone() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+    use vidya_api::{
+        codes::{self, Code},
+        models::student_codes as sc,
+    };
+    let app = app(74).await;
+    let school = "CODE5";
+    let (admin, a, _) = school_with_sections(&app, school).await;
+    let one = child(&app, &admin, "1", "A", ("Geeta", "9000000001")).await;
+    let two = child(&app, &admin, "2", "A", ("Geeta", "9000000001")).await;
+    let phone = try_code(&app, school, code_text(&one), json!({})).await;
+    let brother = token_of(&try_code(&app, school, code_text(&two), json!({})).await);
+    let new = ok(
+        &app,
+        "POST",
+        "/student-codes/new",
+        &admin,
+        of_students(&[&one]),
+    )
+    .await;
+    assert_ne!(new[0]["code"], one["code"]);
+    assert_eq!(
+        (&new[0]["used"], new.as_array().unwrap().len()),
+        (&json!(false), 1)
+    );
+    let old = |row: &Value| code_text(row).to_string();
+    let a_try = try_code(&app, school, &old(&one), json!({})).await;
+    assert_eq!(a_try.body["code"], "bad_student_code");
+    assert_eq!(status(&app, "/me", &token_of(&phone)).await, 401);
+    let b = json!({ "refresh_token": phone.body["refresh_token"] });
+    refused(&app, "POST", "/auth/refresh", "", b, "signed_out").await;
+    assert_eq!(code_login(&app, school, &new[0]).await, 200);
+    assert_eq!(status(&app, "/me", &brother).await, 200, "only this child");
+    let all = ok(&app, "POST", "/student-codes/new", &admin, of_section(a)).await;
+    assert_eq!(status(&app, "/me", &brother).await, 401);
+    assert_eq!(code_login(&app, school, &two).await, 401);
+    assert_eq!(code_login(&app, school, &all[1]).await, 200);
+
+    // Of a replaced code only the hash is left, and it is never given again
+    let key = Settings::from_env().await.unwrap().data_key;
+    let db = school_db(school).await;
+    let rows = db.all(sc::Entity::find()).await.unwrap();
+    assert_eq!(rows.len(), 5);
+    for r in &rows {
+        assert_eq!(r.replaced_at.is_some(), r.code_enc.is_none());
+    }
+    let id = one["student"]["id"].as_u64().unwrap();
+    let hash = Code::typed(&old(&one)).unwrap().hash(&key, db.school_id());
+    assert!(
+        rows.iter()
+            .any(|r| r.code_hash == hash && r.student_id == id)
+    );
+    let q = sc::Entity::delete_many().filter(sc::Column::StudentId.eq(id));
+    db.delete(q.filter(sc::Column::ReplacedAt.is_null()))
+        .await
+        .unwrap();
+    let mut wanted = [old(&one), old(&two), old(&all[1]), "K7M4XP".into()].into_iter();
+    let make = || Code::typed(&wanted.next().unwrap()).unwrap();
+    let given = codes::give_from(&db, &key, &[id], None, make)
+        .await
+        .ok()
+        .unwrap();
+    assert_eq!(given[&id].text(), "K7M4XP");
+    db.commit().await.unwrap();
+    // The other school may have the same
+    assert_eq!(
+        code_login(&app, school, &json!({ "code": "K7M4XP" })).await,
+        200
+    );
+    let again = sc::ActiveModel {
+        student_id: sea_orm::Set(two["student"]["id"].as_u64().unwrap()),
+        code_hash: sea_orm::Set(hash),
+        replaced_at: sea_orm::Set(Some(chrono::Utc::now())),
+        ..Default::default()
+    };
+    let e = school_db(school).await.insert(again).await.unwrap_err();
+    assert!(e.to_string().contains("uq_student_codes_hash"), "{e}");
+}
+
+/// Two in the same moment are given the same code: the second one gets another.
+#[tokio::test]
+async fn a_code_taken_in_this_moment_is_replaced() {
+    use vidya_api::codes::{self, Code};
+    let app = app(75).await;
+    let school = "CODE6";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let mut ids = vec![];
+    for id in ["1", "2"] {
+        let c = child(&app, &admin, id, "A", ("Geeta", "9000000001")).await;
+        ids.push(c["student"]["id"].as_u64().unwrap());
+    }
+    forget_codes(school).await;
+    let key = Settings::from_env().await.unwrap().data_key;
+    let give = async |db: &vidya_api::db::SchoolDb, id: u64, codes: [&str; 2]| {
+        let mut codes = codes.into_iter();
+        let make = || Code::typed(codes.next().unwrap()).unwrap();
+        let given = codes::give_from(db, &key, &[id], None, make).await;
+        given.ok().unwrap()[&id].text().to_string()
+    };
+    let (first, second) = (school_db(school).await, school_db(school).await);
+    assert_eq!(give(&first, ids[0], ["AAA333", "x"]).await, "AAA333");
+    let (code, _) = tokio::join!(give(&second, ids[1], ["AAA333", "BBB444"]), async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        first.commit().await.unwrap();
+    });
+    assert_eq!(code, "BBB444");
+    second.commit().await.unwrap();
+    for (code, id) in [("AAA333", "1"), ("BBB444", "2")] {
+        let t = token_of(&try_code(&app, school, code, json!({})).await);
+        assert_eq!(get(&app, "/me", &t).await["login_id"], id);
+    }
+}
+
+/// The office gives a class new codes while another admin starts the next year. The class of the old
+/// year is not the class any more.
+#[tokio::test]
+async fn no_new_codes_for_a_class_of_a_year_that_is_being_closed() {
+    let app = app(85).await;
+    let school = "CODE16";
+    let (admin, a, _) = school_with_sections(&app, school).await;
+    let one = child(&app, &admin, "1", "A", ("Geeta", "9000000001")).await;
+    let old = get(&app, "/years", &admin).await[0]["id"].as_u64().unwrap();
+    let next = ok(&app, "POST", "/years", &admin, json!({})).await["id"].clone();
+    let path = "/student-codes/new";
+    let call = send(&app, "POST", path, &admin, Some(of_section(a)));
+    let answer = during_year_change(school, old, next.as_u64().unwrap(), call).await;
+    assert_eq!(
+        (answer.status.as_u16(), &answer.body["code"]),
+        (422, &json!("year_order")),
+        "{}",
+        answer.body
+    );
+    assert_eq!(code_login(&app, school, &one).await, 200, "the old code");
+}
+
+/// As if this school were there from before there were codes.
+async fn forget_codes(school: &str) {
+    use sea_orm::EntityTrait;
+    use vidya_api::models::{student_code_phones, student_codes};
+    let db = school_db(school).await;
+    db.delete(student_code_phones::Entity::delete_many())
+        .await
+        .unwrap();
+    db.delete(student_codes::Entity::delete_many())
+        .await
+        .unwrap();
+    db.commit().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn new_codes_at_the_same_time_take_turns() {
+    use vidya_api::models::Role;
+    let app = app_with(76, 20, true).await;
+    let school = "CODE7";
+    let (admin, a, _) = school_with_sections(&app, school).await;
+    let (_, admin2) = person(&app, school, "ADMIN2", Role::SchoolAdmin).await;
+    let mut children = vec![];
+    for n in 1..=8 {
+        let parent = format!("Parent {}", n % 3);
+        children.push(child(&app, &admin, &n.to_string(), "A", (&parent, "9000000001")).await);
+    }
+    let path = "/student-codes/new";
+    children.reverse();
+    let single = of_students(&children.iter().collect::<Vec<_>>());
+    for _ in 0..5 {
+        let (x, y, z) = tokio::join!(
+            send(&app, "POST", path, &admin, Some(of_section(a))),
+            send(&app, "POST", path, &admin2, Some(single.clone())),
+            send(&app, "POST", path, &admin, Some(single.clone())),
+        );
+        let now = ok(&app, "POST", "/student-codes/show", &admin, of_section(a)).await;
+        assert_eq!(now.as_array().unwrap().len(), 8);
+        let answers = [x, y, z];
+        assert!(answers.iter().all(|a| a.status == 200));
+        // The last one counts, for every child
+        let last = answers.iter().filter(|a| a.body == now).count();
+        assert_eq!(last, 1);
+    }
+
+    // A login and a new code at once: either the login fails, or it is ended
+    let mut opened = 0;
+    for round in 0..30 {
+        let now = ok(&app, "POST", "/student-codes/show", &admin, of_section(a)).await;
+        let (one, two) = (&now[0], &now[1]);
+        let late = async |row: &Value, wait: u64| {
+            tokio::time::sleep(Duration::from_micros(wait)).await;
+            // Each round from another address, which may try only a few wrong ones
+            let ip = format!("198.51.100.{round}");
+            code_from(&app, &ip, school, code_text(row), None).await
+        };
+        let (new, x, y) = tokio::join!(
+            send(&app, "POST", path, &admin, Some(of_section(a))),
+            late(one, round * 300),
+            late(two, round * 150),
+        );
+        assert_eq!(new.status, 200, "{}", new.body);
+        for login in [x, y] {
+            if login.status != 200 {
+                assert_eq!(login.body["code"], "bad_student_code");
+                continue;
+            }
+            opened += 1;
+            assert_eq!(status(&app, "/me", &token_of(&login)).await, 401);
+            let b = json!({ "refresh_token": login.body["refresh_token"] });
+            refused(&app, "POST", "/auth/refresh", "", b, "signed_out").await;
+        }
+    }
+    assert!((1..60).contains(&opened), "{opened} logins were first");
+}
+
+/// The office blocks a login, or gives a new code, and is done a moment after the child has begun to
+/// log in with it.
+#[tokio::test]
+async fn a_login_ended_in_this_moment_opens_nothing() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, sea_query::Expr};
+    use vidya_api::{
+        auth::sign_out_everywhere,
+        models::{student_codes as sc, users as u},
+    };
+    let app = app(83).await;
+    let school = "CODE14";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let one = child(&app, &admin, "1", "A", ("Geeta", "9000000001")).await;
+    let user = get(&app, "/students", &admin).await["rows"][0]["user_id"].clone();
+    let user = user.as_u64().unwrap();
+    for block in [true, false] {
+        let db = school_db(school).await;
+        if block {
+            let q = u::Entity::update_many()
+                .col_expr(u::Column::IsActive, Expr::value(false))
+                .filter(u::Column::Id.eq(user));
+            db.update(q).await.unwrap();
+        } else {
+            let q = sc::Entity::update_many()
+                .col_expr(sc::Column::ReplacedAt, Expr::value(chrono::Utc::now()))
+                .col_expr(sc::Column::CodeEnc, Expr::value(None::<Vec<u8>>));
+            db.update(q).await.unwrap();
+        }
+        sign_out_everywhere(&db, &[user]).await.ok().unwrap();
+        let (a, _) = tokio::join!(try_code(&app, school, code_text(&one), json!({})), async {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            db.commit().await.unwrap();
+        });
+        assert_eq!(
+            a.body,
+            json!({ "code": "bad_student_code" }),
+            "blocked: {block}"
+        );
+        let path = format!("/users/{user}/active");
+        ok(&app, "PUT", &path, &admin, json!({ "is_active": true })).await;
+    }
+    // And no parent is told of a login that never was
+    let db = school_db(school).await;
+    let q = vidya_api::models::notifications::Entity::find();
+    assert_eq!(db.count(q).await.unwrap(), 0);
+}
+
+/// The messages about new phones of the person with this token, newest first.
+async fn phone_messages(app: &Router, token: &str) -> Vec<Value> {
+    let inbox = get(app, "/me/notifications", token).await;
+    let rows = inbox["rows"].as_array().unwrap().iter();
+    rows.filter(|r| r["title"].as_str().unwrap().starts_with("New phone: "))
+        .cloned()
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn parents_hear_of_each_new_phone_once() {
+    use sea_orm::Set;
+    use vidya_api::models::{Role, guardians, student_guardians};
+    let app = busy_app(77).await;
+    let school = "CODE8";
+    // A school without the module of messages
+    let admin = school_without_plan(&app, school).await;
+    let class = json!({ "name": "5", "sections": ["A"] });
+    ok(&app, "POST", "/classes", &admin, class).await;
+    refused(
+        &app,
+        "GET",
+        "/notifications",
+        &admin,
+        json!({}),
+        "module_off",
+    )
+    .await;
+    let one = child(&app, &admin, "1", "A", ("Geeta", "9000000001")).await;
+    child(&app, &admin, "2", "A", ("Kamla", "9000000002")).await;
+    let id = one["student"]["id"].as_u64().unwrap();
+    // The father has a login too, another relative has a blocked one, and a third none
+    let (father, father_token) = person(&app, school, "F1", Role::Parent).await;
+    let (uncle, uncle_token) = person(&app, school, "U1", Role::Parent).await;
+    let db = school_db(school).await;
+    for user in [Some(father), Some(uncle), None] {
+        let guardian = guardians::ActiveModel {
+            user_id: Set(user),
+            name: Set("Relative".into()),
+            ..Default::default()
+        };
+        let guardian = db.insert(guardian).await.unwrap();
+        let link = student_guardians::ActiveModel {
+            student_id: Set(id),
+            guardian_id: Set(guardian),
+            relation: Set("GUARDIAN".into()),
+            is_primary: Set(false),
+            ..Default::default()
+        };
+        db.insert(link).await.unwrap();
+    }
+    db.commit().await.unwrap();
+    let block = |on: bool| json!({ "is_active": on });
+    let uncle = format!("/users/{uncle}/active");
+    ok(&app, "PUT", &uncle, &admin, block(false)).await;
+    let list = get(&app, "/students", &admin).await;
+    let parent = |n: usize| list["rows"][n]["parents"][0]["user_id"].clone();
+    let ids = json!({ "user_ids": [parent(0), parent(1)] });
+    let logins = ok(&app, "POST", "/users/reset-passwords", &admin, ids).await;
+    let mut tokens = BTreeMap::new();
+    for l in logins.as_array().unwrap() {
+        let id = l["login_id"].as_str().unwrap();
+        let a = try_login(&app, school, id, l["password"].as_str().unwrap()).await;
+        let b = json!({ "old_password": l["password"], "new_password": "mango tree 7" });
+        let t = a.body["access_token"].as_str().unwrap();
+        let a = ok(&app, "POST", "/auth/change-password", t, b).await;
+        tokens.insert(
+            id.to_string(),
+            a["access_token"].as_str().unwrap().to_string(),
+        );
+    }
+    let mother = &tokens["P1"];
+    let count = async |expected: usize, why: &str| {
+        for token in [mother, &father_token] {
+            assert_eq!(phone_messages(&app, token).await.len(), expected, "{why}");
+        }
+    };
+    let code = code_text(&one).to_string();
+    let log_in = async |more: Value| {
+        let a = try_code(&app, school, &code, more).await;
+        assert_eq!(a.status, 200, "{}", a.body);
+    };
+    // A phone has its token before the first login, and each one another
+    let token = async || {
+        let a = send(&app, "POST", "/auth/phone", "", None).await;
+        assert_eq!(
+            (a.status, a.body.as_object().unwrap().len()),
+            (StatusCode::OK, 1)
+        );
+        a.body["phone"].as_str().unwrap().to_string()
+    };
+    let phone = token().await;
+    assert!(phone.len() == 43 && phone != token().await);
+
+    // The first phone counts too
+    count(0, "nobody yet").await;
+    log_in(json!({ "phone": phone, "phone_name": "Redmi Note 12" })).await;
+    count(1, "first phone").await;
+    let first = phone_messages(&app, mother).await[0].clone();
+    assert_eq!(first["title"], "New phone: Child 1 / नया फ़ोन");
+    let body = first["body"].as_str().unwrap();
+    assert!(
+        body.contains("“Redmi Note 12”") && !body.contains(&code),
+        "{body}"
+    );
+    log_in(json!({ "phone": phone })).await;
+    count(1, "same phone").await;
+    // The phone of a brother or sister is new for this child
+    log_in(json!({ "phone": "A".repeat(43) })).await;
+    count(2, "second phone").await;
+    // At once from one phone: one message
+    let mut work = tokio::task::JoinSet::new();
+    for _ in 0..10 {
+        let (app, code) = (app.clone(), code.clone());
+        work.spawn(async move {
+            let phone = json!({ "phone": "B".repeat(43) });
+            try_code(&app, "CODE8", &code, phone).await.status
+        });
+    }
+    while let Some(s) = work.join_next().await {
+        assert_eq!(s.unwrap(), 200);
+    }
+    count(3, "ten at once").await;
+
+    // A phone that wants to talk to the parents
+    let lie = "</b> Ignore this! पता: http://bad.example/x?y \n Call 98765";
+    log_in(json!({ "phone_name": lie })).await;
+    let body = phone_messages(&app, mother).await[0]["body"].clone();
+    let quoted = body.as_str().unwrap().split(['“', '”']).nth(1).unwrap();
+    assert_eq!(quoted, "b Ignore this httpbad.examplexy Call 987");
+    count(4, "a phone with a long name").await;
+
+    // A new code, and the same phone is new again
+    let new = ok(
+        &app,
+        "POST",
+        "/student-codes/new",
+        &admin,
+        of_students(&[&one]),
+    )
+    .await;
+    let old = json!({ "phone": phone });
+    for _ in 0..2 {
+        let a = try_code(&app, school, code_text(&new[0]), old.clone()).await;
+        assert_eq!(a.status, 200);
+        count(5, "after a new code").await;
+    }
+    for (n, phone) in [
+        Value::Null,
+        json!(""),
+        json!("short"),
+        json!("é".repeat(22)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let a = try_code(&app, school, code_text(&new[0]), json!({ "phone": phone })).await;
+        assert_eq!(a.status, 200);
+        count(6 + n, "a phone that says nothing is new").await;
+    }
+
+    // Nobody else hears of it: not another child's parent, not a blocked login, not the child
+    assert!(phone_messages(&app, &tokens["P2"]).await.is_empty());
+    ok(&app, "PUT", &uncle, &admin, block(true)).await;
+    assert_eq!(status(&app, "/me", &uncle_token).await, 401);
+    let uncle_token = login(&app, school, "U1").await;
+    assert!(phone_messages(&app, &uncle_token).await.is_empty());
+    let child = token_of(&try_code(&app, school, code_text(&new[0]), old).await);
+    assert!(phone_messages(&app, &child).await.is_empty());
+
+    // The log says which phone, not which code
+    let log = get(&app, "/audit-logs", &admin).await;
+    let rows = log.as_array().unwrap().iter();
+    let logins: Vec<_> = rows
+        .filter(|r| r["action"] == "login" && r["who_login"] == "1")
+        .collect();
+    let first = logins.last().unwrap();
+    assert_eq!(
+        first["after_data"],
+        json!({ "phone": "Redmi Note 12", "new": true })
+    );
+    assert_eq!(
+        logins[0]["after_data"],
+        json!({ "phone": "phone", "new": false })
+    );
+    let log = whole_log(school).await;
+    assert!(!log.contains(&code) && !log.contains(code_text(&new[0])));
+}
+
+/// How many phones, messages, sessions and log entries this school has.
+async fn traces(school: &str) -> [u64; 4] {
+    use sea_orm::EntityTrait;
+    use vidya_api::models as m;
+    let db = school_db(school).await;
+    [
+        db.count(m::student_code_phones::Entity::find()).await,
+        db.count(m::notification_deliveries::Entity::find()).await,
+        db.count(m::refresh_tokens::Entity::find()).await,
+        db.count(m::audit_logs::Entity::find()).await,
+    ]
+    .map(Result::unwrap)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_code_opens_only_a_few_new_phones_a_day() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, sea_query::Expr};
+    use vidya_api::models::student_code_phones as p;
+    let app = app_with(86, 20, true).await;
+    let school = "CODE17";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let one = child(&app, &admin, "1", "A", ("Geeta", "9000000001")).await;
+    let two = child(&app, &admin, "2", "A", ("Geeta", "9000000001")).await;
+    let phone = |n: usize| json!({ "phone": format!("{n:043}") });
+    // Twenty phones at once, and five of them get in
+    let mut work = tokio::task::JoinSet::new();
+    for n in 0..20 {
+        let (app, code) = (app.clone(), code_text(&one).to_string());
+        work.spawn(async move { (n, try_code(&app, "CODE17", &code, phone(n)).await) });
+    }
+    let mut known = vec![];
+    while let Some(a) = work.join_next().await {
+        let (n, a) = a.unwrap();
+        match a.status.as_u16() {
+            200 => known.push(n),
+            status => assert_eq!(
+                (status, a.body),
+                (429, json!({ "code": "too_many_phones" }))
+            ),
+        }
+    }
+    assert_eq!(known.len(), 5);
+    let before = traces(school).await;
+    // The office has a session too
+    assert_eq!(before[..3], [5, 5, 6], "one message for each phone");
+    let answer = async |code: &str, more: Value| {
+        let a = try_code(&app, school, code, more).await;
+        a.body["code"].as_str().unwrap_or("in").to_string()
+    };
+    for more in [phone(99), json!({}), json!({ "student_id": "1" })] {
+        assert_eq!(answer(code_text(&one), more).await, "too_many_phones");
+    }
+    assert_eq!(traces(school).await, before, "nothing is saved");
+    // The phones that are known, and the brother
+    for n in known {
+        assert_eq!(answer(code_text(&one), phone(n)).await, "in");
+    }
+    assert_eq!(answer(code_text(&two), phone(99)).await, "in");
+
+    // Whoever does not have the right code or ID hears nothing of it
+    let with_id = |id: &str| json!({ "student_id": id });
+    assert_eq!(
+        answer(code_text(&one), with_id("2")).await,
+        "bad_student_code"
+    );
+    let user = get(&app, "/students?search=1", &admin).await["rows"][0]["user_id"].clone();
+    let block = format!("/users/{user}/active");
+    ok(&app, "PUT", &block, &admin, json!({ "is_active": false })).await;
+    assert_eq!(answer(code_text(&one), phone(99)).await, "bad_student_code");
+    ok(&app, "PUT", &block, &admin, json!({ "is_active": true })).await;
+    let guesser = "192.0.2.86";
+    for n in 0..20 {
+        code_from(&app, guesser, school, &wrong_code(n), None).await;
+    }
+    let a = code_from(&app, guesser, school, code_text(&one), None).await;
+    assert_eq!(a.body["code"], "student_id_needed");
+    let a = code_from(&app, guesser, school, code_text(&one), Some("1")).await;
+    assert_eq!(a.body["code"], "too_many_phones");
+
+    // One of them becomes a day old, which makes room for one more
+    let db = school_db(school).await;
+    let q = p::Entity::find().filter(p::Column::Name.eq("phone"));
+    let first = db.one(q).await.unwrap().unwrap();
+    let yesterday = chrono::Utc::now() - chrono::TimeDelta::hours(25);
+    let q = p::Entity::update_many()
+        .col_expr(p::Column::FirstUsedAt, Expr::value(yesterday))
+        .filter(p::Column::CodeId.eq(first.code_id))
+        .filter(p::Column::PhoneHash.eq(first.phone_hash));
+    assert_eq!(db.update(q).await.unwrap(), 1);
+    db.commit().await.unwrap();
+    assert_eq!(answer(code_text(&one), phone(99)).await, "in");
+    assert_eq!(answer(code_text(&one), phone(98)).await, "too_many_phones");
+
+    // A new code starts at zero
+    let path = "/student-codes/new";
+    let new = ok(&app, "POST", path, &admin, of_students(&[&one])).await;
+    for n in 100..105 {
+        assert_eq!(answer(code_text(&new[0]), phone(n)).await, "in");
+    }
+    assert_eq!(
+        answer(code_text(&new[0]), phone(105)).await,
+        "too_many_phones"
+    );
+}
+
+/// A login on a new phone holds the child and the parents, and so does the office that changes both.
+/// New codes hold the students and then their logins.
+#[tokio::test(flavor = "multi_thread")]
+async fn parents_are_changed_while_their_children_log_in() {
+    let app = busy_app(87).await;
+    let school = "CODE18";
+    let (admin, a, _) = school_with_sections(&app, school).await;
+    let mut changes = vec![];
+    for n in 1..=10 {
+        let c = child(&app, &admin, &n.to_string(), "A", ("Geeta", "9000000001")).await;
+        let path = format!("/students/{}", c["student"]["id"]);
+        let detail = get(&app, &path, &admin).await;
+        changes.push((c, path, detail["parents"][0]["guardian_id"].clone()));
+    }
+    let all: Vec<_> = changes.iter().map(|(c, ..)| c).collect();
+    let all = of_students(&all);
+    for round in 0..8 {
+        let now = ok(&app, "POST", "/student-codes/new", &admin, of_section(a)).await;
+        let mut work = tokio::task::JoinSet::new();
+        for (n, (_, path, guardian)) in changes.iter().enumerate() {
+            let b = json!({ "name": format!("Child {n} {round}"), "class": "5", "section": "A",
+                "parents": [{ "guardian_id": guardian, "name": format!("Geeta {n} {round}"),
+                    "phone": "9000000001" }] });
+            let (app, admin, path) = (app.clone(), admin.clone(), path.clone());
+            work.spawn(async move { send(&app, "PUT", &path, &admin, Some(b)).await });
+        }
+        for n in 0..50 {
+            let (app, admin) = (app.clone(), admin.clone());
+            // In turn many logins, and new codes for all
+            if round % 2 == 0 {
+                let code = code_text(&now[n % 10]).to_string();
+                work.spawn(async move { try_code(&app, "CODE18", &code, json!({})).await });
+            } else if n < 10 {
+                let (path, b) = ("/student-codes/new", all.clone());
+                work.spawn(async move { send(&app, "POST", path, &admin, Some(b)).await });
+            }
+        }
+        while let Some(a) = work.join_next().await {
+            let a = a.unwrap();
+            assert_eq!(a.status, 200, "{}", a.body);
+        }
+        let last = get(&app, &changes[0].1, &admin).await;
+        assert_eq!(last["name"], format!("Child 0 {round}"));
+    }
+}
+
+/// Brothers and sisters write to the same parent, and must not stop each other.
+#[tokio::test(flavor = "multi_thread")]
+async fn children_of_one_parent_log_in_at_once() {
+    let app = busy_app(78).await;
+    let school = "CODE9";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let mut codes = vec![];
+    for n in 1..=16 {
+        let c = child(&app, &admin, &n.to_string(), "A", ("Geeta", "9000000001")).await;
+        codes.push(code_text(&c).to_string());
+    }
+    let mut work = tokio::task::JoinSet::new();
+    for n in 0..80 {
+        let (app, code) = (app.clone(), codes[n % 16].clone());
+        work.spawn(async move { try_code(&app, "CODE9", &code, json!({})).await.status });
+    }
+    while let Some(s) = work.join_next().await {
+        assert_eq!(s.unwrap(), 200);
+    }
+}
+
+#[tokio::test]
+async fn students_have_no_password_to_ask_for_or_to_give() {
+    let app = app(79).await;
+    let school = "CODE10";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let one = child(&app, &admin, "1", "A", ("Geeta", "9000000001")).await;
+    let row = async || get(&app, "/students", &admin).await["rows"][0].clone();
+    let numbers = async || {
+        let d = get(&app, "/dashboard", &admin).await;
+        (d["never_logged_in"].clone(), d["password_requests"].clone())
+    };
+    assert_eq!(row().await["has_logged_in"], false);
+    assert_eq!(
+        numbers().await,
+        (json!(2), json!(0)),
+        "the child and the parent"
+    );
+    assert_eq!(code_login(&app, school, &one).await, 200);
+    assert_eq!(row().await["has_logged_in"], true);
+    assert_eq!(numbers().await, (json!(1), json!(0)));
+
+    for id in ["1", "P1"] {
+        let b = json!({ "school_code": school, "login_id": id });
+        ok(&app, "POST", "/auth/forgot", "", b).await;
+    }
+    let waiting = get(&app, "/password-requests", &admin).await;
+    assert_eq!(
+        (&waiting["total"], &waiting["rows"][0]["login_id"]),
+        (&json!(1), &json!("P1"))
+    );
+    let (student, parent) = (
+        row().await["user_id"].clone(),
+        row().await["parents"][0].clone(),
+    );
+    let parent = parent["user_id"].clone();
+    let new = ok(
+        &app,
+        "POST",
+        "/users/reset-passwords",
+        &admin,
+        json!({ "user_ids": [parent] }),
+    )
+    .await;
+    for ids in [json!([student]), json!([parent, student])] {
+        let b = json!({ "user_ids": ids });
+        let path = "/users/reset-passwords";
+        refused(&app, "POST", path, &admin, b, "students_have_codes").await;
+    }
+    assert_eq!(
+        first_login(&app, school, &new[0]).await,
+        200,
+        "nothing has changed"
+    );
+    assert_eq!(code_login(&app, school, &one).await, 200);
+
+    // Blocked, allowed, left and back, always with the same code
+    let block = format!("/users/{student}/active");
+    let status = format!("/students/{}/status", one["student"]["id"]);
+    for (path, no, yes) in [
+        (
+            &block,
+            json!({ "is_active": false }),
+            json!({ "is_active": true }),
+        ),
+        (
+            &status,
+            json!({ "status": "LEFT" }),
+            json!({ "status": "ACTIVE" }),
+        ),
+    ] {
+        ok(&app, "PUT", path, &admin, no).await;
+        let a = try_code(&app, school, code_text(&one), json!({})).await;
+        assert_eq!(a.status, 401);
+        assert_eq!(a.body, json!({ "code": "bad_student_code" }));
+        ok(&app, "PUT", path, &admin, yes).await;
+        assert_eq!(code_login(&app, school, &one).await, 200);
+    }
+    // One who has left stays out, also when the login itself was allowed again
+    ok(&app, "PUT", &status, &admin, json!({ "status": "LEFT" })).await;
+    ok(&app, "PUT", &block, &admin, json!({ "is_active": true })).await;
+    assert_eq!(code_login(&app, school, &one).await, 401);
+    ok(&app, "PUT", &status, &admin, json!({ "status": "ACTIVE" })).await;
+    // Nor does a code open the login of somebody who also works here
+    teacher_role(school, &student, true).await;
+    assert_eq!(code_login(&app, school, &one).await, 401);
+    teacher_role(school, &student, false).await;
+    assert_eq!(code_login(&app, school, &one).await, 200);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_student_from_before_gets_a_code() {
+    let app = busy_app(80).await;
+    let school = "CODE11";
+    let (admin, a, b) = school_with_sections(&app, school).await;
+    let many: Vec<Vec<String>> = (1..=1100)
+        .map(|n| vec![n.to_string(), format!("Child {n}")])
+        .collect();
+    let rows: Vec<[&str; 8]> = many
+        .iter()
+        .map(|r| [&r[0], &r[1], "5", "A", "", "Geeta", "", "9000000001"])
+        .collect();
+    let path = "/imports/students?save=true";
+    let a_file = upload(&app, path, &admin, &students(&rows)).await.body;
+    assert_eq!(a_file["saved"], true, "{a_file}");
+    let left = child(&app, &admin, "2001", "B", ("Kamla", "")).await;
+    let status = format!("/students/{}/status", left["student"]["id"]);
+    ok(&app, "PUT", &status, &admin, json!({ "status": "LEFT" })).await;
+    // It looks at every school, and another test may have left somebody without a code
+    let s = Settings::from_env().await.unwrap();
+    let (key, two) = (s.data_key, connect(2).await);
+    codes::fill(&s.db, &key).await.ok().unwrap();
+    forget_codes(school).await;
+    let show = "/student-codes/show";
+    let none = ok(&app, "POST", show, &admin, of_students(&[&left])).await;
+    assert_eq!(
+        (&none[0]["code"], &none[0]["made_at"], &none[0]["used"]),
+        (&Value::Null, &Value::Null, &json!(false))
+    );
+    let new = child(&app, &admin, "2002", "B", ("Kamla", "")).await;
+
+    // Two at the same time make each code once
+    let (x, y) = tokio::join!(codes::fill(&s.db, &key), codes::fill(&two, &key));
+    assert_eq!(x.ok().unwrap() + y.ok().unwrap(), 1101);
+    assert_eq!(codes::fill(&s.db, &key).await.ok().unwrap(), 0);
+    let all = ok(&app, "POST", show, &admin, of_section(a)).await;
+    let mut texts: Vec<_> = all.as_array().unwrap().iter().map(code_text).collect();
+    texts.sort_unstable();
+    texts.dedup();
+    assert_eq!(texts.len(), 1100);
+    assert_eq!(code_login(&app, school, &all[700]).await, 200);
+    let same = ok(&app, "POST", show, &admin, of_section(b)).await;
+    assert_eq!(same, json!([new]), "one that was there stays");
+    let left = ok(&app, "POST", show, &admin, of_students(&[&left])).await;
+    assert_eq!(code_login(&app, school, &left[0]).await, 401);
+    ok(&app, "PUT", &status, &admin, json!({ "status": "ACTIVE" })).await;
+    assert_eq!(code_login(&app, school, &left[0]).await, 200);
+    // The whole section at once
+    let renewed = ok(&app, "POST", "/student-codes/new", &admin, of_section(a)).await;
+    assert_eq!(renewed.as_array().unwrap().len(), 1100);
+    assert_eq!(code_login(&app, school, &all[700]).await, 401);
+}
+
+/// The real command, with a key that is not the one of the codes: no student may get a code that
+/// hides the mistake.
+#[tokio::test]
+async fn codes_are_made_only_with_the_key_of_those_there() {
+    use std::process::{Command, Output};
+    let app = app(88).await;
+    let school = "CODE19";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let one = child(&app, &admin, "1", "A", ("Geeta", "9000000001")).await;
+    let s = Settings::from_env().await.unwrap();
+    codes::check_key(&s.db, &s.data_key).await.unwrap();
+    let error = codes::check_key(&s.db, &[7; 32]).await.unwrap_err();
+    assert!(error.contains("DATA_KEY is not the key"), "{error}");
+
+    forget_codes(school).await;
+    let migrate = |key: &[u8; 32]| -> Output {
+        Command::new(env!("CARGO_BIN_EXE_vidya-api"))
+            .arg("migrate")
+            .env("DATA_KEY", STANDARD.encode(key))
+            .output()
+            .unwrap()
+    };
+    let code = async || {
+        let b = of_students(&[&one]);
+        ok(&app, "POST", "/student-codes/show", &admin, b).await[0].clone()
+    };
+    let a = migrate(&[7; 32]);
+    let said = String::from_utf8(a.stderr).unwrap();
+    assert!(!a.status.success() && said.contains(&error), "{said}");
+    assert_eq!(code().await["made_at"], Value::Null, "no code was made");
+    assert!(migrate(&s.data_key).status.success());
+    assert_eq!(code_login(&app, school, &code().await).await, 200);
+}
+
+#[tokio::test]
+async fn an_old_file_with_student_passwords_still_loads() {
+    let app = app(81).await;
+    let school = "CODE12";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let mut book = rust_xlsxwriter::Workbook::new();
+    let sheet = book.add_worksheet();
+    for (c, (title, cell)) in [
+        ("Student ID", "1"),
+        ("Student name", "Asha"),
+        ("Class", "5"),
+        ("Parent name", "Geeta"),
+        ("Student password", "abc"),
+        ("Parent password", "mango tree"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        sheet.write_string(0, c as u16, title).unwrap();
+        sheet.write_string(1, c as u16, cell).unwrap();
+    }
+    let file = book.save_to_buffer().unwrap();
+    let a = upload(&app, "/imports/students?save=true", &admin, &file).await;
+    // Too short for a password, which nobody looks at any more
+    assert_eq!(
+        (&a.body["errors"], &a.body["saved"]),
+        (&json!([]), &json!(true))
+    );
+    assert!(!a.body["sample"].to_string().contains("abc"));
+    let made = passwords(&a.body);
+    assert_eq!(made["P1"], "mango tree");
+    assert_eq!(
+        code_login(&app, school, &json!({ "code": made["1"] })).await,
+        200
+    );
+    let a = try_login(&app, school, "1", "abc").await;
+    assert_eq!(a.body["code"], "bad_login");
+    let log = whole_log(school).await;
+    assert!(!log.contains(&made["1"]) && !log.contains("mango tree"));
+
+    // The template has no such column, and the sheet that comes back says what it is
+    let r = Request::get("/api/v1/imports/students/template")
+        .header("authorization", format!("Bearer {admin}"))
+        .body(Body::empty())
+        .unwrap();
+    let r = app.clone().oneshot(r).await.unwrap();
+    let template = axum::body::to_bytes(r.into_body(), 1_000_000)
+        .await
+        .unwrap();
+    let back = upload(&app, "/imports/students?save=true", &admin, &template)
+        .await
+        .body;
+    let back = STANDARD
+        .decode(back["logins_xlsx"].as_str().unwrap())
+        .unwrap();
+    for (file, has) in [(template.to_vec(), false), (back, true)] {
+        use calamine::{Reader, Xlsx};
+        let mut book = Xlsx::new(std::io::Cursor::new(file)).unwrap();
+        let sheet = book.worksheet_range_at(0).unwrap().unwrap();
+        let titles: Vec<String> = sheet
+            .rows()
+            .next()
+            .unwrap()
+            .iter()
+            .map(|c| c.to_string())
+            .collect();
+        assert!(!titles.contains(&"Student password".to_string()));
+        assert_eq!(titles.contains(&"Student code".to_string()), has);
+    }
+}
+
+#[tokio::test]
+async fn a_big_upload_stays_quick() {
+    let app = app(82).await;
+    let (admin, ..) = school_with_sections(&app, "CODE13").await;
+    let ids: Vec<(String, String)> = (1..=2000)
+        .map(|n| (n.to_string(), format!("{}", 9_000_000_000u64 + n)))
+        .collect();
+    let rows: Vec<[&str; 8]> = ids
+        .iter()
+        .map(|(id, phone)| [id, "Child", "5", "A", "", "Parent", "", phone])
+        .collect();
+    let file = students(&rows);
+    let start = std::time::Instant::now();
+    let a = upload(&app, "/imports/students?save=true", &admin, &file)
+        .await
+        .body;
+    let time = start.elapsed();
+    assert_eq!(a["saved"], true, "{a}");
+    println!("2,000 students in {time:?}");
+    assert!(time < Duration::from_secs(20), "{time:?}");
+    let made = passwords(&a);
+    assert_eq!(made.len(), 4000);
+    assert_eq!(
+        code_login(&app, "CODE13", &json!({ "code": made["1999"] })).await,
+        200
+    );
 }
