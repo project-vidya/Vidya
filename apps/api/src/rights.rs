@@ -70,6 +70,12 @@ pub enum Permission {
     SeeStaffLeave,
     /// Also enter leave for somebody, and set the kinds of leave
     DecideStaffLeave,
+    /// What everybody earns. Everybody sees the own payslips without it
+    SeeSalaries,
+    /// Enter salaries, bonuses and advances, check a month, and note who was paid
+    PreparePayroll,
+    /// Approve a month that was checked, and take that back
+    ApprovePayroll,
     /// Assignments of a section in every subject, and who has done them
     SeeHomework,
     /// Set, change, take back and check. A teacher only for the own subjects
@@ -153,8 +159,8 @@ impl Permission {
             ],
             ChangeStaff => &[SeeStaff],
             // Whoever can give a new password can also read what that login shows: a class teacher's
-            // shows the codes too, marks attendance and sets homework, and everybody's the own days
-            // and the own leave
+            // shows the codes too, marks attendance and sets homework, and everybody's the own days,
+            // leave and payslips
             ManageLogins => &[
                 SeeStudents,
                 SeeParentPhones,
@@ -167,6 +173,7 @@ impl Permission {
                 SetHomework,
                 SeeStaffAttendance,
                 SeeStaffLeave,
+                SeeSalaries,
             ],
             // Whoever adds a parent gets the first password, and so sees what a parent sees, also the
             // attendance and the homework. The search also finds people who work here
@@ -205,6 +212,7 @@ impl Permission {
             CorrectAttendance => &[SeeStudents, SeeAttendance, MarkAttendance],
             MarkStaffAttendance => &[SeeStaffAttendance, SeeStaff],
             DecideStaffLeave => &[SeeStaffLeave, SeeStaff],
+            PreparePayroll | ApprovePayroll => &[SeeSalaries, SeeStaff],
             // Subjects and teachers are chosen from a list
             ChangeTimetable => &[SeeTimetable, SeeSchool, SeeStaff],
             ChangeBuses => &[SeeBuses, SeeStaff],
@@ -221,6 +229,7 @@ impl Permission {
             SeeAttendance | MarkAttendance | CorrectAttendance => Some(Module::Attendance),
             SeeStaffAttendance | MarkStaffAttendance => Some(Module::StaffAttendance),
             SeeStaffLeave | DecideStaffLeave => Some(Module::StaffLeave),
+            SeeSalaries | PreparePayroll | ApprovePayroll => Some(Module::Payroll),
             SeeTimetable | ChangeTimetable => Some(Module::Timetable),
             SeeHomework | SetHomework => Some(Module::Assignments),
             _ => None,
@@ -249,6 +258,7 @@ fn start(role: Role, permission: Permission) -> Reach {
             SeeStudents | SeeParentPhones | SeePrivateDetails | SeeStaff | SeeSchool | SeeBuses
             | SeeStaffAttendance,
         ) => Reach::School,
+        (Role::Accountant, SeeSalaries | PreparePayroll) => Reach::School,
         (Role::Teacher, SeeStudents | SeeHomework | SetHomework) => Reach::Taught,
         (Role::Teacher, SeeParentPhones | StudentCodes | SeeAttendance | MarkAttendance) => {
             Reach::Class

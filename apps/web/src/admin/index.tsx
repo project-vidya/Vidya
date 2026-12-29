@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bell, Bus, CalendarCheck, CalendarDays, CalendarOff, FileSpreadsheet, GraduationCap, History, IdCard, KeyRound, Layers, LayoutDashboard, NotebookPen, School, ShieldCheck, Table2, UserRound, UserRoundCheck, UserRoundPen, UsersRound } from "lucide-react";
+import { Banknote, Bell, Bus, CalendarCheck, CalendarDays, CalendarOff, FileSpreadsheet, GraduationCap, History, IdCard, KeyRound, Layers, LayoutDashboard, NotebookPen, School, ShieldCheck, Table2, UserRound, UserRoundCheck, UserRoundPen, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes } from "react-router";
 import { get, school } from "@/api";
@@ -17,6 +17,7 @@ import { HomeworkPage } from "./Homework";
 import { ImportPage } from "./Import";
 import { NotificationsPage } from "./Notifications";
 import { StaffPage, StudentsPage } from "./People";
+import { PayrollPages } from "./Payroll";
 import { PlanPage } from "./Plan";
 import { RequestsPage } from "./Requests";
 import { RightsPage } from "./Rights";
@@ -51,6 +52,8 @@ function Panel() {
     { show: may(me, "SEE_STAFF"), path: "staff", icon: UsersRound, text: "staff", page: <StaffPage /> },
     { show: may(me, "SEE_STAFF_ATTENDANCE"), path: "staff-attendance", icon: UserRoundCheck, text: "staffAttendance", page: <StaffAttendancePage />, module: "STAFF_ATTENDANCE" as const },
     { show: may(me, "SEE_STAFF_LEAVE"), path: "staff-leave", icon: CalendarOff, text: "staffLeave", page: <StaffLeavePage />, module: "STAFF_LEAVE" as const, count: waiting.data?.total },
+    // With pages below it
+    { show: may(me, "SEE_SALARIES"), path: "payroll", icon: Banknote, text: "payroll", page: <PayrollPages />, module: "PAYROLL" as const, deep: true },
     { show: may(me, "SEE_SCHOOL"), path: "setup", icon: School, text: "setup", page: <SetupPage /> },
     { show: may(me, "SEE_BUSES"), path: "buses", icon: Bus, text: "buses", page: <BusesPage />, module: "BUSES" as const },
     { show: may(me, "SEND_NOTIFICATIONS"), path: "notifications", icon: Bell, text: "notifications", page: <NotificationsPage />, module: "NOTICES" as const },
@@ -61,12 +64,12 @@ function Panel() {
     { show: may(me, "SEE_LOG"), path: "audit", icon: History, text: "audit", page: <Audit area="admin" load={loadAudit} /> },
   ].filter((p) => p.show);
   const inMenu = work.filter((p) => (!p.module || uses(me, p.module)) && (!p.also || uses(me, p.also)));
-  const account = { path: "account", icon: UserRound, text: "account", page: <AccountPage onlyPage={inMenu.every((p) => p.path === "calendar")} />, count: undefined };
-  const items: NavItem[] = [...inMenu, account].map((p) => ({ to: `/admin/${p.path}`.replace(/\/$/, ""), text: t(`nav.${p.text}`), icon: p.icon, count: p.count }));
+  const account = { path: "account", icon: UserRound, text: "account", page: <AccountPage onlyPage={inMenu.every((p) => p.path === "calendar")} />, count: undefined, deep: false };
+  const items: NavItem[] = [...inMenu, account].map((p) => ({ to: `/admin/${p.path}`.replace(/\/$/, ""), text: t(`nav.${p.text}`), icon: p.icon, count: p.count, deep: p.deep }));
   return (
     <Shell title={localName(me.school)} subtitle={me.name} items={items} onLogout={() => leave(() => void logout())}>
       <Routes>
-        {[...work, account].map((p) => <Route key={p.path} path={p.path} element={p.page} />)}
+        {[...work, account].map((p) => <Route key={p.path} path={p.deep ? `${p.path}/*` : p.path} element={p.page} />)}
         <Route path="*" element={<Navigate to={items[0]!.to} replace />} />
       </Routes>
     </Shell>

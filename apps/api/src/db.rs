@@ -15,7 +15,10 @@ use sea_orm::{
 };
 use serde::Serialize;
 use serde_json::Value as Json;
-use std::{collections::HashMap, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
 
 /// A school the server itself has established. It cannot be read from a request.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -313,6 +316,26 @@ impl SchoolDb {
         }))
     }
 
+    /// The rates of the law for payroll, of every time, oldest first. The only way from a school to
+    /// this table, and it only reads.
+    pub async fn payroll_rules(&self) -> Result<Vec<payroll_rules::Model>, DbErr> {
+        payroll_rules::Entity::find()
+            .order_by_asc(payroll_rules::Column::FromMonth)
+            .order_by_asc(payroll_rules::Column::Id)
+            .all(&self.tx)
+            .await
+    }
+
+    /// Holds these rates to the end of the transaction, so that a run can name them: the platform
+    /// owner removes only what no run has used. False when one of them is gone.
+    pub async fn hold_payroll_rules(&self, used: &[payroll_rules::Model]) -> Result<bool, DbErr> {
+        let q = payroll_rules::Entity::find()
+            .filter(payroll_rules::Column::Id.is_in(used.iter().map(|r| r.id)))
+            .order_by_asc(payroll_rules::Column::Id)
+            .lock_shared();
+        Ok(held_in_order(q).all(&self.tx).await?.len() == used.len())
+    }
+
     /// How many wrong logins were noted under this name at this school. Only reads: the tries belong
     /// to the platform, and a request never takes a second connection for them.
     pub async fn wrong_tries(&self, name: &str, since: DateTime<Utc>) -> Result<u64, DbErr> {
@@ -419,6 +442,17 @@ impl PlatformDb {
             .await?;
         let counts = counts.into_iter();
         Ok(counts.map(|c| (c.school_id, c.students as u64)).collect())
+    }
+
+    /// The rates of the law with which a stored pay run of any school was worked out. Only their IDs.
+    pub async fn used_payroll_rules(&self) -> Result<HashSet<u64>, DbErr> {
+        let q = payroll_runs::Entity::find()
+            .select_only()
+            .column(payroll_runs::Column::Rules)
+            .distinct();
+        let used: Vec<Json> = q.into_tuple().all(&self.tx).await?;
+        let ids = used.iter().filter_map(Json::as_array).flatten();
+        Ok(ids.filter_map(Json::as_u64).collect())
     }
 
     /// Goes on in the same transaction, inside a school just created.

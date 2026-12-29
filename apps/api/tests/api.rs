@@ -444,6 +444,117 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
         "CHANGE_TIMETABLE",
         "STAFF_LEAVE+TIMETABLE",
     ),
+    ("GET /payroll", "AC", "SEE_SALARIES", "PAYROLL"),
+    ("GET /payroll/{run}", "AC", "SEE_SALARIES", "PAYROLL"),
+    (
+        "GET /payroll/{run}/people/{user_id}",
+        "AC",
+        "SEE_SALARIES",
+        "PAYROLL",
+    ),
+    ("GET /payroll/settings", "AC", "SEE_SALARIES", "PAYROLL"),
+    ("PUT /payroll/settings", "A", "APPROVE_PAYROLL", "PAYROLL"),
+    (
+        "PUT /payroll/{run}/check",
+        "AC",
+        "PREPARE_PAYROLL",
+        "PAYROLL",
+    ),
+    (
+        "PUT /payroll/{run}/uncheck",
+        "AC",
+        "PREPARE_PAYROLL",
+        "PAYROLL",
+    ),
+    (
+        "PUT /payroll/{run}/approve",
+        "A",
+        "APPROVE_PAYROLL",
+        "PAYROLL",
+    ),
+    (
+        "PUT /payroll/{run}/reopen",
+        "A",
+        "APPROVE_PAYROLL",
+        "PAYROLL",
+    ),
+    (
+        "PUT /payroll/{run}/paid",
+        "AC",
+        "PREPARE_PAYROLL",
+        "PAYROLL",
+    ),
+    ("GET /staff/{user_id}/pay", "AC", "SEE_SALARIES", "PAYROLL"),
+    (
+        "PUT /staff/{user_id}/pay-details",
+        "AC",
+        "PREPARE_PAYROLL",
+        "PAYROLL",
+    ),
+    (
+        "POST /staff/{user_id}/salaries",
+        "AC",
+        "PREPARE_PAYROLL",
+        "PAYROLL",
+    ),
+    (
+        "DELETE /staff/{user_id}/salaries/{id}",
+        "AC",
+        "PREPARE_PAYROLL",
+        "PAYROLL",
+    ),
+    (
+        "POST /staff/{user_id}/extras",
+        "AC",
+        "PREPARE_PAYROLL",
+        "PAYROLL",
+    ),
+    (
+        "POST /payroll/{month}/extras",
+        "AC",
+        "PREPARE_PAYROLL",
+        "PAYROLL",
+    ),
+    (
+        "DELETE /payroll/extras/{id}",
+        "AC",
+        "PREPARE_PAYROLL",
+        "PAYROLL",
+    ),
+    (
+        "POST /staff/{user_id}/advances",
+        "AC",
+        "PREPARE_PAYROLL",
+        "PAYROLL",
+    ),
+    ("PUT /advances/{id}", "AC", "PREPARE_PAYROLL", "PAYROLL"),
+    ("DELETE /advances/{id}", "AC", "PREPARE_PAYROLL", "PAYROLL"),
+    (
+        "POST /advances/{id}/returns",
+        "AC",
+        "PREPARE_PAYROLL",
+        "PAYROLL",
+    ),
+    (
+        "DELETE /advances/{id}/returns/{return_id}",
+        "AC",
+        "PREPARE_PAYROLL",
+        "PAYROLL",
+    ),
+    (
+        "POST /staff/{user_id}/by-hand",
+        "AC",
+        "PREPARE_PAYROLL",
+        "PAYROLL",
+    ),
+    (
+        "DELETE /staff/{user_id}/by-hand/{month}",
+        "AC",
+        "PREPARE_PAYROLL",
+        "PAYROLL",
+    ),
+    ("GET /me/payslips", "ARCTDO", "", "PAYROLL"),
+    ("GET /me/payslips/{id}", "ARCTDO", "", "PAYROLL"),
     ("GET /homework", "ART", "SEE_HOMEWORK", "ASSIGNMENTS"),
     ("GET /homework/{id}", "ART", "SEE_HOMEWORK", "ASSIGNMENTS"),
     ("GET /homework/places", "AT", "SET_HOMEWORK", "ASSIGNMENTS"),
@@ -572,6 +683,9 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("GET /super/schools/{id}/plan", "super", "", ""),
     ("PUT /super/schools/{id}/plan", "super", "", ""),
     ("PUT /super/schools/{id}/modules/{module}", "super", "", ""),
+    ("GET /super/payroll-rules", "super", "", ""),
+    ("POST /super/payroll-rules", "super", "", ""),
+    ("DELETE /super/payroll-rules/{id}", "super", "", ""),
 ];
 
 /// What does nothing without other rights for the whole school, written down a second time too.
@@ -606,6 +720,7 @@ const NEEDS: &[(&str, &[&str])] = &[
             "SET_HOMEWORK",
             "SEE_STAFF_ATTENDANCE",
             "SEE_STAFF_LEAVE",
+            "SEE_SALARIES",
         ],
     ),
     (
@@ -633,6 +748,9 @@ const NEEDS: &[(&str, &[&str])] = &[
     ),
     ("SEE_STAFF_LEAVE", &[]),
     ("DECIDE_STAFF_LEAVE", &["SEE_STAFF_LEAVE", "SEE_STAFF"]),
+    ("SEE_SALARIES", &[]),
+    ("PREPARE_PAYROLL", &["SEE_SALARIES", "SEE_STAFF"]),
+    ("APPROVE_PAYROLL", &["SEE_SALARIES", "SEE_STAFF"]),
     ("SEE_HOMEWORK", &[]),
     ("SET_HOMEWORK", &[]),
     ("CHANGE_CALENDAR", &[]),
@@ -695,11 +813,14 @@ async fn answer(app: &Router, route: &str, token: &str) -> Answer {
     let path = path
         .replace("{code}", "NONE")
         .replace("{id}", "0")
+        .replace("{return_id}", "0")
         .replace("{user_id}", "0")
         .replace("{guardian_id}", "0")
         .replace("{role}", "TEACHER")
         .replace("{permission}", "SEE_LOG")
-        .replace("{module}", "BUSES");
+        .replace("{module}", "BUSES")
+        .replace("{run}", "2026-10")
+        .replace("{month}", "2026-10");
     send(app, method, &path, token, body).await
 }
 
@@ -4021,6 +4142,7 @@ async fn a_needed_right_for_some_sections_is_not_enough() {
         "SET_HOMEWORK",
         "SEE_STAFF_ATTENDANCE",
         "SEE_STAFF_LEAVE",
+        "SEE_SALARIES",
     ] {
         give(&app, &admin, teacher, right, "SCHOOL").await;
     }
@@ -4816,7 +4938,7 @@ async fn what_is_not_built_is_never_on() {
     let missing = rows.filter(|m| m["built"] == false);
     let missing: Vec<&str> = missing.map(|m| m["module"].as_str().unwrap()).collect();
     assert!(
-        ["ADMISSIONS", "PAYROLL"]
+        ["ADMISSIONS", "ENROLMENT"]
             .iter()
             .all(|m| missing.contains(m))
     );
@@ -4847,19 +4969,14 @@ async fn what_is_not_built_is_never_on() {
     );
     // By a switch: a group without one of its parts, a part alone, and a group taken away
     for (module, on) in [
-        ("STAFF", true),
-        ("STAFF_ATTENDANCE", false),
-        ("STAFF_LEAVE", false),
+        ("FEES", true),
+        ("ONLINE_PAYMENT", false),
         ("EXAMS", true),
-        ("FEES", false),
+        ("ADMISSIONS", false),
     ] {
         switch(&app, &owner, school, module, json!(on)).await;
     }
-    let staff = ["PAYROLL"];
-    assert_eq!(
-        see().await,
-        json!([&["EXAMS"], &admissions[..], &staff].concat())
-    );
+    assert_eq!(see().await, json!(["EXAMS", "FEE_RECORDS", "FEE_RECEIPTS"]));
     // Every name at once
     for module in &missing {
         switch(&app, &owner, school, module, json!(true)).await;
@@ -4984,6 +5101,7 @@ async fn every_school_begins_with_everything() {
         "BUSES",
         "STAFF_ATTENDANCE",
         "STAFF_LEAVE",
+        "PAYROLL",
     ]);
     let soon = json!([
         "EXAMS",
@@ -4995,7 +5113,6 @@ async fn every_school_begins_with_everything() {
         "ENQUIRIES",
         "ADMISSION_FORMS",
         "ENROLMENT",
-        "PAYROLL"
     ]);
     let see = async |token: &str| {
         let me = get(&app, "/me", token).await;
@@ -5069,6 +5186,7 @@ async fn every_school_begins_with_everything() {
             "SEE_TIMETABLE" | "CHANGE_TIMETABLE" => json!("TIMETABLE"),
             "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" => json!("STAFF_ATTENDANCE"),
             "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" => json!("STAFF_LEAVE"),
+            "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" => json!("PAYROLL"),
             "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" => json!("ATTENDANCE"),
             _ => Value::Null,
         };
@@ -5344,7 +5462,8 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "ASSIGNMENTS",
             "BUSES",
             "STAFF_ATTENDANCE",
-            "STAFF_LEAVE"
+            "STAFF_LEAVE",
+            "PAYROLL"
         ])
     );
     assert_eq!(
@@ -5354,7 +5473,8 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "ASSIGNMENTS",
             "BUSES",
             "STAFF_ATTENDANCE",
-            "STAFF_LEAVE"
+            "STAFF_LEAVE",
+            "PAYROLL"
         ])
     );
     assert_eq!(status(&app, "/notifications", &xyz).await, 200);
@@ -5391,7 +5511,8 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "TIMETABLE",
             "ASSIGNMENTS",
             "STAFF_ATTENDANCE",
-            "STAFF_LEAVE"
+            "STAFF_LEAVE",
+            "PAYROLL"
         ])
     );
     assert_eq!(
@@ -5401,7 +5522,8 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "ASSIGNMENTS",
             "BUSES",
             "STAFF_ATTENDANCE",
-            "STAFF_LEAVE"
+            "STAFF_LEAVE",
+            "PAYROLL"
         ])
     );
 
@@ -5442,7 +5564,8 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "TIMETABLE",
             "ASSIGNMENTS",
             "STAFF_ATTENDANCE",
-            "STAFF_LEAVE"
+            "STAFF_LEAVE",
+            "PAYROLL"
         ])
     );
 }
@@ -16364,5 +16487,2595 @@ async fn one_teacher_takes_one_lesson_at_a_time() {
         assert_eq!(substitute_rows(school).await, shown, "round {round}");
         chosen(s.choose(&app, on, (1, 1), None).await);
         assert_eq!(get(&app, "/me/timetable", t3).await["covering"], json!([]));
+    }
+}
+
+// ── Payroll ─────────────────────────────────────────────────────────────────
+//
+// October to December 2026 are the first months that can be worked out. They have begun on every day
+// on which this runs, and lie in one tax year and one period of ESI.
+
+/// How somebody is paid, as the page sends it back.
+fn details() -> Value {
+    json!({ "paid_here": true, "pf_member": true, "pf_full_wage": false, "pf_pension": true,
+        "esi": "AUTO", "esi_kept_until": null, "tax": "AUTO", "tax_fixed": null, "uan": null,
+        "esi_no": null, "before": null })
+}
+
+async fn set_details(app: &Router, token: &str, user: u64, b: Value) {
+    let path = format!("/staff/{user}/pay-details");
+    ok(app, "PUT", &path, token, b).await;
+}
+
+/// A school with PF only, in the school year of 2026. Its admin is not paid here.
+async fn school_that_pays(app: &Router, code: &str) -> String {
+    let admin = school_with_rights(app, code).await;
+    let year = ["2026-04-01", "2027-03-31"].map(|day| day.parse().unwrap());
+    set_year(code, year[0], year[1]).await;
+    let b = json!({ "pf": true, "esi": false, "pt": [], "welfare": null });
+    ok(app, "PUT", "/payroll/settings", &admin, b).await;
+    let me = get(app, "/me", &admin).await["id"].as_u64().unwrap();
+    let not_here = with(details(), "paid_here", json!(false));
+    set_details(app, &admin, me, not_here).await;
+    admin
+}
+
+/// Only basic pay, from this month on.
+async fn earns(app: &Router, token: &str, user: u64, from_month: &str, basic: u64) {
+    let b = json!({ "from_month": from_month,
+        "parts": [{ "name": "Basic pay", "kind": "BASIC", "monthly": basic }] });
+    ok(app, "POST", &format!("/staff/{user}/salaries"), token, b).await;
+}
+
+async fn see_run(app: &Router, token: &str, run: &str) -> Value {
+    get(app, &format!("/payroll/{run}"), token).await
+}
+
+/// Checks or approves the run as it is now. What the server says, also when it refuses.
+async fn step(app: &Router, token: &str, run: &str, what: &str) -> Answer {
+    let version = see_run(app, token, run).await["version"].clone();
+    let b = json!({ "version": version });
+    send(
+        app,
+        "PUT",
+        &format!("/payroll/{run}/{what}"),
+        token,
+        Some(b),
+    )
+    .await
+}
+
+async fn approve(app: &Router, token: &str, run: &str) {
+    for what in ["check", "approve"] {
+        let a = step(app, token, run, what).await;
+        assert_eq!(a.status, 204, "{what} {run}: {}", a.body);
+    }
+}
+
+async fn reopen(app: &Router, token: &str, run: &str) -> Answer {
+    let b = json!({ "reason": "A bonus is missing" });
+    send(
+        app,
+        "PUT",
+        &format!("/payroll/{run}/reopen"),
+        token,
+        Some(b),
+    )
+    .await
+}
+
+/// The address of the settlement of somebody with this last day.
+fn final_of(user: u64, last_day: chrono::NaiveDate) -> String {
+    format!("F{user}-{}", last_day.format("%Y-%m"))
+}
+
+fn paid_row(run: &Value, user: u64) -> Option<Value> {
+    let mut rows = run["rows"].as_array().unwrap().iter();
+    rows.find(|r| r["user_id"] == user).cloned()
+}
+
+/// Gross, cuts and net of one person in a run.
+fn sums(run: &Value, user: u64) -> [f64; 3] {
+    let row = paid_row(run, user).unwrap();
+    ["gross", "cuts", "net"].map(|key| row[key].as_f64().unwrap())
+}
+
+/// What was cut from this person under this name in a run.
+async fn cut(app: &Router, token: &str, run: &str, user: u64, kind: &str) -> f64 {
+    let page = get(app, &format!("/payroll/{run}/people/{user}"), token).await;
+    let cuts = page["slip"]["cuts"].as_array().unwrap().iter();
+    let of_kind = cuts.filter(|c| c["kind"] == kind);
+    of_kind.map(|c| c["amount"].as_f64().unwrap()).sum()
+}
+
+/// Marks of days that are too old for the register, past the API.
+async fn store_marks(school: &str, user: u64, marks: &[(&str, vidya_api::models::Mark)]) {
+    use sea_orm::Set;
+    use vidya_api::models::staff_attendance as sa;
+    let db = school_db(school).await;
+    let rows = marks.iter().map(|(on, mark)| sa::ActiveModel {
+        user_id: Set(user),
+        on_date: Set(on.parse().unwrap()),
+        status: Set(*mark),
+        marked_by: Set(user),
+        ..Default::default()
+    });
+    db.insert_many(rows.collect()).await.unwrap();
+    db.commit().await.unwrap();
+}
+
+async fn store_joining(school: &str, user: u64, day: &str) {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, sea_query::Expr};
+    use vidya_api::models::staff_members::{Column as M, Entity};
+    let day: chrono::NaiveDate = day.parse().unwrap();
+    let db = school_db(school).await;
+    let q = Entity::update_many()
+        .col_expr(M::JoinedOn, Expr::value(day))
+        .filter(M::UserId.eq(user));
+    assert_eq!(db.update(q).await.unwrap(), 1);
+    db.commit().await.unwrap();
+}
+
+/// Was away on these days and all between them, past the API.
+async fn store_break(school: &str, user: u64, [from, to]: [&str; 2]) {
+    use sea_orm::Set;
+    use vidya_api::models::staff_breaks::ActiveModel;
+    let db = school_db(school).await;
+    db.insert(ActiveModel {
+        user_id: Set(user),
+        from_date: Set(from.parse().unwrap()),
+        to_date: Set(to.parse().unwrap()),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    db.commit().await.unwrap();
+}
+
+/// A month that was approved on this day, past the API, which only knows today.
+async fn store_approval(school: &str, month: &str, on: chrono::NaiveDate) {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, sea_query::Expr};
+    use vidya_api::models::{RunKind, payroll_runs as pr};
+    let month: chrono::NaiveDate = format!("{month}-01").parse().unwrap();
+    let db = school_db(school).await;
+    let q = pr::Entity::update_many()
+        .col_expr(
+            pr::Column::ApprovedAt,
+            Expr::value(on.and_hms_opt(8, 0, 0).unwrap().and_utc()),
+        )
+        .filter(pr::Column::Month.eq(month))
+        .filter(pr::Column::Kind.eq(RunKind::Month));
+    assert_eq!(db.update(q).await.unwrap(), 1);
+    db.commit().await.unwrap();
+}
+
+/// Every message about pay of the person with this token, newest first: title and text.
+async fn pay_messages(app: &Router, token: &str) -> Vec<(String, String)> {
+    let inbox = get(app, "/me/notifications", token).await;
+    let rows = inbox["rows"].as_array().unwrap().iter();
+    let text = |r: &Value, key: &str| r[key].as_str().unwrap().to_string();
+    rows.map(|r| (text(r, "title"), text(r, "body")))
+        .filter(|(title, _)| title.contains("payslip"))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_month_goes_from_the_salary_to_the_payslip() {
+    use vidya_api::models::{Mark, Role};
+    let app = app(190).await;
+    let school = "PAY1";
+    let admin = school_that_pays(&app, school).await;
+    let (teacher, t1) = person(&app, school, "T1", Role::Teacher).await;
+    let (helper, h1) = person(&app, school, "H1", Role::OtherStaff).await;
+    let (principal, r1) = person(&app, school, "PRIN1", Role::Principal).await;
+    let (accountant, c1) = person(&app, school, "ACC1", Role::Accountant).await;
+    for user in [principal, accountant] {
+        let not_here = with(details(), "paid_here", json!(false));
+        set_details(&app, &c1, user, not_here).await;
+    }
+
+    // Nobody can be paid without a salary, and the page says who that is
+    earns(&app, &c1, helper, "2026-10", 11_000).await;
+    let run = see_run(&app, &c1, "2026-11").await;
+    assert_eq!(run["status"], "OPEN");
+    assert_eq!(run["without_salary"][0]["user_id"], teacher);
+    is(
+        step(&app, &c1, "2026-11", "check").await,
+        422,
+        "salary_missing",
+    );
+    let b = json!({ "from_month": "2026-10", "parts": [
+        { "name": "Basic pay", "kind": "BASIC", "monthly": 20_000 },
+        { "name": "House rent", "kind": "HRA", "monthly": 5_000 }] });
+    ok(&app, "POST", &format!("/staff/{teacher}/salaries"), &c1, b).await;
+    let numbers = with(details(), "uan", json!("1001 2002 3003"));
+    let numbers = with(numbers, "esi_no", json!("1234567899"));
+    set_details(&app, &c1, teacher, numbers).await;
+    // A Tuesday and a Wednesday. On the Sunday nobody had to come
+    let marks = [
+        ("2026-11-03", Mark::Absent),
+        ("2026-11-04", Mark::HalfDay),
+        ("2026-11-08", Mark::Absent),
+        ("2026-11-10", Mark::Leave),
+    ];
+    store_marks(school, teacher, &marks).await;
+
+    // 28.5 of 30 days: 19,000 and 4,750. PF: 12 % of 19,000
+    let run = see_run(&app, &c1, "2026-11").await;
+    assert_eq!(sums(&run, teacher), [23_750.0, 2_280.0, 21_470.0]);
+    assert_eq!(sums(&run, helper), [11_000.0, 1_320.0, 9_680.0]);
+    let row = paid_row(&run, teacher).unwrap();
+    assert_eq!(
+        row["days"],
+        json!({ "in_month": 30, "employed": 30, "unpaid": 1.5, "paid": 28.5 })
+    );
+    // 25 days with school, and three of them have a mark
+    assert_eq!(
+        (&row["unmarked"], &row["notes"]),
+        (&json!(22), &json!(["NEW", "EARNED_BEFORE"]))
+    );
+    // PF of the school: 2,280 = 1,583 pension + 697, and 1,320 = 916 + 404. The admin charge has
+    // its minimum
+    let totals = &run["totals"];
+    assert_eq!(
+        totals["employer"],
+        json!({ "pf": 1101.0, "pension": 2499.0, "insurance": 150.0, "admin": 500.0,
+            "esi": 0.0, "welfare": 0.0 })
+    );
+    assert_eq!(
+        (
+            &totals["people"],
+            &totals["gross"],
+            &totals["net"],
+            &totals["cost"]
+        ),
+        (&json!(2), &json!(34750.0), &json!(31150.0), &json!(39000.0))
+    );
+    assert_eq!(totals["cuts"], json!([{ "kind": "PF", "amount": 3600.0 }]));
+    let rules = run["rules"].as_array().unwrap();
+    assert_eq!(rules.len(), 6);
+    let cuts = rules.iter().find(|r| r["kind"] == "CUTS").unwrap();
+    assert_eq!(cuts["value"], json!({ "max": 50 }), "the rate itself");
+    assert_eq!(run["notes"], json!([]));
+    assert_eq!(
+        run["may"],
+        json!({ "check": true, "uncheck": false, "approve": false, "reopen": false,
+            "mark_paid": false, "change": true })
+    );
+
+    // The accountant checks, and cannot approve. Until then nobody sees a payslip
+    is(
+        step(&app, &admin, "2026-11", "approve").await,
+        422,
+        "not_checked_yet",
+    );
+    assert_eq!(step(&app, &c1, "2026-11", "check").await.status, 204);
+    is(
+        step(&app, &c1, "2026-11", "approve").await,
+        403,
+        "forbidden",
+    );
+    let run = see_run(&app, &c1, "2026-11").await;
+    assert_eq!(
+        (&run["status"], &run["changed"]),
+        (&json!("CHECKED"), &json!(false))
+    );
+    assert_eq!(run["checked_by"], "Person ACC1");
+    assert_eq!(sums(&run, teacher), [23_750.0, 2_280.0, 21_470.0]);
+    assert_eq!(get(&app, "/me/payslips", &t1).await, json!([]));
+    let b = json!({ "user_ids": [teacher], "paid_on": "2026-11-30", "how": "BANK" });
+    let paid = "/payroll/2026-11/paid";
+    refused(&app, "PUT", paid, &c1, b.clone(), "not_approved_yet").await;
+    assert_eq!(step(&app, &admin, "2026-11", "approve").await.status, 204);
+
+    // Everybody sees the own one, with everything on it
+    let mine = get(&app, "/me/payslips", &t1).await;
+    assert_eq!(mine.as_array().unwrap().len(), 1);
+    assert_eq!(
+        (&mine[0]["month"], &mine[0]["net"]),
+        (&json!("2026-11"), &json!(21470.0))
+    );
+    let path = format!("/me/payslips/{}", mine[0]["id"]);
+    let slip = get(&app, &path, &t1).await;
+    assert_eq!(
+        (
+            &slip["uan"],
+            &slip["esi_no"],
+            &slip["login_id"],
+            &slip["kind"]
+        ),
+        (
+            &json!("100120023003"),
+            &json!("1234567899"),
+            &json!("T1"),
+            &json!("MONTH")
+        )
+    );
+    assert_eq!(slip["earned"][1]["amount"], 4750.0);
+    assert_eq!(slip["paid_on"], Value::Null);
+    assert_eq!(get(&app, "/me/payslips", &h1).await[0]["net"], 9680.0);
+    for token in [&h1, &c1, &r1, &admin] {
+        assert_eq!(status(&app, &path, token).await, 404, "somebody else's");
+    }
+    for token in [&t1, &h1, &r1] {
+        for path in [
+            "/payroll",
+            "/payroll/2026-11",
+            "/payroll/settings",
+            &format!("/staff/{helper}/pay"),
+        ] {
+            assert_eq!(status(&app, path, token).await, 403, "{path}");
+        }
+    }
+    let list = get(&app, "/payroll", &c1).await;
+    let line = list["months"].as_array().unwrap().iter();
+    let line = line.clone().find(|m| m["month"] == "2026-11").unwrap();
+    assert_eq!(
+        *line,
+        json!({ "month": "2026-11", "status": "APPROVED", "people": 2, "net": 31150.0, "paid": 0 })
+    );
+
+    // The school pays, and the payslip says so
+    ok(&app, "PUT", paid, &c1, b).await;
+    let slip = get(&app, &path, &t1).await;
+    assert_eq!(
+        (&slip["paid_on"], &slip["paid_how"]),
+        (&json!("2026-11-30"), &json!("BANK"))
+    );
+    assert_eq!(see_run(&app, &c1, "2026-11").await["totals"]["paid"], 1);
+
+    // The message and the log name the month, and no number
+    let messages = pay_messages(&app, &t1).await;
+    assert_eq!(messages.len(), 1);
+    assert!(
+        messages[0]
+            .0
+            .starts_with("Your payslip for November 2026 is ready / नवंबर 2026")
+    );
+    assert!(
+        pay_messages(&app, &admin).await.is_empty(),
+        "is not paid here"
+    );
+    let log = whole_log(school).await;
+    let said = format!("{log}{messages:?}");
+    for secret in [
+        "20000",
+        "5000",
+        "11000",
+        "23750",
+        "21470",
+        "2280",
+        "9680",
+        "31150",
+        "100120023003",
+        "1001 2002",
+        "1234567899",
+    ] {
+        assert!(!said.contains(secret), "{secret}");
+    }
+    let entry = log_of(&app, &admin, "payroll_approved").await;
+    assert_eq!(entry[0]["after_data"], json!({ "month": "2026-11" }));
+    let entry = log_of(&app, &admin, "salary_set").await;
+    assert_eq!(
+        entry[0]["after_data"],
+        json!({ "staff_id": "T1", "name": "Person T1", "from_month": "2026-10" })
+    );
+    let entry = log_of(&app, &admin, "pay_details_changed").await;
+    assert_eq!(entry[0]["after_data"]["fields"], json!(["uan", "esi_no"]));
+    // The numbers are sealed in the table
+    use sea_orm::EntityTrait;
+    let q = vidya_api::models::pay_details::Entity::find();
+    let rows = school_db(school).await.all(q).await.unwrap();
+    let sealed = rows.iter().find_map(|r| r.uan_enc.clone()).unwrap();
+    assert!(sealed.len() > 12 && !sealed.windows(6).any(|w| w == b"100120"));
+}
+
+#[tokio::test]
+async fn nothing_changes_between_check_and_approval() {
+    use vidya_api::models::{Mark, Role};
+    let app = app(191).await;
+    let school = "PAY2";
+    let admin = school_that_pays(&app, school).await;
+    let (helper, token) = person(&app, school, "H1", Role::OtherStaff).await;
+    earns(&app, &admin, helper, "2026-10", 12_000).await;
+    let old = see_run(&app, &admin, "2026-10").await["version"].clone();
+    let old = json!({ "version": old });
+    let path = |what: &str| format!("/payroll/2026-10/{what}");
+
+    // Something changed since somebody looked
+    let b = json!({ "month": "2026-10", "kind": "BONUS", "name": "Diwali", "amount": 1_000 });
+    ok(&app, "POST", &format!("/staff/{helper}/extras"), &admin, b).await;
+    refused(
+        &app,
+        "PUT",
+        &path("check"),
+        &admin,
+        old.clone(),
+        "payroll_changed",
+    )
+    .await;
+    assert_eq!(see_run(&app, &admin, "2026-10").await["status"], "OPEN");
+    assert_eq!(step(&app, &admin, "2026-10", "check").await.status, 204);
+
+    // A mark, a salary, a detail or a name changes after the check: nothing is approved
+    store_marks(school, helper, &[("2026-10-06", Mark::Absent)]).await;
+    let run = see_run(&app, &admin, "2026-10").await;
+    assert_eq!(
+        (&run["status"], &run["changed"]),
+        (&json!("CHECKED"), &json!(true))
+    );
+    assert_eq!(sums(&run, helper)[0], 13_000.0, "as it was checked");
+    is(
+        step(&app, &admin, "2026-10", "approve").await,
+        409,
+        "payroll_changed",
+    );
+    is(
+        step(&app, &admin, "2026-10", "approve").await,
+        409,
+        "payroll_changed",
+    );
+    refused(
+        &app,
+        "PUT",
+        &path("approve"),
+        &admin,
+        old,
+        "payroll_changed",
+    )
+    .await;
+    assert_eq!(get(&app, "/me/payslips", &token).await, json!([]));
+    assert!(pay_messages(&app, &token).await.is_empty());
+
+    // Checked again with what is there now: 30 of 31 days
+    ok(&app, "PUT", &path("uncheck"), &admin, json!({})).await;
+    ok(&app, "PUT", &path("uncheck"), &admin, json!({})).await;
+    approve(&app, &admin, "2026-10").await;
+    let run = see_run(&app, &admin, "2026-10").await;
+    assert_eq!(sums(&run, helper)[0], 12_613.0);
+    refused(
+        &app,
+        "PUT",
+        &path("uncheck"),
+        &admin,
+        json!({}),
+        "month_is_paid",
+    )
+    .await;
+    // Said twice is no mistake
+    for what in ["check", "approve"] {
+        assert_eq!(step(&app, &admin, "2026-10", what).await.status, 204);
+    }
+    assert_eq!(pay_messages(&app, &token).await.len(), 1);
+    assert_eq!(log_of(&app, &admin, "payroll_approved").await.len(), 1);
+}
+
+/// Two admins approve at the same moment, and somebody changes a mark or the last day.
+#[tokio::test]
+async fn an_approval_does_not_mix_with_anything_else() {
+    use vidya_api::models::Role;
+    let app = busy_app(192).await;
+    let school = "PAY3";
+    let admin = school_that_pays(&app, school).await;
+    // On a closed day a mark would change nothing
+    open_every_day(&app, &admin).await;
+    let mut staff = vec![];
+    for n in 1..=4 {
+        let (user, token) = person(&app, school, &format!("H{n}"), Role::OtherStaff).await;
+        earns(&app, &admin, user, "2026-10", 10_000 + n).await;
+        staff.push((user, token));
+    }
+    // This month, because only its days can be marked
+    let month = today().format("%Y-%m").to_string();
+    let (user, token) = &staff[0];
+    let (mut approved, mut refused) = (0, 0);
+    for round in 0..10 {
+        let open = see_run(&app, &admin, &month).await["status"] == "OPEN";
+        assert!(open, "round {round}");
+        assert_eq!(step(&app, &admin, &month, "check").await.status, 204);
+        let b = see_run(&app, &admin, &month).await["version"].clone();
+        let b = json!({ "version": b });
+        let path = format!("/payroll/{month}/approve");
+        let mark = if round % 2 == 0 { "ABSENT" } else { "PRESENT" };
+        let messages = pay_messages(&app, token).await.len();
+        let marks = [(*user, mark)];
+        // Each side goes first at some time, and in most rounds both start together
+        let [first, second] = [[0, 300], [300, 0], [0, 0], [0, 10], [10, 0]][round % 5];
+        let after = async |ms: u64| tokio::time::sleep(Duration::from_millis(ms)).await;
+        let approves = async || {
+            after(first).await;
+            send(&app, "PUT", &path, &admin, Some(b.clone())).await
+        };
+        let (x, y, z) = tokio::join!(approves(), approves(), async {
+            after(second).await;
+            mark_staff(&app, &admin, today(), &marks, None).await
+        });
+        assert_eq!(
+            (x.status, &x.body),
+            (y.status, &y.body),
+            "both hear the same"
+        );
+        if x.status == 204 {
+            is(z, 422, "month_is_paid");
+            assert_eq!(pay_messages(&app, token).await.len(), messages + 1);
+            assert_eq!(reopen(&app, &admin, &month).await.status, 204);
+            // So that the next round has something to change
+            done(mark_staff(&app, &admin, today(), &marks, None).await);
+            approved += 1;
+        } else {
+            is(x, 409, "payroll_changed");
+            done(z);
+            let path = format!("/payroll/{month}/uncheck");
+            ok(&app, "PUT", &path, &admin, json!({})).await;
+            refused += 1;
+        }
+    }
+    assert!(approved >= 2 && refused >= 2, "{approved} and {refused}");
+}
+
+#[tokio::test]
+async fn the_days_of_a_paid_month_stay_as_they_are() {
+    use vidya_api::models::Role;
+    let app = app(193).await;
+    let school = "PAY4";
+    let admin = school_that_pays(&app, school).await;
+    open_every_day(&app, &admin).await;
+    let (one, _) = person(&app, school, "H1", Role::OtherStaff).await;
+    let (two, _) = person(&app, school, "H2", Role::OtherStaff).await;
+    for user in [one, two] {
+        earns(&app, &admin, user, "2026-10", 12_000).await;
+    }
+    let month = today().format("%Y-%m").to_string();
+    let mark = async |user: u64, mark: &str| {
+        mark_staff(&app, &admin, today(), &[(user, mark)], None).await
+    };
+    done(mark(one, "PRESENT").await);
+    done(mark(two, "PRESENT").await);
+    let may = async || staff_day(&app, &admin, today()).await["may"].clone();
+
+    // Somebody leaves today. Once that is settled, only this person's marks are fixed
+    leaves(&app, &admin, two, Some(today())).await;
+    let settlement = final_of(two, today());
+    approve(&app, &admin, &settlement).await;
+    is(mark(two, "ABSENT").await, 422, "month_is_paid");
+    assert_eq!(may().await, "SAVE");
+    done(mark(one, "LATE").await);
+    // The whole list, as the page sends it: only what changes counts
+    let all = [(one, "PRESENT"), (two, "PRESENT")];
+    done(mark_staff(&app, &admin, today(), &all, None).await);
+
+    approve(&app, &admin, &month).await;
+    is(mark(one, "ABSENT").await, 422, "month_is_paid");
+    assert_eq!(may().await, "NO");
+    // Approved before today, the register goes on. Not for who is settled, and the month stays as it
+    // was paid: the next one says what came out
+    let paid = sums(&see_run(&app, &admin, &month).await, one);
+    store_approval(school, &month, days_ago(1)).await;
+    assert_eq!(may().await, "SAVE");
+    done(mark(one, "ABSENT").await);
+    is(mark(two, "ABSENT").await, 422, "month_is_paid");
+    assert_eq!(sums(&see_run(&app, &admin, &month).await, one), paid);
+    let next = see_run(&app, &admin, &first_of_next_month()).await;
+    assert_eq!(paid_row(&next, one).unwrap()["after_last"], 1.0);
+    store_approval(school, &month, today()).await;
+    is(mark(one, "PRESENT").await, 422, "month_is_paid");
+    // A salary, a bonus and a last day would change it too
+    let path = format!("/staff/{one}/salaries");
+    let salaries = get(&app, &format!("/staff/{one}/pay"), &admin).await;
+    assert_eq!(
+        (&salaries["paid_until"], &salaries["salaries"][0]["used"]),
+        (&json!(month), &json!(true))
+    );
+    let b = json!({ "from_month": month, "parts": [{ "name": "Basic", "kind": "BASIC", "monthly": 1 }] });
+    refused(&app, "POST", &path, &admin, b.clone(), "month_is_paid").await;
+    let old = format!("{path}/{}", salaries["salaries"][0]["id"]);
+    refused(&app, "DELETE", &old, &admin, json!({}), "month_is_paid").await;
+    let b = json!({ "month": month, "kind": "BONUS", "name": "Late", "amount": 1 });
+    refused(
+        &app,
+        "POST",
+        &format!("/staff/{one}/extras"),
+        &admin,
+        b,
+        "month_is_paid",
+    )
+    .await;
+    let last_day = async |user: u64, day: Option<chrono::NaiveDate>| {
+        let b = json!({ "last_day": day, "reason": "x" });
+        send(
+            &app,
+            "PUT",
+            &format!("/staff/{user}/leaving"),
+            &admin,
+            Some(b),
+        )
+        .await
+    };
+    let first: chrono::NaiveDate = format!("{month}-01").parse().unwrap();
+    let end = first + chrono::Months::new(1) - chrono::Days::new(1);
+    let before = end - chrono::Days::new(1);
+    is(last_day(one, Some(before)).await, 422, "month_is_paid");
+    assert_eq!(last_day(one, Some(end)).await.status, 204);
+    assert_eq!(last_day(one, None).await.status, 204);
+    // Who has been settled can only come back
+    let later = end + chrono::Days::new(10);
+    is(last_day(two, Some(later)).await, 422, "month_is_paid");
+
+    // Taken back, everything moves again
+    assert_eq!(reopen(&app, &admin, &month).await.status, 204);
+    done(mark(one, "ABSENT").await);
+    is(mark(two, "ABSENT").await, 422, "month_is_paid");
+    assert_eq!(reopen(&app, &admin, &settlement).await.status, 204);
+    done(mark(two, "ABSENT").await);
+    // A settlement that was only checked was for the old last day
+    assert_eq!(step(&app, &admin, &settlement, "check").await.status, 204);
+    assert_eq!(last_day(two, Some(later)).await.status, 204);
+    let run = final_of(two, later);
+    // And before the new one nobody knows the days
+    let page = see_run(&app, &admin, &run).await;
+    assert_eq!(
+        (&page["status"], &page["may"]["check"], &page["not_yet"]),
+        (&json!("OPEN"), &json!(false), &json!("last_day_ahead"))
+    );
+    is(
+        step(&app, &admin, &run, "check").await,
+        422,
+        "last_day_ahead",
+    );
+}
+
+/// Unpaid leave goes on after the approval, and the person is back earlier. What was paid stays, and
+/// from tomorrow on the days count as worked again.
+#[tokio::test]
+async fn leave_across_an_approval_can_end_early() {
+    use vidya_api::models::Role;
+    let app = app(216).await;
+    let school = "PAY25";
+    let admin = school_that_pays(&app, school).await;
+    open_every_day(&app, &admin).await;
+    let (user, token) = person(&app, school, "H1", Role::OtherStaff).await;
+    earns(&app, &admin, user, "2026-10", 12_000).await;
+    let unpaid = new_type(&app, &admin, "Unpaid", None).await;
+    let id = on_leave(&app, &admin, &token, asks(&unpaid, today(), ahead(3))).await;
+    let month = today().format("%Y-%m").to_string();
+    approve(&app, &admin, &month).await;
+    let paid = sums(&see_run(&app, &admin, &month).await, user);
+
+    let path = format!("/staff-leaves/{id}/cancel");
+    let whole = json!({ "reason": "Back earlier" });
+    refused(&app, "PUT", &path, &admin, whole.clone(), "month_is_paid").await;
+    let from_now = with(whole.clone(), "from", json!(today()));
+    refused(&app, "PUT", &path, &admin, from_now, "month_is_paid").await;
+    let rest = with(whole, "from", json!(ahead(1)));
+    assert_eq!(
+        send(&app, "PUT", &path, &admin, Some(rest)).await.status,
+        204
+    );
+    let leave = get(&app, &format!("/staff-leaves/{id}"), &admin).await;
+    assert_eq!(
+        (&leave["to_date"], &leave["status"]),
+        (&json!(today()), &json!("APPROVED"))
+    );
+    assert_eq!(sums(&see_run(&app, &admin, &month).await, user), paid);
+}
+
+/// October was approved on the 20th. What the office marks for the days after it, November tells.
+#[tokio::test]
+async fn days_after_an_early_approval_are_told_with_the_next_month() {
+    use sea_orm::Set;
+    use vidya_api::models::{LeaveStatus, Mark, Role, staff_leaves as sl};
+    let app = app(206).await;
+    let owner = owner(&app, "payroll3@example.com").await;
+    let school = "PAY15";
+    let admin = school_that_pays(&app, school).await;
+    let (helper, _) = person(&app, school, "H1", Role::OtherStaff).await;
+    let (other, _) = person(&app, school, "H2", Role::OtherStaff).await;
+    for user in [helper, other] {
+        earns(&app, &admin, user, "2026-10", 31_000).await;
+    }
+    let day = |text: &str| -> chrono::NaiveDate { text.parse().unwrap() };
+    let unpaid = new_type(&app, &admin, "Unpaid", None).await;
+    let enter = async |on: &str| {
+        let b = with(asks(&unpaid, day(on), day(on)), "user_id", json!(helper));
+        send(&app, "POST", "/staff-leaves", &admin, Some(b)).await
+    };
+    let row = async |month: &str| {
+        let run = see_run(&app, &admin, month).await;
+        paid_row(&run, helper).unwrap()
+    };
+    // Leave ahead that is known at the approval is cut then, and not told again
+    let known = enter("2026-10-28").await.body["id"].clone();
+    approve(&app, &admin, "2026-10").await;
+    store_approval(school, "2026-10", day("2026-10-20")).await;
+    let october = row("2026-10").await;
+    assert_eq!(
+        (&october["days"]["unpaid"], &october["gross"]),
+        (&json!(1.0), &json!(30_000.0))
+    );
+    assert_eq!(row("2026-11").await["after_last"], 0.0);
+
+    // The 19th was before it, the 25th is a Sunday
+    let marks = [
+        ("2026-10-19", Mark::Absent),
+        ("2026-10-25", Mark::Absent),
+        ("2026-10-27", Mark::Absent),
+        ("2026-10-29", Mark::HalfDay),
+    ];
+    store_marks(school, helper, &marks).await;
+    assert_eq!(enter("2026-10-30").await.status, 200);
+    is(enter("2026-10-20").await, 422, "month_is_paid");
+    let november = row("2026-11").await;
+    assert_eq!(november["after_last"], 2.5);
+    assert_eq!(
+        (&november["days"]["unpaid"], &november["gross"]),
+        (&json!(0.0), &json!(31_000.0)),
+        "nothing is cut by itself"
+    );
+    // What was cut and is cancelled counts the other way
+    let b = json!({ "reason": "Came after all" });
+    let path = format!("/staff-leaves/{known}/cancel");
+    ok(&app, "PUT", &path, &admin, b).await;
+    assert_eq!(row("2026-11").await["after_last"], 1.5);
+    assert_eq!(row("2026-10").await, october);
+
+    // Something more after the check: whoever approves has not seen it
+    assert_eq!(step(&app, &admin, "2026-11", "check").await.status, 204);
+    store_marks(school, helper, &[("2026-10-26", Mark::Absent)]).await;
+    assert_eq!(see_run(&app, &admin, "2026-11").await["changed"], true);
+    is(
+        step(&app, &admin, "2026-11", "approve").await,
+        409,
+        "payroll_changed",
+    );
+    ok(&app, "PUT", "/payroll/2026-11/uncheck", &admin, json!({})).await;
+    approve(&app, &admin, "2026-11").await;
+    // Told, so October is closed for good, and December does not tell it again
+    assert_eq!(row("2026-11").await["after_last"], 2.5);
+    assert_eq!(row("2026-12").await["after_last"], 0.0);
+    is(enter("2026-10-23").await, 422, "month_is_paid");
+    assert_eq!(reopen(&app, &admin, "2026-11").await.status, 204);
+    assert_eq!(enter("2026-10-23").await.status, 200);
+
+    // Requests that nobody has answered, one of them in two months
+    let db = school_db(school).await;
+    for (user, from, to) in [
+        (helper, "2026-10-31", "2026-11-02"),
+        (other, "2026-11-10", "2026-11-10"),
+    ] {
+        db.insert(sl::ActiveModel {
+            user_id: Set(user),
+            leave_type_id: Set(unpaid.as_u64().unwrap()),
+            from_date: Set(day(from)),
+            to_date: Set(day(to)),
+            reason: Set(WHY_AWAY.into()),
+            status: Set(LeaveStatus::Pending),
+            requested_by: Set(user),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    }
+    db.commit().await.unwrap();
+    leaves(&app, &admin, other, Some(day("2026-11-30"))).await;
+    let settlement = format!("F{other}-2026-11");
+    for (run, count) in [
+        ("2026-10", 1),
+        ("2026-11", 2),
+        ("2026-12", 0),
+        (&settlement, 1),
+    ] {
+        let page = see_run(&app, &admin, run).await;
+        assert_eq!(page["waiting_leaves"], count, "{run}");
+        assert!(!page.to_string().contains(WHY_AWAY));
+    }
+    let id = school_id(school).await;
+    switch(&app, &owner, id, "STAFF_LEAVE", json!(false)).await;
+    let page = see_run(&app, &admin, "2026-11").await;
+    assert_eq!(page["waiting_leaves"], 0);
+}
+
+#[tokio::test]
+async fn an_approval_is_taken_back_only_before_the_money_goes() {
+    use vidya_api::models::Role;
+    let app = app(194).await;
+    let school = "PAY5";
+    let admin = school_that_pays(&app, school).await;
+    let (one, t1) = person(&app, school, "H1", Role::OtherStaff).await;
+    let (two, _) = person(&app, school, "H2", Role::OtherStaff).await;
+    for user in [one, two] {
+        earns(&app, &admin, user, "2026-10", 12_000).await;
+    }
+    is(
+        reopen(&app, &admin, "2026-10").await,
+        422,
+        "not_approved_yet",
+    );
+    approve(&app, &admin, "2026-10").await;
+    let path = "/payroll/2026-10/paid";
+    let pay = |users: &[u64], on: &str, how: &str| json!({ "user_ids": users, "paid_on": on, "how": how });
+    let undo = |users: &[u64], why: &str| json!({ "user_ids": users, "undo": true, "reason": why });
+    let ahead = (today() + chrono::Days::new(1)).to_string();
+    for (b, code) in [
+        (pay(&[one], &ahead, "BANK"), "day_ahead"),
+        (pay(&[one], "2026-09-30", "BANK"), "paid_too_early"),
+        (pay(&[one, 0], "2026-10-31", "BANK"), "not_found"),
+        (pay(&[], "2026-10-31", "BANK"), "not_found"),
+        (
+            json!({ "user_ids": [one], "paid_on": "2026-10-31" }),
+            "not_understood",
+        ),
+        (
+            with(pay(&[one], "2026-10-31", "BANK"), "undo", json!(true)),
+            "not_understood",
+        ),
+        (undo(&[one], " "), "reason_needed"),
+    ] {
+        refused(&app, "PUT", path, &admin, b, code).await;
+    }
+    ok(
+        &app,
+        "PUT",
+        path,
+        &admin,
+        pay(&[one, two], "2026-10-31", "BANK"),
+    )
+    .await;
+    ok(&app, "PUT", path, &admin, pay(&[one], "2026-10-31", "BANK")).await;
+    let b = pay(&[one], "2026-11-01", "CASH");
+    refused(&app, "PUT", path, &admin, b.clone(), "already_marked_paid").await;
+    is(
+        reopen(&app, &admin, "2026-10").await,
+        422,
+        "already_marked_paid",
+    );
+    ok(
+        &app,
+        "PUT",
+        path,
+        &admin,
+        undo(&[one], "The bank sent it back"),
+    )
+    .await;
+    is(
+        reopen(&app, &admin, "2026-10").await,
+        422,
+        "already_marked_paid",
+    );
+    ok(&app, "PUT", path, &admin, b).await;
+    let run = see_run(&app, &admin, "2026-10").await;
+    let row = paid_row(&run, one).unwrap();
+    assert_eq!(
+        (&row["paid_on"], &row["paid_how"]),
+        (&json!("2026-11-01"), &json!("CASH"))
+    );
+    let log = log_of(&app, &admin, "salary_not_paid").await;
+    assert_eq!(log[0]["reason"], "The bank sent it back");
+    assert_eq!(
+        log[0]["before_data"],
+        json!({ "month": "2026-10", "staff": ["H1"] })
+    );
+    ok(&app, "PUT", path, &admin, undo(&[one, two], "Wrong month")).await;
+
+    // Not under a later month, and the months stay in their order
+    is(
+        step(&app, &admin, "2026-12", "check").await,
+        422,
+        "earlier_month_open",
+    );
+    assert_eq!(step(&app, &admin, "2026-11", "check").await.status, 204);
+    is(
+        step(&app, &admin, "2026-12", "check").await,
+        422,
+        "earlier_month_open",
+    );
+    // Taken back under a month that is only checked: that one cannot be approved then
+    assert_eq!(reopen(&app, &admin, "2026-10").await.status, 204);
+    approve(&app, &admin, "2026-10").await;
+    assert_eq!(reopen(&app, &admin, "2026-10").await.status, 204);
+    assert_eq!(step(&app, &admin, "2026-10", "check").await.status, 204);
+    is(
+        step(&app, &admin, "2026-11", "approve").await,
+        422,
+        "earlier_month_open",
+    );
+    assert_eq!(step(&app, &admin, "2026-10", "approve").await.status, 204);
+    // October came out as before, so what was checked still holds
+    assert_eq!(step(&app, &admin, "2026-11", "approve").await.status, 204);
+    is(
+        reopen(&app, &admin, "2026-10").await,
+        422,
+        "later_month_approved",
+    );
+    assert_eq!(reopen(&app, &admin, "2026-11").await.status, 204);
+    assert_eq!(reopen(&app, &admin, "2026-10").await.status, 204);
+    // The people hear of it, and the payslips are gone
+    assert_eq!(get(&app, "/me/payslips", &t1).await, json!([]));
+    let title = pay_messages(&app, &t1).await.remove(0).0;
+    assert!(title.starts_with("Your payslip for October 2026 is being corrected"));
+    let log = log_of(&app, &admin, "payroll_reopened").await;
+    assert_eq!(log[0]["reason"], "A bonus is missing");
+    // Once December is approved, November can no longer slip in under it
+    approve(&app, &admin, "2026-12").await;
+    is(
+        step(&app, &admin, "2026-11", "check").await,
+        422,
+        "later_month_approved",
+    );
+    let list = get(&app, "/payroll", &admin).await;
+    let months = list["months"].as_array().unwrap().iter();
+    let months: Vec<_> = months.map(|m| m["month"].as_str().unwrap()).collect();
+    assert_eq!(months.last(), Some(&"2026-12"));
+
+    let next = first_of_next_month();
+    is(step(&app, &admin, &next, "check").await, 422, "month_ahead");
+    for (run, code) in [
+        ("2026-09", "no_rules_for_month"),
+        ("2026-13", "not_understood"),
+        ("F", "not_understood"),
+        ("F7", "not_understood"),
+        ("Fx-2026-11", "not_understood"),
+        ("F0-2026-11", "not_found"),
+        ("F0-2026-13", "not_understood"),
+        ("now", "not_understood"),
+    ] {
+        let a = send(&app, "GET", &format!("/payroll/{run}"), &admin, None).await;
+        assert_eq!(a.body["code"], code, "{run}");
+    }
+}
+
+fn first_of_next_month() -> String {
+    use chrono::Datelike;
+    let next = today().with_day(1).unwrap() + chrono::Months::new(1);
+    next.format("%Y-%m").to_string()
+}
+
+#[tokio::test]
+async fn part_of_a_month_is_paid_by_its_days() {
+    use vidya_api::models::Role;
+    let app = app(195).await;
+    let school = "PAY6";
+    let admin = school_that_pays(&app, school).await;
+    let (new, _) = person(&app, school, "H1", Role::OtherStaff).await;
+    let (later, _) = person(&app, school, "H2", Role::OtherStaff).await;
+    store_joining(school, new, "2026-12-16").await;
+    store_joining(school, later, "2027-01-01").await;
+    earns(&app, &admin, new, "2026-10", 15_500).await;
+    let run = see_run(&app, &admin, "2026-12").await;
+    // 16 of 31 days, and nobody else: the other one has not begun
+    assert_eq!(sums(&run, new), [8_000.0, 960.0, 7_040.0]);
+    assert_eq!(run["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(run["without_salary"], json!([]));
+    let run = see_run(&app, &admin, "2026-11").await;
+    assert_eq!(run["rows"], json!([]));
+    is(
+        step(&app, &admin, "2026-11", "check").await,
+        422,
+        "nobody_to_pay",
+    );
+    let b = json!({ "month": "2026-11", "kind": "BONUS", "name": "x", "amount": 1 });
+    let path = format!("/staff/{new}/extras");
+    refused(&app, "POST", &path, &admin, b, "not_here_in_month").await;
+
+    // Once December is paid, another joining date must leave its days as they are
+    let joins = async |user: u64, day: Option<&str>| {
+        let b = json!({ "name": "Sonu", "joined": day });
+        let a = ok(&app, "PUT", &format!("/staff/{user}"), &admin, b).await;
+        a["errors"].clone()
+    };
+    assert_eq!(joins(new, Some("15/12/2026")).await, json!([]));
+    approve(&app, &admin, "2026-12").await;
+    let paid = json!([{ "field": "joined", "code": "month_is_paid" }]);
+    for day in [Some("14/12/2026"), Some("16/12/2026"), None] {
+        assert_eq!(joins(new, day).await, paid, "{day:?}");
+    }
+    assert_eq!(joins(new, Some("15/12/2026")).await, json!([]));
+    // The other one has no payslip of December
+    assert_eq!(joins(later, Some("20/12/2026")).await, json!([]));
+    store_joining(school, later, "2027-01-01").await;
+    assert_eq!(reopen(&app, &admin, "2026-12").await.status, 204);
+    // Before the first of the month every date is the same
+    assert_eq!(joins(new, None).await, json!([]));
+    approve(&app, &admin, "2026-12").await;
+    assert_eq!(joins(new, Some("01/12/2026")).await, json!([]));
+    assert_eq!(joins(new, Some("02/12/2026")).await, paid);
+}
+
+#[tokio::test]
+async fn an_advance_comes_back_in_parts_and_in_cash() {
+    use vidya_api::models::Role;
+    let app = app(196).await;
+    let school = "PAY7";
+    let admin = school_that_pays(&app, school).await;
+    let (helper, _) = person(&app, school, "H1", Role::OtherStaff).await;
+    earns(&app, &admin, helper, "2026-10", 20_000).await;
+    let path = format!("/staff/{helper}/advances");
+    let good = json!({ "given_on": "2026-10-05", "amount": 9_001, "monthly": 3_001,
+        "first_month": "2026-10", "note": "For the roof" });
+    for (key, value, code) in [
+        ("amount", json!(0), "amount_wrong"),
+        ("amount", json!(-5), "amount_wrong"),
+        ("amount", json!(10.005), "amount_wrong"),
+        ("amount", json!(10_000_001), "amount_wrong"),
+        ("monthly", json!(0), "amount_wrong"),
+        ("first_month", json!("2026-09"), "advance_month_wrong"),
+        ("first_month", json!("soon"), "not_understood"),
+        (
+            "given_on",
+            json!(today() + chrono::Days::new(1)),
+            "day_ahead",
+        ),
+        ("note", json!("x".repeat(201)), "message_too_long"),
+    ] {
+        refused(
+            &app,
+            "POST",
+            &path,
+            &admin,
+            with(good.clone(), key, value),
+            code,
+        )
+        .await;
+    }
+    let id = ok(&app, "POST", &path, &admin, good.clone()).await["id"].clone();
+    // A second one that begins later
+    let later = with(good, "first_month", json!("2026-12"));
+    let later = ok(
+        &app,
+        "POST",
+        &path,
+        &admin,
+        with(later, "amount", json!(500)),
+    )
+    .await["id"]
+        .clone();
+    let advance = async |id: &Value| {
+        let page = get(&app, &format!("/staff/{helper}/pay"), &admin).await;
+        let all = page["advances"].as_array().unwrap().clone();
+        all.into_iter().find(|v| v["id"] == *id).unwrap()
+    };
+
+    approve(&app, &admin, "2026-10").await;
+    assert_eq!(
+        cut(&app, &admin, "2026-10", helper, "ADVANCE").await,
+        3_001.0
+    );
+    assert_eq!(advance(&id).await["left"], 6000.0);
+    let one = format!("/advances/{id}");
+    refused(
+        &app,
+        "DELETE",
+        &one,
+        &admin,
+        json!({}),
+        "advance_has_returns",
+    )
+    .await;
+    let back = |on: &str, amount: f64| json!({ "on": on, "amount": amount, "note": null });
+    let returns = format!("{one}/returns");
+    refused(
+        &app,
+        "POST",
+        &returns,
+        &admin,
+        back("2026-10-04", 1.0),
+        "return_too_early",
+    )
+    .await;
+    refused(
+        &app,
+        "POST",
+        &returns,
+        &admin,
+        back("2026-11-10", 6_000.5),
+        "more_than_left",
+    )
+    .await;
+    ok(&app, "POST", &returns, &admin, back("2026-11-10", 1_000.5)).await;
+    approve(&app, &admin, "2026-11").await;
+    assert_eq!(
+        cut(&app, &admin, "2026-11", helper, "ADVANCE").await,
+        3_001.0
+    );
+    // 1,998.50 are left, so the last part is smaller. The second one begins
+    let both = 1_998.5 + 500.0;
+    assert_eq!(cut(&app, &admin, "2026-12", helper, "ADVANCE").await, both);
+    approve(&app, &admin, "2026-12").await;
+    let paid = advance(&id).await;
+    assert_eq!(paid["left"], 0.0);
+    assert_eq!(
+        paid["cuts"],
+        json!([{ "month": "2026-10", "amount": 3001.0 }, { "month": "2026-11", "amount": 3001.0 },
+            { "month": "2026-12", "amount": 1998.5 }])
+    );
+    refused(
+        &app,
+        "POST",
+        &returns,
+        &admin,
+        back("2026-12-10", 1.0),
+        "more_than_left",
+    )
+    .await;
+
+    // An approval that is taken back gives it back, and a change of the plan holds from then on
+    assert_eq!(reopen(&app, &admin, "2026-12").await.status, 204);
+    assert_eq!(advance(&id).await["left"], 1998.5);
+    // A return that was a mistake goes again
+    ok(&app, "POST", &returns, &admin, back("2026-12-05", 98.5)).await;
+    let wrong = advance(&id).await;
+    assert_eq!(wrong["left"], 1900.0);
+    let wrong = &wrong["returns"][1]["id"];
+    let elsewhere = format!("/advances/{later}/returns/{wrong}");
+    refused(&app, "DELETE", &elsewhere, &admin, json!({}), "not_found").await;
+    let wrong = format!("{returns}/{wrong}");
+    ok(&app, "DELETE", &wrong, &admin, json!({})).await;
+    refused(&app, "DELETE", &wrong, &admin, json!({}), "not_found").await;
+    let now = advance(&id).await;
+    assert_eq!(
+        (&now["left"], now["returns"].as_array().unwrap().len()),
+        (&json!(1998.5), 1)
+    );
+    let log = log_of(&app, &admin, "advance_return_deleted").await;
+    assert_eq!(log[0]["after_data"]["date"], "2026-12-05");
+    let b = json!({ "monthly": 700, "first_month": "2026-10", "note": "For the roof" });
+    ok(&app, "PUT", &one, &admin, b.clone()).await;
+    ok(&app, "PUT", &one, &admin, b).await;
+    ok(
+        &app,
+        "DELETE",
+        &format!("/advances/{later}"),
+        &admin,
+        json!({}),
+    )
+    .await;
+    assert_eq!(cut(&app, &admin, "2026-12", helper, "ADVANCE").await, 700.0);
+    let log = log_of(&app, &admin, "advance_changed").await;
+    assert_eq!(log.len(), 1);
+    assert_eq!(log[0]["after_data"]["fields"], json!(["monthly_part"]));
+    let log = whole_log(school).await;
+    for secret in ["9001", "3001", "1000.5", "98.5", "700", "roof"] {
+        assert!(!log.contains(secret), "{secret}");
+    }
+}
+
+#[tokio::test]
+async fn whoever_leaves_gets_a_settlement() {
+    use vidya_api::models::Role;
+    let app = app(197).await;
+    let school = "PAY8";
+    let admin = school_that_pays(&app, school).await;
+    let (leaver, _) = person(&app, school, "T1", Role::Teacher).await;
+    let (stays, _) = person(&app, school, "H1", Role::OtherStaff).await;
+    for (user, basic) in [(leaver, 26_000), (stays, 12_000)] {
+        earns(&app, &admin, user, "2026-10", basic).await;
+    }
+    // Of which 1,000 have come back in cash
+    let b = json!({ "given_on": "2026-09-05", "amount": 31_000, "monthly": 1_000,
+        "first_month": "2026-12", "note": null });
+    let advances = format!("/staff/{leaver}/advances");
+    let id = ok(&app, "POST", &advances, &admin, b).await["id"].clone();
+    let returns = format!("/advances/{id}/returns");
+    let b = json!({ "on": "2026-10-10", "amount": 1_000, "note": null });
+    ok(&app, "POST", &returns, &admin, b).await;
+    let run = format!("F{leaver}-2026-11");
+    let a = send(&app, "GET", &format!("/payroll/{run}"), &admin, None).await;
+    is(a, 404, "not_found");
+    approve(&app, &admin, "2026-10").await;
+
+    let day = |text: &str| Some(text.parse::<chrono::NaiveDate>().unwrap());
+    leaves(&app, &admin, leaver, day("2026-11-20")).await;
+    // The month goes on without this person
+    let month = see_run(&app, &admin, "2026-11").await;
+    assert_eq!(paid_row(&month, leaver), None);
+    let list = get(&app, "/payroll", &admin).await;
+    assert_eq!(
+        list["finals"],
+        json!([{ "run": run, "user_id": leaver, "name": "Person T1", "login_id": "T1",
+            "left_on": "2026-11-20", "status": "OPEN" }])
+    );
+    // Without a joining date there is no gratuity. The 20th is a Friday, so Monday is the second
+    // working day
+    let page = see_run(&app, &admin, &run).await;
+    assert_eq!(
+        page["help"],
+        json!({ "gratuity": null, "gratuity_from": null, "wages_due_on": "2026-11-23" })
+    );
+    store_joining(school, leaver, "2023-04-01").await;
+    assert_eq!(see_run(&app, &admin, &run).await["help"]["gratuity"], 0.0);
+    store_joining(school, leaver, "2020-04-01").await;
+    // 6 years and more than 7 months: 26,000 * 15 * 7 / 26
+    assert_eq!(
+        see_run(&app, &admin, &run).await["help"]["gratuity"],
+        105000.0
+    );
+    let extra = |kind: &str, amount: u64| json!({ "month": "2026-11", "kind": kind, "name": kind, "amount": amount });
+    let extras = format!("/staff/{leaver}/extras");
+    ok(&app, "POST", &extras, &admin, extra("GRATUITY", 105_000)).await;
+    // 20 of 30 days: 17,333. PF 2,080. All of the advance, although it would begin later
+    let page = see_run(&app, &admin, &run).await;
+    assert_eq!(
+        (&page["kind"], &page["month"]),
+        (&json!("FINAL"), &json!("2026-11"))
+    );
+    assert_eq!(sums(&page, leaver), [122_333.0, 32_080.0, 90_253.0]);
+    assert_eq!(
+        page["totals"]["employer"]["admin"], 86.67,
+        "no minimum for one person"
+    );
+    approve(&app, &admin, &run).await;
+    let own = get(&app, &format!("/staff/{leaver}/pay"), &admin).await;
+    assert_eq!(own["advances"][0]["left"], 0.0);
+    assert_eq!(own["payslips"][0]["kind"], "FINAL");
+    let cash = format!("{returns}/{}", own["advances"][0]["returns"][0]["id"]);
+    refused(&app, "DELETE", &cash, &admin, json!({}), "month_is_paid").await;
+    refused(
+        &app,
+        "POST",
+        &extras,
+        &admin,
+        extra("BONUS", 1),
+        "month_is_paid",
+    )
+    .await;
+    let list = get(&app, "/payroll", &admin).await;
+    assert_eq!(list["finals"][0]["status"], "APPROVED", "not paid yet");
+    let b = json!({ "user_ids": [leaver], "paid_on": "2026-11-23", "how": "CHEQUE" });
+    ok(&app, "PUT", &format!("/payroll/{run}/paid"), &admin, b).await;
+    assert_eq!(get(&app, "/payroll", &admin).await["finals"], json!([]));
+
+    // Back again: November is settled, so it is not paid twice, and December is a month as others
+    let left_out = async |month: &str| {
+        let run = see_run(&app, &admin, month).await;
+        assert_eq!(paid_row(&run, leaver).is_some(), month == "2026-12");
+        run["left_out"].clone()
+    };
+    assert_eq!(left_out("2026-11").await, json!([]));
+    let b = json!({ "back_on": "2026-11-26", "reason": "Is back" });
+    ok(&app, "PUT", &format!("/staff/{leaver}/leaving"), &admin, b).await;
+    // The last days of November are paid by nobody, so the office hears of them
+    let back = json!([{ "user_id": leaver, "name": "Person T1", "month": "2026-11", "days": 5 }]);
+    assert_eq!(left_out("2026-11").await, back);
+    assert_eq!(left_out("2026-12").await, back);
+    assert_eq!(get(&app, "/payroll", &admin).await["left_out"], back);
+    // The next month cuts it again
+    ok(&app, "DELETE", &cash, &admin, json!({})).await;
+    let own = get(&app, &format!("/staff/{leaver}/pay"), &admin).await;
+    assert_eq!(own["advances"][0]["left"], 1000.0);
+    // November is paid before anybody knows that this was the last month. The rest is settled
+    let b = json!({ "given_on": "2026-11-01", "amount": 5_000, "monthly": 2_000,
+        "first_month": "2026-11", "note": null });
+    ok(&app, "POST", &format!("/staff/{stays}/advances"), &admin, b).await;
+    let bonus = |amount: u64| json!({ "month": "2026-11", "kind": "BONUS", "name": "Bonus", "amount": amount });
+    let extras = format!("/staff/{stays}/extras");
+    ok(&app, "POST", &extras, &admin, bonus(700)).await;
+    // What is cut once a month
+    let fixed = with(details(), "tax", json!("FIXED"));
+    set_details(&app, &admin, stays, with(fixed, "tax_fixed", json!(100))).await;
+    let b = json!({ "pf": true, "esi": false, "welfare": { "percent": 1, "max": 30, "employer_times": 2 },
+        "pt": [{ "from": 0, "monthly": 200, "february": null }] });
+    ok(&app, "PUT", "/payroll/settings", &admin, b).await;
+    // 1,440 PF, 200, 30, 100 and 2,000 of the advance
+    let page = see_run(&app, &admin, "2026-11").await;
+    assert_eq!(sums(&page, stays), [12_700.0, 3_770.0, 8_930.0]);
+    approve(&app, &admin, "2026-11").await;
+    assert_eq!(see_run(&app, &admin, &run).await["status"], "APPROVED");
+    assert!(paid_row(&see_run(&app, &admin, "2026-12").await, leaver).is_some());
+    assert_eq!(left_out("2026-11").await, back, "also once it is approved");
+    leaves(&app, &admin, stays, day("2026-11-30")).await;
+    ok(&app, "POST", &extras, &admin, bonus(3_500)).await;
+    let run = format!("F{stays}-2026-11");
+    let page = see_run(&app, &admin, &run).await;
+    // The bonus that was paid already does not come again
+    assert_eq!(sums(&page, stays), [3_500.0, 3_000.0, 500.0]);
+    assert_eq!(paid_row(&page, stays).unwrap()["days"]["employed"], 0);
+    approve(&app, &admin, &run).await;
+    is(
+        reopen(&app, &admin, "2026-11").await,
+        422,
+        "later_month_approved",
+    );
+    assert_eq!(reopen(&app, &admin, &run).await.status, 204);
+    assert_eq!(reopen(&app, &admin, "2026-11").await.status, 204);
+    // Now November is open, and belongs to the settlement as a whole
+    let page = see_run(&app, &admin, &run).await;
+    assert_eq!(sums(&page, stays)[0], 12_000.0 + 700.0 + 3_500.0);
+
+    // Whoever comes back only in the next month has worked no day that is left out
+    store_break(school, leaver, ["2026-11-26", "2026-11-30"]).await;
+    assert_eq!(left_out("2026-11").await, json!([]));
+}
+
+/// November is approved without somebody who was to leave and stays, and without others whose joining
+/// date came later. No run pays these days, so every open one tells them until they are settled.
+#[tokio::test]
+async fn who_is_missing_in_a_paid_month_is_told_until_it_is_settled() {
+    use vidya_api::models::Role;
+    let app = app(208).await;
+    let school = "PAY16";
+    let admin = school_that_pays(&app, school).await;
+    let (stays, _) = person(&app, school, "A", Role::Teacher).await;
+    let (other, _) = person(&app, school, "B", Role::OtherStaff).await;
+    let (joins, _) = person(&app, school, "C", Role::OtherStaff).await;
+    store_joining(school, stays, "2020-04-01").await;
+    store_joining(school, joins, "2026-12-05").await;
+    for user in [stays, other, joins] {
+        earns(&app, &admin, user, "2026-10", 30_000).await;
+    }
+    let day = |text: &str| Some(text.parse::<chrono::NaiveDate>().unwrap());
+    approve(&app, &admin, "2026-10").await;
+    leaves(&app, &admin, stays, day("2026-11-30")).await;
+    approve(&app, &admin, "2026-11").await;
+    let told = async |run: &str| {
+        let page = get(&app, &format!("/payroll{run}"), &admin).await;
+        page["left_out"].clone()
+    };
+    let line = |user: u64, name: &str, days: u32| json!({ "user_id": user, "name": format!("Person {name}"), "month": "2026-11", "days": days });
+    // The settlement will pay them. And before October nobody was paid here
+    for run in ["", "/2026-12", &format!("/F{stays}-2026-11")] {
+        assert_eq!(told(run).await, json!([]), "{run}");
+    }
+
+    leaves(&app, &admin, stays, None).await;
+    let whole = line(stays, "A", 30);
+    for run in ["", "/2026-12"] {
+        assert_eq!(told(run).await, json!([whole]), "{run}");
+    }
+    // Another last day changes nothing, and the settlement says it too
+    leaves(&app, &admin, stays, day("2026-12-20")).await;
+    let settlement = format!("/F{stays}-2026-12");
+    for run in ["", "/2026-12", &settlement, "/2026-11"] {
+        assert_eq!(told(run).await, json!([whole]), "{run}");
+    }
+    assert_eq!(told("/2026-10").await, json!([]), "has no such days");
+
+    // Entered later, with a day in the paid month. Somebody who is not paid here is nobody's business
+    let (late, _) = person(&app, school, "D", Role::OtherStaff).await;
+    let (elsewhere, _) = person(&app, school, "E", Role::OtherStaff).await;
+    store_joining(school, late, "2026-11-21").await;
+    let not_here = with(details(), "paid_here", json!(false));
+    set_details(&app, &admin, elsewhere, not_here).await;
+    // And another date for somebody who has no payslip yet
+    let joined = async |day: &str| {
+        let b = json!({ "name": "Person C", "joined": day });
+        let a = ok(&app, "PUT", &format!("/staff/{joins}"), &admin, b).await;
+        assert_eq!(a["errors"], json!([]));
+    };
+    joined("26/11/2026").await;
+    let c = line(joins, "C", 5);
+    assert_eq!(
+        told("/2026-12").await,
+        json!([whole, c, line(late, "D", 10)])
+    );
+    assert_eq!(told(&settlement).await, json!([whole]));
+
+    // The office pays the days and says so
+    let by_hand = |user: u64| format!("/staff/{user}/by-hand");
+    let said = |days: u32, note: &str| json!({ "month": "2026-11", "days": days, "note": note });
+    let path = by_hand(joins);
+    for (b, code) in [
+        (said(5, " "), "reason_needed"),
+        (said(4, "Cash"), "payroll_changed"),
+        (
+            with(said(5, "Cash"), "month", json!("2026-10")),
+            "payroll_changed",
+        ),
+        (
+            with(said(5, "Cash"), "month", json!("soon")),
+            "not_understood",
+        ),
+        (said(5, &"x".repeat(201)), "message_too_long"),
+    ] {
+        refused(&app, "POST", &path, &admin, b, code).await;
+    }
+    ok(&app, "POST", &path, &admin, said(5, "Cash, 5000 rupees")).await;
+    assert_eq!(told("").await, json!([whole, line(late, "D", 10)]));
+    let page = get(&app, &format!("/staff/{joins}/pay"), &admin).await;
+    assert_eq!(
+        (&page["left_out"], &page["by_hand"]),
+        (
+            &json!([]),
+            &json!([{ "month": "2026-11", "days": 5, "note": "Cash, 5000 rupees" }])
+        )
+    );
+    // Four days more: only these are open
+    joined("22/11/2026").await;
+    let page = get(&app, &format!("/staff/{joins}/pay"), &admin).await;
+    assert_eq!(page["left_out"], json!([line(joins, "C", 4)]));
+    ok(&app, "POST", &path, &admin, said(4, "With December")).await;
+    let page = get(&app, &format!("/staff/{joins}/pay"), &admin).await;
+    assert_eq!(
+        (&page["left_out"], &page["by_hand"][0]["days"]),
+        (&json!([]), &json!(9))
+    );
+    ok(
+        &app,
+        "POST",
+        &by_hand(stays),
+        &admin,
+        said(30, "With December"),
+    )
+    .await;
+
+    // Nothing pays them a second time: no settlement of November, and no new November
+    let b = json!({ "last_day": "2026-11-30", "reason": "Left after all" });
+    let path = format!("/staff/{stays}/leaving");
+    refused(&app, "PUT", &path, &admin, b, "settled_by_hand").await;
+    is(
+        reopen(&app, &admin, "2026-11").await,
+        422,
+        "settled_by_hand",
+    );
+    for user in [stays, joins] {
+        let path = format!("{}/2026-11", by_hand(user));
+        ok(&app, "DELETE", &path, &admin, json!({})).await;
+        refused(&app, "DELETE", &path, &admin, json!({}), "not_found").await;
+    }
+    assert_eq!(
+        told("").await,
+        json!([whole, line(joins, "C", 9), line(late, "D", 10)])
+    );
+    assert_eq!(reopen(&app, &admin, "2026-11").await.status, 204);
+    assert_eq!(told("").await, json!([]), "November will have them all");
+    let run = see_run(&app, &admin, "2026-11").await;
+    assert_eq!(paid_row(&run, stays).unwrap()["days"]["employed"], 30);
+
+    let log = log_of(&app, &admin, "pay_by_hand_added").await;
+    assert_eq!(
+        log[0]["after_data"],
+        json!({ "staff_id": "A", "name": "Person A", "month": "2026-11", "days": 30 })
+    );
+    let log = whole_log(school).await;
+    for secret in ["5000", "Cash", "With December"] {
+        assert!(!log.contains(secret), "{secret}");
+    }
+}
+
+/// A school that begins with a settlement in December can still pay the months before it, but not for
+/// somebody whose settlement was worked out without them. The page and the check say the same.
+#[tokio::test]
+async fn a_settlement_holds_up_only_the_months_of_that_person() {
+    use vidya_api::models::Role;
+    let app = app(209).await;
+    let school = "PAY17";
+    let admin = school_that_pays(&app, school).await;
+    let (short, _) = person(&app, school, "A", Role::OtherStaff).await;
+    let (long, _) = person(&app, school, "B", Role::OtherStaff).await;
+    let (stays, _) = person(&app, school, "C", Role::OtherStaff).await;
+    store_joining(school, short, "2026-12-02").await;
+    for user in [short, long, stays] {
+        earns(&app, &admin, user, "2026-10", 15_000).await;
+    }
+    let last: chrono::NaiveDate = "2026-12-20".parse().unwrap();
+    leaves(&app, &admin, short, Some(last)).await;
+    leaves(&app, &admin, long, Some(last)).await;
+    let says = async |run: &str| {
+        let page = see_run(&app, &admin, run).await;
+        (page["may"]["check"].clone(), page["not_yet"].clone())
+    };
+    let free = (json!(true), Value::Null);
+    approve(&app, &admin, &final_of(short, last)).await;
+    for month in ["2026-10", "2026-11"] {
+        assert_eq!(says(month).await, free, "{month}");
+    }
+    approve(&app, &admin, &final_of(long, last)).await;
+    for month in ["2026-10", "2026-11"] {
+        let blocked = (json!(false), json!("later_month_approved"));
+        assert_eq!(says(month).await, blocked, "{month}");
+        let a = step(&app, &admin, month, "check").await;
+        is(a, 422, "later_month_approved");
+    }
+    let undone = reopen(&app, &admin, &final_of(long, last)).await;
+    assert_eq!(undone.status, 204);
+
+    assert_eq!(says("2026-11").await, free);
+    approve(&app, &admin, "2026-10").await;
+    let open = (json!(false), json!("earlier_month_open"));
+    assert_eq!(says("2026-12").await, open);
+    is(
+        step(&app, &admin, "2026-12", "check").await,
+        422,
+        "earlier_month_open",
+    );
+    // Also for the approval: October is taken back under a November that is checked
+    assert_eq!(step(&app, &admin, "2026-11", "check").await.status, 204);
+    let approves = async || {
+        let page = see_run(&app, &admin, "2026-11").await;
+        page["may"]["approve"].clone()
+    };
+    assert_eq!(approves().await, true);
+    assert_eq!(reopen(&app, &admin, "2026-10").await.status, 204);
+    assert_eq!(step(&app, &admin, "2026-10", "check").await.status, 204);
+    assert_eq!(approves().await, false);
+    is(
+        step(&app, &admin, "2026-11", "approve").await,
+        422,
+        "earlier_month_open",
+    );
+    ok(&app, "PUT", "/payroll/2026-10/uncheck", &admin, json!({})).await;
+    // Without a salary nobody can check it either
+    let (new, _) = person(&app, school, "D", Role::OtherStaff).await;
+    let missing = (json!(false), json!("salary_missing"));
+    assert_eq!(says("2026-10").await, missing);
+    set_details(
+        &app,
+        &admin,
+        new,
+        with(details(), "paid_here", json!(false)),
+    )
+    .await;
+    assert_eq!(says("2026-10").await, free);
+}
+
+/// Settled in November and not paid, back in December, and leaving again: two settlements.
+#[tokio::test]
+async fn an_old_settlement_stays_in_reach() {
+    use vidya_api::models::Role;
+    let app = app(210).await;
+    let school = "PAY18";
+    let admin = school_that_pays(&app, school).await;
+    let (leaver, _) = person(&app, school, "A", Role::OtherStaff).await;
+    let (stays, _) = person(&app, school, "B", Role::OtherStaff).await;
+    earns(&app, &admin, leaver, "2026-10", 12_000).await;
+    earns(&app, &admin, stays, "2026-10", 24_000).await;
+    approve(&app, &admin, "2026-10").await;
+    let day = |text: &str| text.parse::<chrono::NaiveDate>().unwrap();
+    leaves(&app, &admin, leaver, Some(day("2026-11-20"))).await;
+    let old = format!("F{leaver}-2026-11");
+    approve(&app, &admin, &old).await;
+    let b = json!({ "back_on": "2026-12-01", "reason": "Is back" });
+    ok(&app, "PUT", &format!("/staff/{leaver}/leaving"), &admin, b).await;
+    let finals = async || {
+        let list = get(&app, "/payroll", &admin).await;
+        let finals = list["finals"].as_array().unwrap().clone().into_iter();
+        let line = |f: Value| (f["run"].clone(), f["left_on"].clone(), f["status"].clone());
+        finals.map(line).collect::<Vec<_>>()
+    };
+    let first = (json!(old), json!("2026-11-20"), json!("APPROVED"));
+    assert_eq!(finals().await, std::slice::from_ref(&first));
+    leaves(&app, &admin, leaver, Some(day("2026-12-20"))).await;
+    let new = format!("F{leaver}-2026-12");
+    let second = (json!(new), json!("2026-12-20"), json!("OPEN"));
+    assert_eq!(finals().await, [first, second.clone()]);
+
+    let page = see_run(&app, &admin, &old).await;
+    assert_eq!(
+        (&page["run"], &page["month"], &page["may"]["mark_paid"]),
+        (&json!(old), &json!("2026-11"), &json!(true))
+    );
+    assert_eq!(sums(&page, leaver)[0], 8_000.0);
+    let b = json!({ "user_ids": [leaver], "paid_on": "2026-12-02", "how": "CASH" });
+    ok(&app, "PUT", &format!("/payroll/{old}/paid"), &admin, b).await;
+    assert_eq!(finals().await, [second]);
+    approve(&app, &admin, "2026-11").await;
+    approve(&app, &admin, &new).await;
+    assert_eq!(
+        paid_row(&see_run(&app, &admin, &new).await, leaver).unwrap()["days"]["employed"],
+        20
+    );
+    let other = format!("/payroll/F{leaver}-2026-10");
+    assert_eq!(status(&app, &other, &admin).await, 404, "never settled");
+
+    // November was paid with 24,000 of the 25,000 that have PF. Of 5,000 more only 1,000 have it
+    leaves(&app, &admin, stays, Some(day("2026-11-30"))).await;
+    let b = json!({ "month": "2026-11", "kind": "ARREARS", "name": "October", "amount": 5_000 });
+    ok(&app, "POST", &format!("/staff/{stays}/extras"), &admin, b).await;
+    let page = see_run(&app, &admin, &format!("F{stays}-2026-11")).await;
+    assert_eq!(sums(&page, stays), [5_000.0, 120.0, 4_880.0]);
+    assert_eq!(
+        page["totals"]["employer"],
+        json!({ "pf": 37.0, "pension": 83.0, "insurance": 5.0, "admin": 5.0, "esi": 0.0, "welfare": 0.0 })
+    );
+}
+
+/// The last day is entered after somebody has typed something in for a later month. No month will
+/// have this person any more.
+#[tokio::test]
+async fn a_settlement_takes_what_was_typed_for_later_months() {
+    use vidya_api::models::Role;
+    let app = app(211).await;
+    let school = "PAY20";
+    let admin = school_that_pays(&app, school).await;
+    let (leaver, _) = person(&app, school, "A", Role::OtherStaff).await;
+    earns(&app, &admin, leaver, "2026-10", 31_000).await;
+    let extras = format!("/staff/{leaver}/extras");
+    for (month, kind, name, amount) in [
+        ("2027-01", "ARREARS", "Pay for October", 1_000),
+        ("2026-12", "BONUS", "New year", 500),
+        ("2027-02", "OTHER_CUT", "Lost keys", 300),
+        ("2026-11", "BONUS", "Diwali", 700),
+    ] {
+        let b = json!({ "month": month, "kind": kind, "name": name, "amount": amount });
+        ok(&app, "POST", &extras, &admin, b).await;
+    }
+    let last: chrono::NaiveDate = "2026-12-20".parse().unwrap();
+    leaves(&app, &admin, leaver, Some(last)).await;
+    // November is a month of its own
+    let page = see_run(&app, &admin, "2026-11").await;
+    assert_eq!(sums(&page, leaver)[0], 31_700.0);
+    approve(&app, &admin, "2026-11").await;
+
+    // 20 of 31 days, and PF of 21,000
+    let run = final_of(leaver, last);
+    let all = [21_500.0, 2_820.0, 18_680.0];
+    assert_eq!(sums(&see_run(&app, &admin, &run).await, leaver), all);
+    let page = get(&app, &format!("/payroll/{run}/people/{leaver}"), &admin).await;
+    let names = |lines: &Value| -> Vec<Value> {
+        let lines = lines.as_array().unwrap().iter();
+        lines.map(|l| l["name"].clone()).collect()
+    };
+    assert_eq!(
+        names(&page["slip"]["earned"]),
+        ["Basic pay", "New year", "Pay for October (01/2027)"]
+    );
+    assert_eq!(page["slip"]["cuts"][1]["name"], "Lost keys (02/2027)");
+    assert_eq!(names(&page["extras"]).len(), 3, "each can be taken away");
+    let open = async || {
+        let page = get(&app, &format!("/staff/{leaver}/pay"), &admin).await;
+        page["extras"].as_array().unwrap().len()
+    };
+    approve(&app, &admin, &run).await;
+    assert_eq!(open().await, 0);
+    assert_eq!(reopen(&app, &admin, &run).await.status, 204);
+    assert_eq!(open().await, 3);
+    approve(&app, &admin, &run).await;
+
+    // Stays after all: January does not have it once more
+    leaves(&app, &admin, leaver, None).await;
+    let page = see_run(&app, &admin, "2027-01").await;
+    assert_eq!(sums(&page, leaver)[0], 31_000.0);
+}
+
+/// The school begins with December, and somebody has left in November.
+#[tokio::test]
+async fn a_settlement_from_before_the_first_month_stays_in_the_list() {
+    use vidya_api::models::Role;
+    let app = app(212).await;
+    let school = "PAY21";
+    let admin = school_that_pays(&app, school).await;
+    let (leaver, _) = person(&app, school, "A", Role::OtherStaff).await;
+    let (stays, _) = person(&app, school, "B", Role::OtherStaff).await;
+    let (unpaid, _) = person(&app, school, "C", Role::OtherStaff).await;
+    for user in [leaver, stays] {
+        earns(&app, &admin, user, "2026-10", 15_000).await;
+    }
+    let last: chrono::NaiveDate = "2026-11-30".parse().unwrap();
+    for user in [leaver, unpaid] {
+        leaves(&app, &admin, user, Some(last)).await;
+    }
+    let run = final_of(leaver, last);
+    let finals = async || {
+        let list = get(&app, "/payroll", &admin).await;
+        let finals = list["finals"].as_array().unwrap().clone().into_iter();
+        finals.map(|f| f["run"].clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(finals().await, [run.as_str()]);
+    approve(&app, &admin, "2026-12").await;
+    // Nobody has ever entered a salary for the other one
+    assert_eq!(finals().await, [run.as_str()]);
+    approve(&app, &admin, &run).await;
+    let b = json!({ "user_ids": [leaver], "paid_on": "2026-12-02", "how": "CASH" });
+    ok(&app, "PUT", &format!("/payroll/{run}/paid"), &admin, b).await;
+    // Something was paid for November by now, so the other one is asked about
+    assert_eq!(finals().await, [final_of(unpaid, last)]);
+}
+
+#[tokio::test]
+async fn a_gratuity_counts_from_the_last_return() {
+    use vidya_api::models::Role;
+    let app = app(213).await;
+    let school = "PAY22";
+    let admin = school_that_pays(&app, school).await;
+    let (long, _) = person(&app, school, "A", Role::Teacher).await;
+    let (short, _) = person(&app, school, "B", Role::Teacher).await;
+    let last: chrono::NaiveDate = "2026-11-30".parse().unwrap();
+    for user in [long, short] {
+        earns(&app, &admin, user, "2026-10", 26_000).await;
+        store_joining(school, user, "2019-01-01").await;
+        leaves(&app, &admin, user, Some(last)).await;
+    }
+    let help = async |user: u64, last: chrono::NaiveDate| {
+        let page = see_run(&app, &admin, &final_of(user, last)).await;
+        let help = &page["help"];
+        (help["gratuity"].clone(), help["gratuity_from"].clone())
+    };
+    // 7 years and 11 months
+    let whole = (json!(120_000.0), json!("2019-01-01"));
+    assert_eq!(help(long, last).await, whole);
+    store_break(school, short, ["2020-01-01", "2025-06-30"]).await;
+    store_break(school, short, ["2019-03-01", "2019-03-31"]).await;
+    let less = (json!(0.0), json!("2025-07-01"));
+    assert_eq!(help(short, last).await, less);
+    // The last return is years ago: 6 years and 8 months
+    store_break(school, long, ["2020-01-01", "2020-03-31"]).await;
+    let since = (json!(105_000.0), json!("2020-04-01"));
+    assert_eq!(help(long, last).await, since);
+
+    // It was paid, and the person was not away for a single day
+    let b =
+        json!({ "month": "2026-11", "kind": "GRATUITY", "name": "Gratuity", "amount": 105_000 });
+    ok(&app, "POST", &format!("/staff/{long}/extras"), &admin, b).await;
+    for user in [long, short] {
+        approve(&app, &admin, &final_of(user, last)).await;
+    }
+    let again: chrono::NaiveDate = "2026-12-20".parse().unwrap();
+    for user in [long, short] {
+        leaves(&app, &admin, user, None).await;
+        leaves(&app, &admin, user, Some(again)).await;
+    }
+    let paid = (json!(0.0), json!("2026-12-01"));
+    assert_eq!(help(long, again).await, paid);
+    assert_eq!(help(short, again).await, less, "none was paid");
+}
+
+/// Left in October, back since December: November has nothing to do with this person.
+#[tokio::test]
+async fn whoever_was_away_all_month_is_not_in_it() {
+    use vidya_api::models::Role;
+    let app = app(214).await;
+    let school = "PAY23";
+    let admin = school_that_pays(&app, school).await;
+    let (away, _) = person(&app, school, "A", Role::OtherStaff).await;
+    let (stays, _) = person(&app, school, "B", Role::OtherStaff).await;
+    earns(&app, &admin, stays, "2026-10", 15_000).await;
+    let day = |text: &str| text.parse::<chrono::NaiveDate>().unwrap();
+    leaves(&app, &admin, away, Some(day("2026-10-20"))).await;
+    let b = json!({ "back_on": "2026-12-01", "reason": "Is back" });
+    ok(&app, "PUT", &format!("/staff/{away}/leaving"), &admin, b).await;
+    let november = async || {
+        let run = see_run(&app, &admin, "2026-11").await;
+        let missing = run["without_salary"].as_array().unwrap().len();
+        (paid_row(&run, away).is_some(), missing)
+    };
+    assert_eq!(november().await, (false, 0), "needs no salary for it");
+    let run = see_run(&app, &admin, "2026-12").await;
+    assert_eq!(run["without_salary"][0]["user_id"], away);
+    earns(&app, &admin, away, "2026-10", 12_000).await;
+    assert_eq!(november().await, (false, 0));
+
+    // A settlement of December was worked out without October, but November misses nothing
+    let last = day("2026-12-20");
+    leaves(&app, &admin, away, Some(last)).await;
+    approve(&app, &admin, &final_of(away, last)).await;
+    let not_yet = async |month: &str| see_run(&app, &admin, month).await["not_yet"].clone();
+    assert_eq!(not_yet("2026-10").await, "later_month_approved");
+    assert_eq!(not_yet("2026-11").await, Value::Null);
+    let undone = reopen(&app, &admin, &final_of(away, last)).await;
+    assert_eq!(undone.status, 204);
+    leaves(&app, &admin, away, None).await;
+
+    // Something was typed in for this month, so it has to be paid
+    let b = json!({ "month": "2026-11", "kind": "ARREARS", "name": "x", "amount": 900 });
+    ok(&app, "POST", &format!("/staff/{away}/extras"), &admin, b).await;
+    assert_eq!(november().await, (true, 0));
+    let page = get(&app, &format!("/staff/{away}/pay"), &admin).await;
+    let extra = format!("/payroll/extras/{}", page["extras"][0]["id"]);
+    ok(&app, "DELETE", &extra, &admin, json!({})).await;
+    approve(&app, &admin, "2026-11").await;
+    let page = get(&app, &format!("/staff/{away}/pay"), &admin).await;
+    assert_eq!(page["payslips"], json!([]));
+    let list = get(&app, "/payroll", &admin).await;
+    assert_eq!(list["left_out"], json!([]));
+}
+
+/// The page of a person begins with the month that the server takes.
+#[tokio::test]
+async fn the_first_open_month_of_a_person() {
+    use vidya_api::models::Role;
+    let app = app(215).await;
+    let school = "PAY24";
+    let admin = school_that_pays(&app, school).await;
+    let mut users = vec![];
+    for id in ["A", "B", "C"] {
+        users.push(person(&app, school, id, Role::OtherStaff).await.0);
+    }
+    let [late, leaver, new] = users[..] else {
+        panic!()
+    };
+    let bonus = async |user: u64, month: &str| {
+        let b = json!({ "month": month, "kind": "BONUS", "name": "x", "amount": 1 });
+        let path = format!("/staff/{user}/extras");
+        let a = send(&app, "POST", &path, &admin, Some(b)).await;
+        a.status == 204
+    };
+    let open_from = async |user: u64| {
+        let page = get(&app, &format!("/staff/{user}/pay"), &admin).await;
+        page["open_from"].clone()
+    };
+    assert_eq!(open_from(late).await, "2026-10");
+    store_joining(school, late, "2027-01-01").await;
+    store_joining(school, new, "2027-03-05").await;
+    earns(&app, &admin, leaver, "2026-10", 15_000).await;
+    earns(&app, &admin, late, "2026-10", 15_000).await;
+    // Everybody else is paid for December. Then the first one was here all the time
+    approve(&app, &admin, "2026-12").await;
+    store_joining(school, late, "2020-01-01").await;
+    let last: chrono::NaiveDate = "2026-12-31".parse().unwrap();
+    leaves(&app, &admin, leaver, Some(last)).await;
+    for (user, first, before) in [
+        (late, "2027-01", "2026-12"),
+        (new, "2027-03", "2027-02"),
+        // With the settlement, although December is paid
+        (leaver, "2026-12", "2026-11"),
+    ] {
+        assert_eq!(open_from(user).await, first);
+        assert!(!bonus(user, before).await, "{before}");
+        assert!(bonus(user, first).await, "{first}");
+    }
+
+    // The last day is ahead, and the page can say which one it is although there is no salary
+    let ahead = today() + chrono::Days::new(5);
+    leaves(&app, &admin, new, None).await;
+    store_joining(school, new, "2020-01-01").await;
+    leaves(&app, &admin, new, Some(ahead)).await;
+    let page = see_run(&app, &admin, &final_of(new, ahead)).await;
+    assert_eq!(page["not_yet"], "last_day_ahead");
+    assert_eq!(page["without_salary"][0]["left_on"], json!(ahead));
+
+    // Settled in an earlier month: nothing is left
+    let early: chrono::NaiveDate = "2026-11-20".parse().unwrap();
+    let (gone, _) = person(&app, school, "D", Role::OtherStaff).await;
+    earns(&app, &admin, gone, "2026-10", 15_000).await;
+    leaves(&app, &admin, gone, Some(early)).await;
+    assert_eq!(open_from(gone).await, "2026-11");
+    approve(&app, &admin, &final_of(gone, early)).await;
+    assert_eq!(open_from(gone).await, Value::Null);
+}
+
+#[tokio::test]
+async fn the_tax_of_a_year_counts_what_was_earned_before() {
+    use vidya_api::models::Role;
+    let app = app(198).await;
+    let school = "PAY9";
+    let admin = school_that_pays(&app, school).await;
+    let b = json!({ "pf": false, "esi": false, "pt": [], "welfare": null });
+    ok(&app, "PUT", "/payroll/settings", &admin, b).await;
+    let mut users = vec![];
+    for (id, more) in [
+        (
+            "A",
+            json!({ "before": { "year": "2026-04-01", "taxable": 900_000, "tax": 75_400 } }),
+        ),
+        // Of another tax year, so it counts for nothing
+        (
+            "B",
+            json!({ "before": { "year": "2025-04-01", "taxable": 900_000, "tax": 75_400 } }),
+        ),
+        ("C", json!({ "tax": "FIXED", "tax_fixed": 1_234.5 })),
+    ] {
+        let (user, _) = person(&app, school, id, Role::Teacher).await;
+        earns(&app, &admin, user, "2026-10", 150_000).await;
+        let mut b = details();
+        for (key, value) in more.as_object().unwrap() {
+            b[key] = value.clone();
+        }
+        set_details(&app, &admin, user, b).await;
+        users.push(user);
+    }
+    // Began in the middle of the tax year, so what was earned since April has to be entered
+    let missing = async |month: &str| {
+        let run = see_run(&app, &admin, month).await;
+        let is_missing = |user: &u64| {
+            let notes = paid_row(&run, *user).unwrap()["notes"].clone();
+            notes.as_array().unwrap().contains(&json!("EARNED_BEFORE"))
+        };
+        users.iter().map(is_missing).collect::<Vec<_>>()
+    };
+    assert_eq!(missing("2026-10").await, [false, true, false]);
+    // 9,00,000 + 6 * 1,50,000 - 75,000 = 17,25,000: 1,45,000 and the cess are 1,50,800. Half of it
+    // was cut before, the other half goes over six months
+    for (month, tax) in [
+        ("2026-10", 12_567.0),
+        ("2026-11", 12_567.0),
+        ("2026-12", 12_567.0),
+    ] {
+        assert_eq!(
+            cut(&app, &admin, month, users[0], "INCOME_TAX").await,
+            tax,
+            "{month}"
+        );
+        assert_eq!(cut(&app, &admin, month, users[1], "INCOME_TAX").await, 0.0);
+        assert_eq!(
+            cut(&app, &admin, month, users[2], "INCOME_TAX").await,
+            1_234.5
+        );
+        approve(&app, &admin, month).await;
+    }
+    // With a known last day less is expected: 9,00,000 + 4 * 1,50,000 - 75,000 = 14,25,000, that is
+    // 93,750 and 97,500 with cess
+    for month in ["2026-12", "2026-11"] {
+        assert_eq!(reopen(&app, &admin, month).await.status, 204);
+    }
+    let last: chrono::NaiveDate = "2027-01-31".parse().unwrap();
+    leaves(&app, &admin, users[0], Some(last)).await;
+    // (97,500 - 75,400 - 12,567) / 3
+    assert_eq!(
+        cut(&app, &admin, "2026-11", users[0], "INCOME_TAX").await,
+        3_178.0
+    );
+
+    // Nothing is an answer too, also while the month waits for its approval
+    leaves(&app, &admin, users[0], None).await;
+    assert_eq!(step(&app, &admin, "2026-11", "check").await.status, 204);
+    assert_eq!(missing("2026-11").await, [false, true, false]);
+    let nothing = json!({ "year": "2026-04-01", "taxable": 0, "tax": 0 });
+    set_details(&app, &admin, users[1], with(details(), "before", nothing)).await;
+    assert_eq!(missing("2026-11").await, [false; 3]);
+    assert_eq!(
+        see_run(&app, &admin, "2026-11").await["changed"],
+        json!(false)
+    );
+    // In the next tax year only of those who were not here all the time
+    set_details(&app, &admin, users[2], details()).await;
+    store_joining(school, users[0], "2027-04-01").await;
+    assert_eq!(missing("2027-04").await, [false; 3]);
+    store_joining(school, users[0], "2027-04-16").await;
+    store_break(school, users[1], ["2027-04-05", "2027-04-10"]).await;
+    assert_eq!(missing("2027-05").await, [true, true, false]);
+    let page = get(&app, &format!("/staff/{}/pay", users[0]), &admin).await;
+    assert_eq!(page["tax_year"], "2026-04-01");
+}
+
+#[tokio::test]
+async fn esi_goes_on_after_a_raise_until_the_period_ends() {
+    use vidya_api::models::Role;
+    let app = app(199).await;
+    let school = "PAY10";
+    let admin = school_that_pays(&app, school).await;
+    let b = json!({ "pf": false, "esi": true, "pt": [], "welfare": null });
+    ok(&app, "PUT", "/payroll/settings", &admin, b).await;
+    let mut users = vec![];
+    for id in ["A", "B", "C", "D"] {
+        users.push(person(&app, school, id, Role::Teacher).await.0);
+    }
+    let [raised, above, kept, never] = users[..] else {
+        panic!()
+    };
+    earns(&app, &admin, raised, "2026-10", 20_000).await;
+    earns(&app, &admin, raised, "2026-11", 30_000).await;
+    earns(&app, &admin, above, "2026-10", 30_000).await;
+    earns(&app, &admin, kept, "2026-10", 30_000).await;
+    let b = with(details(), "esi_kept_until", json!("2026-10-31"));
+    set_details(&app, &admin, kept, b).await;
+    earns(&app, &admin, never, "2026-10", 20_000).await;
+    set_details(&app, &admin, never, with(details(), "esi", json!("NEVER"))).await;
+    let esi = async |month: &str| {
+        let mut all = vec![];
+        for user in &users {
+            all.push(cut(&app, &admin, month, *user, "ESI").await);
+        }
+        all
+    };
+    assert_eq!(esi("2026-10").await, [150.0, 0.0, 225.0, 0.0]);
+    assert_eq!(
+        esi("2026-11").await[0],
+        0.0,
+        "nothing of October is approved"
+    );
+    approve(&app, &admin, "2026-10").await;
+    // Had it in the period, so it goes on with the whole salary
+    assert_eq!(esi("2026-11").await, [225.0, 0.0, 225.0, 0.0]);
+    let run = see_run(&app, &admin, "2026-11").await;
+    assert_eq!(
+        paid_row(&run, raised).unwrap()["notes"],
+        json!(["SALARY_CHANGED", "EARNED_BEFORE"])
+    );
+    assert_eq!(paid_row(&run, raised).unwrap()["last_net"], 19850.0);
+    assert_eq!(
+        paid_row(&run, above).unwrap()["notes"],
+        json!(["EARNED_BEFORE"])
+    );
+}
+
+#[tokio::test]
+async fn a_new_rate_changes_no_old_payslip() {
+    use sea_orm::Set;
+    use vidya_api::models::{Role, RuleKind, payroll_rules as pr};
+    let app = app(200).await;
+    let owner = owner(&app, "payroll4@example.com").await;
+    let school = "PAY11";
+    let admin = school_that_pays(&app, school).await;
+    let b = json!({ "pf": false, "esi": true, "pt": [], "welfare": null });
+    ok(&app, "PUT", "/payroll/settings", &admin, b).await;
+    let (helper, _) = person(&app, school, "H1", Role::OtherStaff).await;
+    earns(&app, &admin, helper, "2026-10", 20_000).await;
+    approve(&app, &admin, "2026-10").await;
+    approve(&app, &admin, "2026-11").await;
+    let old = see_run(&app, &admin, "2026-11").await;
+    assert_eq!(cut(&app, &admin, "2026-12", helper, "ESI").await, 150.0);
+    assert_eq!(step(&app, &admin, "2026-12", "check").await.status, 204);
+    // Past the API, which takes no month that is over
+    let p = platform().await;
+    let rule = pr::ActiveModel {
+        kind: Set(RuleKind::Esi),
+        from_month: Set("2026-12-01".parse().unwrap()),
+        value: Set(
+            json!({ "ceiling": 21000, "employee": 1, "employer": 4, "free_up_to_daily": 176 }),
+        ),
+        source: Set("Invented".into()),
+        checked_on: Set(today()),
+        ..Default::default()
+    };
+    let id = p.insert(rule).await.unwrap();
+    p.commit().await.unwrap();
+    let approved = step(&app, &admin, "2026-12", "approve").await;
+    ok(&app, "PUT", "/payroll/2026-12/uncheck", &admin, json!({})).await;
+    let new = cut(&app, &admin, "2026-12", helper, "ESI").await;
+    let sources = see_run(&app, &admin, "2026-12").await["rules"].to_string();
+    let now = see_run(&app, &admin, "2026-11").await;
+    // Once a school has checked a month with it, it stays. The check taken back, it can go, although
+    // its month has begun. And then the other tests know nothing of it
+    let rule = format!("/super/payroll-rules/{id}");
+    let delete = async || send(&app, "DELETE", &rule, &owner, Some(json!({}))).await;
+    let can_delete = async || {
+        let all = get(&app, "/super/payroll-rules", &owner).await;
+        let mut all = all.as_array().unwrap().clone().into_iter();
+        all.find(|r| r["id"] == id).unwrap()["can_delete"].clone()
+    };
+    let checked = step(&app, &admin, "2026-12", "check").await;
+    let used = (can_delete().await, delete().await);
+    ok(&app, "PUT", "/payroll/2026-12/uncheck", &admin, json!({})).await;
+    let unused = (can_delete().await, delete().await);
+    assert_eq!(checked.status, 204);
+    assert_eq!((used.0, unused.0), (json!(false), json!(true)));
+    is(used.1, 422, "rule_in_use");
+    assert_eq!(unused.1.status, 204);
+    assert_eq!(cut(&app, &admin, "2026-12", helper, "ESI").await, 150.0);
+    is(approved, 409, "payroll_changed");
+    assert_eq!(new, 200.0);
+    assert!(sources.contains("Invented") && !now.to_string().contains("Invented"));
+    assert_eq!(now, old);
+}
+
+#[tokio::test]
+async fn the_owner_keeps_the_rates() {
+    let app = app(201).await;
+    let owner = owner(&app, "payroll1@example.com").await;
+    let path = "/super/payroll-rules";
+    let all = get(&app, path, &owner).await;
+    let all = all.as_array().unwrap();
+    assert_eq!(all.len(), 6);
+    assert!(all.iter().all(|r| r["can_delete"] == false));
+    let cuts = all.iter().find(|r| r["kind"] == "CUTS").unwrap();
+    assert_eq!(
+        (&cuts["from_month"], &cuts["value"]),
+        (&json!("2025-12"), &json!({ "max": 50 }))
+    );
+    let next = first_of_next_month();
+    let good = json!({ "kind": "CUTS", "from_month": next, "value": { "max": 40 },
+        "source": "Invented", "checked_on": today() });
+    for (key, value, code) in [
+        ("value", json!({ "max": 140 }), "rule_value_wrong"),
+        ("value", json!({ "max": 1e28 }), "rule_value_wrong"),
+        ("value", json!({ "ceiling": 1 }), "rule_value_wrong"),
+        ("kind", json!("PF"), "rule_value_wrong"),
+        ("source", json!(" "), "rule_source_needed"),
+        ("from_month", json!("2026-11"), "rule_too_early"),
+        ("from_month", json!("2027"), "not_understood"),
+        (
+            "checked_on",
+            json!(today() + chrono::Days::new(1)),
+            "day_ahead",
+        ),
+    ] {
+        refused(
+            &app,
+            "POST",
+            path,
+            &owner,
+            with(good.clone(), key, value),
+            code,
+        )
+        .await;
+    }
+    let id = ok(&app, "POST", path, &owner, good.clone()).await["id"].clone();
+    refused(&app, "POST", path, &owner, good, "already_exists").await;
+    let list = get(&app, path, &owner).await;
+    let new = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == id)
+        .unwrap();
+    assert_eq!(
+        (&new["can_delete"], &new["value"]),
+        (&json!(true), &json!({ "max": 40.0 }))
+    );
+    refused(
+        &app,
+        "DELETE",
+        &format!("{path}/{}", cuts["id"]),
+        &owner,
+        json!({}),
+        "rule_in_use",
+    )
+    .await;
+    ok(&app, "DELETE", &format!("{path}/{id}"), &owner, json!({})).await;
+    assert_eq!(get(&app, path, &owner).await.as_array().unwrap().len(), 6);
+    let log = get(&app, "/super/audit-logs", &owner).await;
+    assert_eq!(log[0]["action"], "payroll_rule_deleted");
+    assert_eq!(
+        log[1]["after_data"],
+        json!({ "rule": "CUTS", "from_month": next, "source": "Invented" })
+    );
+}
+
+/// The owner takes a rate back while a school checks a month with it: only one of them can.
+#[tokio::test]
+async fn a_rate_does_not_go_while_a_school_uses_it() {
+    use vidya_api::models::Role;
+    let app = busy_app(207).await;
+    let owner = owner(&app, "payroll5@example.com").await;
+    let admin = school_that_pays(&app, "PAY19").await;
+    let (helper, _) = person(&app, "PAY19", "H1", Role::OtherStaff).await;
+    earns(&app, &admin, helper, "2026-10", 12_000).await;
+    let month = today().format("%Y-%m").to_string();
+    let rule = json!({ "kind": "CUTS", "from_month": month, "value": { "max": 40 },
+        "source": "Invented", "checked_on": today() });
+    let (mut gone, mut stays) = (0, 0);
+    for round in 0..15 {
+        let path = "/super/payroll-rules";
+        let id = ok(&app, "POST", path, &owner, rule.clone()).await["id"].clone();
+        let one = format!("{path}/{id}");
+        let b = json!({ "version": see_run(&app, &admin, &month).await["version"] });
+        let check = format!("/payroll/{month}/check");
+        let [first, second] = [[0, 300], [300, 0], [0, 0], [0, 10], [0, 20]][round % 5];
+        let after = async |ms: u64| tokio::time::sleep(Duration::from_millis(ms)).await;
+        let (checked, deleted) = tokio::join!(
+            async {
+                after(first).await;
+                send(&app, "PUT", &check, &admin, Some(b)).await
+            },
+            async {
+                after(second).await;
+                send(&app, "DELETE", &one, &owner, Some(json!({}))).await
+            }
+        );
+        // Whatever came first, the month can be read
+        let run = see_run(&app, &admin, &month).await;
+        if deleted.status == 204 {
+            is(checked, 409, "payroll_changed");
+            assert_eq!(run["status"], "OPEN");
+            gone += 1;
+        } else {
+            is(deleted, 422, "rule_in_use");
+            assert_eq!(
+                (checked.status.as_u16(), &run["status"]),
+                (204, &json!("CHECKED"))
+            );
+            let path = format!("/payroll/{month}/uncheck");
+            ok(&app, "PUT", &path, &admin, json!({})).await;
+            ok(&app, "DELETE", &one, &owner, json!({})).await;
+            stays += 1;
+        }
+    }
+    assert!(gone >= 3 && stays >= 3, "{gone} and {stays}");
+}
+
+#[tokio::test]
+async fn a_bonus_for_many_and_what_is_typed_wrong() {
+    use vidya_api::models::Role;
+    let app = app(202).await;
+    let school = "PAY12";
+    let admin = school_that_pays(&app, school).await;
+    let (one, _) = person(&app, school, "H1", Role::OtherStaff).await;
+    let (two, _) = person(&app, school, "H2", Role::OtherStaff).await;
+    let (none, _) = person(&app, school, "H3", Role::OtherStaff).await;
+    let (parent, _) = person(&app, school, "P1", Role::Parent).await;
+    earns(&app, &admin, one, "2026-10", 12_345).await;
+    earns(&app, &admin, two, "2026-10", 20_000).await;
+    let path = "/payroll/2026-10/extras";
+    let many = |users: &[u64], key: &str, value: Value| {
+        with(
+            json!({ "user_ids": users, "kind": "BONUS", "name": "Diwali" }),
+            key,
+            value,
+        )
+    };
+    for (b, code) in [
+        (many(&[one, none], "percent", json!(10)), "salary_missing"),
+        (many(&[one, parent], "amount", json!(500)), "not_found"),
+        (many(&[one, one], "amount", json!(500)), "not_understood"),
+        (many(&[], "amount", json!(500)), "not_understood"),
+        (many(&[one], "amount", json!(0)), "amount_wrong"),
+        (many(&[one], "percent", json!(0)), "amount_wrong"),
+        (many(&[one], "name", json!(" ")), "name_wrong"),
+        (many(&[one], "name", json!("x")), "amount_wrong"),
+        (
+            with(many(&[one], "amount", json!(5)), "percent", json!(5)),
+            "amount_wrong",
+        ),
+    ] {
+        refused(&app, "POST", path, &admin, b, code).await;
+    }
+    ok(
+        &app,
+        "POST",
+        path,
+        &admin,
+        many(&[one, two], "percent", json!(10)),
+    )
+    .await;
+    let cut = with(
+        many(&[two], "amount", json!(250.5)),
+        "kind",
+        json!("OTHER_CUT"),
+    );
+    ok(&app, "POST", path, &admin, cut).await;
+    let run = see_run(&app, &admin, "2026-10").await;
+    // A tenth of 12,345 is 1,234.50, to whole rupees
+    assert_eq!(sums(&run, one)[0], 12_345.0 + 1_235.0);
+    assert_eq!(sums(&run, two), [22_000.0, 2_400.0 + 250.5, 19_349.5]);
+    let page = get(&app, &format!("/payroll/2026-10/people/{two}"), &admin).await;
+    assert_eq!(page["notes"], json!(["NEW", "EXTRAS", "EARNED_BEFORE"]));
+    let extras = page["extras"].as_array().unwrap();
+    assert_eq!(extras.len(), 2);
+    let gone = format!("/payroll/extras/{}", extras[1]["id"]);
+    ok(&app, "DELETE", &gone, &admin, json!({})).await;
+    refused(&app, "DELETE", &gone, &admin, json!({}), "not_found").await;
+    assert_eq!(
+        sums(&see_run(&app, &admin, "2026-10").await, two)[2],
+        19_600.0
+    );
+    let log = log_of(&app, &admin, "pay_extras_added").await;
+    assert_eq!(
+        log[1]["after_data"],
+        json!({ "month": "2026-10", "pay_line": "BONUS", "staff": ["H1", "H2"] })
+    );
+    let used = format!("/payroll/extras/{}", extras[0]["id"]);
+    set_details(
+        &app,
+        &admin,
+        none,
+        with(details(), "paid_here", json!(false)),
+    )
+    .await;
+    approve(&app, &admin, "2026-10").await;
+    refused(&app, "DELETE", &used, &admin, json!({}), "month_is_paid").await;
+    // Taken back and approved again, it counts once more and only once
+    assert_eq!(reopen(&app, &admin, "2026-10").await.status, 204);
+    approve(&app, &admin, "2026-10").await;
+    assert_eq!(
+        sums(&see_run(&app, &admin, "2026-10").await, two)[0],
+        22_000.0
+    );
+
+    // Salaries
+    let path = format!("/staff/{one}/salaries");
+    let part = json!({ "name": "Basic", "kind": "BASIC", "monthly": 5 });
+    let salary = |month: &str, parts: Vec<Value>| json!({ "from_month": month, "parts": parts });
+    for (b, code) in [
+        (salary("2026-12", vec![]), "salary_parts_wrong"),
+        (
+            salary("2026-12", vec![part.clone(); 16]),
+            "salary_parts_wrong",
+        ),
+        (
+            salary("2026-12", vec![with(part.clone(), "monthly", json!(0))]),
+            "amount_wrong",
+        ),
+        (
+            salary("2026-12", vec![with(part.clone(), "monthly", json!(-1))]),
+            "amount_wrong",
+        ),
+        (
+            salary("2026-12", vec![with(part.clone(), "name", json!(""))]),
+            "name_wrong",
+        ),
+        (salary("12-2026", vec![part.clone()]), "not_understood"),
+        (salary("2026-10", vec![part.clone()]), "month_is_paid"),
+        (salary("2026-09", vec![part.clone()]), "month_is_paid"),
+    ] {
+        refused(&app, "POST", &path, &admin, b, code).await;
+    }
+    // The same month again replaces it, and a later one can go again
+    earns(&app, &admin, one, "2026-12", 13_000).await;
+    earns(&app, &admin, one, "2026-12", 14_000).await;
+    let page = get(&app, &format!("/staff/{one}/pay"), &admin).await;
+    let rows = page["salaries"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        (&rows[0]["total"], &rows[0]["used"]),
+        (&json!(14000.0), &json!(false))
+    );
+    let other = format!("/staff/{two}/salaries/{}", rows[0]["id"]);
+    refused(&app, "DELETE", &other, &admin, json!({}), "not_found").await;
+    ok(
+        &app,
+        "DELETE",
+        &format!("{path}/{}", rows[0]["id"]),
+        &admin,
+        json!({}),
+    )
+    .await;
+    assert_eq!(
+        sums(&see_run(&app, &admin, "2026-12").await, one)[0],
+        12_345.0
+    );
+
+    // Details and settings
+    let path = format!("/staff/{one}/pay-details");
+    for (key, value, code) in [
+        ("uan", json!("12345678901"), "uan_wrong"),
+        ("uan", json!("12345678901x"), "uan_wrong"),
+        ("uan", json!("१२३४"), "uan_wrong"),
+        ("esi_no", json!("123456789012"), "esi_no_wrong"),
+        ("tax", json!("FIXED"), "amount_wrong"),
+        ("tax_fixed", json!(5), "amount_wrong"),
+        (
+            "before",
+            json!({ "year": "2026-05-01", "taxable": 1, "tax": 1 }),
+            "not_understood",
+        ),
+        (
+            "before",
+            json!({ "year": "2026-04-01", "taxable": -1, "tax": 1 }),
+            "amount_wrong",
+        ),
+    ] {
+        refused(
+            &app,
+            "PUT",
+            &path,
+            &admin,
+            with(details(), key, value),
+            code,
+        )
+        .await;
+    }
+    let of_parent = format!("/staff/{parent}/pay-details");
+    refused(&app, "PUT", &of_parent, &admin, details(), "not_found").await;
+    assert_eq!(
+        status(&app, &format!("/staff/{parent}/pay"), &admin).await,
+        404
+    );
+    let row = |from: u64| json!({ "from": from, "monthly": 200, "february": 300 });
+    let settings = json!({ "pf": true, "esi": false, "pt": [row(0), row(25_000)],
+        "welfare": { "percent": 0.2, "max": 34, "employer_times": 2 } });
+    let path = "/payroll/settings";
+    for (key, value, code) in [
+        ("pt", json!([row(5), row(5)]), "pt_rows_wrong"),
+        (
+            "pt",
+            json!([with(row(5), "monthly", json!(-1))]),
+            "amount_wrong",
+        ),
+        (
+            "welfare",
+            json!({ "percent": 101, "max": 1, "employer_times": 1 }),
+            "amount_wrong",
+        ),
+        (
+            "welfare",
+            json!({ "percent": 1, "max": 1, "employer_times": 1e7 }),
+            "amount_wrong",
+        ),
+    ] {
+        refused(
+            &app,
+            "PUT",
+            path,
+            &admin,
+            with(settings.clone(), key, value),
+            code,
+        )
+        .await;
+    }
+    ok(&app, "PUT", path, &admin, settings).await;
+    let now = get(&app, path, &admin).await;
+    assert_eq!(
+        (&now["pt"][1]["from"], &now["welfare"]["max"]),
+        (&json!(25000.0), &json!(34.0))
+    );
+    // October is as it was, December has them: 1,482 PF, 200 and 25 of 12,345
+    assert_eq!(
+        sums(&see_run(&app, &admin, "2026-10").await, two)[1],
+        2_400.0
+    );
+    assert_eq!(
+        sums(&see_run(&app, &admin, "2026-12").await, one)[1],
+        1_481.0 + 200.0 + 25.0
+    );
+    let log = log_of(&app, &admin, "payroll_settings_changed").await;
+    assert_eq!(
+        log[0]["after_data"],
+        json!({ "fields": ["professional_tax", "welfare_fund"] })
+    );
+}
+
+#[tokio::test]
+async fn payroll_of_another_school_does_not_exist_here() {
+    use vidya_api::models::Role;
+    let app = app(203).await;
+    let abc = school_that_pays(&app, "PAY13A").await;
+    let xyz = school_that_pays(&app, "PAY13B").await;
+    let (own, t1) = person(&app, "PAY13A", "H1", Role::OtherStaff).await;
+    let (user, x1) = person(&app, "PAY13B", "H1", Role::OtherStaff).await;
+    for (token, user) in [(&abc, own), (&xyz, user)] {
+        earns(&app, token, user, "2026-10", 12_000).await;
+    }
+    let b = json!({ "given_on": "2026-10-05", "amount": 500, "monthly": 100,
+        "first_month": "2026-10", "note": null });
+    let advances = |user: u64| format!("/staff/{user}/advances");
+    let advance = ok(&app, "POST", &advances(user), &xyz, b.clone()).await["id"].clone();
+    let back = json!({ "on": "2026-10-06", "amount": 5, "note": null });
+    let returns = format!("/advances/{advance}/returns");
+    ok(&app, "POST", &returns, &xyz, back).await;
+    let extra = json!({ "month": "2026-11", "kind": "BONUS", "name": "x", "amount": 5 });
+    let extras = |user: u64| format!("/staff/{user}/extras");
+    ok(&app, "POST", &extras(user), &xyz, extra.clone()).await;
+    approve(&app, &xyz, "2026-10").await;
+    leaves(&app, &xyz, user, Some("2026-12-31".parse().unwrap())).await;
+    let theirs = get(&app, &format!("/staff/{user}/pay"), &xyz).await;
+    let slip = theirs["payslips"][0]["id"].clone();
+    let salary = theirs["salaries"][0]["id"].clone();
+    let bonus = theirs["extras"][0]["id"].clone();
+    let cash = theirs["advances"][0]["returns"][0]["id"].clone();
+
+    let version = see_run(&app, &xyz, "2026-10").await["version"].clone();
+    let paid = json!({ "user_ids": [user], "paid_on": "2026-10-31", "how": "BANK" });
+    let many = json!({ "user_ids": [own, user], "kind": "BONUS", "name": "x", "amount": 5 });
+    for (method, path, body) in [
+        ("GET", format!("/staff/{user}/pay"), json!({})),
+        ("GET", format!("/payroll/F{user}-2026-12"), json!({})),
+        ("GET", format!("/payroll/2026-10/people/{user}"), json!({})),
+        (
+            "PUT",
+            format!("/payroll/F{user}-2026-12/check"),
+            json!({ "version": version }),
+        ),
+        ("PUT", format!("/staff/{user}/pay-details"), details()),
+        (
+            "POST",
+            format!("/staff/{user}/salaries"),
+            json!({ "from_month": "2026-12", "parts": [{ "name": "x", "kind": "BASIC", "monthly": 5 }] }),
+        ),
+        (
+            "DELETE",
+            format!("/staff/{user}/salaries/{salary}"),
+            json!({}),
+        ),
+        (
+            "DELETE",
+            format!("/staff/{own}/salaries/{salary}"),
+            json!({}),
+        ),
+        ("POST", extras(user), extra),
+        (
+            "POST",
+            format!("/staff/{user}/by-hand"),
+            json!({ "month": "2026-10", "days": 5, "note": "x" }),
+        ),
+        (
+            "DELETE",
+            format!("/staff/{user}/by-hand/2026-10"),
+            json!({}),
+        ),
+        ("POST", "/payroll/2026-11/extras".into(), many),
+        ("DELETE", format!("/payroll/extras/{bonus}"), json!({})),
+        ("POST", advances(user), b),
+        (
+            "PUT",
+            format!("/advances/{advance}"),
+            json!({ "monthly": 5, "first_month": "2026-12", "note": null }),
+        ),
+        ("DELETE", format!("/advances/{advance}"), json!({})),
+        (
+            "POST",
+            format!("/advances/{advance}/returns"),
+            json!({ "on": "2026-11-01", "amount": 5, "note": null }),
+        ),
+        ("DELETE", format!("{returns}/{cash}"), json!({})),
+    ] {
+        let body = (method != "GET").then_some(body);
+        let a = send(&app, method, &path, &abc, body).await;
+        assert_eq!(a.status, 404, "{method} {path}: {}", a.body);
+    }
+    // Their month is approved, ours is open
+    let run = see_run(&app, &abc, "2026-10").await;
+    assert_eq!(run["status"], "OPEN");
+    assert_eq!(run["rows"].as_array().unwrap().len(), 1);
+    refused(
+        &app,
+        "PUT",
+        "/payroll/2026-10/paid",
+        &abc,
+        paid.clone(),
+        "not_approved_yet",
+    )
+    .await;
+    approve(&app, &abc, "2026-10").await;
+    refused(
+        &app,
+        "PUT",
+        "/payroll/2026-10/paid",
+        &abc,
+        paid,
+        "not_found",
+    )
+    .await;
+    assert_eq!(get(&app, "/payroll", &abc).await["finals"], json!([]));
+    assert_eq!(
+        status(&app, &format!("/me/payslips/{slip}"), &x1).await,
+        200
+    );
+    assert_eq!(
+        status(&app, &format!("/me/payslips/{slip}"), &t1).await,
+        404
+    );
+    assert_eq!(
+        get(&app, "/me/payslips", &t1)
+            .await
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(get(&app, &format!("/staff/{user}/pay"), &xyz).await, theirs);
+}
+
+#[tokio::test]
+async fn payroll_that_is_off_can_only_be_looked_at() {
+    use vidya_api::models::Role;
+    let app = app(204).await;
+    let owner = owner(&app, "payroll2@example.com").await;
+    let school = "PAY14";
+    let admin = school_that_pays(&app, school).await;
+    let id = school_id(school).await;
+    let (helper, token) = person(&app, school, "H1", Role::OtherStaff).await;
+    earns(&app, &admin, helper, "2026-10", 12_000).await;
+    let off = async |on: Value| switch(&app, &owner, id, "PAYROLL", on).await;
+    // No run yet: there is nothing to look at
+    off(json!(false)).await;
+    for (path, token) in [("/payroll", &admin), ("/me/payslips", &token)] {
+        let a = send(&app, "GET", path, token, None).await;
+        is(a, 403, "module_off");
+    }
+    off(Value::Null).await;
+    approve(&app, &admin, "2026-10").await;
+    assert_eq!(step(&app, &admin, "2026-11", "check").await.status, 204);
+
+    off(json!(false)).await;
+    let run = see_run(&app, &admin, "2026-10").await;
+    assert_eq!(sums(&run, helper)[0], 12_000.0);
+    let nothing = json!({ "check": false, "uncheck": false, "approve": false, "reopen": false,
+        "mark_paid": false, "change": false });
+    assert_eq!(run["may"], nothing);
+    assert_eq!(see_run(&app, &admin, "2026-11").await["status"], "CHECKED");
+    get(&app, &format!("/payroll/2026-10/people/{helper}"), &admin).await;
+    assert_eq!(
+        status(&app, "/payroll/2026-12", &admin).await,
+        404,
+        "nothing new"
+    );
+    let list = get(&app, "/payroll", &admin).await;
+    assert_eq!(list["months"].as_array().unwrap().len(), 2);
+    let page = get(&app, &format!("/staff/{helper}/pay"), &admin).await;
+    assert_eq!(page["may_change"], false);
+    let a = step(&app, &admin, "2026-11", "approve").await;
+    is(a, 403, "module_off");
+    let slips = get(&app, "/me/payslips", &token).await;
+    assert_eq!(slips.as_array().unwrap().len(), 1);
+    get(&app, &format!("/me/payslips/{}", slips[0]["id"]), &token).await;
+    off(Value::Null).await;
+    assert_eq!(step(&app, &admin, "2026-11", "approve").await.status, 204);
+}
+
+/// The demo schools can be tried at once: everybody has a salary, and nothing has been paid.
+#[tokio::test]
+async fn the_demo_schools_can_pay() {
+    let app = app(205).await;
+    for school in ["ABC01", "XYZ01"] {
+        let token = login(&app, school, "ACC1").await;
+        let run = see_run(&app, &token, "2026-10").await;
+        assert_eq!(
+            (&run["status"], &run["without_salary"]),
+            (&json!("OPEN"), &json!([]))
+        );
+        let rows = run["rows"].as_array().unwrap().iter();
+        let teacher = rows.clone().find(|r| r["login_id"] == "T1").unwrap();
+        assert_eq!(
+            (&teacher["gross"], &teacher["cuts"]),
+            (&json!(24000.0), &json!(2160.0))
+        );
     }
 }

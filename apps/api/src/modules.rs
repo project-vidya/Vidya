@@ -135,6 +135,7 @@ impl Module {
                     | Buses
                     | StaffAttendance
                     | StaffLeave
+                    | Payroll
             ),
         }
     }
@@ -310,6 +311,10 @@ async fn old_data(db: &SchoolDb, module: Module) -> Res<bool> {
         Module::StaffLeave => {
             let leave = staff_leaves::Entity::find().limit(1);
             db.one(leave).await?.is_some()
+        }
+        Module::Payroll => {
+            let run = payroll_runs::Entity::find().limit(1);
+            db.one(run).await?.is_some()
         }
         // Groups, parts that are not built, and those with nothing to look back at
         _ => false,

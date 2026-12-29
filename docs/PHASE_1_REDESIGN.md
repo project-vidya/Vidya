@@ -253,6 +253,8 @@ Two kinds of switches are easy to mix up:
 
 The right for student codes came with step 3: admin for the school, class teacher for the own section. The one for parent links came with step 4: admin only. The three for attendance came with it, see [ATTENDANCE.md](ATTENDANCE.md#rights-and-module), and so did the two for staff attendance, see [STAFF_ATTENDANCE.md](STAFF_ATTENDANCE.md#rights-and-module), and the two for staff leave, see [STAFF_LEAVE.md](STAFF_LEAVE.md#rights-and-module). The rights for gradebook, report cards, old years and "open as" are added by the step that builds them, because each one needs code that checks it.
 
+The three for payroll came with it, see [PAYROLL.md](PAYROLL.md#rights-and-module): admin all, accountant two of them, principal none. "Give new passwords, block logins" now needs "See salaries" too. Whoever had been given it without that one cannot use it until the school decides.
+
 **How it works**
 
 - **Class teacher and subject teacher are not roles.** They come from "who teaches what" in the school set-up, for each year. Change the teacher of 5-A, and the access moves with it, on the next request.
@@ -321,7 +323,7 @@ So you can take LMS away from a school and still leave it the timetable, or give
 | Transport | Live bus | Stops and alerts | Higher plan or extra |
 | Fees | - | Fee records, receipts, online payment | Higher plan or extra |
 | Admissions | - | Enquiries, admission forms, applicant to student | Higher plan or extra |
-| Staff | Staff attendance, staff leave | Payroll | Higher plan or extra |
+| Staff | Staff attendance, staff leave, payroll | | Higher plan or extra |
 
 - **Leave of a student** comes with attendance. Leave of the staff is a part of the group Staff.
 - **Substitute teachers** are no part of their own: they need Staff leave and Timetable.

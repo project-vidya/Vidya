@@ -4,6 +4,8 @@ White-label school management for India: one server, many schools, each school w
 
 Now ready: Phase 1 (server, panels), the first part of Phase 2 (school set-up), the base of the mobile app, notifications, the live school bus, attendance, the school calendar, the timetable, assignments, staff attendance, and staff leave with substitute teachers. What comes next is in [docs/PLAN.md](docs/PLAN.md), first the 7 changes in [docs/PHASE_1_REDESIGN.md](docs/PHASE_1_REDESIGN.md), of which the first four, permissions as switches, modules by plan, student codes and parent links, are built. Services, costs and accounts you need are in [docs/RESOURCES.md](docs/RESOURCES.md).
 
+Payroll is there in a first version too. No school should pay with it before its accountant has looked at [the list in docs/PAYROLL.md](docs/PAYROLL.md#the-schools-accountant-must-check).
+
 ## Run it
 
 Needs Linux (or Windows with WSL), Node 22, Rust and MySQL 8 (`mysqld`) on the computer. The Android app also needs JDK 17 and the Android SDK, in `~/Android/Sdk` or where `ANDROID_HOME` points.
@@ -78,6 +80,10 @@ This takes the names from the server, draws the icon, and stops when something i
 **Substitute teachers:** when a teacher is on leave or marked absent, open Substitute teachers on the panel and choose who takes each lesson. Only teachers who are free then can be chosen, and they get a message. It needs a timetable. More on both in [docs/STAFF_LEAVE.md](docs/STAFF_LEAVE.md).
 
 **Sell parts of the app:** in the Super Admin panel open Plans and make a plan with whole groups, such as LMS or Transport, or single parts of them, and the number of students you want. Then open Schools and press "Plan" at a school to put it on a plan, or to give or take a group or one part for that school alone, with a last day if you like. Every school starts on "Everything". The admin of a school sees its plan on the page Plan, and can hide a group or a part there.
+
+**Pay the staff:** on the panel open Payroll. First look at "Payroll settings", then enter a salary for everybody. At the end of the month open it, look at what stands on top, and press "I have checked it". The school admin approves, the school pays from its own bank, and the office notes who was paid. Staff see their payslips in the app under "My payslips". Whoever leaves gets a final settlement there. Vidya moves no money and files nothing. More in [docs/PAYROLL.md](docs/PAYROLL.md).
+
+**Keep the rates for payroll:** in the Super Admin panel open "Payroll rates". When the law changes a rate, add a new version with its first month and the place where it is written. It holds for every school. Each April look up the rates of the income tax and add them, also when they are the same as before.
 
 **See a bus live:**
 

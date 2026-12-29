@@ -6,6 +6,7 @@ use crate::{
     db::{Db, SchoolId},
     error::Res,
     models::*,
+    pay::PartKind,
     staff::is_staff,
     superadmin::{subscribe_to_all, today_in_india, year_of},
 };
@@ -154,11 +155,11 @@ async fn school(db: &Db, key: &[u8; 32], id: u64, tag: &str, color: &str, hash: 
         }
         Ok(id)
     };
-    user("ADMIN1", "Office Admin", &[Role::SchoolAdmin]).await?;
-    user("PRIN1", "Principal", &[Role::Principal]).await?;
-    user("ACC1", "Accountant", &[Role::Accountant]).await?;
-    user("D1", "Driver", &[Role::Driver]).await?;
-    user("H1", "Helper", &[Role::OtherStaff]).await?;
+    let admin = user("ADMIN1", "Office Admin", &[Role::SchoolAdmin]).await?;
+    let principal = user("PRIN1", "Principal", &[Role::Principal]).await?;
+    let accountant = user("ACC1", "Accountant", &[Role::Accountant]).await?;
+    let driver = user("D1", "Driver", &[Role::Driver]).await?;
+    let helper = user("H1", "Helper", &[Role::OtherStaff]).await?;
     // A teacher whose own child studies here: one login, both roles
     let teacher = user("T1", "Kavita Rani", &[Role::Teacher, Role::Parent]).await?;
     db.insert(teachers::ActiveModel {
@@ -185,6 +186,47 @@ async fn school(db: &Db, key: &[u8; 32], id: u64, tag: &str, color: &str, hash: 
             ..Default::default()
         })
         .await?;
+    }
+    db.insert(payroll_settings::ActiveModel {
+        pf: Set(true),
+        esi: Set(false),
+        pt: Set(serde_json::json!([])),
+        ..Default::default()
+    })
+    .await?;
+    // Basic pay and house rent, all invented
+    for (who, basic, rent) in [
+        (admin, 26_000, 8_000),
+        (principal, 42_000, 14_000),
+        (accountant, 20_000, 6_000),
+        (driver, 13_000, 0),
+        (helper, 11_000, 0),
+        (teacher, 18_000, 6_000),
+    ] {
+        let id = db
+            .insert(salaries::ActiveModel {
+                user_id: Set(who),
+                from_month: Set(NaiveDate::from_ymd_opt(2026, 10, 1).expect("a valid date")),
+                created_by: Set(admin),
+                ..Default::default()
+            })
+            .await?;
+        let parts = [
+            ("Basic pay", PartKind::Basic, basic),
+            ("House rent", PartKind::Hra, rent),
+        ];
+        let rows = (0..).zip(parts).filter(|(_, (.., monthly))| *monthly > 0);
+        let rows = rows.map(
+            |(position, (name, kind, monthly))| salary_parts::ActiveModel {
+                salary_id: Set(id),
+                position: Set(position),
+                name: Set(name.into()),
+                kind: Set(kind),
+                monthly: Set(monthly.into()),
+                ..Default::default()
+            },
+        );
+        db.insert_many(rows.collect()).await?;
     }
 
     let class = db

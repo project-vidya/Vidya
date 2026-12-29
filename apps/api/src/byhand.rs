@@ -15,6 +15,7 @@ use crate::{
     },
     models::*,
     parents::Person,
+    payroll_month::joining_is_paid,
     people::{NewPassword, current_year},
     rights::Permission,
     setup::{locked_year, next_year},
@@ -936,7 +937,7 @@ pub async fn change_staff(
     // First, so that nobody leaves in between. And before the login: a save of the staff attendance
     // holds these rows too, and names logins after them
     let q = staff_members::Entity::find().filter(M::UserId.eq(user_id));
-    db.one(q.lock_exclusive()).await?;
+    let work = db.one(q.lock_exclusive()).await?;
     // The log names the own login: two people who change each other at the same moment would wait in a
     // circle
     lock_users(db, vec![a.user.id, user_id]).await?;
@@ -953,6 +954,12 @@ pub async fn change_staff(
             .is_some_and(|(joined, left)| joined > left)
         {
             errors.push(field_error("joined", "joined_after_leaving"));
+        }
+        // An upload and a new person need no such check: neither changes somebody who is here already
+        if let Some(work) = &work
+            && joining_is_paid(db, work, s.joined).await?
+        {
+            errors.push(field_error("joined", "month_is_paid"));
         }
     }
     let Some(s) = new.into_iter().next().filter(|_| errors.is_empty()) else {
