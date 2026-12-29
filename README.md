@@ -2,7 +2,7 @@
 
 White-label school management for India: one server, many schools, each school with its own app name and colours. Rust server, React web panels, React Native apps, MySQL.
 
-Now ready: Phase 1 (server, panels), the first part of Phase 2 (school set-up), the base of the mobile app, notifications, the live school bus, attendance and the school calendar. What comes next is in [docs/PLAN.md](docs/PLAN.md), first the 7 changes in [docs/PHASE_1_REDESIGN.md](docs/PHASE_1_REDESIGN.md), of which the first four, permissions as switches, modules by plan, student codes and parent links, are built. Services, costs and accounts you need are in [docs/RESOURCES.md](docs/RESOURCES.md).
+Now ready: Phase 1 (server, panels), the first part of Phase 2 (school set-up), the base of the mobile app, notifications, the live school bus, attendance, the school calendar and the timetable. What comes next is in [docs/PLAN.md](docs/PLAN.md), first the 7 changes in [docs/PHASE_1_REDESIGN.md](docs/PHASE_1_REDESIGN.md), of which the first four, permissions as switches, modules by plan, student codes and parent links, are built. Services, costs and accounts you need are in [docs/RESOURCES.md](docs/RESOURCES.md).
 
 ## Run it
 
@@ -66,6 +66,8 @@ This takes the names from the server, draws the icon, and stops when something i
 **Mark attendance:** first name the class teacher of each section, on the panel under School set-up. The teacher then opens Attendance in the app, taps the children who are not there, and sends. It works without internet when the class was opened once with internet. Parents of an absent child get a message, and families see every marked day and the month. On the panel, the page Attendance shows which sections have not marked yet, and there the office corrects a day with a reason. In the demo school `T1` is not a class teacher yet.
 
 **Keep the school calendar:** on the panel open Calendar. Choose the weekly days off, and add holidays, extra school days and events, for the whole school or for some classes. Everybody sees them in the app. On a day without school teachers cannot mark attendance; the school admin can, with a reason. A message about it goes out only when you tick it.
+
+**Make the timetable:** first say who teaches which subject in each section, on the panel under School set-up. Then open Timetable, set the times of the periods once for the whole school, and fill in the week of each section. A teacher who has a lesson elsewhere at that time cannot be chosen. Teachers see their own week in the app, families the week of their child, and every week can be printed.
 
 **Sell parts of the app:** in the Super Admin panel open Plans and make a plan with the parts and the number of students you want. Then open Schools and press "Plan" at a school to put it on a plan, or to give or take one part for that school alone, with a last day if you like. Every school starts on "Everything". The admin of a school sees its plan on the page Plan, and can hide a part there.
 

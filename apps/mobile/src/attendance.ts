@@ -1,5 +1,5 @@
 import {
-  Failure, addEntry, clockError, countMarks, dropEntry, get, indiaDay, isOlder, isOpen, keep, markFailed, markTaken, markTried, nextEntry, onDay, stopsSending, withMarks,
+  Failure, addEntry, clockError, countMarks, dropEntry, get, indiaDay, indiaTime, isOlder, isOpen, keep, markFailed, markTaken, markTried, nextEntry, onDay, stopsSending, withMarks,
   type AttendanceDay, type Entry, type Kept,
 } from "@vidya/shared";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -69,6 +69,8 @@ const listenDay = (l: () => void) => {
 };
 /** Changes at midnight, also in an app that was left open. */
 export const useToday = () => useSyncExternalStore(listenDay, today);
+/** The time of day in India, such as 08:30 */
+export const useTime = () => useSyncExternalStore(listenDay, () => indiaTime(phoneNow()));
 
 // ---- The store. The page, a save and the work in the background can come at the same moment, so everything goes one after the other
 

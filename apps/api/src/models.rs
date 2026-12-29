@@ -322,6 +322,20 @@ table!(school teacher_assignments "teacher_assignments" {
     school_id: u64, academic_year_id: u64, teacher_id: u64, section_id: u64,
     subject_id: Option<u64>,
 });
+table!(school timetable_periods "timetable_periods" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, name: String, starts_at: Time, ends_at: Time, is_break: bool,
+});
+table!(school timetable_entries "timetable_entries" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, academic_year_id: u64, section_id: u64,
+    /// 1 for Monday
+    weekday: u8,
+    period_id: u64, subject_id: u64,
+    /// Always named for this subject, section and year in `teacher_assignments`. Empty: nobody yet
+    teacher_id: Option<u64>,
+    room: Option<String>,
+});
 table!(school notifications "notifications" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, kind: String, title: String, body: String, audience: String,

@@ -124,6 +124,8 @@ impl Entry {
 /// The calendar of a school for some days.
 #[derive(Default)]
 pub struct Calendar {
+    /// The school has the module
+    on: bool,
     years: Vec<academic_years::Model>,
     /// In their order
     classes: Vec<classes::Model>,
@@ -163,6 +165,7 @@ impl Calendar {
             row,
         });
         Ok(Self {
+            on: true,
             years,
             classes: classes_in_order(db).await?,
             entries: entries.collect(),
@@ -175,8 +178,21 @@ impl Calendar {
         self.decide(&self.entries_on(on), on, class)
     }
 
-    /// The same for every class together. A school without classes: what is for the whole school.
-    fn all_closed(&self, on: NaiveDate) -> Option<&Closed> {
+    /// The weekdays of this year that are not off every week, 1 for Monday. Without the module all but
+    /// Sunday.
+    pub fn weekdays(&self, year: &academic_years::Model) -> Vec<u8> {
+        if !self.on {
+            return (1..=6).collect();
+        }
+        let days = (1..).zip(week_of(year));
+        days.filter(|(_, off)| *off != Every)
+            .map(|(day, _)| day)
+            .collect()
+    }
+
+    /// The same as `closed` for every class together. A school without classes: what is for the whole
+    /// school.
+    pub fn all_closed(&self, on: NaiveDate) -> Option<&Closed> {
         let entries = self.entries_on(on);
         let mut why = self.decide(&entries, on, None);
         for c in &self.classes {
@@ -1026,6 +1042,11 @@ mod tests {
         assert_eq!(off("2027-04", sunday, "E"), Vec::<u32>::new());
         let all = "-E241-E";
         assert_eq!(signs_of(&week_of(&year(all))), all);
+        // Only what is off every week is no weekday of the school. Without the module it is Sunday
+        let (off, mut calendar) = (year(all), Calendar::default());
+        assert_eq!(calendar.weekdays(&off), [1, 2, 3, 4, 5, 6]);
+        calendar.on = true;
+        assert_eq!(calendar.weekdays(&off), [1, 3, 4, 5, 6]);
     }
 
     #[test]
@@ -1033,6 +1054,7 @@ mod tests {
         use EntryKind::*;
         let (sunday, monday) = ("2026-12-27", "2026-12-28");
         let with = |entries: Vec<Entry>, classes: &[u64]| Calendar {
+            on: true,
             years: vec![year("------E")],
             classes: classes.iter().map(|id| class(*id, "x")).collect(),
             entries,
