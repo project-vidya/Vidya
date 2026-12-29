@@ -1,18 +1,17 @@
-import { calendarDay, dayText, dueText, get, localName, nextSchoolDay, noSchool, number, type Schema, type SchoolCalendar } from "@vidya/shared";
+import { dayText, get, localName, nextSchoolDay, number, type Schema, type SchoolCalendar } from "@vidya/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
-import CalendarDays from "lucide-react-native/icons/calendar-days";
 import Check from "lucide-react-native/icons/check";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { api } from "./api";
 import { c } from "./colors";
+import { DayField } from "./DayField";
 import { Body, LastDay, codeOf, oneKey, useAsk, useAssignment, useNotSaved, usePlaces } from "./homework";
-import { MonthGrid, MonthStepper } from "./MonthGrid";
 import { useMe, uses } from "./session";
 import { TopBar } from "./TopBar";
-import { Box, Button, Choice, ErrorLine, Field, Loading, Popup, Press, Problem, Screen, T, black } from "./ui";
+import { Box, Button, Choice, ErrorLine, Field, Loading, Popup, Press, Problem, Screen, T } from "./ui";
 
 /** Set a new assignment, or with `id` change one. */
 export function AssignmentForm({ id }: { id?: number }) {
@@ -112,7 +111,7 @@ function Form({ places, row, calendar }: { places: Schema["HomeworkPlaces"]; row
       <Box>
         <Field label={t("homework.title")} value={title} onChangeText={edit(setTitle)} maxLength={150} autoCapitalize="sentences" autoCorrect />
         <Field label={t("homework.text")} help={t("homework.textHelp")} value={body} onChangeText={edit(setBody)} maxLength={2000} autoCapitalize="sentences" autoCorrect multiline style={s.long} />
-        <Due on={due_on} places={places} calendar={calendar} choose={edit(setPicked)} />
+        <DayField label={t("homework.lastDay")} on={due_on} today={places.today} first={places.today} last={places.year_ends_on} calendar={calendar} choose={edit(setPicked)} />
       </Box>
       {!row && <Tell on={tell} onPress={() => edit(setTell)(!tell)} />}
       <ErrorLine error={missing ? t("homework.missing") : notSaved(m.error)} />
@@ -140,54 +139,6 @@ function Tell({ on, onPress }: { on: boolean; onPress: () => void }) {
   );
 }
 
-/** The last day. Pressed, it opens a month to choose from. */
-function Due({ on, places, calendar, choose }: { on: string; places: Schema["HomeworkPlaces"]; calendar?: SchoolCalendar; choose: (on: string) => void }) {
-  const { t } = useTranslation();
-  const [month, setMonth] = useState<string>();
-  const { today, year_ends_on: last } = places;
-  const [first, end] = [today.slice(0, 7), last.slice(0, 7)];
-  const note = calendar && noSchool(calendar, on);
-  // The day that stands there can be over
-  const open = () => setMonth(on < today ? first : on.slice(0, 7));
-  return (
-    <View style={s.due}>
-      <T kind="small" style={s.strong}>{t("homework.lastDay")}</T>
-      <Press accessibilityLabel={`${t("homework.lastDay")}: ${dueText(on, today)}`} onPress={open} style={s.date}>
-        <T kind="strong" style={s.fill}>{dueText(on, today)}</T>
-        <CalendarDays size={22} color={c.ink} />
-      </Press>
-      {note && <T kind="small" style={s.strong}>{note}</T>}
-      <Popup open={!!month} title={t("homework.lastDay")} onClose={() => setMonth(undefined)}>
-        {month && (
-          <>
-            <MonthStepper month={month} first={first} last={end} go={setMonth} />
-            <MonthGrid
-              month={month}
-              day={(day) => {
-                const can = day >= today && day <= last;
-                return {
-                  look: <Day on={day} can={can} chosen={day === on} today={day === today} off={!!calendar && ["HOLIDAY", "DAY_OFF"].includes(calendarDay(calendar, day).look ?? "")} />,
-                  says: [day === today && t("homework.today"), calendar ? noSchool(calendar, day) : null],
-                  on: day === on,
-                  pick: can ? () => { choose(day); setMonth(undefined); } : undefined,
-                };
-              }}
-            />
-          </>
-        )}
-      </Popup>
-    </View>
-  );
-}
-
-/** Dashed without school, as in the calendar. The chosen one is black. */
-const Day = ({ on, can, chosen, today, off }: { on: string; can: boolean; chosen: boolean; today: boolean; off: boolean }) => (
-  // A new key: Android keeps square corners when a view only gets its gradient later
-  <View key={String(chosen)} style={[s.day, off && s.off, chosen && black]}>
-    <T color={chosen ? c.white : can ? c.ink : c.field} style={[s.number, today && s.today, today && chosen && { borderColor: c.white }]}>{number(Number(on.slice(8)))}</T>
-  </View>
-);
-
 const s = StyleSheet.create({
   fill: { flex: 1 },
   strong: { fontWeight: "600" },
@@ -196,11 +147,4 @@ const s = StyleSheet.create({
   tell: { flexDirection: "row", gap: 14, paddingHorizontal: 6 },
   tick: { width: 32, height: 32, borderRadius: 10, borderCurve: "continuous", borderWidth: 2, borderColor: c.field, alignItems: "center", justifyContent: "center" },
   ticked: { backgroundColor: c.ink, borderColor: c.ink },
-  due: { gap: 7 },
-  // As a field
-  date: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 58, borderRadius: 20, borderCurve: "continuous", borderWidth: 1.5, borderColor: c.field, paddingHorizontal: 18, paddingVertical: 12 },
-  day: { width: "92%", maxWidth: 42, minHeight: 44, borderRadius: 14, borderCurve: "continuous", alignItems: "center", justifyContent: "center" },
-  off: { borderWidth: 1.5, borderStyle: "dashed", borderColor: c.field },
-  number: { lineHeight: 24, minWidth: 24, textAlign: "center", fontWeight: "500" },
-  today: { fontWeight: "700", borderBottomWidth: 2.5, borderColor: c.ink },
 });

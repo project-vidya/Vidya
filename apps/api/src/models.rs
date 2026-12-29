@@ -146,6 +146,58 @@ pub enum HomeworkCheck {
     NotDone,
 }
 
+/// Which half of the day. The middle of it is worked out in `substitutes.rs`
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Half {
+    First,
+    Second,
+}
+
+/// What became of a leave somebody has asked for
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum LeaveStatus {
+    /// Nobody has decided yet
+    Pending,
+    Approved,
+    Refused,
+    /// By the person or by the office, also after it was approved
+    Cancelled,
+}
+
 macro_rules! table {
     ($scope:ident $name:ident $sql:literal { $($(#[$a:meta])* $f:ident: $t:ty),* $(,)? }) => {
         pub mod $name {
@@ -444,4 +496,35 @@ table!(school staff_attendance_saves "staff_attendance_saves" {
 table!(school staff_attendance "staff_attendance" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, user_id: u64, on_date: Date, status: Mark, marked_by: u64,
+});
+table!(school leave_types "leave_types" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, name: String, name_hi: Option<String>, is_paid: bool,
+    /// Empty: no limit
+    days_per_year: Option<Decimal>,
+    /// Every day of the calendar counts
+    counts_days_off: bool, is_active: bool,
+});
+// Only where one person has another number of days than the type says
+table!(school leave_entitlements "leave_entitlements" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] user_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] leave_type_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] academic_year_id: u64,
+    days: Decimal,
+});
+// How many days it has is worked out in `staff_leave.rs`
+table!(school staff_leaves "staff_leaves" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, user_id: u64, leave_type_id: u64, from_date: Date, to_date: Date,
+    /// Empty: whole days
+    half: Option<Half>,
+    reason: String, status: LeaveStatus, requested_by: u64, created_at: DateTimeUtc,
+    /// Who approved, refused or cancelled it, the last one
+    decided_by: Option<u64>, decided_at: Option<DateTimeUtc>, decision_note: Option<String>,
+});
+table!(school lesson_substitutes "lesson_substitutes" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, on_date: Date, academic_year_id: u64, section_id: u64, period_id: u64,
+    absent_teacher_id: u64, teacher_id: u64, created_by: u64,
 });

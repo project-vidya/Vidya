@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Bell, Bus, CalendarCheck, CalendarDays, FileSpreadsheet, GraduationCap, History, IdCard, KeyRound, Layers, LayoutDashboard, NotebookPen, School, ShieldCheck, Table2, UserRound, UserRoundCheck, UsersRound } from "lucide-react";
+import { Bell, Bus, CalendarCheck, CalendarDays, CalendarOff, FileSpreadsheet, GraduationCap, History, IdCard, KeyRound, Layers, LayoutDashboard, NotebookPen, School, ShieldCheck, Table2, UserRound, UserRoundCheck, UserRoundPen, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes } from "react-router";
 import { get, school } from "@/api";
@@ -22,6 +22,9 @@ import { RequestsPage } from "./Requests";
 import { RightsPage } from "./Rights";
 import { SetupPage } from "./Setup";
 import { StaffAttendancePage } from "./StaffAttendance";
+import { StaffLeavePage } from "./StaffLeave";
+import { SubstitutesPage } from "./Substitutes";
+import { loadLeaves } from "./leaves";
 import { TimetablePage } from "./Timetable";
 import { SchoolSession, logout, may, useMe, uses } from "./session";
 
@@ -32,6 +35,8 @@ function Panel() {
   const me = useMe();
   // The dashboard knows how many people wait for a password
   const d = useQuery({ queryKey: ["admin", "dashboard"], queryFn: () => get(school.GET("/api/v1/dashboard")), enabled: may(me, "SEE_SCHOOL") && may(me, "MANAGE_LOGINS") });
+  const seesLeave = may(me, "SEE_STAFF_LEAVE") && uses(me, "STAFF_LEAVE");
+  const waiting = useQuery({ queryKey: ["admin", "staff-leave", "waiting"], queryFn: () => loadLeaves(false, { status: "PENDING", size: 1 }), enabled: seesLeave });
   // The server checks every one of these again. A part that is off has no line in the menu, but its page still opens to look at what is there
   const work = [
     { show: may(me, "SEE_SCHOOL"), path: "", icon: LayoutDashboard, text: "dashboard", page: <DashboardPage /> },
@@ -41,9 +46,11 @@ function Panel() {
     // Everybody may look
     { show: true, path: "calendar", icon: CalendarDays, text: "calendar", page: <CalendarPage />, module: "CALENDAR" as const },
     { show: may(me, "SEE_TIMETABLE"), path: "timetable", icon: Table2, text: "timetable", page: <TimetablePage />, module: "TIMETABLE" as const },
+    { show: may(me, "SEE_TIMETABLE"), path: "substitutes", icon: UserRoundPen, text: "substitutes", page: <SubstitutesPage />, module: "STAFF_LEAVE" as const, also: "TIMETABLE" as const },
     { show: may(me, "SEE_HOMEWORK"), path: "homework", icon: NotebookPen, text: "homework", page: <HomeworkPage />, module: "ASSIGNMENTS" as const },
     { show: may(me, "SEE_STAFF"), path: "staff", icon: UsersRound, text: "staff", page: <StaffPage /> },
     { show: may(me, "SEE_STAFF_ATTENDANCE"), path: "staff-attendance", icon: UserRoundCheck, text: "staffAttendance", page: <StaffAttendancePage />, module: "STAFF_ATTENDANCE" as const },
+    { show: may(me, "SEE_STAFF_LEAVE"), path: "staff-leave", icon: CalendarOff, text: "staffLeave", page: <StaffLeavePage />, module: "STAFF_LEAVE" as const, count: waiting.data?.total },
     { show: may(me, "SEE_SCHOOL"), path: "setup", icon: School, text: "setup", page: <SetupPage /> },
     { show: may(me, "SEE_BUSES"), path: "buses", icon: Bus, text: "buses", page: <BusesPage />, module: "BUSES" as const },
     { show: may(me, "SEND_NOTIFICATIONS"), path: "notifications", icon: Bell, text: "notifications", page: <NotificationsPage />, module: "NOTICES" as const },
@@ -53,7 +60,7 @@ function Panel() {
     { show: may(me, "CHANGE_PERMISSIONS"), path: "plan", icon: Layers, text: "plan", page: <PlanPage /> },
     { show: may(me, "SEE_LOG"), path: "audit", icon: History, text: "audit", page: <Audit area="admin" load={loadAudit} /> },
   ].filter((p) => p.show);
-  const inMenu = work.filter((p) => !p.module || uses(me, p.module));
+  const inMenu = work.filter((p) => (!p.module || uses(me, p.module)) && (!p.also || uses(me, p.also)));
   const account = { path: "account", icon: UserRound, text: "account", page: <AccountPage onlyPage={inMenu.every((p) => p.path === "calendar")} />, count: undefined };
   const items: NavItem[] = [...inMenu, account].map((p) => ({ to: `/admin/${p.path}`.replace(/\/$/, ""), text: t(`nav.${p.text}`), icon: p.icon, count: p.count }));
   return (

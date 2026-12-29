@@ -1,4 +1,4 @@
-import { allMarks, get, holidays, localTitle, number, whyClosed, type Mark, type Schema } from "@vidya/shared";
+import { allMarks, get, holidays, leaveRuns, localTitle, number, whyClosed, type Mark, type Schema } from "@vidya/shared";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -13,7 +13,7 @@ import { TopBar } from "./TopBar";
 import { Box, ErrorLine, Heading, Loading, Problem, Screen, T, usePull } from "./ui";
 
 /** What a month of a child and one of somebody who works here have in common */
-type Data = Pick<Schema["MyMonth"], "today" | "days" | "counts" | "closed">;
+type Data = Pick<Schema["MyMonth"], "today" | "days" | "counts" | "closed"> & { /** Approved leave, only of somebody who works here */ leave?: Schema["MyLeaveDay"][] };
 const load = (student: number, month?: string) => get(api.GET("/api/v1/me/attendance", { params: { query: { student, month } } }));
 
 /** A family looks at one month of one child, a student at the own one. */
@@ -61,9 +61,10 @@ export function Months<D extends Data>({ title, note, of, load, first: firstOf, 
           {!data && q.isError ? <Problem error={q.error} retry={() => void q.refetch()} /> : (
             <>
               <ErrorLine error={q.error} />
-              {data && !data.days.length && <T kind="strong" style={s.center}>{t("attendance.noneInMonth")}</T>}
+              {data && !data.days.length && !data.leave?.length && <T kind="strong" style={s.center}>{t("attendance.noneInMonth")}</T>}
               <Days month={month} data={data} today={bounds.today} />
               {data && <Totals data={data} />}
+              {!!data?.leave?.length && <Leave list={leaveRuns(data.leave)} />}
               {data && <Holidays list={holidays(data.closed)} />}
               {data && more?.(data)}
               <T kind="small" color={c.muted}>{t(note)}</T>
@@ -79,11 +80,14 @@ function Days({ month, data, today }: { month: string; data?: Data; today: strin
   const { t } = useTranslation();
   const marks = new Map(data?.days.map((x) => [x.on, x.mark]));
   const closed = new Map(data?.closed.map((x) => [x.on, x]));
+  const leave = new Map(data?.leave?.map((x) => [x.on, x]));
   return (
     <MonthGrid
       month={month} busy={!data}
       day={(on) => {
-        const [mark, off] = [marks.get(on), closed.get(on)];
+        const [away, off] = [leave.get(on), closed.get(on)];
+        // With half a day of leave the mark is about the other half, and goes first
+        const mark = marks.get(on) ?? (away && "LEAVE");
         return {
           look: (
             <>
@@ -91,7 +95,7 @@ function Days({ month, data, today }: { month: string; data?: Data; today: strin
               {mark ? <Sign mark={mark} size={32} /> : <NoSchool size={32} hidden={!off} />}
             </>
           ),
-          says: mark ? [t(`attendance.mark.${mark}`)] : off ? [t("attendance.noSchool"), whyClosed(off)] : [],
+          says: mark ? [t(`attendance.mark.${mark}`), !!away?.half && `${t("attendance.mark.LEAVE")}: ${t(`leave.half.${away.half}`)}`] : off ? [t("attendance.noSchool"), whyClosed(off)] : [],
         };
       }}
     />
@@ -125,6 +129,17 @@ function Totals({ data }: { data: Data }) {
           </View>
         )}
       </View>
+    </View>
+  );
+}
+
+/** Approved leave of the month, also ahead */
+function Leave({ list }: { list: ReturnType<typeof leaveRuns> }) {
+  const { t } = useTranslation();
+  return (
+    <View style={s.part}>
+      <Heading>{t("attendance.mark.LEAVE")}</Heading>
+      {list.map((x) => <View key={x.on} accessible><Dates from={x.on} to={x.to} />{x.half && <T kind="small" color={c.muted}>{t(`leave.half.${x.half}`)}</T>}</View>)}
     </View>
   );
 }

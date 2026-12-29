@@ -36,6 +36,7 @@ When several hold for one day, an extra school day goes first, then a holiday, t
 - When an entry is changed with a message, those who heard the old one get it too, and it says what stood there before.
 - The same entry twice is refused, so a lost connection never sends a message twice.
 - Taking an entry out tells nobody. The panel says so.
+- One message goes without a tick: when a day closes, or an extra school day is taken out, [substitute teachers](STAFF_LEAVE.md#the-rules-of-substitutes) who do not have to come any more hear of it.
 
 ## Rights and module
 

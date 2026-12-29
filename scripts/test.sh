@@ -134,6 +134,12 @@ INSERT INTO teachers (school_id, user_id, employee_no, qualification, joined_on,
   (1, 4, 'T2', NULL, '2021-04-01', '2026-03-31'), (1, 17, 'T17', NULL, '2019-07-01', NULL), (2, 22, 'T22', NULL, '2024-04-01', '2023-04-01');
 SQL
 roles() { my vidya_test -e "SELECT user_id, GROUP_CONCAT(role ORDER BY CAST(role AS CHAR)) FROM user_roles GROUP BY user_id ORDER BY user_id"; }
+# Who was given the right to set passwords sees with it what those logins see: a role of school 1, and one person until a day
+my vidya_test <<'SQL'
+INSERT INTO access_roles (id, school_id, role) VALUES (1, 1, 'ACCOUNTANT'), (2, 2, 'TEACHER');
+INSERT INTO access_role_permissions (school_id, access_role_id, permission, reach) VALUES (1, 1, 'MANAGE_LOGINS', 'SCHOOL'), (2, 2, 'MANAGE_LOGINS', 'NONE');
+INSERT INTO user_permissions (school_id, user_id, permission, reach, ends_on, given_by) VALUES (2, 23, 'MANAGE_LOGINS', 'SCHOOL', '2027-01-31', 21);
+SQL
 had=$(roles)
 my vidya_test < apps/api/migrations/0014_staff_attendance.sql
 [ "$(roles)" = "$had" ] || { echo "Migration 0014 changed a role: $(roles)"; exit 1; }
@@ -142,6 +148,12 @@ got=$(my vidya_test -e "SELECT m.school_id, m.user_id, m.job_title, m.joined_on,
 none='NULL\tNULL\tNULL\tNULL'
 [ "$got" = "$(printf "1\t3\tNULL\t2020-04-01\tNULL\tB.Ed.\n1\t4\tNULL\t2021-04-01\t2026-03-31\tNULL\n1\t16\t$none\n1\t17\tNULL\t2019-07-01\tNULL\tNULL
 2\t21\t$none\n2\t22\tNULL\t2024-04-01\tNULL\tNULL\n2\t23\t$none")" ] || { echo "Migration 0014 is wrong about who works here: $got"; exit 1; }
+my vidya_test < apps/api/migrations/0015_staff_leave.sql
+for right in SEE_STAFF_ATTENDANCE SEE_STAFF_LEAVE; do
+  got=$(my vidya_test -e "SELECT school_id, access_role_id, reach, NULL FROM access_role_permissions WHERE permission = '$right'
+    UNION ALL SELECT school_id, user_id, reach, ends_on FROM user_permissions WHERE permission = '$right'")
+  [ "$got" = $'1\t1\tSCHOOL\tNULL\n2\t23\tSCHOOL\t2027-01-31' ] || { echo "Whoever sets passwords has not got $right: $got"; exit 1; }
+done
 my vidya_test -e "DROP DATABASE vidya_test; CREATE DATABASE vidya_test CHARACTER SET utf8mb4"
 
 cargo run -q --manifest-path apps/api/Cargo.toml --locked -- migrate

@@ -1,4 +1,4 @@
-import { get } from "@vidya/shared";
+import { aboutOf, get } from "@vidya/shared";
 import * as BackgroundTask from "expo-background-task";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
@@ -25,7 +25,7 @@ export async function loadInbox() {
     await SecureStore.setItemAsync(SHOWN, String(fresh[0]!.id));
     // After a long time away three are enough, the rest is in the app
     for (const r of fresh.slice(0, 3).reverse())
-      await Notifications.scheduleNotificationAsync({ identifier: String(r.id), content: { title: r.title, body: r.body }, trigger: { channelId: CHANNEL } });
+      await Notifications.scheduleNotificationAsync({ identifier: String(r.id), content: { title: r.title, body: r.body, data: { about: aboutOf(r) } }, trigger: { channelId: CHANNEL } });
   }
   return inbox;
 }

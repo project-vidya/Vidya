@@ -46,7 +46,8 @@ Looked up in December 2026. Prices change: check the page behind each link befor
 | **Timetable** | Times of the periods, the week of each section and teacher, to print, and in the app. Nobody is in two rooms. See [TIMETABLE.md](TIMETABLE.md) | **First version done** |
 | **Assignments (homework)** | A teacher sets work with a last day and notes who has done it, families see it in the app. Files come later. See [ASSIGNMENTS.md](ASSIGNMENTS.md) | **First version done** |
 | **Staff attendance** | The office marks on the panel who is not there, staff see their own days in the app. See [STAFF_ATTENDANCE.md](STAFF_ATTENDANCE.md) | **First version done**, pages not yet seen on a screen |
-| **Files with assignments, notices, leave** | Photos and PDFs, read receipts | Phase 4 |
+| **Staff leave, substitute teachers** | Staff ask in the app, the office answers, the days left are counted. The office chooses who takes the lessons of a teacher who is away. No numbers of days are filled in, see [STAFF_LEAVE.md](STAFF_LEAVE.md) | **First version done**, pages not yet seen on a screen |
+| **Files with assignments, notices, leave of a student** | Photos and PDFs, read receipts | Phase 4 |
 | **Bus** | See 4 | Phase 5 |
 | **Fees** | See 5 | Phase 6 |
 | **Exams** | A gradebook for each class, a report card for each student in Hindi or English, first to print, later as PDF. Parents see nothing before the school publishes | Phase 1, redesign |

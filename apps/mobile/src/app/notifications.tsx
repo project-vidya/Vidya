@@ -1,4 +1,4 @@
-import { get, when } from "@vidya/shared";
+import { aboutOf, get, when, type Schema } from "@vidya/shared";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { dismissAllNotificationsAsync } from "expo-notifications";
 import { router } from "expo-router";
@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { RefreshControl, StyleSheet, View } from "react-native";
 import { api } from "@/api";
 import { c } from "@/colors";
+import { pageOf } from "@/messages";
 import { may, useMe, uses } from "@/session";
 import { TopBar } from "@/TopBar";
 import { Box, Button, ErrorLine, Halo, Loading, Problem, Rise, Screen, T } from "@/ui";
@@ -51,23 +52,28 @@ export default function NotificationsScreen() {
         </View>
       ) : (
         <View style={s.list}>
-          {rows.map((r, i) => (
-            <Rise key={r.id} at={Math.min(i, 6)}>
-              <Box style={s.message}>
-                <View style={s.top}>
-                  <T kind="strong" style={s.fill}>{r.title}</T>
-                  {!r.read_at && <View style={s.new}><T kind="small" color={c.white} style={s.newText}>{t("notify.new")}</T></View>}
-                </View>
-                <T>{r.body}</T>
-                <T kind="small" color={c.muted}>{when(r.created_at)}</T>
-              </Box>
-            </Rise>
-          ))}
+          {rows.map((r, i) => <Rise key={r.id} at={Math.min(i, 6)}><Message r={r} /></Rise>)}
           <ErrorLine error={q.error} />
           {q.hasNextPage && <Button kind="quiet" text={t("notify.older")} busy={q.isFetchingNextPage} onPress={() => void q.fetchNextPage()} />}
         </View>
       )}
     </Screen>
+  );
+}
+
+function Message({ r }: { r: Schema["InboxRow"] }) {
+  const { t } = useTranslation();
+  const page = pageOf(useMe(), aboutOf(r));
+  return (
+    <Box style={s.message}>
+      <View style={s.top}>
+        <T kind="strong" style={s.fill}>{r.title}</T>
+        {!r.read_at && <View style={s.new}><T kind="small" color={c.white} style={s.newText}>{t("notify.new")}</T></View>}
+      </View>
+      <T>{r.body}</T>
+      <T kind="small" color={c.muted}>{when(r.created_at)}</T>
+      {page && <Button kind="quiet" text={t("notify.open")} onPress={() => router.push(page)} />}
+    </Box>
   );
 }
 

@@ -127,7 +127,14 @@ impl Module {
             true => self.members().any(Module::built),
             false => matches!(
                 self,
-                Attendance | Notices | Calendar | Timetable | Assignments | Buses | StaffAttendance
+                Attendance
+                    | Notices
+                    | Calendar
+                    | Timetable
+                    | Assignments
+                    | Buses
+                    | StaffAttendance
+                    | StaffLeave
             ),
         }
     }
@@ -137,6 +144,8 @@ impl Module {
 #[derive(Clone, Copy)]
 pub struct InModule {
     pub module: Module,
+    /// It uses another part too, and does nothing without it
+    pub also: Option<Module>,
     /// The route only shows, so it also answers when the module went off and left something behind.
     pub look_back: bool,
 }
@@ -298,6 +307,10 @@ async fn old_data(db: &SchoolDb, module: Module) -> Res<bool> {
             let save = staff_attendance_saves::Entity::find().limit(1);
             db.one(save).await?.is_some()
         }
+        Module::StaffLeave => {
+            let leave = staff_leaves::Entity::find().limit(1);
+            db.one(leave).await?.is_some()
+        }
         // Groups, parts that are not built, and those with nothing to look back at
         _ => false,
     })
@@ -305,7 +318,8 @@ async fn old_data(db: &SchoolDb, module: Module) -> Res<bool> {
 
 /// Refuses a route whose module is off. True: it is off, and this route may only look back.
 pub async fn check(db: &SchoolDb, route: InModule) -> Res<bool> {
-    if Modules::load(db).await?.on(route.module) {
+    let modules = Modules::load(db).await?;
+    if modules.on(route.module) && route.also.is_none_or(|also| modules.on(also)) {
         return Ok(false);
     }
     match route.look_back && old_data(db, route.module).await? {

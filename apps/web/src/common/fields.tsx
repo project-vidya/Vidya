@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { setLanguage } from "@/i18n";
+import { cn } from "@/lib/utils";
 
 type FieldProps = ComponentProps<"input"> & { label: string; help?: string };
 
@@ -22,6 +23,32 @@ export function Field({ label, help, error, ...input }: FieldProps & { error?: s
         aria-invalid={error ? true : undefined}
         aria-describedby={[help && `${id}-help`, error && `${id}-error`].filter(Boolean).join(" ") || undefined}
         {...input}
+      />
+      {help && (
+        <p id={`${id}-help`} className="text-sm text-muted-foreground">
+          {help}
+        </p>
+      )}
+      {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
+    </div>
+  );
+}
+
+/** For more than one line of text */
+export function AreaField({ label, help, error, className, ...area }: ComponentProps<"textarea"> & { label: string; help?: string; error?: string }) {
+  const id = useId();
+  return (
+    <div className="grid min-w-0 content-start gap-1.5">
+      <Label htmlFor={id} className="text-[15px] font-semibold">
+        {label}
+      </Label>
+      <textarea
+        id={id}
+        rows={3}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={[help && `${id}-help`, error && `${id}-error`].filter(Boolean).join(" ") || undefined}
+        className={cn("w-full rounded-lg border border-input bg-background px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive", className)}
+        {...area}
       />
       {help && (
         <p id={`${id}-help`} className="text-sm text-muted-foreground">

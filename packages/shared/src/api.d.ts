@@ -671,6 +671,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/leave-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The kinds of leave of this school, by name. Empty until the office has entered them */
+        get: operations["list_leave_types"];
+        put?: never;
+        /** Add a kind of leave */
+        post: operations["add_leave_type"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leave-types/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a kind of leave, or switch it off. It is never removed
+         * @description 409 `leave_type_used`: whether it is paid and which days count cannot change once somebody has
+         *     asked for it.
+         */
+        put: operations["change_leave_type"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -783,6 +822,44 @@ export interface paths {
         /** The assignments of a child of mine, or of myself as a student */
         get: operations["my_homework"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/leaves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My own leave, and how much I have */
+        get: operations["my_leaves"];
+        put?: never;
+        /**
+         * Ask for leave
+         * @description Those who decide get a message, without the kind of leave and the reason.
+         */
+        post: operations["ask_for_leave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/leaves/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Take back my own leave, as long as it is not decided or has not begun */
+        put: operations["cancel_my_leave"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1164,6 +1241,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/staff-leaves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Leave of the staff, the newest request first, or by day for a calendar of who is away
+         * @description Without requests nobody has answered of people who have left before the first day.
+         */
+        get: operations["list_leaves"];
+        put?: never;
+        /**
+         * Enter leave for somebody, such as for a person without a phone. It is approved at once
+         * @description 422 `leave_day_worked`: marked as here on whole days of it, which stand in `days`.
+         */
+        post: operations["enter_leave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff-leaves/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One leave, what the person has left, and who else is away then */
+        get: operations["one_leave"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff-leaves/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Cancel the leave of somebody, also one that has begun, or end it early. The person gets a message
+         * @description 422 `leave_end_wrong`: `from` is no day of it, or it is not approved. 422 `leave_end_empty`: no day
+         *     that counts would stay.
+         */
+        put: operations["cancel_leave"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff-leaves/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Approve or refuse a leave. The person gets a message
+         * @description 422 `leave_day_worked`: marked as here on whole days of it, which stand in `days`.
+         */
+        put: operations["decide_leave"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/staff/{user_id}": {
         parameters: {
             query?: never;
@@ -1175,6 +1334,27 @@ export interface paths {
         get: operations["get_staff"];
         /** Change a staff member */
         put: operations["change_staff"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff/{user_id}/leave-days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What one person has in a school year */
+        get: operations["leave_days_of_person"];
+        /**
+         * Give one person another number of days than the type says, such as for days left from last year
+         * @description 422 `leave_days_used`: more than that is approved already.
+         */
+        put: operations["set_leave_days_of_person"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1396,6 +1576,27 @@ export interface paths {
         post?: never;
         /** Remove a subject that nobody teaches */
         delete: operations["delete_subject"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/substitutes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The lessons of a day whose teacher is away, who takes them, and who could */
+        get: operations["lessons_to_cover"];
+        /**
+         * Choose who takes one lesson of a teacher who is away. They get a message, and who took it before
+         * @description 422 `teacher_not_free`: away, teaching or taking another lesson at that time.
+         */
+        put: operations["set_substitute"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1780,6 +1981,22 @@ export interface components {
         /** @description The app and the web panel turn `code` into Hindi or English text. */
         ApiError: {
             code: string;
+            /** @description The days it is about, where the code speaks of days */
+            days?: string[];
+        };
+        AskLeave: {
+            /** Format: date */
+            from_date: string;
+            half?: components["schemas"]["Half"] | null;
+            /** @description Up to 500 letters */
+            reason: string;
+            /**
+             * Format: date
+             * @description The same day for one day only. Both in one school year, also an earlier one or the next
+             */
+            to_date: string;
+            /** Format: int64 */
+            type_id: number;
         };
         AttendanceDay: {
             /**
@@ -1830,6 +2047,11 @@ export interface components {
             reason?: string | null;
             who?: string | null;
             who_login?: string | null;
+        };
+        AwayPerson: {
+            name: string;
+            /** Format: int64 */
+            user_id: number;
         };
         Because: {
             /** @description Up to 300 letters */
@@ -1900,6 +2122,16 @@ export interface components {
             name: string;
             /** Format: date */
             starts_on: string;
+        };
+        CancelLeave: {
+            /**
+             * Format: date
+             * @description Only for an approved leave of several days: the first day that is no leave any more, such as
+             *     when the person is back earlier. Empty, or its first day: the whole leave
+             */
+            from?: string | null;
+            /** @description Up to 300 letters, for the person */
+            reason: string;
         };
         ChangeHomework: {
             /** @description Up to 2000 letters. It can hold links */
@@ -2006,6 +2238,24 @@ export interface components {
             /** Format: int32 */
             present: number;
         };
+        /** @description A lesson I take for somebody else on one day */
+        Covering: {
+            class_name: string;
+            /** Format: date */
+            on: string;
+            /** Format: int64 */
+            period_id: number;
+            room?: string | null;
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            subject: string;
+            subject_hi?: string | null;
+            /** Format: int64 */
+            subject_id: number;
+            /** @description Who is away */
+            teacher: string;
+        };
         Dashboard: {
             classes: components["schemas"]["ClassRow"][];
             /**
@@ -2035,6 +2285,11 @@ export interface components {
             teachers: number;
             year: string;
         };
+        DayLeave: {
+            /** @description Only for those who may see staff leave. Two halves can be two leaves */
+            about: components["schemas"]["LeaveAbout"][];
+            half?: components["schemas"]["Half"] | null;
+        };
         DaySection: {
             class_name: string;
             closed?: components["schemas"]["Closed"] | null;
@@ -2055,8 +2310,31 @@ export interface components {
          * @enum {string}
          */
         DaysOff: "NEVER" | "EVERY" | "SECOND" | "SECOND_AND_FOURTH" | "FIRST_AND_THIRD";
+        DecideLeave: {
+            approve: boolean;
+            /** @description Up to 300 letters, for the person. Needed for a no */
+            note?: string | null;
+            /** @description `version` of what was looked at. 409 `leave_changed` when it is not the newest */
+            seen: string;
+        };
         /** @enum {string} */
         Direction: "PICKUP" | "DROP";
+        EnterLeave: {
+            /** Format: date */
+            from_date: string;
+            half?: components["schemas"]["Half"] | null;
+            /** @description Up to 500 letters */
+            reason: string;
+            /**
+             * Format: date
+             * @description The same day for one day only. Both in one school year, also an earlier one or the next
+             */
+            to_date: string;
+            /** Format: int64 */
+            type_id: number;
+            /** Format: int64 */
+            user_id: number;
+        };
         EntryClass: {
             /** Format: int64 */
             id: number;
@@ -2088,6 +2366,21 @@ export interface components {
             login_id: string;
             school_code: string;
         };
+        /** @description Somebody who can take a lesson: here on this day, without a lesson then, and not taking another */
+        FreeTeacher: {
+            /**
+             * Format: int64
+             * @description Lessons on this day, with those taken for others
+             */
+            lessons: number;
+            name: string;
+            /** @description Teaches in this section, or is its class teacher */
+            teaches_section: boolean;
+            /** @description Named for this subject in some section this year */
+            teaches_subject: boolean;
+            /** Format: int64 */
+            user_id: number;
+        };
         GuardianRow: {
             first_contact: boolean;
             /** Format: int64 */
@@ -2098,6 +2391,11 @@ export interface components {
             /** @description MOTHER, FATHER or GUARDIAN */
             relation: string;
         };
+        /**
+         * @description Which half of the day. The middle of it is worked out in `substitutes.rs`
+         * @enum {string}
+         */
+        Half: "FIRST" | "SECOND";
         HideModule: {
             hidden: boolean;
         };
@@ -2255,6 +2553,11 @@ export interface components {
             created_at: string;
             /** Format: int64 */
             id: number;
+            /**
+             * @description What it is about, so that the app can lead there: `leave_request` and `leave_taken_back` for
+             *     those who decide, `leave_answer`, `substitute`. Others lead nowhere, such as `manual`
+             */
+            kind: string;
             /** Format: date-time */
             read_at?: string | null;
             title: string;
@@ -2299,6 +2602,108 @@ export interface components {
             /** @description The office has corrected it. Then a teacher cannot change it any more */
             corrected: boolean;
         };
+        LeaveAbout: {
+            /** Format: int64 */
+            leave_id: number;
+            reason: string;
+            type_name: string;
+            type_name_hi?: string | null;
+        };
+        /** @description One kind of leave in a school year, and what one person has of it */
+        LeaveBalance: {
+            /** @description Every day of the calendar counts, also a holiday */
+            counts_days_off: boolean;
+            /**
+             * Format: double
+             * @description Days in this year. Empty: no limit
+             */
+            has?: number | null;
+            /** @description False: nobody can ask for it any more */
+            is_active: boolean;
+            is_paid: boolean;
+            /**
+             * Format: double
+             * @description What can still be asked for. Below 0 when the school lowered it later
+             */
+            left?: number | null;
+            name: string;
+            name_hi?: string | null;
+            /** @description The office has set `has` for this person */
+            own: boolean;
+            /** Format: int64 */
+            type_id: number;
+            /**
+             * Format: double
+             * @description Approved
+             */
+            used: number;
+            /**
+             * Format: double
+             * @description Asked for, and nobody has decided yet
+             */
+            waiting: number;
+        };
+        LeaveShown: {
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: double
+             * @description How many it takes, as the calendar is now
+             */
+            days: number;
+            /**
+             * Format: date-time
+             * @description When it was approved, refused or cancelled
+             */
+            decided_at?: string | null;
+            /** Format: date */
+            from_date: string;
+            half?: components["schemas"]["Half"] | null;
+            /** Format: int64 */
+            id: number;
+            is_paid: boolean;
+            /** @description What the office wrote with the answer */
+            note?: string | null;
+            reason: string;
+            status: components["schemas"]["LeaveStatus"];
+            /** Format: date */
+            to_date: string;
+            /** Format: int64 */
+            type_id: number;
+            type_name: string;
+            type_name_hi?: string | null;
+        };
+        /**
+         * @description What became of a leave somebody has asked for
+         * @enum {string}
+         */
+        LeaveStatus: "PENDING" | "APPROVED" | "REFUSED" | "CANCELLED";
+        LeaveType: {
+            /** @description Every day of the calendar counts, also a holiday, such as for maternity leave */
+            counts_days_off: boolean;
+            /**
+             * Format: double
+             * @description For each person. Empty: no limit
+             */
+            days_per_year?: number | null;
+            /** Format: int64 */
+            id: number;
+            /** @description False: nobody can ask for it any more */
+            is_active: boolean;
+            is_paid: boolean;
+            name: string;
+            name_hi?: string | null;
+            /** @description Somebody has asked for it before. Then `is_paid` and `counts_days_off` stay as they are */
+            used: boolean;
+        };
+        LeaveYear: {
+            /** @description What I have in it, by name */
+            balance: components["schemas"]["LeaveBalance"][];
+            /** Format: date */
+            ends_on: string;
+            /** Format: date */
+            starts_on: string;
+        };
         Leaving: {
             /**
              * Format: date
@@ -2317,6 +2722,8 @@ export interface components {
         };
         Lesson: {
             class_name: string;
+            /** @description Only in the own timetable of who works here: in the next 7 days this person takes it instead */
+            covered_by?: string | null;
             /** Format: int64 */
             period_id: number;
             room?: string | null;
@@ -2339,6 +2746,32 @@ export interface components {
              * @description 1 for Monday, 7 for Sunday
              */
             weekday: number;
+        };
+        LessonTeacher: {
+            name: string;
+            /** Format: int64 */
+            user_id: number;
+        };
+        LessonToCover: {
+            /** @description Who is away */
+            absent: components["schemas"]["LessonTeacher"];
+            class_name: string;
+            covered_by?: components["schemas"]["LessonTeacher"] | null;
+            /**
+             * @description The best first: teaches the subject, then the section, then has the fewest lessons. Empty when
+             *     `may_change` is false
+             */
+            free: components["schemas"]["FreeTeacher"][];
+            /** Format: int64 */
+            period_id: number;
+            room?: string | null;
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            subject: string;
+            subject_hi?: string | null;
+            /** Format: int64 */
+            subject_id: number;
         };
         /** @description A child of a parent, or one who has left */
         LinkedChild: components["schemas"]["MyStudent"] & {
@@ -2535,6 +2968,33 @@ export interface components {
              */
             today: string;
         };
+        MyLeave: components["schemas"]["LeaveShown"] & {
+            /** @description I can take it back myself */
+            may_cancel: boolean;
+        };
+        MyLeaveDay: {
+            half?: components["schemas"]["Half"] | null;
+            /** Format: date */
+            on: string;
+        };
+        MyLeaves: {
+            /** @description What I have in the school year of today, by name. Between two years: in the current one */
+            balance: components["schemas"]["LeaveBalance"][];
+            /**
+             * Format: date
+             * @description The first day a new one can begin
+             */
+            first_day: string;
+            /** @description Newest first, 100 at most */
+            leaves: components["schemas"]["MyLeave"][];
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+            /** @description The school years in which a new one can lie, oldest first. It lies in one of them */
+            years: components["schemas"]["LeaveYear"][];
+        };
         MyModule: {
             /**
              * Format: date
@@ -2592,10 +3052,11 @@ export interface components {
         MyStaffMonth: {
             /**
              * @description Days of the whole month, also ahead, on which the whole school has no school. Without those
-             *     that were marked, oldest first
+             *     that were marked or on which I am on leave, oldest first
              */
             closed: components["schemas"]["MyClosedDay"][];
-            counts: components["schemas"]["Counts"];
+            /** @description Of the days up to today */
+            counts: components["schemas"]["StaffCounts"];
             /** @description Only the days that were marked, oldest first */
             days: components["schemas"]["MyDay"][];
             /**
@@ -2603,6 +3064,8 @@ export interface components {
              * @description There is nothing to show before it. Empty: the school has not entered it
              */
             joined_on?: string | null;
+            /** @description Approved leave in the whole month, also ahead, oldest first */
+            leave: components["schemas"]["MyLeaveDay"][];
             /** @description Such as 2026-12 */
             month: string;
             /**
@@ -2624,6 +3087,11 @@ export interface components {
         };
         MyTimetable: {
             closed_today?: components["schemas"]["Closed"] | null;
+            /**
+             * @description Without `student` and `section`: what I take for others who are away, in the next 7 days, by
+             *     time. The lesson shows here only
+             */
+            covering: components["schemas"]["Covering"][];
             /** @description Weekdays with school, and any other with a lesson. 1 for Monday */
             days: number[];
             /** @description By weekday, then the time of the period */
@@ -2865,6 +3333,23 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        Page_StaffLeaveRow: {
+            rows: (components["schemas"]["LeaveShown"] & {
+                /** @description The office has entered it, not the person */
+                by_office: boolean;
+                /** @description Who approved, refused or cancelled it */
+                decided_by?: string | null;
+                job_title?: string | null;
+                login_id: string;
+                name: string;
+                /** Format: int64 */
+                user_id: number;
+                /** @description To send back with the answer */
+                version: string;
+            })[];
+            /** Format: int64 */
+            total: number;
+        };
         Page_StaffRow: {
             rows: {
                 email?: string | null;
@@ -2954,7 +3439,7 @@ export interface components {
             starts_at: string;
         };
         /** @enum {string} */
-        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
+        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
         PermissionInfo: {
             /** @description Cannot be given to anybody but a school admin */
             admin_only: boolean;
@@ -3170,6 +3655,19 @@ export interface components {
              * @description The same day for one day only
              */
             to_date: string;
+        };
+        SaveLeaveType: {
+            counts_days_off: boolean;
+            /**
+             * Format: double
+             * @description In whole or half days, up to 366. Empty: no limit
+             */
+            days_per_year?: number | null;
+            is_active: boolean;
+            is_paid: boolean;
+            /** @description Up to 40 letters. No two with the same one */
+            name: string;
+            name_hi?: string | null;
         };
         SaveLesson: {
             /** Format: int64 */
@@ -3562,6 +4060,15 @@ export interface components {
             /** @description Up to 150 letters */
             title: string;
         };
+        SetLeaveDays: {
+            /**
+             * Format: double
+             * @description For the current school year, in whole or half days, up to 366. Empty: as the type says
+             */
+            days?: number | null;
+            /** Format: int64 */
+            type_id: number;
+        };
         SetPersonRight: {
             /**
              * Format: date
@@ -3583,6 +4090,22 @@ export interface components {
              */
             section_id?: number | null;
             status: components["schemas"]["StudentStatus"];
+        };
+        SetSubstitute: {
+            /**
+             * Format: date
+             * @description From today on, at most 60 days ahead
+             */
+            on: string;
+            /** Format: int64 */
+            period_id: number;
+            /** Format: int64 */
+            section_id: number;
+            /**
+             * Format: int64
+             * @description One of `free` for this lesson. Empty: nobody any more
+             */
+            user_id?: number | null;
         };
         SetSwitch: {
             /**
@@ -3610,9 +4133,33 @@ export interface components {
             phone?: string | null;
             qualification?: string | null;
         };
+        /** @description How many days there are with each mark, and of leave. Beside half a day of leave a mark counts 0.5 */
+        StaffCounts: {
+            /** Format: double */
+            absent: number;
+            /**
+             * Format: int32
+             * @description Marked with half a day
+             */
+            half_day: number;
+            /** Format: double */
+            late: number;
+            /**
+             * Format: double
+             * @description Approved leave and days marked as leave. Half a day counts 0.5
+             */
+            leave: number;
+            /** Format: double */
+            present: number;
+        };
         StaffDay: {
             closed?: components["schemas"]["Closed"] | null;
-            counts: components["schemas"]["Counts"];
+            counts: components["schemas"]["StaffCounts"];
+            /**
+             * @description The school has the module Staff leave: LEAVE is no mark here any more, it is asked for there.
+             *     Switched off, approved leave still shows
+             */
+            has_leave: boolean;
             may: components["schemas"]["MayMark"];
             /**
              * Format: date-time
@@ -3639,6 +4186,7 @@ export interface components {
             /** @description False: the login is blocked */
             is_active: boolean;
             job_title?: string | null;
+            leave?: components["schemas"]["DayLeave"] | null;
             login_id: string;
             mark?: components["schemas"]["Mark"] | null;
             name: string;
@@ -3682,6 +4230,34 @@ export interface components {
             /** @description Such as Teacher, or "Teacher, Driver" */
             role?: string | null;
         };
+        StaffLeaveDetail: components["schemas"]["StaffLeaveRow"] & {
+            /** @description Others with approved leave on one of its days, by name */
+            away: components["schemas"]["AwayPerson"][];
+            /** @description What the person has in the school year of this leave, by name */
+            balance: components["schemas"]["LeaveBalance"][];
+            /**
+             * Format: int64
+             * @description Lessons of the person on its days. Empty: the school has no timetable here
+             */
+            lessons?: number | null;
+            /** @description The person asking may cancel it now, or end it early */
+            may_cancel: boolean;
+            /** @description The person asking may answer it now */
+            may_decide: boolean;
+        };
+        StaffLeaveRow: components["schemas"]["LeaveShown"] & {
+            /** @description The office has entered it, not the person */
+            by_office: boolean;
+            /** @description Who approved, refused or cancelled it */
+            decided_by?: string | null;
+            job_title?: string | null;
+            login_id: string;
+            name: string;
+            /** Format: int64 */
+            user_id: number;
+            /** @description To send back with the answer */
+            version: string;
+        };
         StaffMark: {
             mark?: components["schemas"]["Mark"] | null;
             /** Format: int64 */
@@ -3699,8 +4275,8 @@ export interface components {
             today: string;
         };
         StaffMonthRow: {
-            /** @description Days with each mark */
-            counts: components["schemas"]["Counts"];
+            /** @description Days with each mark, and days of leave up to today */
+            counts: components["schemas"]["StaffCounts"];
             /** @description False: the login is blocked */
             is_active: boolean;
             job_title?: string | null;
@@ -3716,6 +4292,7 @@ export interface components {
             /**
              * Format: int32
              * @description Days up to today without a mark, on which the school was not closed and this person worked here
+             *     and was not on leave the whole day
              */
             open: number;
             /** @description Without PARENT */
@@ -3908,6 +4485,27 @@ export interface components {
             subject_id: number;
             /** Format: int64 */
             user_id: number;
+        };
+        SubstituteDay: {
+            closed?: components["schemas"]["Closed"] | null;
+            /**
+             * Format: date
+             * @description The last day for which somebody can be chosen, or today when that is over
+             */
+            last_day: string;
+            /** @description Lessons of teachers who are away, by the time of the period */
+            lessons: components["schemas"]["LessonToCover"][];
+            /** @description The person asking may choose for this day */
+            may_change: boolean;
+            /** Format: date */
+            on: string;
+            /** @description By time */
+            periods: components["schemas"]["Period"][];
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
         };
         SuperAuditRow: {
             /** Format: int64 */
@@ -5532,6 +6130,111 @@ export interface operations {
             };
         };
     };
+    list_leave_types: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveType"][];
+                };
+            };
+        };
+    };
+    add_leave_type: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveLeaveType"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    change_leave_type: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveLeaveType"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     me: {
         parameters: {
             query?: never;
@@ -5726,6 +6429,107 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    my_leaves: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyLeaves"];
+                };
+            };
+        };
+    };
+    ask_for_leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskLeave"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    cancel_my_leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6603,6 +7407,204 @@ export interface operations {
             };
         };
     };
+    list_leaves: {
+        parameters: {
+            query?: {
+                /** @description Empty: all of them */
+                status?: components["schemas"]["LeaveStatus"];
+                /** @description Only those that touch the days from here */
+                from?: string;
+                /** @description to here, by their first day. Both or none */
+                to?: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_StaffLeaveRow"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    enter_leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnterLeave"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    one_leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffLeaveDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    cancel_leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelLeave"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    decide_leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideLeave"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     get_staff: {
         parameters: {
             query?: never;
@@ -6662,6 +7664,77 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiError"];
                 };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    leave_days_of_person: {
+        parameters: {
+            query?: {
+                /** @description In the school year of this day. Empty, or a day of no year: in the current one */
+                on?: string;
+            };
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveBalance"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_leave_days_of_person: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetLeaveDays"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -7348,6 +8421,81 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    lessons_to_cover: {
+        parameters: {
+            query?: {
+                /** @description At most 60 days ahead. A day of no school year has no lessons. Empty: today, in India */
+                on?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubstituteDay"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_substitute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetSubstitute"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

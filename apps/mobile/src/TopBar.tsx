@@ -9,6 +9,7 @@ import Bus from "lucide-react-native/icons/bus";
 import CalendarCheck from "lucide-react-native/icons/calendar-check";
 import CalendarClock from "lucide-react-native/icons/calendar-clock";
 import CalendarDays from "lucide-react-native/icons/calendar-days";
+import CalendarOff from "lucide-react-native/icons/calendar-off";
 import ChevronLeft from "lucide-react-native/icons/chevron-left";
 import House from "lucide-react-native/icons/house";
 import KeyRound from "lucide-react-native/icons/key-round";
@@ -25,7 +26,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { loadInbox } from "./alerts";
 import type { Me } from "./api";
 import { c } from "./colors";
-import { hasPassword, may, seesAttendance, seesBus, seesHomework, seesMyDays, seesTimetable, useMe, uses } from "./session";
+import { hasPassword, may, seesAttendance, seesBus, seesHomework, seesMyDays, seesMyLeave, seesTimetable, useMe, uses } from "./session";
 import { IconButton, T, black } from "./ui";
 
 /** All pages of the side menu. A new part of the app gets its line here when it is built. Without `who` it is for everyone. */
@@ -37,6 +38,7 @@ const pages: [to: Href, LucideIcon, text: string, who?: (me: Me) => boolean][] =
   ["/timetable", CalendarClock, "home.timetable", seesTimetable],
   ["/calendar", CalendarDays, "home.calendar", (me) => uses(me, "CALENDAR")],
   ["/my-days", UserRoundCheck, "home.myDays", seesMyDays],
+  ["/my-leave", CalendarOff, "home.myLeave", seesMyLeave],
   ["/bus", Bus, "home.bus", seesBus],
   ["/send", Send, "notify.write", (me) => may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES")],
   ["/account", UserRound, "nav.account"],

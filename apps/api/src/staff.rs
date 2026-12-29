@@ -13,6 +13,7 @@ use crate::{
     parents::reason_of,
     people::current_year,
     rights::{locked_admins, not_the_last_admin},
+    substitutes,
     superadmin::today_in_india,
 };
 use axum::{Json, extract::Path, http::StatusCode};
@@ -30,6 +31,11 @@ use utoipa::ToSchema;
 /// One of these is a role of somebody who works here.
 pub(crate) fn is_staff(roles: &[Role]) -> bool {
     roles.iter().any(|r| STAFF.contains(r))
+}
+
+/// Between the joining date and the last working day, as far as the school has entered them.
+pub(crate) fn works_on(work: &staff_members::Model, day: NaiveDate) -> bool {
+    work.joined_on.is_none_or(|first| first <= day) && work.left_on.is_none_or(|last| last >= day)
 }
 
 /// Those whose last working day is over.
@@ -230,10 +236,12 @@ pub async fn set_leaving(
         })
         .await?;
     }
+    substitutes::hold_covering(&a, user_id).await?;
     let q = staff_members::Entity::update_many()
         .col_expr(M::LeftOn, Expr::value(b.last_day))
         .filter(M::UserId.eq(user_id));
     db.update(q).await?;
+    substitutes::tidy(&a, substitutes::from_today(), Some(user_id)).await?;
     let over = |day: Option<NaiveDate>| day.is_some_and(|day| day < today);
     match (over(old.left_on), over(b.last_day)) {
         // So that the phone forgets what it has shown

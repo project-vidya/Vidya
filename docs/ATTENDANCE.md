@@ -95,7 +95,7 @@ They come from the school calendar, see [CALENDAR.md](CALENDAR.md).
 3. Only "absent" sends a message, at once and not after a waiting time. A tap by mistake is followed by a second message.
 4. The principal sees attendance and cannot change it. The accountant does not see it.
 
-Not in this version: asking for leave (the tile still says "Soon"), a monthly list of a whole class to print, attendance for each subject. The attendance of staff is a part of its own, see [STAFF_ATTENDANCE.md](STAFF_ATTENDANCE.md).
+Not in this version: asking for leave for a student (the tile still says "Soon"), a monthly list of a whole class to print, attendance for each subject. The attendance of staff is a part of its own, see [STAFF_ATTENDANCE.md](STAFF_ATTENDANCE.md).
 
 **Done when** (each has a test)
 

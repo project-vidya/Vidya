@@ -31,6 +31,12 @@ export const worksHere = (me: Me) => me.roles.some((r) => r !== "PARENT" && r !=
 /** Everybody who works here sees the own attendance, and no other. */
 export const seesMyDays = (me: Me) => uses(me, "STAFF_ATTENDANCE") && worksHere(me);
 
+/** Everybody who works here asks for leave. */
+export const seesMyLeave = (me: Me) => uses(me, "STAFF_LEAVE") && worksHere(me);
+
+/** The requests of all the others. Who answers them, the server says for each one. */
+export const seesStaffLeave = (me: Me) => seesMyLeave(me) && may(me, "SEE_STAFF_LEAVE");
+
 /** For those who drive a bus and for parents. The server shows students no bus. */
 export const seesBus = (me: Me) => uses(me, "BUSES") && me.roles.some((r) => r === "DRIVER" || r === "PARENT");
 

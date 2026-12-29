@@ -3,6 +3,7 @@ use axum::{
     http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
+use chrono::NaiveDate;
 use sea_orm::{DbErr, RuntimeErr, SqlErr, SqlxMySqlError, sqlx};
 
 /// The app and the web panel turn `code` into Hindi or English text.
@@ -11,12 +12,20 @@ pub struct ApiError {
     #[serde(skip)]
     pub status: StatusCode,
     pub code: &'static str,
+    /// The days it is about, where the code speaks of days
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schema(required = false)]
+    pub days: Vec<NaiveDate>,
 }
 
 pub type Res<T> = Result<T, ApiError>;
 
 pub const fn err(status: StatusCode, code: &'static str) -> ApiError {
-    ApiError { status, code }
+    ApiError {
+        status,
+        code,
+        days: vec![],
+    }
 }
 pub const BAD_LOGIN: ApiError = err(StatusCode::UNAUTHORIZED, "bad_login");
 pub const SIGNED_OUT: ApiError = err(StatusCode::UNAUTHORIZED, "signed_out");

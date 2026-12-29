@@ -251,7 +251,7 @@ Two kinds of switches are easy to mix up:
 | See the activity log | yes | yes | | |
 | Change permissions | always, and nobody else | | | |
 
-The right for student codes came with step 3: admin for the school, class teacher for the own section. The one for parent links came with step 4: admin only. The three for attendance came with it, see [ATTENDANCE.md](ATTENDANCE.md#rights-and-module), and so did the two for staff attendance, see [STAFF_ATTENDANCE.md](STAFF_ATTENDANCE.md#rights-and-module). The rights for gradebook, report cards, old years and "open as" are added by the step that builds them, because each one needs code that checks it.
+The right for student codes came with step 3: admin for the school, class teacher for the own section. The one for parent links came with step 4: admin only. The three for attendance came with it, see [ATTENDANCE.md](ATTENDANCE.md#rights-and-module), and so did the two for staff attendance, see [STAFF_ATTENDANCE.md](STAFF_ATTENDANCE.md#rights-and-module), and the two for staff leave, see [STAFF_LEAVE.md](STAFF_LEAVE.md#rights-and-module). The rights for gradebook, report cards, old years and "open as" are added by the step that builds them, because each one needs code that checks it.
 
 **How it works**
 
@@ -321,9 +321,10 @@ So you can take LMS away from a school and still leave it the timetable, or give
 | Transport | Live bus | Stops and alerts | Higher plan or extra |
 | Fees | - | Fee records, receipts, online payment | Higher plan or extra |
 | Admissions | - | Enquiries, admission forms, applicant to student | Higher plan or extra |
-| Staff | Staff attendance | Staff leave, payroll | Higher plan or extra |
+| Staff | Staff attendance, staff leave | Payroll | Higher plan or extra |
 
-- **Leave of a student** comes with attendance, leave of the staff with the group Staff.
+- **Leave of a student** comes with attendance. Leave of the staff is a part of the group Staff.
+- **Substitute teachers** are no part of their own: they need Staff leave and Timetable.
 - **The calendar** was part of the notices before. Now a school can hide one and keep the other.
 - **Receiving messages is part of the base.** The app also tells a person about their own account there, such as the message about a new phone that comes with step 3. Only sending is the module.
 - **An app with the school's own name** is not a module, because nothing in the program is switched by it. It stays an extra you sell.
@@ -343,7 +344,7 @@ So you can take LMS away from a school and still leave it the timetable, or give
 **Where it stands**
 
 - **Data:** migration 0013 makes the two levels out of the first modules: homework and timetable became two parts, the calendar left the notices, and buses became the group Transport. Migration 0006 with `plan_features` (plan and module) and `school_hidden_features`. `school_features` has got an end date, a reason, and who set it. Prices may stay empty until you decide them.
-- **Server:** the modules stand in `modules.rs`. Each route names its module in `lib.rs`, next to its permission, and one function decides for all.
+- **Server:** the modules stand in `modules.rs`. Each route names its module, or the two it needs, in `lib.rs`, next to its permission, and one function decides for all.
 - **Super Admin:** the page "Plans", and "Plan" at each school. What you change also stands in the school's own log.
 - **Panel and app:** menus and tiles follow `/me`.
 

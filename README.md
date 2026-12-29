@@ -2,7 +2,7 @@
 
 White-label school management for India: one server, many schools, each school with its own app name and colours. Rust server, React web panels, React Native apps, MySQL.
 
-Now ready: Phase 1 (server, panels), the first part of Phase 2 (school set-up), the base of the mobile app, notifications, the live school bus, attendance, the school calendar, the timetable, assignments and staff attendance. What comes next is in [docs/PLAN.md](docs/PLAN.md), first the 7 changes in [docs/PHASE_1_REDESIGN.md](docs/PHASE_1_REDESIGN.md), of which the first four, permissions as switches, modules by plan, student codes and parent links, are built. Services, costs and accounts you need are in [docs/RESOURCES.md](docs/RESOURCES.md).
+Now ready: Phase 1 (server, panels), the first part of Phase 2 (school set-up), the base of the mobile app, notifications, the live school bus, attendance, the school calendar, the timetable, assignments, staff attendance, and staff leave with substitute teachers. What comes next is in [docs/PLAN.md](docs/PLAN.md), first the 7 changes in [docs/PHASE_1_REDESIGN.md](docs/PHASE_1_REDESIGN.md), of which the first four, permissions as switches, modules by plan, student codes and parent links, are built. Services, costs and accounts you need are in [docs/RESOURCES.md](docs/RESOURCES.md).
 
 ## Run it
 
@@ -71,7 +71,11 @@ This takes the names from the server, draws the icon, and stops when something i
 
 **Set assignments:** a teacher who is named for a subject under School set-up opens Assignments in the app, chooses the classes, writes what is to be done and until when. Students and parents see it at once; a message goes out only when the teacher ticks it. Afterwards the teacher notes who has done it, with a remark if wanted, and the family sees that too. The office does the same for every class on the panel under Assignments.
 
-**Mark the staff:** on the panel open Staff attendance. On a new day everybody stands on present: change only who is not, and save. It needs internet. A day that was saved before asks for a reason, and so does one more than 7 days ago; after 60 days nothing can be changed. "Month" counts the days of each person. Staff see their own days in the app under "My attendance". More in [docs/STAFF_ATTENDANCE.md](docs/STAFF_ATTENDANCE.md).
+**Mark the staff:** on the panel open Staff attendance. On a new day everybody stands on present who is not on approved leave: change only who is not, and save. It needs internet. A day that was saved before asks for a reason, and so does one more than 7 days ago; after 60 days nothing can be changed. "Month" counts the days of each person. Staff see their own days in the app under "My attendance". More in [docs/STAFF_ATTENDANCE.md](docs/STAFF_ATTENDANCE.md).
+
+**Staff leave:** on the panel open Staff leave, "Kinds of leave", and enter which kinds your school gives and how many days. No numbers are filled in for you. Then everybody who works here asks in the app under "My leave", and the office answers on the panel or in the app. For somebody without a phone press "Enter leave". Approved leave stands in the staff attendance by itself.
+
+**Substitute teachers:** when a teacher is on leave or marked absent, open Substitute teachers on the panel and choose who takes each lesson. Only teachers who are free then can be chosen, and they get a message. It needs a timetable. More on both in [docs/STAFF_LEAVE.md](docs/STAFF_LEAVE.md).
 
 **Sell parts of the app:** in the Super Admin panel open Plans and make a plan with whole groups, such as LMS or Transport, or single parts of them, and the number of students you want. Then open Schools and press "Plan" at a school to put it on a plan, or to give or take a group or one part for that school alone, with a last day if you like. Every school starts on "Everything". The admin of a school sees its plan on the page Plan, and can hide a group or a part there.
 

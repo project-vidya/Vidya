@@ -1,4 +1,5 @@
 import i18n from "i18next";
+import { dayText } from "./attendance";
 import { Failure, type Schema } from "./client";
 import en from "./en.json";
 import hi from "./hi.json";
@@ -10,8 +11,10 @@ export const textSettings = {
 };
 
 export function errorText(e: unknown): string {
-  const code = e instanceof Failure ? e.code : "unknown";
-  return i18n.exists(`error.${code}`) ? i18n.t(`error.${code}`) : i18n.t("error.unknown");
+  const { code, days } = e instanceof Failure ? e : { code: "unknown", days: [] };
+  const text = i18n.exists(`error.${code}`) ? i18n.t(`error.${code}`) : i18n.t("error.unknown");
+  // The first ones are enough to find them: a long leave can have a hundred
+  return days.length ? `${text} (${days.slice(0, 5).map(dayText).join(", ")}${days.length > 5 ? ", …" : ""})` : text;
 }
 
 /** The Hindi name when Hindi is chosen and there is one. */

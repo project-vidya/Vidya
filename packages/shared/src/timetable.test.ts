@@ -1,6 +1,6 @@
 import i18n from "i18next";
 import { expect, test } from "vitest";
-import { dayPlan, dayToOpen, isOn, timeText, weekdayName, weekdayOf, type Lesson, type Period } from "./timetable";
+import { dayPlan, dayToOpen, isOn, nextOn, timeText, weekdayName, weekdayOf, withCovering, type Lesson, type Period } from "./timetable";
 
 const period = (id: number, starts_at: string, ends_at: string, is_break = false): Period => ({ id, name: `Period ${id}`, starts_at, ends_at, is_break });
 const lesson = (weekday: number, period_id: number): Lesson =>
@@ -43,4 +43,16 @@ test("opens on today, or on the next day with lessons", () => {
   expect(dayToOpen(week, 5, "12:00")).toBe(1);
   expect(dayToOpen({ periods, lessons: [lesson(4, 1)] }, 4, "12:00")).toBe(4);
   expect(dayToOpen({ periods, lessons: [] }, 4, "12:00")).toBe(4);
+});
+
+test("a lesson taken for somebody stands on its next day, also when the own week has none there", () => {
+  const { weekday: _, ...place } = lesson(1, 3);
+  const covering = [{ ...place, on: "2026-12-30", teacher: "Meena" }, { ...place, on: "2026-12-27", teacher: "Over" }];
+  // 28 December 2026 is a Monday
+  const own = withCovering({ ...week, covering, days: [1, 2, 5] }, "2026-12-28");
+  expect(own.days).toEqual([1, 2, 3, 5]);
+  expect(dayPlan(own, 3).map((r) => r.lesson?.instead_of)).toEqual([undefined, undefined, "Meena"]);
+  expect(dayPlan(own, 7)).toEqual([]);
+  expect(dayToOpen(own, 2, "11:00")).toBe(3);
+  expect([nextOn(1, "2026-12-28"), nextOn(3, "2026-12-28"), nextOn(7, "2026-12-28")]).toEqual(["2026-12-28", "2026-12-30", "2027-01-03"]);
 });
