@@ -18,7 +18,7 @@ docker compose up
 
 **On Windows** open Docker Desktop first and wait until it has started. Then open the folder and double-click `vidya.cmd` instead of the last line, or write `.\vidya` in the terminal. It does the same, and also shows the address that your phone needs.
 
-The first start downloads and builds everything, which takes several minutes. Later ones are quick. When the window says "Vidya is running", open:
+The first start downloads everything, which takes several minutes. Later ones are quick. The server comes ready from GitHub, which builds it after each merge in about 10 minutes. Only server code that you have changed yourself is built on your computer: that needs about 2.5 GB of free memory, and the first time it can take half an hour. When the window says "Vidya is running", open:
 
 | Page | Address |
 | --- | --- |
