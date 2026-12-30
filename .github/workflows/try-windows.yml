@@ -1,124 +1,18 @@
-# Builds the test app for Android phones and puts it on the page "Releases". Runs only when somebody presses the
-# button: Actions, "Test app for Android", Run workflow. It is needed after each change in the app.
-name: Test app for Android
+name: Try vidya.cmd on Windows
 on: { push: { branches: [try-windows] } }
-
-permissions:
-  contents: read
-  actions: read
-
-concurrency:
-  group: live
-  cancel-in-progress: true
-
+permissions: { contents: read }
 jobs:
   try:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 70
-    defaults:
-      run:
-        working-directory: apps/mobile
-    env:
-      TEST_APP: "1"
-      EXPO_NO_TELEMETRY: "1"
-      CI: "1"
+    runs-on: windows-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@v7
-        with: { persist-credentials: false, path: main }
-      - run: PHONE_ADDRESS=10.0.2.2 nohup docker compose up > ../up.log 2>&1 &
-        working-directory: main
-      - uses: actions/download-artifact@v5
-        with: { name: x86, path: apps/mobile/android/app/build/outputs/apk/debug, run-id: 52709461271, github-token: "${{ github.token }}" }
-      - working-directory: .
+        with: { persist-credentials: false }
+      - shell: pwsh
         run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm; sleep 1; ls -l /dev/kvm
-          export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
-          (yes || true) | sdkmanager "emulator" "platform-tools" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1 || tail -5 sdk.log
-          export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p $ANDROID_AVD_HOME
-          echo no | avdmanager create avd -n t -k "system-images;android-34;google_apis;x86_64" -d pixel_6 > /dev/null
-          for i in $(seq 220); do grep -q "Vidya on your phone" up.log && break; sleep 5; done
-          nohup emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > emu.log 2>&1 &
-          cp ../apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk t.apk 2>/dev/null || cp apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk t.apk; ls -la t.apk
-          timeout 240 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 emu.log; exit 1; }
-          adb install t.apk
-          tail -40 up.log
-          cat > ui.py <<'P'
-          import subprocess,re,sys,time,base64
-          from PIL import Image
-          import xml.etree.ElementTree as E
-          A="demo.vidya.app.test"
-          def sh(*a): return subprocess.run(["adb",*a],capture_output=True).stdout
-          def nodes():
-              for _ in range(6):
-                  x=sh("shell","uiautomator dump /sdcard/d.xml >/dev/null; cat /sdcard/d.xml").decode(errors="ignore")
-                  try: return list(E.fromstring(x[x.index("<?xml"):]).iter("node"))
-                  except Exception: time.sleep(2)
-              return []
-          def words(): return [n.get("text") or n.get("content-desc") for n in nodes() if n.get("text") or n.get("content-desc")]
-          def tap(what,wait=40):
-              end=time.time()+wait
-              while time.time()<end:
-                  for n in nodes():
-                      w=(n.get("text")+"|"+n.get("content-desc"))
-                      if what in w.split("|") or (what.endswith("*") and what[:-1] in w):
-                          a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds"))); sh("shell","input","tap",str((a+c)//2),str((b+d)//2)); time.sleep(1.5); return True
-                  time.sleep(2)
-              print("NOT FOUND",what,words(),flush=True); return False
-          def snap(name,w=False):
-              open("s.png","wb").write(sh("exec-out","screencap","-p"))
-              i=Image.open("s.png").convert("RGB"); i.thumbnail((400,900)); i.save("s.jpg",quality=60)
-              print("SHOT",name,base64.b64encode(open("s.jpg","rb").read()).decode(),flush=True)
-              if w: print("WORDS",name,words(),flush=True)
-          def text(t,w=0.15):
-              for x in t: sh("shell","input","text",x); time.sleep(w)
-              time.sleep(1)
-          def at(x,y,w=1.5): sh("shell","input","tap",str(int(x*2.7)),str(int(y*2.7))); time.sleep(w)
-          def enter(w): sh("shell","input","keyevent","66"); time.sleep(w)
-          def start(w): sh("shell","am","force-stop",A); sh("shell","monkey","-p",A,"1"); time.sleep(w)
-          def motion(n):
-              for k in ("animator_duration_scale","transition_animation_scale","window_animation_scale"): sh("shell","settings","put","global",k,str(n))
-          time.sleep(20)
-          for _ in range(20):
-              if "Wait" in words(): tap("Wait",5); time.sleep(8)
-              else: break
-          def field(k):
-              F=[n for n in nodes() if n.get("class","").endswith("EditText")]
-              a,b,c,d=map(int,re.findall(r"\d+",F[k].get("bounds"))); sh("shell","input","tap",str(a+200),str((b+d)//2)); time.sleep(2)
-          def clear(n=16):
-              sh("shell","input","keyevent","123")
-              for _ in range(n): sh("shell","input","keyevent","67")
-          def logout():
-              tap("My account",20); time.sleep(2); tap("Log out",20); time.sleep(4); tap("Log out",4)
-              time.sleep(3)
-          print(sh("install","t.apk")); sh("shell","pm","grant",A,"android.permission.POST_NOTIFICATIONS")
-          import urllib.request,html
-          def get(u,ua): return urllib.request.urlopen(urllib.request.Request(u,headers={"user-agent":ua})).read().decode()
-          p=get("http://localhost:8082","Android"); link=html.unescape(re.search(r'href="(intent:[^"]+)"',p)[1]); print(link)
-          def stats(): print(subprocess.run("docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'",shell=True,capture_output=True,text=True).stdout,flush=True)
-          try:
-              motion(0); stats()
-              print("chrome",sh("shell","pm","list","packages","chrome"))
-              sh("shell","echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line"); sh("shell","am","set-debug-app","--persistent","com.android.chrome")
-              sh("shell","am start -a android.intent.action.VIEW -d http://10.0.2.2:8082"); time.sleep(15); snap("a1-page",True)
-              tap("No thanks",8); snap("a1-page-2",True)
-              if not tap("Open the app",10): print(sh("shell","am start '"+link+"'"))
-              for i in range(8):
-                  time.sleep(10); snap(f"a2-load-{i}")
-                  if "Log in" in words(): break
-              snap("b1-login",True); stats()
-              tap("Parent or staff",20); field(0); text("100007"); field(1); text("Demo-School-1"); enter(14); snap("c1-in",True)
-              f="main/packages/shared/src/en.json"; s=open(f).read(); s=re.sub(r'"(Good (morning|afternoon|evening|night))"','"Changed on the computer"',s); open(f,"w").write(s)
-              for i in range(4): time.sleep(4); snap(f"c2-changed-{i}")
-              print("WORDS changed",words())
-              f="main/apps/mobile/src/app/index.tsx"; s=open(f).read(); print(s.count("My children"))
-              start(25); snap("d1-second-start",True); logout(); field(0); tap("Student",10); field(0); text("aaaa2222"); enter(12); snap("d2-student",True)
-              sh("shell","input","keyevent","82"); time.sleep(4); snap("d3-menu",True); stats()
-              subprocess.run("docker stop vidya-app-1",shell=True); start(30); snap("e1-computer-off",True)
-          except Exception as x: print("STOPPED",repr(x)); snap("x",True)
-          P
-          pip install -q --break-system-packages pillow 2>&1 | tail -1
-          python3 ui.py; adb logcat -d -t 400 *:E | grep -i -E "vidya|ReactNative|AndroidRuntime" | tail -20; true
+          (Get-Content vidya.cmd) -replace 'docker compose up','docker compose config' | Set-Content try.cmd
+          "free:"; '' | cmd /c try.cmd | Select-String 'PHONE_ADDRESS|not running|Another'
+          $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 8082); $l.Start()
+          "busy:"; '' | cmd /c try.cmd | Select-String 'PHONE_ADDRESS|not running|Another'
+          $l.Stop()
+          "fresh:"; '' | cmd /c ".\try fresh" 2>&1 | Select-String 'PHONE_ADDRESS|vidya_mysql$|not running|Another'
