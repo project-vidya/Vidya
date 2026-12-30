@@ -1,4 +1,4 @@
-import { errorText, get, localName, number } from "@vidya/shared";
+import { errorText, get, hasOwnWeek, localName, number, startsFromClasses } from "@vidya/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, type Href } from "expo-router";
 import KeyRound from "lucide-react-native/icons/key-round";
@@ -8,6 +8,8 @@ import { useReducedMotion } from "react-native-reanimated";
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { api, type Me } from "@/api";
 import { usePrepare } from "@/attendance";
+import { useClasses, useFreshClasses, useWeek } from "@/classes";
+import { AllClasses, MyLessons, OwnClasses } from "@/ClassLists";
 import { c } from "@/colors";
 import { icons } from "@/icons";
 import { SchoolMark } from "@/SchoolIcon";
@@ -15,7 +17,7 @@ import { hasPassword, marksClasses, may, seesAttendance, seesHomework, useMe, us
 import { Thought } from "@/Thought";
 import { TopBar } from "@/TopBar";
 import { Unsent } from "@/Unsent";
-import { Block, Blocks, Box, Button, Card, Heading, Rise, Screen, Shine, T, Tile, usePull } from "@/ui";
+import { Block, Blocks, Box, Button, Card, ErrorLine, Heading, Loading, Rise, Screen, Shine, T, Tile, usePull } from "@/ui";
 
 const loadDashboard = () => get(api.GET("/api/v1/dashboard"));
 
@@ -38,13 +40,16 @@ const parts: { key: keyof typeof icons; text?: string; to?: Href; roles: Me["rol
   { key: "complaints", roles: ["PARENT", "STUDENT"] },
 ];
 
+/** Whoever starts from the classes has these parts in them and in the side menu. The tiles stay for what somebody is besides that. */
+const besides: Me["roles"] = ["PARENT", "STUDENT", "DRIVER"];
+
 /** The greeting follows the clock, like the sky. */
 function partOfDay() {
   const hour = new Date().getHours();
   return hour >= 4 && hour < 12 ? "morning" : hour >= 12 && hour < 17 ? "afternoon" : "evening";
 }
 
-/** One person can have several roles: a teacher whose child studies here sees both parts. */
+/** Who works at the school starts from the classes, families and drivers from the tiles. One person can have several roles: a teacher whose child studies here sees both. */
 export default function Home() {
   const { t } = useTranslation();
   const me = useMe();
@@ -54,9 +59,14 @@ export default function Home() {
   const dashboard = useQuery({ queryKey: ["dashboard"], queryFn: loadDashboard, enabled: office });
   // The classes of a teacher are on the phone before the internet is gone
   usePrepare(marksClasses(me));
+  const starts = startsFromClasses(me);
+  const classes = useClasses();
+  useFreshClasses();
+  // Without a class, or without internet, the tiles lead on
+  const inClasses = starts && (classes.isPending || !!classes.data?.classes.length);
   const phone = me.school.phone;
   const sends = may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES");
-  const tiles = parts.filter((x) => is(...x.roles) && (!x.module || (uses(me, x.module) ? !x.who || x.who(me) : me.soon.includes(x.module))));
+  const tiles = parts.filter((x) => is(...x.roles.filter((r) => !inClasses || besides.includes(r))) && (!x.module || (uses(me, x.module) ? !x.who || x.who(me) : me.soon.includes(x.module))));
   return (
     <Screen
       row={<TopBar />}
@@ -65,6 +75,8 @@ export default function Home() {
       refreshControl={usePull(() => client.refetchQueries())}
     >
       <Unsent />
+      {office && <Forgot n={dashboard.data?.password_requests ?? 0} />}
+      {starts && <Start q={classes} />}
       {tiles.length > 0 && (
         <Rise style={s.tiles}>
           {tiles.map(({ key, text = key, to: page, module }, i) => {
@@ -91,6 +103,50 @@ export default function Home() {
         </View>
       </Rise>}
     </Screen>
+  );
+}
+
+/** The lesson that is on or comes next, the rest of the day, the own classes, and all others somebody can open. */
+function Start({ q }: { q: ReturnType<typeof useClasses> }) {
+  const { t } = useTranslation();
+  const me = useMe();
+  const teaches = hasOwnWeek(me);
+  // Both at once, so that nothing jumps
+  const week = useWeek({}, teaches);
+  if (q.isPending || (teaches && week.isPending)) return <Loading />;
+  if (!q.data) return <Box><ErrorLine error={q.error} /><Button kind="quiet" text={t("app.retry")} onPress={() => void q.refetch()} /></Box>;
+  const all = q.data.classes;
+  const own = all.filter((x) => x.mine);
+  const others = all.filter((x) => !x.mine);
+  const whole = may(me, "SEE_SCHOOL");
+  return (
+    <>
+      {teaches && <MyLessons classes={all} />}
+      {own.length > 0 && <Rise at={3} style={s.part}><Heading>{t("attendance.myClasses")}</Heading><OwnClasses classes={own} /></Rise>}
+      {others.length > 0 && <Rise at={own.length ? 4 : 1} style={s.part}><Heading>{t(own.length ? "people.allClasses" : "dashboard.classes")}</Heading><AllClasses data={q.data} classes={own.length ? all : others} /></Rise>}
+      {!all.length && (
+        <Box>
+          <T kind="strong">{t(whole ? "classes.noneAtAll" : "classes.noClass")}</T>
+          <T color={c.muted}>{t(whole ? "classes.noneAtAllText" : "classes.noClassText")}</T>
+        </Box>
+      )}
+    </>
+  );
+}
+
+/** Somebody waits for the office, so this stands above everything else. */
+function Forgot({ n }: { n: number }) {
+  const { t } = useTranslation();
+  if (!n) return null;
+  return (
+    <View style={s.notice}>
+      <Shine />
+      <KeyRound size={24} color={c.white} />
+      <View style={s.fill}>
+        <T kind="strong" color={c.white}>{t("home.forgot", { n: number(n) })}</T>
+        <T kind="small" color={c.white}>{t("home.forgotText")}</T>
+      </View>
+    </View>
   );
 }
 
@@ -177,16 +233,6 @@ function Office({ q }: { q: ReturnType<typeof useQuery<Awaited<ReturnType<typeof
   return (
     <View style={s.part}>
       <Heading>{t("home.office")}</Heading>
-      {d.password_requests > 0 && (
-        <View style={s.notice}>
-          <Shine />
-          <KeyRound size={24} color={c.white} />
-          <View style={s.fill}>
-            <T kind="strong" color={c.white}>{t("home.forgot", { n: number(d.password_requests) })}</T>
-            <T kind="small" color={c.white}>{t("home.forgotText")}</T>
-          </View>
-        </View>
-      )}
       <Blocks>
         {tiles.map(([k, n, icon], i) => (
           <Block key={k} at={i} icon={icon} strong={i === 0}>
@@ -195,17 +241,6 @@ function Office({ q }: { q: ReturnType<typeof useQuery<Awaited<ReturnType<typeof
           </Block>
         ))}
       </Blocks>
-      {d.classes.length > 0 && (
-        <Box>
-          <T kind="heading">{t("dashboard.classes")}</T>
-          {d.classes.map((x) => (
-            <View key={x.id} style={s.row}>
-              <T style={s.fill}>{t("people.class")} {x.name}</T>
-              <T kind="strong">{x.sections.map((y) => `${y.name} ${number(y.students)}`).join("   ")}</T>
-            </View>
-          ))}
-        </Box>
-      )}
     </View>
   );
 }
@@ -234,5 +269,4 @@ const s = StyleSheet.create({
   dot: { width: 8, height: 8, borderRadius: 3, backgroundColor: "#B9C4D8" },
   count: { backgroundColor: c.ink, borderRadius: 11, paddingHorizontal: 10 },
   countText: { fontSize: 12, lineHeight: 22, fontWeight: "700" },
-  row: { flexDirection: "row", gap: 12, minHeight: 32, alignItems: "center", borderTopWidth: 1, borderColor: c.line, paddingTop: 10 },
 });

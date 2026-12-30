@@ -102,7 +102,7 @@ pub(crate) async fn marked_registers(
 }
 
 /// Where somebody sees, marks and corrects registers: only where they also see the students.
-struct Registers {
+pub(crate) struct Registers {
     user: u64,
     see: [Sections; 2],
     mark: Sections,
@@ -110,7 +110,7 @@ struct Registers {
 }
 
 impl Registers {
-    async fn of(a: &Auth, year: u64) -> Res<Self> {
+    pub(crate) async fn of(a: &Auth, year: u64) -> Res<Self> {
         Ok(Self {
             user: a.user.id,
             see: [
@@ -126,7 +126,7 @@ impl Registers {
         })
     }
 
-    fn see(&self, section: u64) -> bool {
+    pub(crate) fn see(&self, section: u64) -> bool {
         self.see.iter().all(|s| s.has(Some(section)))
     }
 
@@ -277,6 +277,30 @@ pub struct AttendanceDay {
 #[utoipa::path(get, path = "/attendance", tag = "attendance", params(DayQuery),
     responses((status = 200, body = AttendanceDay), (status = 422, body = ApiError)))]
 pub async fn day(a: Auth, Query(q): Query<DayQuery>) -> Res<Json<AttendanceDay>> {
+    let now = Utc::now();
+    let today = day_of(now).ok_or(NOT_FOUND)?;
+    let on = q.on.unwrap_or(today);
+    let year = current_year(&a.db).await?;
+    check_day(on, today, &year)?;
+    let registers = Registers::of(&a, year.id).await?;
+    Ok(Json(AttendanceDay {
+        now,
+        today,
+        on,
+        year_starts_on: year.starts_on,
+        sections: day_sections(&a.db, year.id, &registers, on, today).await?,
+    }))
+}
+
+/// The registers of one day that somebody may see, in the order of the classes. Without the sections
+/// that are empty.
+pub(crate) async fn day_sections(
+    db: &SchoolDb,
+    year: u64,
+    registers: &Registers,
+    on: NaiveDate,
+    today: NaiveDate,
+) -> Res<Vec<DaySection>> {
     #[derive(FromQueryResult)]
     struct Count {
         section_id: u64,
@@ -292,13 +316,6 @@ pub async fn day(a: Auth, Query(q): Query<DayQuery>) -> Res<Json<AttendanceDay>>
     struct Newest {
         id: u64,
     }
-    let db = &a.db;
-    let now = Utc::now();
-    let today = day_of(now).ok_or(NOT_FOUND)?;
-    let on = q.on.unwrap_or(today);
-    let year = current_year(db).await?;
-    check_day(on, today, &year)?;
-    let registers = Registers::of(&a, year.id).await?;
     let q = classes::Entity::find()
         .order_by_asc(classes::Column::SortOrder)
         .order_by_asc(classes::Column::Id);
@@ -334,7 +351,7 @@ pub async fn day(a: Auth, Query(q): Query<DayQuery>) -> Res<Json<AttendanceDay>>
         let of = counts.entry(c.section_id).or_default();
         of.add(c.mark, c.n as u32);
     }
-    let q = active_enrolled(year.id)
+    let q = active_enrolled(year)
         .filter(En::SectionId.is_in(ids))
         .join(JoinType::LeftJoin, mark_on(on))
         .filter(A::Id.is_null())
@@ -375,13 +392,7 @@ pub async fn day(a: Auth, Query(q): Query<DayQuery>) -> Res<Json<AttendanceDay>>
             })
         })
     });
-    Ok(Json(AttendanceDay {
-        now,
-        today,
-        on,
-        year_starts_on: year.starts_on,
-        sections: rows.collect(),
-    }))
+    Ok(rows.collect())
 }
 
 #[derive(Clone, Serialize, ToSchema)]

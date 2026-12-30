@@ -17,15 +17,17 @@ import { may, useMe } from "@/session";
 import { TopBar } from "@/TopBar";
 import { Box, Button, Choice, ErrorLine, Heading, Loading, Picture, Problem, Screen, T, usePull } from "@/ui";
 
-/** Teachers set and check, families look. With `id` it is the page of one, with `form` the one to set or change it. */
+/** Teachers set and check, families look. With `id` it is the page of one, with `form` the one to set or change it. `section`: for this class. */
 export default function Homework() {
   const { t } = useTranslation();
-  const { id, form } = useLocalSearchParams<{ id?: string; form?: string }>();
+  const { id, form, section: asked } = useLocalSearchParams<{ id?: string; form?: string; section?: string }>();
+  /** Opened from a class */
+  const section = Number(asked) || undefined;
   const me = useMe();
   const teaches = may(me, "SEE_HOMEWORK");
   const both = teaches && me.roles.some((r) => r === "PARENT" || r === "STUDENT");
   const [children, setChildren] = useState(!teaches);
-  if (teaches && form) return <AssignmentForm id={id ? Number(id) : undefined} />;
+  if (teaches && form) return <AssignmentForm id={id ? Number(id) : undefined} section={section} />;
   if (teaches && id) return <Assignment key={id} id={Number(id)} />;
   const top = both && (
     <View style={s.choices} accessibilityRole="radiogroup">
@@ -33,7 +35,7 @@ export default function Homework() {
       <Choice text={t("home.children")} on={children} onPress={() => setChildren(true)} />
     </View>
   );
-  return children || !teaches ? <Family top={top} /> : <Assignments top={top} />;
+  return children || !teaches ? <Family top={top} /> : <Assignments top={top} start={section} />;
 }
 
 const load = async (student: number, page: number) => (await get(api.GET("/api/v1/me/homework", { params: { query: { student, page } } }))).rows;

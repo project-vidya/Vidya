@@ -132,7 +132,8 @@ function Form({ d }: { d: Places }) {
     },
   });
   // The form goes, and with it the question before leaving it
-  if (m.isSuccess) return <Navigate to="/admin/homework" replace />;
+  const section = params.get("section");
+  if (m.isSuccess) return <Navigate to={{ pathname: "/admin/homework", search: section ? `?section=${section}` : "" }} replace />;
 
   const sections = fitting(subject);
   const classes = [...new Set(sections.map((s) => s.class_name))].map((name) => ({ name, sections: sections.filter((s) => s.class_name === name) }));

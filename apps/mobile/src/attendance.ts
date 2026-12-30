@@ -373,7 +373,7 @@ export function useSending(ready: boolean) {
   useEffect(() => {
     onTaken = (e, version) => freshen(client, e, version);
     onRefused = (code) => {
-      void client.invalidateQueries({ queryKey: ["attendance"] });
+      for (const queryKey of [["attendance"], ["classes"]]) void client.invalidateQueries({ queryKey });
       if (code === "module_off") void client.invalidateQueries({ queryKey: ["me"] });
     };
   }, [client]);

@@ -11,6 +11,7 @@ use crate::{
     error::*,
     models::*,
     people::{active_enrolled, current_year},
+    rights::Permission,
     setup::{locked_year, name_of},
     staff::{roles_now, roles_today, who_left},
     substitutes::{self, Covering},
@@ -111,7 +112,7 @@ pub(crate) async fn all_periods(db: &SchoolDb) -> Res<Vec<timetable_periods::Mod
     Ok(db.all(q).await?)
 }
 
-async fn shown_periods(db: &SchoolDb) -> Res<Vec<Period>> {
+pub(crate) async fn shown_periods(db: &SchoolDb) -> Res<Vec<Period>> {
     let all = all_periods(db).await?.into_iter();
     Ok(all.map(Period::from).collect())
 }
@@ -226,6 +227,13 @@ pub struct SectionName {
     pub class_id: u64,
     pub class_name: String,
     pub section_name: String,
+}
+
+impl SectionName {
+    /// Such as 5-A.
+    pub(crate) fn label(&self) -> String {
+        format!("{}-{}", self.class_name, self.section_name)
+    }
 }
 
 /// Every section, in the order of the classes.
@@ -534,7 +542,8 @@ pub struct MyTimetableQuery {
     /// A child of mine, or myself as a student, by `id`: the week of the section. Empty: my own
     /// lessons as a teacher
     student: Option<u64>,
-    /// The whole week of a section where I teach. Not together with `student`
+    /// The whole week of a section where I teach, or of any with SEE_TIMETABLE. Not together with
+    /// `student`
     section: Option<u64>,
 }
 
@@ -554,7 +563,7 @@ pub struct MyTimetable {
     /// No school today, for this class. For a teacher's own lessons: for the whole school
     pub closed_today: Option<Closed>,
     /// With `student`: the section of the child, or none. Otherwise those where I teach a subject or
-    /// am class teacher, which can be asked for
+    /// am class teacher, which can be asked for, and the one that was asked for
     pub sections: Vec<SectionName>,
 }
 
@@ -595,17 +604,21 @@ pub async fn my_timetable(a: Auth, Query(q): Query<MyTimetableQuery>) -> Res<Jso
         }
         None => my_sections(&a, year.id).await?,
     };
-    if q.section.is_some_and(|s| !mine.contains(&s)) {
+    let sees_all = a.rights.has(Permission::SeeTimetable);
+    if q.section.is_some_and(|s| !sees_all && !mine.contains(&s)) {
         return Err(NOT_FOUND);
     }
     let mut sections = all_sections(db).await?;
-    sections.retain(|s| mine.contains(&s.section_id));
+    sections.retain(|s| mine.contains(&s.section_id) || Some(s.section_id) == q.section);
 
     // The one section that is shown whole. A child is in one at most
     let shown = match q.student {
         Some(_) => sections.first(),
         None => sections.iter().find(|s| Some(s.section_id) == q.section),
     };
+    if q.section.is_some() && shown.is_none() {
+        return Err(NOT_FOUND);
+    }
     let teacher = q.student.is_none() && a.roles.contains(&Role::Teacher);
     let mut lessons = match shown {
         Some(s) => lessons(db, year.id, T::SectionId.eq(s.section_id)).await?,
@@ -616,7 +629,7 @@ pub async fn my_timetable(a: Auth, Query(q): Query<MyTimetableQuery>) -> Res<Jso
     let mut covering = vec![];
     if q.student.is_some() {
         lessons.iter_mut().for_each(|l| l.user_id = None);
-    } else if teacher {
+    } else if teacher || q.section.is_some() {
         covering = substitutes::next_days(db, year.id, a.user.id, &mut lessons).await?;
         covering.retain(|_| q.section.is_none());
     }
@@ -948,7 +961,7 @@ pub async fn save_section(
     // Saved again as it was is no change
     if after != before {
         let section = section_named(db, id).await?;
-        let section = format!("{}-{}", section.class_name, section.section_name);
+        let section = section.label();
         let logged = |now: &[Lesson], other: &[Lesson]| {
             let changed = now.iter().filter(|l| !other.contains(l));
             let changed = changed.map(|l| logged_lesson(l, &periods));

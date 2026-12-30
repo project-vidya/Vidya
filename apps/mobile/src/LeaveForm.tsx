@@ -1,16 +1,16 @@
 import { dayText, get, isAsked, isLost, localName, number, yearWith, type Half, type Schema, type SchoolCalendar } from "@vidya/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import Send from "lucide-react-native/icons/send";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { api } from "./api";
+import { useCalendar } from "./classes";
 import { c } from "./colors";
 import { DayField } from "./DayField";
 import { codeOf, useAsk } from "./homework";
 import { loadMine, useLeaveError, useMine } from "./leave";
-import { useMe, uses } from "./session";
 import { TopBar } from "./TopBar";
 import { Box, Button, Choice, ErrorLine, Field, Loading, Problem, Screen, T } from "./ui";
 
@@ -18,7 +18,7 @@ import { Box, Button, Choice, ErrorLine, Field, Loading, Problem, Screen, T } fr
 export function LeaveForm() {
   const { t } = useTranslation();
   const q = useMine();
-  const calendar = useQuery({ queryKey: ["calendar", "whole"], queryFn: () => get(api.GET("/api/v1/calendar")), enabled: uses(useMe(), "CALENDAR") });
+  const calendar = useCalendar();
   return (
     <Screen row={<TopBar />} title={t("leave.apply")}>
       {/* Without the calendar it works too, only no day has a note */}

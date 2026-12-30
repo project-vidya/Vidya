@@ -461,11 +461,19 @@ impl Subjects {
             Subjects::Only(all) => all.iter().any(fits),
         }
     }
+
+    /// For at least one subject.
+    pub fn any(&self, section: u64) -> bool {
+        match self {
+            Subjects::All => true,
+            Subjects::Only(all) => all.iter().any(|(s, _)| *s == section),
+        }
+    }
 }
 
 impl Auth {
     /// What this person is named for in a year, as long as they are a teacher.
-    async fn named(&self, year: u64) -> Res<Vec<teacher_assignments::Model>> {
+    pub(crate) async fn named(&self, year: u64) -> Res<Vec<teacher_assignments::Model>> {
         use teacher_assignments::Column as Ta;
         if !self.roles.contains(&Role::Teacher) {
             return Ok(vec![]);

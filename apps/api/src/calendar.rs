@@ -830,6 +830,7 @@ async fn save(a: Auth, id: Option<u64>, b: SaveEntry) -> Res<Json<SavedEntry>> {
                 body,
                 audience: if whole { "SCHOOL" } else { "PEOPLE" },
                 role: None,
+                section: None,
                 to,
             };
             send_from_office(&a, message).await?
@@ -998,6 +999,7 @@ mod tests {
                 from_date: day(on),
                 to_date: day(on),
                 created_by: None,
+                created_at: Utc::now(),
             },
             classes: classes.iter().copied().collect(),
             closed: Closed {

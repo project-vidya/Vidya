@@ -2,11 +2,13 @@
 
 use crate::{
     auth::{Auth, find_login},
+    codes::family_of_each,
     db::{Page, SchoolDb},
     error::*,
     models::*,
-    people::PageQuery,
+    people::{PageQuery, active_enrolled, current_year},
     staff::roles_now,
+    timetable::{SectionName, all_sections, section_named},
 };
 use axum::{Json, extract::Query, http::StatusCode};
 use chrono::Utc;
@@ -30,6 +32,8 @@ pub enum Audience {
     School,
     /// Everybody with this role
     Role { role: Role },
+    /// A class: the students of the section, their parents, and who teaches there
+    Section { section_id: u64 },
     /// Student IDs, staff IDs, or P + student ID for a parent. Up to 500.
     People { login_ids: Vec<String> },
 }
@@ -129,9 +133,11 @@ pub(crate) async fn tell(db: &SchoolDb, all: Vec<About>) -> Res<()> {
 pub(crate) struct FromOffice {
     pub title: String,
     pub body: String,
-    /// SCHOOL, ROLE or PEOPLE
+    /// SCHOOL, ROLE, SECTION or PEOPLE
     pub audience: &'static str,
     pub role: Option<Role>,
+    /// With SECTION
+    pub section: Option<SectionName>,
     pub to: BTreeSet<u64>,
 }
 
@@ -144,6 +150,7 @@ pub(crate) async fn send_from_office(a: &Auth, m: FromOffice) -> Res<u64> {
             body: Set(m.body),
             audience: Set(m.audience.into()),
             role: Set(m.role),
+            section_id: Set(m.section.as_ref().map(|s| s.section_id)),
             status: Set("SENT".into()),
             created_by: Set(Some(a.user.id)),
             ..Default::default()
@@ -160,7 +167,10 @@ pub(crate) async fn send_from_office(a: &Auth, m: FromOffice) -> Res<u64> {
                 ..Default::default()
             });
     a.db.insert_many(rows.collect()).await?;
-    let after = json!({ "to": m.audience, "role": m.role, "people": count, "title": m.title });
+    let mut after = json!({ "to": m.audience, "role": m.role, "people": count, "title": m.title });
+    if let Some(section) = &m.section {
+        after["section"] = json!(section.label());
+    }
     a.db.audit(
         &a.actor,
         "notification_sent",
@@ -173,9 +183,30 @@ pub(crate) async fn send_from_office(a: &Auth, m: FromOffice) -> Res<u64> {
     Ok(count)
 }
 
+/// The logins of a section: the students who are in it now, their parents, and its teachers this year.
+async fn people_of_class(db: &SchoolDb, section: u64) -> Res<BTreeSet<u64>> {
+    use teacher_assignments::Column as Ta;
+    let year = current_year(db).await?.id;
+    let q = active_enrolled(year).filter(student_enrollments::Column::SectionId.eq(section));
+    let children = db.all(q).await?.into_iter().map(|e| e.student_id);
+    let families = family_of_each(db, &children.collect::<Vec<_>>()).await?;
+    let q = teacher_assignments::Entity::find()
+        .filter(Ta::AcademicYearId.eq(year))
+        .filter(Ta::SectionId.eq(section));
+    let named = db.all(q).await?.into_iter().map(|t| t.teacher_id);
+    let q = teachers::Entity::find().filter(teachers::Column::Id.is_in(named));
+    let teachers = db.all(q).await?.into_iter().map(|t| t.user_id);
+    // One who has left can still be a parent here, but does not hear as a teacher
+    let q = roles_now(db)
+        .filter(user_roles::Column::Role.eq(Role::Teacher))
+        .filter(user_roles::Column::UserId.is_in(teachers));
+    let teachers = db.all(q).await?.into_iter().map(|r| r.user_id);
+    Ok(families.into_values().flatten().chain(teachers).collect())
+}
+
 /// Send a notification
 #[utoipa::path(post, path = "/notifications", tag = "notifications",
-    responses((status = 200, body = SendResult), (status = 422, body = ApiError)))]
+    responses((status = 200, body = SendResult), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn send(a: Auth, Json(b): Json<NewNotification>) -> Res<Json<SendResult>> {
     let (title, body) = (text(&b.title, TITLE_MAX)?, text(&b.body, BODY_MAX)?);
     // Whoever has a role that counts today
@@ -187,6 +218,7 @@ pub async fn send(a: Auth, Json(b): Json<NewNotification>) -> Res<Json<SendResul
             .filter(users::Column::IsActive.eq(true))
             .filter(users::Column::Id.in_subquery(holders.into_query()))
     };
+    let mut section = None;
     let (to, role, people): (_, _, BTreeSet<u64>) = match b.audience {
         Audience::School => {
             let all = a.db.all(of(holders)).await?;
@@ -196,6 +228,14 @@ pub async fn send(a: Auth, Json(b): Json<NewNotification>) -> Res<Json<SendResul
             let holders = holders.filter(user_roles::Column::Role.eq(role));
             let all = a.db.all(of(holders)).await?;
             ("ROLE", Some(role), all.into_iter().map(|u| u.id).collect())
+        }
+        Audience::Section { section_id } => {
+            let class = section_named(&a.db, section_id).await?;
+            let everybody = people_of_class(&a.db, section_id).await?;
+            let all = of(holders).filter(users::Column::Id.is_in(everybody));
+            let all = a.db.all(all).await?;
+            section = Some(class);
+            ("SECTION", None, all.into_iter().map(|u| u.id).collect())
         }
         Audience::People { login_ids } => {
             if login_ids.len() > IDS_MAX {
@@ -222,6 +262,7 @@ pub async fn send(a: Auth, Json(b): Json<NewNotification>) -> Res<Json<SendResul
         body,
         audience: to,
         role,
+        section,
         to: people,
     };
     let count = send_from_office(&a, message).await?;
@@ -237,9 +278,11 @@ pub struct SentRow {
     pub id: u64,
     pub title: String,
     pub body: String,
-    /// SCHOOL, ROLE or PEOPLE
+    /// SCHOOL, ROLE, SECTION or PEOPLE
     pub audience: String,
     pub role: Option<Role>,
+    /// With SECTION, such as 5-A
+    pub section: Option<String>,
     pub people: u64,
     pub seen: u64,
     pub created_at: chrono::DateTime<Utc>,
@@ -252,6 +295,7 @@ struct SentPart {
     body: String,
     audience: String,
     role: Option<Role>,
+    section_id: Option<u64>,
     created_at: chrono::DateTime<Utc>,
 }
 
@@ -285,7 +329,9 @@ pub async fn list_sent(a: Auth, Query(q): Query<PageQuery>) -> Res<Json<Page<Sen
             .into_iter()
             .map(|c| (c.notification_id, c))
             .collect();
+    let sections = all_sections(&a.db).await?;
     let rows = page.rows.into_iter().map(|r| {
+        let section = sections.iter().find(|s| Some(s.section_id) == r.section_id);
         let (people, seen) = counts
             .get(&r.id)
             .map_or((0, 0), |c| (c.people as u64, c.seen as u64));
@@ -297,6 +343,7 @@ pub async fn list_sent(a: Auth, Query(q): Query<PageQuery>) -> Res<Json<Page<Sen
             body: r.body,
             audience: r.audience,
             role: r.role,
+            section: section.map(SectionName::label),
             created_at: r.created_at,
         }
     });

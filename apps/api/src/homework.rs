@@ -47,14 +47,14 @@ const PAGE: u64 = 50;
 // ── Who may do what, and where ──────────────────────────────────────────────
 
 /// Where somebody sees homework, sets it, and sees the children who do it.
-struct Places {
+pub(crate) struct Places {
     see: Sections,
     set: Subjects,
     students: Sections,
 }
 
 impl Places {
-    async fn of(a: &Auth, year: u64) -> Res<Self> {
+    pub(crate) async fn of(a: &Auth, year: u64) -> Res<Self> {
         Ok(Self {
             see: a.sections(Permission::SeeHomework, year).await?,
             // While the module is off nobody sets anything
@@ -66,13 +66,18 @@ impl Places {
         })
     }
 
-    fn see(&self, section: u64) -> bool {
+    pub(crate) fn see(&self, section: u64) -> bool {
         self.see.has(Some(section))
     }
 
     /// Also to change and take back what somebody else has set there: a new teacher takes over.
     fn set(&self, section: u64, subject: u64) -> bool {
         self.see(section) && self.set.has(section, subject)
+    }
+
+    /// In at least one subject.
+    pub(crate) fn set_any(&self, section: u64) -> bool {
+        self.see(section) && self.set.any(section)
     }
 
     /// The children of the section by name.
@@ -91,7 +96,7 @@ fn section_of_homework() -> RelationDef {
         .into()
 }
 
-fn subject_of_homework() -> RelationDef {
+pub(crate) fn subject_of_homework() -> RelationDef {
     use subjects::Column as Su;
     homework::Entity::belongs_to(subjects::Entity)
         .from((H::SchoolId, H::SubjectId))
@@ -99,7 +104,7 @@ fn subject_of_homework() -> RelationDef {
         .into()
 }
 
-fn teacher_of_homework() -> RelationDef {
+pub(crate) fn teacher_of_homework() -> RelationDef {
     use users::Column as U;
     homework::Entity::belongs_to(users::Entity)
         .from((H::SchoolId, H::CreatedBy))
@@ -126,7 +131,7 @@ fn found_about_homework(also: impl IntoCondition) -> RelationDef {
 }
 
 /// The homework of a year that was not taken back.
-fn of_year(year: u64) -> Select<homework::Entity> {
+pub(crate) fn of_year(year: u64) -> Select<homework::Entity> {
     homework::Entity::find()
         .filter(H::AcademicYearId.eq(year))
         .filter(H::DeletedAt.is_null())
@@ -448,7 +453,7 @@ fn message_text(
     section: &SectionName,
     subject: &subjects::Model,
 ) -> (String, String) {
-    let place = label(section);
+    let place = section.label();
     let name = &subject.name;
     let name_hi = subject.name_hi.as_ref().unwrap_or(name);
     let fixed = format!("Assignment {place}:  / असाइनमेंट: ").chars().count();
@@ -460,11 +465,6 @@ fn message_text(
          Assignment in {name} for class {place}: “{title}”. The last day is {day}."
     );
     (head, body)
-}
-
-/// Such as 5-A.
-fn label(section: &SectionName) -> String {
-    format!("{}-{}", section.class_name, section.section_name)
 }
 
 /// Who hears of homework in these sections: the children who are in each of them now and their
@@ -530,7 +530,7 @@ fn check_due(due_on: NaiveDate, today: NaiveDate, year: &academic_years::Model) 
 
 /// For the log.
 fn logged(section: &SectionName, subject: &str, title: &str, due_on: NaiveDate) -> Value {
-    json!({ "section": label(section), "subject": subject, "title": title, "due_on": due_on })
+    json!({ "section": section.label(), "subject": subject, "title": title, "due_on": due_on })
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -1021,7 +1021,7 @@ mod tests {
         ] {
             let (head, body) = message_text(&title, day, &place, &subject(name, hi));
             assert!(head.chars().count() <= TITLE_MAX, "{head}");
-            assert!(head.contains(&label(&place)), "{head}");
+            assert!(head.contains(&place.label()), "{head}");
             assert!(head.contains(hi.filter(|h| *h != long).unwrap_or("")));
             assert!(name == long || head.contains("Maths"), "{head}");
             assert!(body.chars().count() <= crate::notify::BODY_MAX, "{body}");
