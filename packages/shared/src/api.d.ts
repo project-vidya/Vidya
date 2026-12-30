@@ -521,7 +521,9 @@ export interface paths {
         get: operations["list_class_subjects"];
         /**
          * Say which subjects a class has in a school year. Replaces what was there
-         * @description 409 `in_use`: one that would go has a teacher, a lesson or an assignment in this class that year.
+         * @description Where a compulsory subject becomes optional, every student of the class that year goes on with it.
+         *
+         *     409 `in_use`: one that would go has a teacher, a lesson or an assignment in this class that year.
          *     422 `year_closed`: the school year is over.
          */
         put: operations["set_class_subjects"];
@@ -1559,9 +1561,9 @@ export interface paths {
         /** Which optional subjects the students of a section take in a school year */
         get: operations["list_student_subjects"];
         /**
-         * Say which optional subjects students of a section take in a school year
+         * Say which optional subjects students of a section take in the current school year
          * @description 404 also when one of the students is not in the section that year. Then nothing is saved.
-         *     422 `year_closed`: the school year is over.
+         *     422 `only_this_year`: `year` is not the current one.
          */
         put: operations["set_student_subjects"];
         post?: never;
@@ -5571,7 +5573,7 @@ export interface components {
             students: components["schemas"]["OneChoice"][];
             /**
              * Format: int64
-             * @description The school year, by `id`
+             * @description The school year, by `id`: only the current one
              */
             year: number;
         };
@@ -6042,6 +6044,11 @@ export interface components {
             students: components["schemas"]["StudentChoice"][];
             /** @description The optional subjects of the class, by name */
             subjects: components["schemas"]["ClassSubject"][];
+            /**
+             * Format: int64
+             * @description The school year that is shown, by `id`
+             */
+            year_id: number;
         };
         SubjectRow: {
             code?: string | null;
