@@ -1,0 +1,55 @@
+# Only for trying, never for main: compiles and tests the server, and writes the types
+name: Try student leave
+on:
+  push:
+    branches: [try-student-leave]
+permissions:
+  contents: read
+concurrency:
+  group: try-student-leave
+  cancel-in-progress: true
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.npm
+            ~/.cargo/registry
+            apps/api/target
+          key: try-check-${{ github.event.repository.name }}-${{ hashFiles('apps/api/Cargo.lock') }}
+      - run: cd apps/api && cargo fmt --check
+      - if: always()
+        run: cd apps/api && cargo clippy --all-targets --locked -- -D warnings
+      - run: npm ci --no-audit --no-fund && bash scripts/types.sh
+      - uses: actions/upload-artifact@v6
+        with: { name: types, path: packages/shared/src/api.d.ts }
+      - if: always()
+        run: npm run -s test -w packages/shared
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            apps/api/target
+          key: try-test-${{ github.event.repository.name }}-${{ hashFiles('apps/api/Cargo.lock') }}
+      - run: |
+          set -euo pipefail
+          . scripts/mysql.sh
+          tmp=$(mktemp -d); start_mysql "$tmp/mysql" 3311 vidya_test
+          export APP_ENV=development JWT_SECRET=only-for-tests-only-for-tests-only DATA_KEY=$(openssl rand -base64 32)
+          cargo run -q --manifest-path apps/api/Cargo.toml --locked -- migrate
+          cargo run -q --manifest-path apps/api/Cargo.toml --locked -- seed
+          cargo test --manifest-path apps/api/Cargo.toml --locked --no-fail-fast -- --test-threads=1
