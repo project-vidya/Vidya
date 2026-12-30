@@ -781,8 +781,8 @@ async fn settle(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// What the office writes to the person, trimmed.
-fn note_of(typed: Option<String>, needed: bool) -> Res<Option<String>> {
+/// What the office writes to the person, trimmed. For the leave of a student too.
+pub(crate) fn note_of(typed: Option<String>, needed: bool) -> Res<Option<String>> {
     let note = typed.map(|t| t.trim().to_string());
     let note = note.filter(|t| !t.is_empty());
     let long = note.as_ref().is_some_and(|t| t.chars().count() > NOTE_MAX);

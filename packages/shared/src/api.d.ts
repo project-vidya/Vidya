@@ -156,7 +156,10 @@ export interface paths {
         put?: never;
         /**
          * Mark a section, or correct it with a reason
-         * @description 409 `attendance_changed`: somebody else has saved it in the meantime. Load it again.
+         * @description A student with approved leave who is sent as absent is saved as on leave, unless somebody who may
+         *     correct gives a reason.
+         *
+         *     409 `attendance_changed`: somebody else has saved it in the meantime. Load it again.
          */
         post: operations["save"];
         delete?: never;
@@ -1023,6 +1026,44 @@ export interface paths {
         /** One month of my own attendance, as somebody who works here */
         get: operations["my_days"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/student-leaves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The leave of my children. For a student: the own leave, without the reason and the note */
+        get: operations["my_student_leaves"];
+        put?: never;
+        /**
+         * Ask for leave of a child
+         * @description The class teacher gets a message, without the reason, and the office when there is none.
+         */
+        post: operations["ask_student_leave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/student-leaves/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Take back the leave of my child, as long as it waits or has not begun */
+        put: operations["take_back_student_leave"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1941,6 +1982,71 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/student-leaves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Leave of the students in the current year, the newest request first
+         * @description Of the sections this person may see, by where the student is now.
+         */
+        get: operations["list_student_leaves"];
+        put?: never;
+        /**
+         * Enter leave for a student, such as for a family without the app. It is approved at once, and the
+         *     parents get a message
+         * @description Only who decides for the whole school.
+         */
+        post: operations["enter_student_leave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/student-leaves/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Cancel approved leave, also one that has begun. The parents get a message. Marks stay as they are
+         * @description Only who decides for the whole school.
+         */
+        put: operations["cancel_student_leave"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/student-leaves/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Approve or refuse a leave. The parents get a message
+         * @description On days that are marked already, "absent" becomes "on leave".
+         */
+        put: operations["decide_student_leave"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/students": {
         parameters: {
             query?: never;
@@ -2594,6 +2700,24 @@ export interface components {
             /** Format: int64 */
             type_id: number;
         };
+        AskStudentLeave: {
+            /** @description A UUID made for this request. The same one again changes nothing */
+            client_id: string;
+            /** Format: date */
+            from_date: string;
+            /** @description Up to 500 letters */
+            reason: string;
+            /**
+             * Format: int64
+             * @description The student, by `id`
+             */
+            student_id: number;
+            /**
+             * Format: date
+             * @description The same day for one day only. Both in the current school year
+             */
+            to_date: string;
+        };
         AttendanceDay: {
             /**
              * Format: date-time
@@ -2765,6 +2889,16 @@ export interface components {
             /** @description Up to 200. Children who are not named keep what they have */
             students: components["schemas"]["OneCheck"][];
         };
+        ChildLeaves: {
+            /** Format: int64 */
+            id: number;
+            /** @description Those of the current school year, the newest first */
+            leaves: components["schemas"]["FamilyLeave"][];
+            /** @description False for the login of a student, and for a child who has left */
+            may_ask: boolean;
+            name: string;
+            name_hi?: string | null;
+        };
         /** @description A subject, and who may be chosen for it in this section */
         Choice: {
             subject: string;
@@ -2836,7 +2970,7 @@ export interface components {
          * @description A part of a class that this person can open
          * @enum {string}
          */
-        ClassPart: "STUDENTS" | "ATTENDANCE" | "ASSIGNMENTS" | "NEW_ASSIGNMENT" | "TIMETABLE";
+        ClassPart: "STUDENTS" | "ATTENDANCE" | "ASSIGNMENTS" | "NEW_ASSIGNMENT" | "TIMETABLE" | "LEAVE";
         ClassRow: {
             /** Format: int64 */
             id: number;
@@ -3104,6 +3238,33 @@ export interface components {
             /** @description Such as 2026-12 */
             month: string;
             name: string;
+        };
+        FamilyLeave: {
+            asked_by_me: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: int32
+             * @description Days of school in it, as the calendar is now
+             */
+            days: number;
+            /** Format: date */
+            from_date: string;
+            /** Format: int64 */
+            id: number;
+            may_take_back: boolean;
+            /** @description What the school wrote with its answer. Empty for the login of a student: it can say the reason */
+            note?: string | null;
+            /** @description Empty for the login of a student */
+            reason: string;
+            status: components["schemas"]["LeaveStatus"];
+            /**
+             * Format: int64
+             * @description The student, by `id`
+             */
+            student_id: number;
+            /** Format: date */
+            to_date: string;
         };
         FieldError: {
             code: string;
@@ -3406,7 +3567,9 @@ export interface components {
             id: number;
             /**
              * @description What it is about, so that the app can lead there: `leave_request` and `leave_taken_back` for
-             *     those who decide, `leave_answer`, `substitute`. Others lead nowhere, such as `manual`
+             *     those who decide, `leave_answer`, `substitute`. For the leave of a student `student_leave_request`
+             *     and `student_leave_taken_back` for those who decide, `student_leave_answer` for the parents.
+             *     Others lead nowhere, such as `manual`
              */
             kind: string;
             /** Format: date-time */
@@ -4057,6 +4220,24 @@ export interface components {
             section_name?: string | null;
             student_id: string;
         };
+        MyStudentLeaves: {
+            children: components["schemas"]["ChildLeaves"][];
+            /**
+             * Format: date
+             * @description The first day a parent can ask for
+             */
+            first_day: string;
+            /**
+             * Format: date
+             * @description The last day of the school year
+             */
+            last_day: string;
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+        };
         MyTimetable: {
             closed_today?: components["schemas"]["Closed"] | null;
             /**
@@ -4587,7 +4768,7 @@ export interface components {
             starts_at: string;
         };
         /** @enum {string} */
-        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
+        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
         PermissionInfo: {
             /** @description Cannot be given to anybody but a school admin */
             admin_only: boolean;
@@ -4807,6 +4988,8 @@ export interface components {
             mark?: components["schemas"]["Mark"] | null;
             name: string;
             name_hi?: string | null;
+            /** @description The student has approved leave on this day */
+            on_leave: boolean;
             /** Format: int32 */
             roll_no?: number | null;
             student_id: string;
@@ -5217,6 +5400,8 @@ export interface components {
             periods_version: string;
         };
         SavedRegister: {
+            /** @description Students who were sent as absent and stand as on leave, because their leave is approved */
+            leave_instead: number[];
             /**
              * @description Students whose mark was not taken: they are not in this section any more, or were marked in
              *     another one on that day
@@ -5901,6 +6086,72 @@ export interface components {
             answers?: string | null;
             /** Format: binary */
             file: string;
+        };
+        StudentLeaveAnswer: {
+            approve: boolean;
+            /** @description Up to 300 letters, for the parents. Needed for a no */
+            note?: string | null;
+            /** @description `version` of what was looked at. 409 `leave_changed` when it is not the newest */
+            version: string;
+        };
+        StudentLeaveCancel: {
+            /** @description Up to 300 letters, for the parents */
+            reason: string;
+            /** @description `version` of what was looked at. 409 `leave_changed` when it is not the newest */
+            version: string;
+        };
+        StudentLeaveRow: {
+            /** @description The student ID of the school */
+            admission_no: string;
+            /** @description Who approved, refused or cancelled it. Empty also when the server closed it */
+            answered_by?: string | null;
+            asked_by: string;
+            class_name: string;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: int32
+             * @description Days of school in it, as the calendar is now
+             */
+            days: number;
+            /** Format: date */
+            from_date: string;
+            /** Format: int64 */
+            id: number;
+            may_decide: boolean;
+            name: string;
+            name_hi?: string | null;
+            /** @description What the school wrote with its answer */
+            note?: string | null;
+            reason: string;
+            /** Format: int32 */
+            roll_no?: number | null;
+            /**
+             * Format: int64
+             * @description Where the student is now
+             */
+            section_id: number;
+            section_name: string;
+            status: components["schemas"]["LeaveStatus"];
+            /**
+             * Format: int64
+             * @description The student, by `id`
+             */
+            student_id: number;
+            /** Format: date */
+            to_date: string;
+            /** @description To send back with the answer */
+            version: string;
+        };
+        StudentLeaves: {
+            rows: components["schemas"]["StudentLeaveRow"][];
+            /** Format: int64 */
+            total: number;
+            /**
+             * Format: int64
+             * @description How many wait for an answer that this person can give, whatever is filtered
+             */
+            waiting: number;
         };
         StudentLogin: {
             /**
@@ -8374,6 +8625,115 @@ export interface operations {
             };
         };
     };
+    my_student_leaves: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyStudentLeaves"];
+                };
+            };
+        };
+    };
+    ask_student_leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskStudentLeave"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    take_back_student_leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     my_timetable: {
         parameters: {
             query?: {
@@ -10525,6 +10885,190 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_student_leaves: {
+        parameters: {
+            query?: {
+                /** @description Empty: all of them */
+                status?: components["schemas"]["LeaveStatus"];
+                section_id?: number;
+                /** @description The student, by `id` */
+                student_id?: number;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentLeaves"];
+                };
+            };
+        };
+    };
+    enter_student_leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskStudentLeave"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    cancel_student_leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudentLeaveCancel"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    decide_student_leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudentLeaveAnswer"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -66,14 +66,14 @@ export function keep(r: Register, before?: Kept): Kept {
 export function onDay(kept: Kept, on: string): Kept | null {
   if (kept.on === on) return kept;
   if (kept.on > on) return null;
-  return { ...kept, on, version: null, saved: null, may: "SAVE", closed: null, students: kept.students.map((x) => ({ ...x, mark: null })) };
+  return { ...kept, on, version: null, saved: null, may: "SAVE", closed: null, students: kept.students.map((x) => ({ ...x, mark: null, on_leave: false })) };
 }
 
 /** An answer that was on its way while a save went through is older than what the phone knows. */
 export const isOlder = (r: { version?: number | null }, known: { version?: number | null }) => (r.version ?? 0) < (known.version ?? 0);
 
-/** Before the first save everybody stands on present. `saved`: somebody has marked it, or it waits on this phone. */
-export const startMark = (row: RegisterRow, saved: boolean): Mark | null => row.mark ?? (saved ? null : "PRESENT");
+/** Before the first save everybody stands on present, and who has approved leave on that. `saved`: somebody has marked it, or it waits on this phone. */
+export const startMark = (row: RegisterRow, saved: boolean): Mark | null => row.mark ?? (saved ? null : row.on_leave ? "LEAVE" : "PRESENT");
 
 /** The rows with the marks of a save on them. Children the save does not name keep what they have. */
 export function withMarks(rows: RegisterRow[], marks: OneMark[]): RegisterRow[] {

@@ -9,7 +9,7 @@ const none: ReadonlySet<string> = new Set();
 const save = (client_id: string, more: Partial<Entry> = {}): Entry => ({
   client_id, section_id: 5, label: "5-A", on: "2026-12-28", marked_at: "2026-12-28T03:00:00Z", based_on: null, marks: [{ id: 1, mark: "ABSENT" }], state: "waiting", ...more,
 });
-const row = (id: number, mark: RegisterRow["mark"] = null): RegisterRow => ({ id, student_id: String(id), name: `Child ${id}`, roll_no: id, mark });
+const row = (id: number, mark: RegisterRow["mark"] = null): RegisterRow => ({ id, student_id: String(id), name: `Child ${id}`, roll_no: id, mark, on_leave: false });
 const register = (more: Partial<Register> = {}): Register => ({
   now: "2026-12-28T03:00:00Z", today: "2026-12-28", section_id: 5, class_name: "5", section_name: "A", on: "2026-12-28",
   version: 7, saved: { at: "2026-12-28T03:00:00Z", by: "Ravi", corrected: false }, may: "SAVE", students: [row(1, "ABSENT"), row(2, "PRESENT")], ...more,
@@ -58,6 +58,9 @@ test("a kept list is used as it is on its day, and empty on a new one", () => {
   const next = onDay({ ...kept, may: "NO" }, "2026-12-29")!;
   expect(next).toMatchObject({ on: "2026-12-29", version: null, saved: null, may: "SAVE" });
   expect(next.students.map((x) => x.mark)).toEqual([null, null]);
+  // Leave is known for its own day only
+  const away = { ...kept, students: kept.students.map((x) => ({ ...x, on_leave: true })) };
+  expect(onDay(away, "2026-12-29")!.students.map((x) => x.on_leave)).toEqual([false, false]);
   expect(onDay(kept, "2026-12-27")).toBeNull();
 });
 
@@ -85,6 +88,8 @@ test("nobody marked: all present. Marked: a new child has no mark", () => {
   expect(startMark(row(1), false)).toBe("PRESENT");
   expect(startMark(row(1), true)).toBeNull();
   expect(startMark(row(1, "LATE"), true)).toBe("LATE");
+  const away = { ...row(1), on_leave: true };
+  expect([startMark(away, false), startMark(away, true), startMark({ ...away, mark: "PRESENT" }, false)]).toEqual(["LEAVE", null, "PRESENT"]);
 });
 
 test("two registers are compared child by child", () => {
@@ -127,9 +132,9 @@ test("one that was tried is never changed, and at most one waits behind it", () 
 });
 
 test("after an answer the next save goes on from the new version", () => {
-  const q = markTaken(addEntry(markTried([save("a")], "a"), save("b")), "a", { version: 9, left_out: [] });
+  const q = markTaken(addEntry(markTried([save("a")], "a"), save("b")), "a", { version: 9, left_out: [], leave_instead: [] });
   expect(q).toEqual([save("b", { based_on: 9 })]);
-  expect(markTaken(q, "a", { version: 10, left_out: [] })).toBe(q);
+  expect(markTaken(q, "a", { version: 10, left_out: [], leave_instead: [] })).toBe(q);
 });
 
 test("whose mark was not taken stays until it was seen, without names or marks", () => {
