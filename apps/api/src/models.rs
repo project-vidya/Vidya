@@ -528,7 +528,12 @@ table!(school sections "sections" {
 });
 table!(school subjects "subjects" {
     #[sea_orm(primary_key)] id: u64,
-    school_id: u64, name: String, name_hi: Option<String>, code: Option<String>,
+    school_id: u64, name: String, name_hi: Option<String>, code: Option<String>, is_active: bool,
+});
+// What a class has in a year
+table!(school class_subjects "class_subjects" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, academic_year_id: u64, class_id: u64, subject_id: u64, optional: bool,
 });
 table!(school students "students" {
     #[sea_orm(primary_key)] id: u64,
@@ -542,6 +547,11 @@ table!(school student_enrollments "student_enrollments" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, student_id: u64, academic_year_id: u64, class_id: u64, section_id: u64,
     roll_no: Option<u16>, outcome: String,
+});
+// The optional subjects of a student. Whether one counts says `class_subjects.rs`
+table!(school student_subjects "student_subjects" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, enrollment_id: u64, subject_id: u64,
 });
 table!(school guardians "guardians" {
     #[sea_orm(primary_key)] id: u64,

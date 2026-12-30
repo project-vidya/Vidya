@@ -1,9 +1,11 @@
 //! Homework, which people see as "Assignments": a teacher sets work for the own subject in the own
 //! sections with a last day, and notes who has done it. The families of the section see both, of
-//! other children nothing. Files belong to it later: the tables are there, the storage is not.
+//! other children nothing. Homework of an optional subject is only for the students who take it, and
+//! their families. Files belong to it later: the tables are there, the storage is not.
 
 use crate::{
     auth::{Auth, my_students},
+    class_subjects::{self, Taken},
     codes::family_of_each,
     db::{Page, SchoolDb, held_in_order},
     error::*,
@@ -194,17 +196,25 @@ fn named(q: Select<homework::Entity>) -> Select<homework::Entity> {
 }
 
 /// Adds the numbers of each, and what the person asking may do.
-async fn counted(db: &SchoolDb, places: &Places, rows: &mut [HomeworkRow]) -> Res<()> {
+async fn counted(
+    db: &SchoolDb,
+    year: u64,
+    places: &Places,
+    rows: &mut [HomeworkRow],
+) -> Res<()> {
     #[derive(FromQueryResult)]
     struct Found {
         homework_id: u64,
         status: HomeworkCheck,
         n: i64,
     }
+    /// A child of the section about whom nothing was noted
     #[derive(FromQueryResult)]
-    struct Without {
+    struct Open {
         id: u64,
-        n: i64,
+        subject_id: u64,
+        enrolment: u64,
+        class_id: u64,
     }
     let ids: Vec<u64> = rows.iter().map(|r| r.id).collect();
     let q = homework_submissions::Entity::find()
@@ -236,17 +246,23 @@ async fn counted(db: &SchoolDb, places: &Places, rows: &mut [HomeworkRow]) -> Re
         .join(JoinType::LeftJoin, found_about_homework(same))
         .filter(C::Id.is_null())
         .select_only()
-        .column(H::Id)
-        .column_as(En::Id.count(), "n")
-        .group_by(H::Id);
-    let all = db.rows::<_, Without>(q).await?.into_iter();
-    let without: HashMap<u64, i64> = all.map(|w| (w.id, w.n)).collect();
+        .columns([H::Id, H::SubjectId])
+        .column_as(En::Id, "enrolment")
+        .column(En::ClassId);
+    let open = db.rows::<_, Open>(q).await?;
+    let ids: BTreeSet<u64> = open.iter().map(|o| o.enrolment).collect();
+    let taken = Taken::of(db, year, &ids.into_iter().collect::<Vec<_>>()).await?;
+    let mut without: HashMap<u64, u64> = HashMap::new();
+    let theirs = |o: &&Open| taken.takes(o.enrolment, o.class_id, o.subject_id);
+    for o in open.iter().filter(theirs) {
+        *without.entry(o.id).or_default() += 1;
+    }
     for r in rows {
         let of = |status| found.get(&(r.id, status)).copied().unwrap_or(0) as u64;
         r.checked = of(HomeworkCheck::Checked);
         r.redo = of(HomeworkCheck::Redo);
         r.not_done = of(HomeworkCheck::NotDone);
-        r.without = without.get(&r.id).copied().unwrap_or(0) as u64;
+        r.without = without.get(&r.id).copied().unwrap_or(0);
         r.may_change = places.set(r.section_id, r.subject_id);
         r.version = text_version(&r.title, r.body.as_deref(), r.due_on);
     }
@@ -287,7 +303,7 @@ pub async fn list(a: Auth, Query(q): Query<HomeworkQuery>) -> Res<Json<Page<Home
     let all = named(all).order_by_desc(H::Id);
     let (page, size) = (q.page.unwrap_or(1), q.size.unwrap_or(25));
     let mut page: Page<HomeworkRow> = db.page(all, page, size).await?;
-    counted(db, &places, &mut page.rows).await?;
+    counted(db, year, &places, &mut page.rows).await?;
     Ok(Json(page))
 }
 
@@ -302,6 +318,10 @@ pub struct HomeworkStudent {
     pub status: Option<HomeworkCheck>,
     /// The family of the child sees it too
     pub remarks: Option<String>,
+    #[serde(skip)]
+    enrolment: u64,
+    #[serde(skip)]
+    class_id: u64,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -313,13 +333,14 @@ pub struct HomeworkDetail {
     pub students: Vec<HomeworkStudent>,
 }
 
-/// The children who are in the section now, and those who are not any more but were checked, also
-/// when they have left the school.
+/// The children who are in the section now and take the subject, and those who were checked and are
+/// not any more, also when they have left the school.
 async fn children(
     db: &SchoolDb,
     year: u64,
     section: u64,
     homework: u64,
+    subject: u64,
 ) -> Res<Vec<HomeworkStudent>> {
     let student: RelationDef = student_enrollments::Entity::belongs_to(students::Entity)
         .from((En::SchoolId, En::StudentId))
@@ -341,16 +362,20 @@ async fn children(
         .filter(En::SectionId.eq(section))
         .join(JoinType::LeftJoin, check())
         .filter(C::Id.is_null());
-    let mut all: Vec<HomeworkStudent> = vec![];
-    for q in [checked, open] {
-        let q = q
-            .select_only()
+    let columns = |q: Select<student_enrollments::Entity>| {
+        q.select_only()
             .columns([St::Id, St::Name, St::NameHi])
             .column_as(St::AdmissionNo, "student_id")
-            .column(En::RollNo)
-            .columns([C::Status, C::Remarks]);
-        all.extend(db.rows::<_, HomeworkStudent>(q).await?);
-    }
+            .column_as(En::Id, "enrolment")
+            .columns([En::RollNo, En::ClassId])
+            .columns([C::Status, C::Remarks])
+    };
+    let mut all: Vec<HomeworkStudent> = db.rows(columns(checked)).await?;
+    let mut open: Vec<HomeworkStudent> = db.rows(columns(open)).await?;
+    let ids: Vec<u64> = open.iter().map(|c| c.enrolment).collect();
+    let taken = Taken::of(db, year, &ids).await?;
+    open.retain(|c| taken.takes(c.enrolment, c.class_id, subject));
+    all.append(&mut open);
     all.sort_by_key(|c| (c.roll_no.is_none(), c.roll_no, c.id));
     Ok(all)
 }
@@ -364,10 +389,10 @@ pub async fn one(a: Auth, Path(id): Path<u64>) -> Res<Json<HomeworkDetail>> {
     let places = Places::of(&a, year).await?;
     let mut rows: Vec<HomeworkRow> = db.rows(named(of_year(year).filter(H::Id.eq(id)))).await?;
     rows.retain(|r| places.see(r.section_id));
-    counted(db, &places, &mut rows).await?;
+    counted(db, year, &places, &mut rows).await?;
     let homework = rows.pop().ok_or(NOT_FOUND)?;
     let students = match places.students(homework.section_id) {
-        true => children(db, year, homework.section_id, id).await?,
+        true => children(db, year, homework.section_id, id, homework.subject_id).await?,
         false => vec![],
     };
     Ok(Json(HomeworkDetail { homework, students }))
@@ -412,8 +437,10 @@ pub async fn places(a: Auth) -> Res<Json<HomeworkPlaces>> {
         .order_by_asc(subjects::Column::Name)
         .order_by_asc(subjects::Column::Id);
     let mut subjects = db.all(q).await?;
+    let offered = class_subjects::of_sections(db, year.id, None).await?;
     let sections = all_sections(db).await?.into_iter().map(|s| {
         let here = subjects.iter().map(|subject| subject.id);
+        let here = here.filter(|id| offered.contains(&(s.section_id, *id)));
         HomeworkSection {
             subject_ids: here.filter(|id| places.set(s.section_id, *id)).collect(),
             section_id: s.section_id,
@@ -467,19 +494,23 @@ fn message_text(
     (head, body)
 }
 
-/// Who hears of homework in these sections: the children who are in each of them now and their
-/// parents. Only active logins. These and the own one are held until the end, in the order of
+/// Who hears of homework of a subject in these sections: the children who are in each of them now
+/// and take it, and their parents. Only active logins. These and the own one are held until the end, in the order of
 /// `lock_users`, so call it before the first row that names one of them. Shared, because nothing of
 /// them changes.
 async fn families(
     a: &Auth,
     year: u64,
     sections: &[SectionName],
+    subject: u64,
 ) -> Res<HashMap<u64, BTreeSet<u64>>> {
     let db = &a.db;
     let q =
         active_enrolled(year).filter(En::SectionId.is_in(sections.iter().map(|s| s.section_id)));
-    let enrolled = db.all(q).await?;
+    let mut enrolled = db.all(q).await?;
+    let ids: Vec<u64> = enrolled.iter().map(|e| e.id).collect();
+    let taken = Taken::of(db, year, &ids).await?;
+    enrolled.retain(|e| taken.takes(e.id, e.class_id, subject));
     let children: Vec<u64> = enrolled.iter().map(|e| e.student_id).collect();
     let mut logins = family_of_each(db, &children).await?;
     let all = logins.values().flatten().copied();
@@ -589,6 +620,10 @@ pub async fn set(a: Auth, Json(b): Json<SetHomework>) -> Res<Json<HomeworkSet>> 
     if !wanted.iter().all(|s| places.set(*s, subject.id)) {
         return Err(NOT_FOUND);
     }
+    let offered = class_subjects::of_sections(db, year.id, None).await?;
+    if !wanted.iter().all(|s| offered.contains(&(*s, subject.id))) {
+        return Err(bad("not_in_class"));
+    }
     check_due(b.due_on, today_in_india(), &year)?;
     // Sent again because the first answer was lost
     let q = of_year(year.id)
@@ -609,7 +644,7 @@ pub async fn set(a: Auth, Json(b): Json<SetHomework>) -> Res<Json<HomeworkSet>> 
     // Only when the teacher wants it. A class gets up to eight a day: if each of them told by itself,
     // the message about an absent child would be lost among them
     let mut to = match b.tell {
-        true => families(&a, year.id, &sections).await?,
+        true => families(&a, year.id, &sections, subject.id).await?,
         false => HashMap::new(),
     };
     let (mut ids, mut told, mut messages) = (vec![], BTreeSet::new(), vec![]);
@@ -724,6 +759,10 @@ pub async fn change(
     if b.version != text_version(&old.title, old.body.as_deref(), old.due_on) {
         return Err(err(StatusCode::CONFLICT, "homework_changed"));
     }
+    let offered = class_subjects::of_sections(db, held.year.id, Some(old.section_id)).await?;
+    if !offered.contains(&(old.section_id, old.subject_id)) {
+        return Err(bad("not_in_class"));
+    }
     if b.due_on != old.due_on {
         check_due(b.due_on, today_in_india(), &held.year)?;
     }
@@ -819,7 +858,8 @@ pub async fn check(a: Auth, Path(id): Path<u64>, Json(b): Json<CheckHomework>) -
     // Added, written over, and taken away
     let (mut new, mut other, mut gone) = (vec![], HashMap::<Check, Vec<u64>>::new(), vec![]);
     let mut counts: HashMap<HomeworkCheck, u64> = HashMap::new();
-    for c in children(db, held.year.id, section, id).await? {
+    let subject = held.row.subject_id;
+    for c in children(db, held.year.id, section, id, subject).await? {
         let Some(now) = wanted.remove(&c.id) else {
             continue;
         };
@@ -949,8 +989,10 @@ pub async fn my_homework(a: Auth, Query(q): Query<MyHomeworkQuery>) -> Res<Json<
     let enrolled = active_enrolled(year).filter(En::StudentId.eq(student));
     let rows = match db.one(enrolled).await? {
         Some(e) => {
+            let taken = Taken::of(db, year, &[e.id]).await?;
             let all = of_year(year)
                 .filter(H::SectionId.eq(e.section_id))
+                .filter(H::SubjectId.is_in(taken.subjects(e.id, e.class_id)))
                 .join(JoinType::InnerJoin, subject_of_homework())
                 .join(JoinType::InnerJoin, teacher_of_homework())
                 // Of this child only
@@ -998,6 +1040,7 @@ mod tests {
             name: name.into(),
             name_hi: name_hi.map(Into::into),
             code: None,
+            is_active: true,
         };
         let day: NaiveDate = "2026-12-28".parse().unwrap();
         let maths = subject("Maths", Some("गणित"));

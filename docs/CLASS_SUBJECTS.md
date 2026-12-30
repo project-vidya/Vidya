@@ -10,6 +10,13 @@ Status: **in work** on the branch `class-subjects`, started on 30/12/2026. This 
 | Optional subjects | Built now. A subject of a class can be optional; the office says which students take it, such as Maths or Biology in classes 11 and 12 in one section |
 | Refuse other subjects? | Yes. Teacher assignments, timetable lessons and homework accept only a subject of that class in that year. The migration first fills in what exists today, so nothing breaks |
 
+Added on 30/12/2026:
+
+| Question | Decision |
+| --- | --- |
+| Homework of an optional subject | Only the students who take that subject see it, count for it and get its message |
+| Past school years | Their class subjects and optional choices can no longer be changed |
+
 ## How it works
 
 - `subjects` stays the list of the whole school. `class_subjects` (year, class, subject, `optional`) says which of them a class has in a year.
