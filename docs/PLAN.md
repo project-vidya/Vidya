@@ -166,7 +166,7 @@ I stop after each one and wait for your approval.
 | --- | --- |
 | Server | Rust with Axum and SeaORM |
 | Redis | Left out. Can be added when several servers are needed |
-| Docker | File is written, `npm run dev` works without it |
+| Docker, 30/12/2026 | For development: `docker compose up` starts everything, so a Windows computer needs only Docker Desktop and Git. `npm run dev` still works without it. Production comes later |
 | Demo schools | ABC black, XYZ dark green |
 | Login, 25/12/2026 | ID and password for everybody. Still so for parents and staff |
 | Login of students, 27/12/2026 | A sign-in code only, about 6 letters and digits, random, which class teachers and the school office can look up. Replaces the line above for students. Built on 28/12/2026 |

@@ -8,13 +8,17 @@ Payroll is there in a first version too. No school should pay with it before its
 
 ## Run it
 
-Needs Linux (or Windows with WSL), Node 22, Rust and MySQL 8 (`mysqld`) on the computer. The Android app also needs JDK 17 and the Android SDK, in `~/Android/Sdk` or where `ANDROID_HOME` points.
+Needs only [Docker Desktop](https://www.docker.com/products/docker-desktop/) and [Git](https://git-scm.com/downloads). Docker brings Node, Rust and MySQL along.
 
 ```bash
-git clone https://github.com/project-vidya/projectvidya.git
-cd projectvidya
-npm run dev
+git clone https://github.com/project-vidya/Vidya.git
+cd Vidya
+docker compose up
 ```
+
+**On Windows** open Docker Desktop first and wait until it has started. Then open the folder and double-click `vidya.cmd` instead of the last line, or write `.\vidya` in the terminal. It does the same, and also shows the address that your phone needs.
+
+The first start downloads and builds everything, which takes several minutes. Later ones are quick. When the window says "Vidya is running", open:
 
 | Page | Address |
 | --- | --- |
@@ -22,7 +26,14 @@ npm run dev
 | Super Admin | http://localhost:5173/super |
 | All API routes, to try out | http://localhost:8900/api/docs |
 
-Ctrl+C stops everything. `npm run dev:fresh` deletes the local data and loads the demo schools again. The data is in `.data/`, the secrets are made on the first start in `.env`. Neither goes into git.
+- **Stop:** Ctrl+C in that window. Your data stays.
+- **Change something:** save the file. The panel shows it at once. The server builds itself again, and while the code has a mistake the last working one keeps running.
+- **New work from GitHub:** `git pull`, and start again.
+- **Start over with the demo schools:** `.\vidya fresh` on Windows, elsewhere `docker compose down` and `docker volume rm vidya_mysql`. **This deletes the local data.**
+
+The server is open to your Wi-Fi on port 8900, so that your phone reaches it, and the demo passwords are public. Do not put real data in, and stop it in a Wi-Fi you do not trust.
+
+**Without Docker,** on Linux with Node 22, Rust and MySQL 8 (`mysqld`) installed: `npm run dev`. Ctrl+C stops everything, `npm run dev:fresh` deletes the local data and loads the demo schools again. The data is in `.data/`, the secrets are made on the first start in `.env`. Neither goes into git. It has its own data, apart from Docker's. Only this way can run `npm test`, and it needs JDK 17 and the Android SDK, in `~/Android/Sdk` or where `ANDROID_HOME` points, to build the Android app.
 
 ## The app on your Android phone
 
@@ -112,7 +123,7 @@ iPhone: the code is ready for it, but it was never built or tested. That needs a
 3. Run `npm test` before you push. It must end with "All checks passed."
 4. Open a pull request. One other person looks at it before it is merged.
 
-Every developer gets their own `.env` and their own local data on the first `npm run dev`. Never put `.env`, API keys, signing keys or real student data into git.
+Every developer gets their own `.env` and their own local data on the first start. Never put `.env`, API keys, signing keys or real student data into git.
 
 ## Demo logins
 
@@ -142,4 +153,4 @@ Super Admin: `owner@example.com`. The first login shows a picture to scan with a
 | `npm run types` | Writes the TypeScript types again after a change in the API |
 | `cargo run -- super-admin EMAIL "NAME"` in `apps/api`, with `DATABASE_URL` set | Adds a real Super Admin and shows the password once |
 
-Docker instead of the installed MySQL: `docker compose up -d`, then the two lines in `.env`. **Not tested yet**, Docker is not installed here.
+Only the database from Docker, and the rest without: `docker compose up -d mysql`, then the two lines in `.env`.
