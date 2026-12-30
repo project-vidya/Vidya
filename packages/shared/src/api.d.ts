@@ -1393,6 +1393,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/school/color": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the school's colour */
+        put: operations["set_color"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/school/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the school's logo
+         * @description A PNG of 64 to 1024 pixels, at most 400 KB.
+         */
+        put: operations["set_logo"];
+        post?: never;
+        /** Take the school's logo away */
+        delete: operations["remove_logo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/schools/{code}/branding": {
         parameters: {
             query?: never;
@@ -1400,8 +1438,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Name and colours of a school, before login */
+        /** Name, logo and colours of a school, before login */
         get: operations["branding"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schools/{code}/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The school's logo, before login */
+        get: operations["logo"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2559,6 +2614,8 @@ export interface components {
         };
         Brand: {
             code: string;
+            /** @description Where its picture is, on this server. A new logo has a new address. */
+            logo?: string | null;
             name: string;
             name_hi?: string | null;
             phone?: string | null;
@@ -5218,6 +5275,10 @@ export interface components {
         };
         SetActive: {
             is_active: boolean;
+        };
+        SetColor: {
+            /** @description Such as #7A1F2B, dark enough for white letters */
+            color: string;
         };
         SetDaysOff: {
             /** @description From Monday to Sunday */
@@ -8926,6 +8987,81 @@ export interface operations {
             };
         };
     };
+    set_color: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetColor"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_logo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["ImportForm"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    remove_logo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     branding: {
         parameters: {
             query?: never;
@@ -8943,6 +9079,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Brand"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    logo: {
+        parameters: {
+            query?: {
+                /** @description As it stands in `Brand.logo` */
+                v?: string;
+            };
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": number[];
                 };
             };
             404: {

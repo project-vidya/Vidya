@@ -803,7 +803,7 @@ fn ask_about(new: &[NewStudent], places: &[Place], known: Vec<Person>) -> Match 
         class: class(&new[*i]),
     });
     Match {
-        key: crypto::sha256(&whole.to_string())[..16].into(),
+        key: crypto::sha256(whole.to_string())[..16].into(),
         name: person.name.clone(),
         phone: person.phone.clone(),
         students: students.collect(),

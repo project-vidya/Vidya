@@ -4,7 +4,7 @@ import createClient from "openapi-fetch";
 import { Platform } from "react-native";
 
 // The phone reaches the server on your computer through the cable or Wireless debugging (adb reverse)
-const server = process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:8900";
+export const server = process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:8900";
 const KEY = "refresh_token";
 
 export const stored: Keep = {

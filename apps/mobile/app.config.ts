@@ -1,15 +1,16 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import type { ExpoConfig } from "expo/config";
 
-// SCHOOL picks the folder in schools/: its name, colour, icon and app ID go into this one app
-const folder = `./schools/${process.env.SCHOOL ?? "demo-abc"}`;
-type School = typeof import("./schools/demo-abc/school.json");
+// SCHOOL picks the folder in schools/: its name, colour, icon and app ID go into this one app.
+// `vidya` is the app for all schools: it has no code, people type the one of their school
+const folder = `./schools/${process.env.SCHOOL ?? "vidya"}`;
+type School = Omit<typeof import("./schools/demo-abc/school.json"), "code"> & { code: string | null };
 const read = (dir: string) => JSON.parse(readFileSync(`${__dirname}/${dir}/school.json`, "utf8")) as School;
 const school = read(folder);
 
 // A mistake here would only show on the phones of parents, so the build stops instead
 function wrong(s: School): string | undefined {
-  if (!/^[A-Z0-9]{2,20}$/.test(s.code)) return "code: capital letters and digits, as in the owner panel";
+  if (s.code !== null && !/^[A-Z0-9]{2,20}$/.test(s.code)) return "code: capital letters and digits, as in the owner panel, or null in the app for all schools";
   if (!s.name.trim() || !s.appName.trim() || s.appName.length > 30) return "name, and appName with at most 30 letters";
   if (!/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/.test(s.appId)) return "appId: small letters with dots, such as in.myschool.app";
   if (readdirSync(`${__dirname}/schools`).filter((d) => read(`schools/${d}`).appId === s.appId).length > 1) return "appId: another school already has it";
