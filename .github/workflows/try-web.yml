@@ -1,0 +1,25 @@
+# Only for trying: pictures of the new pages. This branch is never merged.
+name: Try the class pages on the panel
+on: { push: { branches: [try-classes-web] } }
+permissions: { contents: read, actions: read }
+concurrency: { group: try-classes-web, cancel-in-progress: true }
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v5
+        with: { name: server, run-id: "52722674539", github-token: "${{ github.token }}" }
+      - uses: actions/setup-node@v6
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --no-audit --no-fund -w apps/web -w packages/shared
+      - run: bash .try/server.sh
+      - run: |
+          (cd apps/web && nohup ../../node_modules/.bin/vite --strictPort > ../../web.log 2>&1 &)
+          mkdir ../shots && cp .try/web.mjs ../shots && cd ../shots && npm init -y >/dev/null && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm i playwright 2>&1 | tail -1
+          sleep 3; node web.mjs; mv out $GITHUB_WORKSPACE/out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots-web, path: out }
