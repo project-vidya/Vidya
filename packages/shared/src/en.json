@@ -1027,12 +1027,6 @@
     "ofMax": "{{n}} of {{max}}",
     "OTHER": "Other"
   },
-  "testApp": {
-    "address": "Address of your computer",
-    "help": "It stands in the window of vidya.cmd, such as 192.168.1.5. Phone and computer must be in the same Wi-Fi.",
-    "nobody": "No Vidya answers at this address. Is it running on the computer, and are both in the same Wi-Fi?",
-    "change": "Change the computer"
-  },
   "error": {
     "not_a_logo": "This picture cannot be used as a logo. Choose a PNG, JPG or WebP that is at least 64 pixels wide and high.",
     "color_too_light": "This colour is too light: white cannot be read on it. Choose a darker one.",

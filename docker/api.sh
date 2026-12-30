@@ -32,7 +32,7 @@ welcome() {
                  owner@example.com, asks for an authenticator app the first time
   Password       Demo-School-1, for both
 
-  Address for the phone:  ${PHONE_ADDRESS:-shown only when you start with vidya.cmd}
+  Phone          scan the QR code that comes next, or open http://localhost:8082
 ==================================================================
 
 TEXT

@@ -1,18 +1,15 @@
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
-import { useTranslation } from "react-i18next";
 import { Keyboard, KeyboardAvoidingView, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Sky } from "./Sky";
 import { c } from "./colors";
 import { SchoolIcon } from "./SchoolIcon";
-import { askComputer, forgetComputer, testApp } from "./server";
-import { Button, LanguageButton, Rise, T, glass } from "./ui";
+import { LanguageButton, Rise, T, glass } from "./ui";
 
 export type FrontLook = { /** The keyboard is up. */ typing: boolean; /** A small phone, on which it leaves room for the drawer only. */ tight: boolean; gap: number };
 
 /** The pages before login: the sky, icon and name in it, and a glass drawer that rises with the keyboard. */
 export function Front({ name, children }: { name: string; children: (look: FrontLook) => ReactNode }) {
-  const { t } = useTranslation();
   const page = useRef<ComponentRef<typeof ScrollView>>(null);
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -41,7 +38,6 @@ export function Front({ name, children }: { name: string; children: (look: Front
             {!typing && <View style={s.language}><LanguageButton /></View>}
             {!typing && <Rise style={s.halo}><SchoolIcon size={height < 700 ? 76 : 104} style={s.icon} /></Rise>}
             {!tight && <T kind="title" accessibilityRole="header" color={c.white} style={s.name}>{name}</T>}
-            {!typing && testApp && !askComputer && <Button kind="quiet" text={t("testApp.change")} onPress={() => void forgetComputer()} />}
           </View>
           <Rise at={1} style={[glass, s.drawer, { gap, paddingTop: tight ? 10 : 24, paddingBottom: tight ? 10 : (typing ? 0 : insets.bottom) + 22 }]}>
             {children({ typing, tight, gap })}
