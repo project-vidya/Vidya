@@ -1,12 +1,12 @@
 # Leave of a student: the plan
 
-Status: **a plan, no code yet.** Written on 30/12/2026 on the branch `student-leave`. It is part of phase 4 in [PLAN.md](PLAN.md) and builds on [ATTENDANCE.md](ATTENDANCE.md). Everything here is a proposal until you say yes.
+Status: **in work** on the branch `student-leave` since 30/12/2026. It is part of phase 4 in [PLAN.md](PLAN.md) and builds on [ATTENDANCE.md](ATTENDANCE.md). You said yes to the plan on 30/12/2026.
 
 A parent asks for leave in the app, the class teacher or the office answers, and the attendance knows it by itself. Leave of the staff is something else and is built: [STAFF_LEAVE.md](STAFF_LEAVE.md).
 
-## What you have to decide
+## What you decided, 30/12/2026
 
-| # | Question | My recommendation |
+| # | Question | Decision |
 | --- | --- | --- |
 | 1 | Who answers? | The class teacher for the own section, and the office for every section. The office is asked only when a section has no class teacher, or it would get every request of the school |
 | 2 | May a parent ask for days that have passed? | Yes, up to 7 days back, because a child is often ill before anybody writes. After a yes, "absent" on these days becomes "on leave". No other mark changes |
