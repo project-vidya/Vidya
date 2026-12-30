@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import type { ExpoConfig } from "expo/config";
+import { AndroidConfig, withAndroidManifest } from "expo/config-plugins";
 
 // SCHOOL picks the folder in schools/: its name, colour, icon and app ID go into this one app.
 // `vidya` is the app for all schools: it has no code, people type the one of their school
@@ -92,4 +93,13 @@ const config: ExpoConfig = {
     ...(test ? [["expo-dev-client", { toolsButton: false }] as [string, object]] : []),
   ],
 };
-export default config;
+
+/** That menu also comes up by itself at the first start, and explains itself to developers. */
+const withoutMenu = (c: ExpoConfig) =>
+  withAndroidManifest(c, (m) => {
+    const app = AndroidConfig.Manifest.getMainApplicationOrThrow(m.modResults);
+    AndroidConfig.Manifest.addMetaDataItemToMainApplication(app, "EXDevMenuShowsAtLaunch", "false");
+    AndroidConfig.Manifest.addMetaDataItemToMainApplication(app, "EXDevMenuIsOnboardingFinished", "true");
+    return m;
+  });
+export default test ? withoutMenu(config) : config;

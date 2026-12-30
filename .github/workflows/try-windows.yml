@@ -142,6 +142,7 @@ jobs:
               print("chrome",sh("shell","pm","list","packages","chrome"))
               sh("shell","echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line"); sh("shell","am","set-debug-app","--persistent","com.android.chrome")
               sh("shell","am start -a android.intent.action.VIEW -d http://10.0.2.2:8082"); time.sleep(15); snap("a1-page",True)
+              tap("No thanks",8); snap("a1-page-2",True)
               if not tap("Open the app",10): print(sh("shell","am start '"+link+"'"))
               for i in range(8):
                   time.sleep(10); snap(f"a2-load-{i}")
