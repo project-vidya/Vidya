@@ -62,6 +62,10 @@ pub enum Permission {
     MarkAttendance,
     /// Also days that are over, or marked by somebody else, with a reason
     CorrectAttendance,
+    /// Which students ask for leave, and why. Parents and students see their own without it
+    SeeStudentLeave,
+    /// Approve and refuse it. The office, with the whole school, also enters and cancels it
+    DecideStudentLeave,
     /// Of everybody who works here. Everybody sees the own days without it
     SeeStaffAttendance,
     MarkStaffAttendance,
@@ -138,12 +142,16 @@ impl Permission {
                 | StudentCodes
                 | SeeAttendance
                 | MarkAttendance
+                | SeeStudentLeave
+                | DecideStudentLeave
                 | SeeHomework
                 | SetHomework
         )
     }
 
-    /// Rights without which this one does nothing, each for the whole school.
+    /// Rights without which this one does nothing, each for the whole school. Deciding about student
+    /// leave needs seeing it too, but for the same sections and not the whole school, so
+    /// `student_leave.rs` asks for both.
     fn needs(self) -> &'static [Permission] {
         match self {
             // The form writes every field back, so one that was not seen would be wiped. Adding a
@@ -155,6 +163,7 @@ impl Permission {
                 SeePrivateDetails,
                 StudentCodes,
                 SeeAttendance,
+                SeeStudentLeave,
                 SeeHomework,
             ],
             ChangeStaff => &[SeeStaff],
@@ -169,6 +178,8 @@ impl Permission {
                 StudentCodes,
                 SeeAttendance,
                 MarkAttendance,
+                SeeStudentLeave,
+                DecideStudentLeave,
                 SeeHomework,
                 SetHomework,
                 SeeStaffAttendance,
@@ -183,6 +194,7 @@ impl Permission {
                 SeePrivateDetails,
                 SeeStaff,
                 SeeAttendance,
+                SeeStudentLeave,
                 SeeHomework,
             ],
             // Naming a teacher gives that teacher rights for the section
@@ -195,6 +207,8 @@ impl Permission {
                 StudentCodes,
                 SeeAttendance,
                 MarkAttendance,
+                SeeStudentLeave,
+                DecideStudentLeave,
                 SeeHomework,
                 SetHomework,
             ],
@@ -206,6 +220,7 @@ impl Permission {
                 SeePrivateDetails,
                 StudentCodes,
                 SeeAttendance,
+                SeeStudentLeave,
                 SeeHomework,
             ],
             // A correction is a register that is seen and saved
@@ -227,6 +242,7 @@ impl Permission {
             ChangeCalendar => Some(Module::Calendar),
             SeeBuses | ChangeBuses => Some(Module::Buses),
             SeeAttendance | MarkAttendance | CorrectAttendance => Some(Module::Attendance),
+            SeeStudentLeave | DecideStudentLeave => Some(Module::Attendance),
             SeeStaffAttendance | MarkStaffAttendance => Some(Module::StaffAttendance),
             SeeStaffLeave | DecideStaffLeave => Some(Module::StaffLeave),
             SeeSalaries | PreparePayroll | ApprovePayroll => Some(Module::Payroll),
@@ -250,9 +266,10 @@ impl Permission {
 fn start(role: Role, permission: Permission) -> Reach {
     match (role, permission) {
         (Role::SchoolAdmin, _) => Reach::School,
-        (Role::Principal, SeeLog | SeeAttendance | SeeHomework | SeeTimetable | SeeStaffLeave) => {
-            Reach::School
-        }
+        (
+            Role::Principal,
+            SeeLog | SeeAttendance | SeeStudentLeave | SeeHomework | SeeTimetable | SeeStaffLeave,
+        ) => Reach::School,
         (
             Role::Principal | Role::Accountant,
             SeeStudents | SeeParentPhones | SeePrivateDetails | SeeStaff | SeeSchool | SeeBuses
@@ -260,9 +277,15 @@ fn start(role: Role, permission: Permission) -> Reach {
         ) => Reach::School,
         (Role::Accountant, SeeSalaries | PreparePayroll) => Reach::School,
         (Role::Teacher, SeeStudents | SeeHomework | SetHomework) => Reach::Taught,
-        (Role::Teacher, SeeParentPhones | StudentCodes | SeeAttendance | MarkAttendance) => {
-            Reach::Class
-        }
+        (
+            Role::Teacher,
+            SeeParentPhones
+            | StudentCodes
+            | SeeAttendance
+            | MarkAttendance
+            | SeeStudentLeave
+            | DecideStudentLeave,
+        ) => Reach::Class,
         _ => Reach::None,
     }
 }
@@ -736,6 +759,16 @@ fn with_right(
     let reach = |id: &u64, roles: &Vec<Role>| changes.rights(Some(*id), roles).reach(permission);
     let all = roles.iter().map(|(id, roles)| (*id, reach(id, roles)));
     all.filter(|(_, reach)| *reach > Reach::None).collect()
+}
+
+/// What everybody who works here may do today, with the roles, by user ID. Also of blocked logins.
+pub(crate) async fn everybody(db: &SchoolDb) -> Res<Vec<(u64, Vec<Role>, Rights)>> {
+    let (roles, changes) = who_works_here(db).await?;
+    let all = roles.into_iter().map(|(id, roles)| {
+        let rights = changes.rights(Some(id), &roles);
+        (id, roles, rights)
+    });
+    Ok(all.collect())
 }
 
 /// The user IDs of those who have this right today. Also of blocked logins.

@@ -845,6 +845,10 @@
       "leave_type_added": "Added a kind of leave",
       "leave_type_changed": "Changed a kind of leave",
       "leave_days_set": "Set how many days of leave somebody has",
+      "student_leave_asked": "Asked for leave of a student",
+      "student_leave_entered": "Entered leave for a student",
+      "student_leave_decided": "Approved or refused leave of a student",
+      "student_leave_cancelled": "Cancelled leave of a student",
       "substitute_set": "Chose who takes the lesson of a teacher who is away",
       "homework_set": "Set an assignment",
       "homework_changed": "Changed an assignment",
@@ -1182,6 +1186,9 @@
     "leave_day_worked": "This person is marked as here on some of these days. First correct the staff attendance, or refuse this leave.",
     "leave_note_needed": "Write a short note for the person, at most 300 letters. They get it as a message.",
     "leave_started": "This leave has begun. Only the school office can cancel it now.",
+    "student_leave_too_old": "Leave can be asked for at most 7 days back. For older days, tell the school office.",
+    "student_leave_too_long": "One request can be for 30 days at most. For a longer leave, tell the school office.",
+    "student_leave_no_days": "There is no school on any of these days",
     "leave_end_wrong": "This leave cannot be shortened from this day on. Choose a day after its first one and not after its last one. Leave that is not approved can only be cancelled whole.",
     "leave_end_empty": "No day that counts would be left of this leave. Cancel the whole leave.",
     "leave_days_wrong": "Write whole or half days, from 0 to 366, such as 7 or 7.5",
@@ -1771,6 +1778,14 @@
     "APPROVE_PAYROLL": {
       "name": "Approve the payroll",
       "line": "Approve a month that was checked, take that back with a reason, and set PF, ESI and the taxes of the state for the school."
+    },
+    "SEE_STUDENT_LEAVE": {
+      "name": "See student leave",
+      "line": "Which student asks for leave, on which days, and why. Works only for students they may see."
+    },
+    "DECIDE_STUDENT_LEAVE": {
+      "name": "Decide about student leave",
+      "line": "Approve or refuse the leave of a student. With the whole school also enter it for a family and cancel it. Works only with \"See student leave\". Nobody decides about the own child while somebody else can."
     },
     "SEE_STAFF_LEAVE": {
       "name": "See staff leave",

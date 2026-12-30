@@ -53,6 +53,11 @@ jobs:
           . scripts/mysql.sh
           tmp=$(mktemp -d); start_mysql "$tmp/mysql" 3311 vidya_test
           export APP_ENV=development JWT_SECRET=only-for-tests-only-for-tests-only DATA_KEY=$(openssl rand -base64 32)
+          # Once, also the checks of scripts/test.sh for schools that are there before a migration
+          if [ ${{ matrix.part }} = 0 ]; then
+            sed -n '/^# Schools that are there before/,/^my vidya_test -e "DROP DATABASE/p' scripts/test.sh > "$tmp/old.sh"
+            . "$tmp/old.sh"
+          fi
           cargo run -q --manifest-path apps/api/Cargo.toml --locked -- migrate
           cargo run -q --manifest-path apps/api/Cargo.toml --locked -- seed
           cd apps/api

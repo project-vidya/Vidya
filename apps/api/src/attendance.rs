@@ -13,6 +13,7 @@ use crate::{
     people::{active_enrolled, current_year},
     rights::{Permission, Sections},
     setup::shared_year,
+    student_leave::on_leave,
 };
 use attendance::Column as A;
 use attendance_syncs::{Column as Y, Model as Sync};
@@ -404,6 +405,8 @@ pub struct RegisterRow {
     pub roll_no: Option<u16>,
     /// Empty: no mark on this day
     pub mark: Option<Mark>,
+    /// The student has approved leave on this day
+    pub on_leave: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -495,6 +498,8 @@ pub async fn register(
     // way round old marks would pass for the new ones
     let last = newest(db, id, on).await?;
     let students = children(db, year.id, id, on).await?;
+    let ids: Vec<u64> = students.iter().map(|c| c.id).collect();
+    let away = on_leave(db, on, &ids).await?;
     let names = names(db, last.as_slice()).await?;
     let closed = closed_open(db, &section, on, last.as_ref()).await?;
     Ok(Json(Register {
@@ -517,6 +522,7 @@ pub async fn register(
         students: students
             .into_iter()
             .map(|c| RegisterRow {
+                on_leave: away.contains(&c.id),
                 id: c.id,
                 student_id: c.student_id,
                 name: c.name,
@@ -636,8 +642,15 @@ impl Held {
         children(db, self.year.id, self.section.id, self.on).await
     }
 
-    /// Writes these marks and tells the parents.
-    async fn write(&self, a: &Auth, steps: &[Step<'_>], in_time: bool) -> Res<()> {
+    /// Writes these marks and tells the parents. `keeps_marker`: the marks stay those of whoever made
+    /// them, because nobody marks them again.
+    async fn write(
+        &self,
+        a: &Auth,
+        steps: &[Step<'_>],
+        in_time: bool,
+        keeps_marker: bool,
+    ) -> Res<()> {
         let db = &a.db;
         // Absent, and the parents do not know. Or they were told so, and it holds no longer
         let news = steps.iter().filter(|(c, new)| match new {
@@ -693,11 +706,13 @@ impl Held {
             if these.is_empty() {
                 continue;
             }
-            let q = attendance::Entity::update_many()
+            let mut q = attendance::Entity::update_many()
                 .col_expr(A::Status, Expr::value(mark))
-                .col_expr(A::MarkedBy, Expr::value(a.user.id))
                 .col_expr(A::AlertedAt, Expr::value(None::<DateTime<Utc>>))
                 .filter(day());
+            if !keeps_marker {
+                q = q.col_expr(A::MarkedBy, Expr::value(a.user.id));
+            }
             db.update(q.filter(A::EnrollmentId.is_in(these))).await?;
         }
 
@@ -783,7 +798,7 @@ fn marks<'a>(steps: &[Step<'a>], of: impl Fn(&Step<'a>) -> Option<Mark>) -> Valu
 }
 
 /// The ID that the phone or the browser made for a save, written in one way only.
-fn uuid(typed: &str) -> Res<String> {
+pub(crate) fn uuid(typed: &str) -> Res<String> {
     let id = Uuid::try_parse(typed).map_err(|_| bad("not_understood"))?;
     Ok(id.hyphenated().to_string())
 }
@@ -820,9 +835,14 @@ pub struct SavedRegister {
     /// Students whose mark was not taken: they are not in this section any more, or were marked in
     /// another one on that day
     pub left_out: Vec<u64>,
+    /// Students who were sent as absent and stand as on leave, because their leave is approved
+    pub leave_instead: Vec<u64>,
 }
 
 /// Mark a section, or correct it with a reason
+///
+/// A student with approved leave who is sent as absent is saved as on leave, unless somebody who may
+/// correct gives a reason.
 ///
 /// 409 `attendance_changed`: somebody else has saved it in the meantime. Load it again.
 #[utoipa::path(post, path = "/attendance", tag = "attendance",
@@ -850,9 +870,15 @@ pub async fn save(a: Auth, Json(b): Json<SaveRegister>) -> Res<Json<SavedRegiste
     let held = Held::take(db, b.section_id, b.on).await?;
     // Before the rights: what was saved is saved, also when the section has another teacher now
     if let Some(version) = held.sent_before(&a, &client_id, false).await? {
+        let children = held.children(db).await?;
+        // Sent as absent, and it stands as on leave
+        let instead = children.iter().filter(|c| {
+            wanted.get(&c.id) == Some(&Some(Mark::Absent)) && c.mark == Some(Mark::Leave)
+        });
         return Ok(Json(SavedRegister {
             version,
-            left_out: left_out(&held.children(db).await?),
+            left_out: left_out(&children),
+            leave_instead: instead.map(|c| c.id).collect(),
         }));
     }
     let id = held.section.id;
@@ -891,10 +917,19 @@ pub async fn save(a: Auth, Json(b): Json<SaveRegister>) -> Res<Json<SavedRegiste
     }
 
     let children = held.children(db).await?;
+    let ids: Vec<u64> = children.iter().map(|c| c.id).collect();
+    let away = on_leave(db, b.on, &ids).await?;
     let mut counts = Counts::default();
     let mut steps: Vec<Step> = vec![];
+    let mut leave_instead = vec![];
     for c in &children {
-        let mark = wanted.get(&c.id).copied().unwrap_or(c.mark);
+        let mut mark = wanted.get(&c.id).copied().unwrap_or(c.mark);
+        // A phone that did not know of the leave. With a reason somebody means it
+        let sent_absent = wanted.get(&c.id) == Some(&Some(Mark::Absent));
+        if sent_absent && reason.is_none() && away.contains(&c.id) {
+            mark = Some(Mark::Leave);
+            leave_instead.push(c.id);
+        }
         if let Some(mark) = mark {
             counts.add(mark, 1);
         }
@@ -905,7 +940,7 @@ pub async fn save(a: Auth, Json(b): Json<SaveRegister>) -> Res<Json<SavedRegiste
     if counts == Counts::default() {
         return Err(bad("nothing_marked"));
     }
-    held.write(&a, &steps, in_time).await?;
+    held.write(&a, &steps, in_time, false).await?;
     let kind = match was_marked && reason.is_some() {
         true => SyncKind::Corrected,
         false => SyncKind::Marked,
@@ -940,7 +975,11 @@ pub async fn save(a: Auth, Json(b): Json<SaveRegister>) -> Res<Json<SavedRegiste
     }
     let left_out = left_out(&children);
     a.db.commit().await?;
-    Ok(Json(SavedRegister { version, left_out }))
+    Ok(Json(SavedRegister {
+        version,
+        left_out,
+        leave_instead,
+    }))
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -980,7 +1019,7 @@ pub async fn take_back(a: Auth, Json(b): Json<TakeBack>) -> Res<StatusCode> {
     let children = held.children(db).await?;
     let marked = children.iter().filter(|c| c.mark.is_some());
     let steps: Vec<Step> = marked.map(|c| (c, None)).collect();
-    held.write(&a, &steps, in_time(b.on, today)).await?;
+    held.write(&a, &steps, in_time(b.on, today), false).await?;
     held.note(&a, client_id, SyncKind::TakenBack, now).await?;
     let change = Change {
         before: Some(held.named(db, marks(&steps, |s| s.0.mark)).await?),
@@ -990,6 +1029,91 @@ pub async fn take_back(a: Auth, Json(b): Json<TakeBack>) -> Res<StatusCode> {
         .await?;
     a.db.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+// ── Approved leave ──────────────────────────────────────────────────────────
+
+/// A day on which a student stands as absent, in the register of one section.
+pub(crate) struct Absence {
+    section: u64,
+    on: NaiveDate,
+    /// The newest save of that register
+    last: Option<Sync>,
+}
+
+impl Absence {
+    /// Who saved that register last. The copy of this save names them again.
+    pub(crate) fn marked_by(&self) -> Option<u64> {
+        self.last.as_ref().map(|s| s.marked_by)
+    }
+}
+
+/// Where a student stands as absent on these days. The caller holds the sections.
+pub(crate) async fn absences(
+    db: &SchoolDb,
+    enrollment: u64,
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Res<Vec<Absence>> {
+    let q = attendance::Entity::find()
+        .filter(A::EnrollmentId.eq(enrollment))
+        .filter(A::OnDate.between(from, to))
+        .filter(A::Status.eq(Mark::Absent))
+        .order_by_asc(A::OnDate);
+    let mut all = vec![];
+    for mark in db.all(q).await? {
+        all.push(Absence {
+            section: mark.section_id,
+            on: mark.on_date,
+            last: newest(db, mark.section_id, mark.on_date).await?,
+        });
+    }
+    Ok(all)
+}
+
+/// Leave was approved for days on which this student stands as absent: these marks become "on leave",
+/// nothing else changes, and the parents who were told hear that it holds no longer. Each register gets
+/// a new version that says what the newest one said, so it locks nothing for the teacher. The caller
+/// holds the year, the sections, the student and the logins.
+pub(crate) async fn absent_to_leave(
+    a: &Auth,
+    year: &academic_years::Model,
+    sections: &[sections::Model],
+    student: u64,
+    all: Vec<Absence>,
+) -> Res<()> {
+    let db = &a.db;
+    let today = day_of(Utc::now()).ok_or(NOT_FOUND)?;
+    for Absence { section, on, last } in all {
+        let section = sections.iter().find(|s| s.id == section);
+        let held = Held {
+            year: year.clone(),
+            section: section.ok_or(NOT_FOUND)?.clone(),
+            on,
+        };
+        let children = held.children(db).await?;
+        let child = children.iter().find(|c| c.id == student);
+        let steps = [(child.ok_or(NOT_FOUND)?, Some(Mark::Leave))];
+        held.write(a, &steps, in_time(on, today), true).await?;
+        if let Some(last) = last {
+            let row = attendance_syncs::ActiveModel {
+                client_id: Set(Uuid::new_v4().to_string()),
+                section_id: Set(last.section_id),
+                on_date: Set(on),
+                kind: Set(last.kind),
+                marked_by: Set(last.marked_by),
+                marked_at: Set(last.marked_at),
+                ..Default::default()
+            };
+            db.insert(row).await?;
+        }
+        let change = Change {
+            before: Some(held.named(db, marks(&steps, |s| s.0.mark)).await?),
+            after: Some(held.named(db, marks(&steps, |s| s.1)).await?),
+        };
+        held.log(a, "attendance_changed", change, None).await?;
+    }
+    Ok(())
 }
 
 // ── Families ────────────────────────────────────────────────────────────────

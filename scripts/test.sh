@@ -161,6 +161,41 @@ my vidya_test -e "INSERT INTO student_codes (id, school_id, student_id, code_has
 my vidya_test < apps/api/migrations/0018_login_numbers.sql
 got=$(my vidya_test -e "SELECT COUNT(*), SUM(replaced_at IS NULL), SUM(code_enc IS NOT NULL), SUM(replaced_at = '2026-12-01') FROM student_codes")
 [ "$got" = $'3\t0\t0\t1' ] || { echo "Migration 0018 is wrong about the old codes: $got"; exit 1; }
+# Whoever has a right that now needs student leave gets it: once, also with several such rights, and then
+# the latest end, or no end
+cat apps/api/migrations/0019_*.sql | my vidya_test
+my vidya_test <<'SQL'
+INSERT INTO access_role_permissions (school_id, access_role_id, permission, reach) VALUES (1, 1, 'MANAGE_YEAR', 'SCHOOL'), (2, 2, 'MANAGE_YEAR', 'SCHOOL');
+INSERT INTO user_permissions (school_id, user_id, permission, reach, ends_on, given_by) VALUES
+  (2, 22, 'CHANGE_STUDENTS', 'SCHOOL', NULL, 21), (2, 22, 'LINK_PARENTS', 'SCHOOL', '2027-03-31', 21), (2, 23, 'CHANGE_CLASSES', 'SCHOOL', '2027-02-28', 21);
+SQL
+my vidya_test < apps/api/migrations/0021_student_leave.sql
+student_leave() {
+  my vidya_test -e "SELECT school_id, access_role_id, reach, NULL FROM access_role_permissions WHERE permission = '$1'
+    UNION ALL SELECT school_id, user_id, reach, ends_on FROM user_permissions WHERE permission = '$1' ORDER BY 1, 2"
+}
+got=$(student_leave SEE_STUDENT_LEAVE)
+[ "$got" = 
+cargo run -q --manifest-path apps/api/Cargo.toml --locked -- migrate
+cargo run -q --manifest-path apps/api/Cargo.toml --locked -- seed
+if APP_ENV=production cargo run -q --manifest-path apps/api/Cargo.toml --locked -- seed 2>/dev/null; then
+  echo "Demo data was accepted in production"; exit 1
+fi
+# One at a time: they block, reset and import into the same two schools
+cargo test --manifest-path apps/api/Cargo.toml --locked -- --test-threads=1
+printf '\nAll checks passed.\n'
+1\t1\tSCHOOL\tNULL\n2\t2\tSCHOOL\tNULL\n2\t22\tSCHOOL\tNULL\n2\t23\tSCHOOL\t2027-02-28' ] || { echo "Migration 0021 is wrong about who sees student leave: $got"; exit 1; }
+got=$(student_leave DECIDE_STUDENT_LEAVE)
+[ "$got" = 
+cargo run -q --manifest-path apps/api/Cargo.toml --locked -- migrate
+cargo run -q --manifest-path apps/api/Cargo.toml --locked -- seed
+if APP_ENV=production cargo run -q --manifest-path apps/api/Cargo.toml --locked -- seed 2>/dev/null; then
+  echo "Demo data was accepted in production"; exit 1
+fi
+# One at a time: they block, reset and import into the same two schools
+cargo test --manifest-path apps/api/Cargo.toml --locked -- --test-threads=1
+printf '\nAll checks passed.\n'
+1\t1\tSCHOOL\tNULL\n2\t23\tSCHOOL\t2027-02-28' ] || { echo "Migration 0021 is wrong about who decides about student leave: $got"; exit 1; }
 my vidya_test -e "DROP DATABASE vidya_test; CREATE DATABASE vidya_test CHARACTER SET utf8mb4"
 
 cargo run -q --manifest-path apps/api/Cargo.toml --locked -- migrate

@@ -9,7 +9,7 @@ const none: ReadonlySet<string> = new Set();
 const save = (client_id: string, more: Partial<Entry> = {}): Entry => ({
   client_id, section_id: 5, label: "5-A", on: "2026-12-28", marked_at: "2026-12-28T03:00:00Z", based_on: null, marks: [{ id: 1, mark: "ABSENT" }], state: "waiting", ...more,
 });
-const row = (id: number, mark: RegisterRow["mark"] = null): RegisterRow => ({ id, student_id: String(id), name: `Child ${id}`, roll_no: id, mark });
+const row = (id: number, mark: RegisterRow["mark"] = null): RegisterRow => ({ id, student_id: String(id), name: `Child ${id}`, roll_no: id, mark, on_leave: false });
 const register = (more: Partial<Register> = {}): Register => ({
   now: "2026-12-28T03:00:00Z", today: "2026-12-28", section_id: 5, class_name: "5", section_name: "A", on: "2026-12-28",
   version: 7, saved: { at: "2026-12-28T03:00:00Z", by: "Ravi", corrected: false }, may: "SAVE", students: [row(1, "ABSENT"), row(2, "PRESENT")], ...more,
@@ -127,9 +127,9 @@ test("one that was tried is never changed, and at most one waits behind it", () 
 });
 
 test("after an answer the next save goes on from the new version", () => {
-  const q = markTaken(addEntry(markTried([save("a")], "a"), save("b")), "a", { version: 9, left_out: [] });
+  const q = markTaken(addEntry(markTried([save("a")], "a"), save("b")), "a", { version: 9, left_out: [], leave_instead: [] });
   expect(q).toEqual([save("b", { based_on: 9 })]);
-  expect(markTaken(q, "a", { version: 10, left_out: [] })).toBe(q);
+  expect(markTaken(q, "a", { version: 10, left_out: [], leave_instead: [] })).toBe(q);
 });
 
 test("whose mark was not taken stays until it was seen, without names or marks", () => {

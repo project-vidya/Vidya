@@ -14,6 +14,7 @@ use crate::{
     modules::{Module, Modules},
     people::{active_enrolled, current_year},
     rights::{Permission, Sections},
+    student_leave::LeaveRights,
     substitutes,
     timetable::{Lesson, Period, SectionName, all_sections, lessons, section_named, shown_periods},
 };
@@ -45,6 +46,8 @@ pub enum ClassPart {
     /// In at least one subject
     NewAssignment,
     Timetable,
+    /// Leave of the students
+    Leave,
 }
 
 /// What this person may see where, for the parts that the school has now.
@@ -54,6 +57,8 @@ struct Reach {
     school: bool,
     students: Sections,
     attendance: Option<Registers>,
+    /// Belongs to the module of the attendance
+    leave: Option<LeaveRights>,
     homework: Option<Places>,
     timetable: Option<Sections>,
     calendar: bool,
@@ -68,6 +73,10 @@ impl Reach {
             students: a.sections(Permission::SeeStudents, year).await?,
             attendance: match modules.on(Module::Attendance) {
                 true => Some(Registers::of(a, year).await?),
+                false => None,
+            },
+            leave: match modules.on(Module::Attendance) {
+                true => Some(LeaveRights::of(a, year).await?),
                 false => None,
             },
             homework: match modules.on(Module::Assignments) {
@@ -118,6 +127,10 @@ impl Reach {
                 self.homework.as_ref().is_some_and(sets),
             ),
             (ClassPart::Timetable, self.timetable(section)),
+            (
+                ClassPart::Leave,
+                self.leave.as_ref().is_some_and(|l| l.see(section)),
+            ),
         ]
         .into_iter()
         .filter_map(|(part, open)| open.then_some(part))
