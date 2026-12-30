@@ -36,7 +36,7 @@ Looked up in December 2026. Prices change: check the page behind each link befor
 | Part | How | State |
 | --- | --- | --- |
 | **Accounts from Excel** | Download the file, fill it in, upload. Every mistake is shown with its row. Nothing is saved until all is right. IDs, student codes and first passwords come back as an Excel file | **Done** |
-| **Login** | Students: a code only, in the app. Parents: P + student ID and password. Staff: staff ID and password. The first password must be changed. See [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) | **Done** |
+| **Login** | Students: a code only, in the app. Parents and staff: a number of 6 digits and a password. The first password must be changed. See [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) | **Done** |
 | **Parent links** | Father and mother with a login each, join two logins, separate families, remove a parent, a yes or no to each match in the Excel file | **Done** |
 | **Staff roles, blocking, activity log** | One person can be teacher and parent. Helpers, guards and peons are "Other staff". A block works at once, and a login closes by itself after the last working day | **Done** |
 | **Permissions, modules by plan, open as another user** | See [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) | Phase 1, redesign |

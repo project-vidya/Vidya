@@ -215,10 +215,12 @@ pub async fn create_school(a: SuperAuth, Json(b): Json<NewSchool>) -> Res<Json<S
         ..Default::default()
     })
     .await?;
+    let number = crate::numbers::free(&db, 1).await?.concat();
     let user_id = db
         .insert(users::ActiveModel {
             name: Set(admin_name.into()),
             login_id: Set(admin_login.clone()),
+            login_number: Set(Some(number.clone())),
             password_hash: Set(Some(hash)),
             must_change_password: Set(true),
             is_active: Set(true),
@@ -243,6 +245,7 @@ pub async fn create_school(a: SuperAuth, Json(b): Json<NewSchool>) -> Res<Json<S
             user_id,
             name: admin_name.into(),
             login_id: admin_login,
+            login_number: number,
             password: password.text,
         },
     }))
@@ -253,6 +256,8 @@ pub struct AdminRow {
     pub user_id: u64,
     pub name: String,
     pub login_id: String,
+    /// What this admin logs in with
+    pub login_number: Option<String>,
     pub is_active: bool,
 }
 
@@ -270,6 +275,7 @@ pub async fn list_admins(a: SuperAuth, Path(id): Path<u64>) -> Res<Json<Vec<Admi
         user_id: u.id,
         name: u.name,
         login_id: u.login_id,
+        login_number: u.login_number,
         is_active: u.is_active,
     });
     Ok(Json(rows.collect()))

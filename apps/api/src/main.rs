@@ -1,5 +1,7 @@
 use std::{future::IntoFuture, net::SocketAddr, sync::Arc, time::Duration};
-use vidya_api::{Settings, codes, crypto, db::Db, models::super_admins, openapi, router, seed};
+use vidya_api::{
+    Settings, codes, crypto, db::Db, models::super_admins, numbers, openapi, router, seed,
+};
 
 /// Commands: serve (default), migrate, seed, openapi, super-admin EMAIL NAME
 #[tokio::main]
@@ -16,6 +18,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "migrate" => {
             s.db.migrate().await?;
             codes::check_key(&s.db, &s.data_key).await?;
+            let made = numbers::fill(&s.db).await.map_err(|e| e.code)?;
+            if made > 0 {
+                tracing::info!("parents and staff who got a number to log in with: {made}");
+            }
             // SQL cannot make these: they need the key
             let made = codes::fill(&s.db, &s.data_key).await.map_err(|e| e.code)?;
             if made > 0 {

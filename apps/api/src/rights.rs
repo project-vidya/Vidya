@@ -651,6 +651,8 @@ pub struct PersonAccess {
     pub user_id: u64,
     pub name: String,
     pub login_id: String,
+    /// What this person logs in with
+    pub login_number: Option<String>,
     pub roles: Vec<Role>,
     pub rights: Vec<PersonRight>,
 }
@@ -685,6 +687,7 @@ pub async fn get_person(a: Auth, Path(user_id): Path<u64>) -> Res<Json<PersonAcc
         user_id,
         name: user.name,
         login_id: user.login_id,
+        login_number: user.login_number,
         rights: rights.collect(),
         roles,
     }))

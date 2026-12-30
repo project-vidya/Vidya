@@ -2,6 +2,7 @@ import { Login, get, type Keep, type Schema, type paths } from "@vidya/shared";
 import * as SecureStore from "expo-secure-store";
 import createClient from "openapi-fetch";
 import { Platform } from "react-native";
+import { onlySchool } from "./school";
 import { server } from "./server";
 
 const KEY = "refresh_token";
@@ -28,8 +29,8 @@ const phoneName = () =>
   Platform.OS === "android" ? `${Platform.constants.Brand} ${Platform.constants.Model}` : Platform.OS === "ios" && Platform.isPad ? "iPad" : "iPhone";
 
 /** `student_id` only after the answer `student_id_needed`. */
-export async function studentLogin(school_code: string, code: string, student_id?: string) {
-  const body = { school_code, code, student_id, phone: await thisPhone(), phone_name: phoneName() };
+export async function studentLogin(code: string, student_id?: string) {
+  const body = { code, school_code: onlySchool, student_id, phone: await thisPhone(), phone_name: phoneName() };
   await login.start(await get(api.POST("/api/v1/auth/student-login", { body })));
 }
 export type { Schema };

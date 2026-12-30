@@ -1,36 +1,27 @@
 import { Failure, get, localName } from "@vidya/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import * as SecureStore from "expo-secure-store";
 import Circle from "lucide-react-native/icons/circle";
 import CircleCheck from "lucide-react-native/icons/circle-check";
 import KeyRound from "lucide-react-native/icons/key-round";
 import LockKeyhole from "lucide-react-native/icons/lock-keyhole";
 import UserRound from "lucide-react-native/icons/user-round";
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { useRef, useState, type ComponentRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Keyboard, Pressable, StyleSheet, View, type TextInput } from "react-native";
 import Animated, { useReducedMotion } from "react-native-reanimated";
 import { api, login, studentLogin } from "@/api";
 import { Front, shadow } from "@/Front";
 import { c } from "@/colors";
-import { findSchool, keepSchool, shared, useSchool, type School } from "@/school";
+import { app, onlySchool } from "@/school";
 import { Button, ErrorLine, Field, Popup, T } from "@/ui";
 
 /** Who logged in on this phone the last time: "student" or "other". */
 const WHO = "login_as";
 
 export default function LoginScreen() {
-  const school = useSchool();
-  // The page for the school code is there until the phone knows one
-  return school && <Login key={school.code} school={school} />;
-}
-
-function Login({ school }: { school: School }) {
   const { t } = useTranslation();
   const client = useQueryClient();
-  // The logo or the name may be new since the last time
-  const look = useQuery({ queryKey: ["school", school.code], queryFn: () => findSchool(school.code), enabled: shared });
-  useEffect(() => { if (look.data) keepSchool(look.data); }, [look.data]);
   const [student, setStudent] = useState(() => SecureStore.getItem(WHO) !== "other");
   const [code, setCode] = useState("");
   const [studentId, setStudentId] = useState("");
@@ -45,9 +36,9 @@ function Login({ school }: { school: School }) {
 
   const m = useMutation({
     mutationFn: async () => {
-      if (student) await studentLogin(school.code, code, idNeeded ? studentId : undefined);
+      if (student) await studentLogin(code, idNeeded ? studentId : undefined);
       else {
-        const body = { school_code: school.code, login_id: id, password, code: digits || undefined };
+        const body = { number: id, school_code: onlySchool, password, code: digits || undefined };
         const r = await get(api.POST("/api/v1/auth/login", { body }));
         if (r.status !== "ok") return setStep("digits");
         await login.start(r);
@@ -57,7 +48,7 @@ function Login({ school }: { school: School }) {
     onError: (e) => { if (asksForId(e)) setIdNeeded(true); },
   });
   // With both fields filled in, nobody can say which of them is wrong
-  const error = isCode(look.error, "not_found") ? t("login.noSchool") : asksForId(m.error) ? null : idNeeded && isCode(m.error, "bad_student_code") ? t("login.codeOrIdWrong") : m.error;
+  const error = asksForId(m.error) ? null : idNeeded && isCode(m.error, "bad_student_code") ? t("login.codeOrIdWrong") : m.error;
   const submit = () => {
     if (m.isPending) return;
     if (!student && step === "digits") return /^\d{6}$/.test(digits) && m.mutate();
@@ -77,10 +68,9 @@ function Login({ school }: { school: School }) {
     passwordStep();
   };
 
-  const other = shared && <Link text={t("login.otherSchool")} onPress={() => { if (!m.isPending) keepSchool(null); }} />;
   return (
     <>
-      <Front school={school} name={localName(school)} under={other}>
+      <Front name={localName(app)}>
         {({ typing, gap }) => (
           <>
             <Who student={student} busy={m.isPending} onChange={choose} />
@@ -98,8 +88,8 @@ function Login({ school }: { school: School }) {
                       autoCapitalize: "characters", autoComplete: "off", spellCheck: false, style: code ? s.signs : undefined,
                       returnKeyType: idNeeded ? "next" : "go", onSubmitEditing: idNeeded ? () => second.current?.focus() : submit,
                     } : {
-                      glass: UserRound, label: t("login.id"), help: t("login.idHelp"), value: id, onChangeText: setId, maxLength: 40,
-                      autoComplete: "username", returnKeyType: "next", onSubmitEditing: () => second.current?.focus(),
+                      glass: UserRound, label: t("login.id"), help: t("login.idHelp"), value: id, onChangeText: setId, maxLength: 20,
+                      keyboardType: "number-pad", autoComplete: "username", returnKeyType: "next", onSubmitEditing: () => second.current?.focus(),
                     })}
                   />
                   {student && !error && (
@@ -134,7 +124,7 @@ function Login({ school }: { school: School }) {
             <T>{t("login.lostCodeText")}</T>
             <Button text={t("app.done")} onPress={() => setHelp(false)} />
           </>
-        ) : <Forgot school={school} id={id} onClose={() => setHelp(false)} />}
+        ) : <Forgot id={id} onClose={() => setHelp(false)} />}
       </Popup>
     </>
   );
@@ -175,13 +165,13 @@ const Link = ({ text, onPress }: { text: string; onPress: () => void }) => (
   <Pressable accessibilityRole="button" onPress={onPress} style={s.link}><T color={c.white} style={s.center}>{text}</T></Pressable>
 );
 
-function Forgot({ school, id: typed, onClose }: { school: School; id: string; onClose: () => void }) {
+function Forgot({ id: typed, onClose }: { id: string; onClose: () => void }) {
   const { t } = useTranslation();
   const [id, setId] = useState(typed);
   const m = useMutation({
     mutationFn: async () => {
-      const { response } = await api.POST("/api/v1/auth/forgot", { body: { school_code: school.code, login_id: id } });
-      if (!response.ok) throw new Failure(response.status === 429 ? "too_many_tries" : "unknown");
+      const { response } = await api.POST("/api/v1/auth/forgot", { body: { number: id, school_code: onlySchool } });
+      if (!response.ok) throw new Failure(response.status === 429 ? "too_many_tries" : response.status === 422 ? "number_needed" : "unknown");
     },
   });
   return m.isSuccess ? (
@@ -192,7 +182,7 @@ function Forgot({ school, id: typed, onClose }: { school: School; id: string; on
   ) : (
     <>
       <T color={c.muted}>{t("login.forgotText")}</T>
-      <Field label={t("login.id")} help={t("login.idHelp")} value={id} onChangeText={setId} maxLength={40} />
+      <Field label={t("login.id")} help={t("login.idHelp")} value={id} onChangeText={setId} maxLength={20} keyboardType="number-pad" />
       <ErrorLine error={m.error} />
       <Button text={t("login.forgotButton")} busy={m.isPending} onPress={() => id.trim() && m.mutate()} />
       <Button kind="quiet" text={t("app.cancel")} onPress={onClose} />

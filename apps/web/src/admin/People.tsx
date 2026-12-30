@@ -217,7 +217,7 @@ export function StudentsPage() {
               </LoginCard>
               {linksParents ? <ParentsPart key={shown.id} id={shown.id} canEdit={givesLogins} add={links.add} onStart={links.start} onDone={reload} /> : shown.parents.map((p) => (
                 <LoginCard
-                  key={p.user_id ?? p.name} title={[t(`relation.${p.relation}`), p.first_contact && shown.parents.length > 1 && t("parents.first")].filter(Boolean).join(", ")} name={p.name} loginId={p.login_id} phone={p.phone}
+                  key={p.user_id ?? p.name} title={[t(`relation.${p.relation}`), p.first_contact && shown.parents.length > 1 && t("parents.first")].filter(Boolean).join(", ")} name={p.name} loginId={p.login_number} phone={p.phone}
                   userId={p.user_id} active={p.is_active} used={p.has_logged_in} canEdit={givesLogins} onDone={reload}
                 />
               ))}
@@ -351,10 +351,10 @@ export function StaffPage() {
             <>
               <DialogHeader>
                 <DialogTitle>{shown.name}</DialogTitle>
-                <DialogDescription>{[shown.job_title, shown.email].filter(Boolean).join(", ") || shown.roles.map((r) => t(`role.${r}`)).join(", ")}</DialogDescription>
+                <DialogDescription>{[`${t("people.staffId")}: ${shown.login_id}`, shown.job_title, shown.email].filter(Boolean).join(", ")}</DialogDescription>
               </DialogHeader>
               <LoginCard
-                title={shown.roles.map((r) => t(`role.${r}`)).join(", ")} name={shown.name} loginId={shown.login_id} phone={shown.phone}
+                title={shown.roles.map((r) => t(`role.${r}`)).join(", ")} name={shown.name} loginId={shown.login_number} phone={shown.phone}
                 userId={shown.user_id} active={shown.is_active} used={shown.has_logged_in} state={hasLeft(shown) && <Badge variant="outline">{t("people.staffGone")}</Badge>}
                 // The login of somebody who has left opens nothing any more, but for the own children
                 canEdit={may(me, "MANAGE_LOGINS") && shown.user_id !== me.id && (!hasLeft(shown) || shown.roles.includes("PARENT"))} onDone={reload}
