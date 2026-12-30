@@ -23,8 +23,8 @@ function wrong(s: School): string | undefined {
 const mistake = wrong(school);
 if (mistake) throw Error(`${folder}/school.json, ${mistake}`);
 const local = process.env.LOCAL === "1";
-/** The app to test with on your own phone: it asks for the address of your computer. It can be there beside the real one. */
-const test = process.env.EXPO_PUBLIC_TEST_APP === "1";
+/** The app to test with on your own phone: it gets its code from your computer and shows changes at once. It can be there beside the real one. */
+const test = process.env.TEST_APP === "1";
 const appId = test ? `${school.appId}.test` : school.appId;
 if (!local && process.env.EAS_BUILD && !process.env.EXPO_PUBLIC_API_URL?.startsWith("https://"))
   throw Error("Set EXPO_PUBLIC_API_URL to your https:// server");
@@ -88,6 +88,8 @@ const config: ExpoConfig = {
     ["expo-splash-screen", { image: `${folder}/mark.png`, imageWidth: 200, backgroundColor: school.color }],
     // Plain http only for the server on your own computer. The other one makes the file of the test app smaller
     ["expo-build-properties", { android: { usesCleartextTraffic: local || test, useLegacyPackaging: test } }],
+    // Its button would float over every page. Shaking the phone opens the same menu
+    ...(test ? [["expo-dev-client", { toolsButton: false }] as [string, object]] : []),
   ],
 };
 export default config;
