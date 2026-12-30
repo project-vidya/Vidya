@@ -5834,12 +5834,18 @@ fn wrong_code(n: usize) -> String {
     format!("ZZZZ{}{}{}Z", sign(2), sign(1), sign(0))
 }
 
-/// Everything the log of a school holds, as one text.
+/// Everything the log of a school says, as one text. The numbers of the rows, the times and the
+/// addresses are blank: an amount such as 700 can stand in one of them by chance.
 async fn whole_log(code: &str) -> String {
     use sea_orm::EntityTrait;
     let db = school_db(code).await;
     let q = vidya_api::models::audit_logs::Entity::find();
-    format!("{:?}", db.all(q).await.unwrap())
+    let mut rows = db.all(q).await.unwrap();
+    for r in &mut rows {
+        (r.id, r.school_id, r.user_id, r.entity_id) = (0, 0, None, None);
+        (r.ip, r.created_at) = (None, Default::default());
+    }
+    format!("{rows:?}")
 }
 
 #[tokio::test]
@@ -6546,7 +6552,9 @@ async fn new_codes_at_the_same_time_take_turns() {
         assert_eq!(last, 1);
     }
 
-    // A login and a new code at once: either the login fails, or it is ended
+    // A login and a new code at once: either the login fails, or it is ended. In the first rounds the
+    // logins have a long start, in the last ones the new codes, so that a fast and a slow computer
+    // both see each of the two
     let mut opened = 0;
     for round in 0..30 {
         let now = ok(&app, "POST", "/student-codes/show", &admin, of_section(a)).await;
@@ -6557,8 +6565,12 @@ async fn new_codes_at_the_same_time_take_turns() {
             let ip = format!("198.51.100.{round}");
             code_from(&app, &ip, school, code_text(row), None).await
         };
+        let renew = async {
+            tokio::time::sleep(Duration::from_millis((29 - round) * 2)).await;
+            send(&app, "POST", path, &admin, Some(of_section(a))).await
+        };
         let (new, x, y) = tokio::join!(
-            send(&app, "POST", path, &admin, Some(of_section(a))),
+            renew,
             late(one, round * 300),
             late(two, round * 150),
         );
