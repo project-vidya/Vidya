@@ -27,7 +27,7 @@ welcome() {
   Vidya is running. Leave this window open, Ctrl+C stops it.
 
   School panel   http://localhost:5173/admin
-                 school code ABC01, ID ADMIN1
+                 user ID 100001
   Super Admin    http://localhost:5173/super
                  owner@example.com, asks for an authenticator app the first time
   Password       Demo-School-1, for both

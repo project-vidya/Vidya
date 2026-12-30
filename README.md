@@ -46,13 +46,13 @@ The server is open to your Wi-Fi on port 8900, so that your phone reaches it, an
 npm run app
 ```
 
-This builds the one app for all schools, puts it on the phone and opens it. The first time it asks for the school code: `ABC01` or `XYZ01`. The first build takes several minutes. The phone reaches this computer through the debugging connection, so after connecting it again, run this once more or `adb reverse tcp:8900 tcp:8900`.
+This builds the one app for all schools, puts it on the phone and opens it. The first build takes several minutes. The phone reaches this computer through the debugging connection, so after connecting it again, run this once more or `adb reverse tcp:8900 tcp:8900`.
 
 **A new school in the app** needs no new build:
 
-1. In the Super Admin panel press "Add school". Write down the school code and the first password of its admin.
+1. In the Super Admin panel press "Add school". Write down the user ID and the first password of its admin.
 2. The school admin opens School set-up, "Look in the app", on the panel, and chooses the logo and a dark colour.
-3. Everybody at the school installs the same app and types the school code once. From then on it shows the name, logo and colour of that school. "Another school" on the login page leads back to the code.
+3. Everybody at the school installs the same app and logs in. Nobody types a school: the user ID or the code of a student says which one it is, and the app shows its name, logo and colour.
 
 **A school's own app**, with its own name and icon in the store, for a school that pays extra:
 
@@ -65,7 +65,7 @@ npm run new-app -- sunrise SUN01 ~/logo.png "#7A1F2B" in.sunrise.app "Sunrise Sc
 
 This takes the names from the server, draws the icon, and stops when something is wrong. Look at the two pictures in `apps/mobile/schools/sunrise`. The app ID can never change after the first upload to a store.
 
-3. Build it with `npm run app -- sunrise`. The code is the same, only this app never asks for a school code. `demo-abc` and `demo-xyz` are two examples. It needs its own upload to the store at every update.
+3. Build it with `npm run app -- sunrise`. The code is the same, only this app shows the school already before login and opens nothing of another school. `demo-abc` and `demo-xyz` are two examples. It needs its own upload to the store at every update.
 
 **Send a notification:** log in as school admin, on the panel or in the app, open Notifications, choose everyone, students, parents, teachers or only some IDs. On the panel the IDs can come from Excel: download the empty file, fill it, upload it. Wrong rows are shown and nothing is sent. The app shows new messages within 30 seconds while it is open, and about every 15 minutes in the background. On some phones (Realme, Oppo, Xiaomi) a fully closed app gets them only when "Auto launch" is on for it.
 
@@ -132,19 +132,21 @@ Every developer gets their own `.env` and their own local data on the first star
 
 ## Demo logins
 
-Only on your computer: in production the server refuses to load them. Password for all of them but the students: `Demo-School-1`
+Only on your computer: in production the server refuses to load them. Parents and staff log in with a user ID, a number of six digits. Password for all of them: `Demo-School-1`. Students have no password, only a code, in the app.
 
-| School code | ID | Who |
-| --- | --- | --- |
-| `ABC01` or `XYZ01` | `ADMIN1` | School admin |
-| | `PRIN1` | Principal |
-| | `ACC1` | Accountant |
-| | `T1` | Teacher, also a parent |
-| | `D1` | Bus driver |
-| | `H1` | Helper, a peon |
-| | `P1001` | Mother of two children. `P1002` opens the same login |
-| | `P1001-2` | Father of `1001` |
-| | none | Students `1001`, `1002`, `1003`: only a code and no password, in the app: `AAA222`, `BBB333`, `CCC444` |
+| Who | At ABC Public School | At XYZ Senior Secondary School | In the lists of the school |
+| --- | --- | --- | --- |
+| School admin | `100001` | `200001` | `ADMIN1` |
+| Principal | `100002` | `200002` | `PRIN1` |
+| Accountant | `100003` | `200003` | `ACC1` |
+| Teacher, also a parent | `100004` | `200004` | `T1` |
+| Bus driver | `100005` | `200005` | `D1` |
+| Helper, a peon | `100006` | `200006` | `H1` |
+| Mother of two children | `100007` | `200007` | `P1001` |
+| Father of the first one | `100008` | `200008` | `P1001-2` |
+| Student | code `AAAA2222` | code `DDDD5555` | `1001` |
+| Student | code `BBBB3333` | code `EEEE6666` | `1002` |
+| Student | code `CCCC4444` | code `FFFF7777` | `1003` |
 
 Super Admin: `owner@example.com`. The first login shows a picture to scan with an authenticator app such as Google Authenticator.
 

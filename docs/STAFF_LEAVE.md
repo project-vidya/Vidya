@@ -92,7 +92,7 @@ The rules on the server have tests. The pages were built without a browser and w
 
 To look at them, run `npm run dev`. Demo schools that are there already have no kinds of leave: add one first. `npm run dev:fresh` brings three kinds, but it **deletes the local data first**. All logins are in the [README](../README.md#demo-logins).
 
-1. Panel, as `ADMIN1` of `ABC01`: open Staff leave, "Kinds of leave". Add one and change it.
+1. Panel, as the admin of ABC (`100001`): open Staff leave, "Kinds of leave". Add one and change it.
 2. App, as `H1`: "My leave", ask for one school day next week, and for half of another one.
 3. Panel: the menu shows how many wait. Approve the first, and try to refuse the second without a note. Look at "Who is away". In the app, `H1` has both answers.
 4. Panel, on a school day: enter leave for `H1` for today under Staff leave, then look at the day in Staff attendance and at Month. There is nothing to mark.

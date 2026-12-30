@@ -42,7 +42,7 @@ export function AccountPage({ onlyPage }: { onlyPage: boolean }) {
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <div className="grid gap-5">
           <dl className={box}>
-            {[[t("account.loginId"), me.login_id], [t("account.school"), `${localName(me.school)} (${me.school.code})`]].map(([k, v]) => (
+            {[[t("account.loginId"), me.login_number ?? me.login_id], [t("account.school"), `${localName(me.school)} (${me.school.code})`]].map(([k, v]) => (
               <div key={k}><dt className="text-sm text-muted-foreground">{k}</dt><dd className="font-semibold">{v}</dd></div>
             ))}
             {me.students.length > 0 && (

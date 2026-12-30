@@ -107,7 +107,54 @@ impl Db {
         Ok(all.map(|s| SchoolId(s.id)).collect())
     }
 
-    /// The step before login: the app knows only its school code.
+    /// The step before login: whose number is this? Only of a school that is open.
+    pub async fn school_of_number(&self, number: &str) -> Result<Option<schools::Model>, DbErr> {
+        let user = users::Entity::find().filter(users::Column::LoginNumber.eq(number));
+        match user.one(&self.0).await? {
+            Some(u) => self.open_school(u.school_id).await,
+            None => Ok(None),
+        }
+    }
+
+    /// The same for the code of a student, by its hash. `only`: when it is the code of somebody with
+    /// this student ID. Part of the search, so that the time it takes does not tell whether somebody
+    /// else has the code.
+    pub async fn school_of_code(
+        &self,
+        hash: &str,
+        only: Option<&str>,
+    ) -> Result<Option<schools::Model>, DbErr> {
+        use {student_codes::Column as C, students::Column as S};
+        let mut q = student_codes::Entity::find()
+            .filter(C::CodeHash.eq(hash))
+            .filter(C::ReplacedAt.is_null());
+        if let Some(id) = only {
+            // MySQL fails when this column is compared with Hindi text
+            if !id.is_ascii() {
+                return Ok(None);
+            }
+            let student: RelationDef = student_codes::Entity::belongs_to(students::Entity)
+                .from((C::SchoolId, C::StudentId))
+                .to((S::SchoolId, S::Id))
+                .into();
+            q = q
+                .join(JoinType::InnerJoin, student)
+                .filter(S::AdmissionNo.eq(id));
+        }
+        match q.one(&self.0).await? {
+            Some(c) => self.open_school(c.school_id).await,
+            None => Ok(None),
+        }
+    }
+
+    async fn open_school(&self, id: u64) -> Result<Option<schools::Model>, DbErr> {
+        schools::Entity::find_by_id(id)
+            .filter(schools::Column::Status.eq("ACTIVE"))
+            .one(&self.0)
+            .await
+    }
+
+    /// For what everybody may see of a school.
     pub async fn school_by_code(&self, code: &str) -> Result<Option<schools::Model>, DbErr> {
         // The column has English letters only, and MySQL fails when it is compared with Hindi
         if !code.is_ascii() {
@@ -336,12 +383,38 @@ impl SchoolDb {
         Ok(held_in_order(q).all(&self.tx).await?.len() == used.len())
     }
 
-    /// How many wrong logins were noted under this name at this school. Only reads: the tries belong
+    /// Which of these numbers somebody has, at whichever school. Says nothing about who.
+    pub async fn numbers_taken(&self, numbers: &[String]) -> Result<HashSet<String>, DbErr> {
+        use users::Column as U;
+        let mut taken = HashSet::new();
+        for part in numbers.chunks(1000) {
+            let q = users::Entity::find()
+                .filter(U::LoginNumber.is_in(part.iter()))
+                .select_only()
+                .column(U::LoginNumber)
+                .into_tuple::<String>();
+            taken.extend(q.all(&self.tx).await?);
+        }
+        Ok(taken)
+    }
+
+    /// The same for the hashes of student codes, also of replaced ones.
+    pub async fn codes_taken(&self, hashes: &[String]) -> Result<HashSet<String>, DbErr> {
+        use student_codes::Column as C;
+        let q = student_codes::Entity::find()
+            .filter(C::CodeHash.is_in(hashes.iter()))
+            .select_only()
+            .column(C::CodeHash)
+            .into_tuple::<String>();
+        Ok(q.all(&self.tx).await?.into_iter().collect())
+    }
+
+    /// How many wrong logins without a school were noted under this name. Only reads: the tries belong
     /// to the platform, and a request never takes a second connection for them.
     pub async fn wrong_tries(&self, name: &str, since: DateTime<Utc>) -> Result<u64, DbErr> {
         use login_attempts::Column as T;
         login_attempts::Entity::find()
-            .filter(T::SchoolId.eq(self.scope.0))
+            .filter(T::SchoolId.is_null())
             .filter(T::LoginId.eq(name))
             .filter(T::CreatedAt.gt(since))
             .count(&self.tx)

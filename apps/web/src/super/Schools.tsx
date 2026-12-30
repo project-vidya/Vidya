@@ -106,7 +106,7 @@ function AddSchool({ onClose }: { onClose: () => void }) {
   });
   const made = m.data;
   const copy = async () => {
-    await navigator.clipboard.writeText(`${made!.admin.name}\t${made!.admin.login_id}\t${made!.admin.password}`);
+    await navigator.clipboard.writeText(`${made!.admin.name}\t${made!.admin.login_number}\t${made!.admin.password}`);
     toast.success(t("app.copied"));
   };
   return (
@@ -166,7 +166,7 @@ function Admins({ school }: { school: SchoolRow }) {
           <ul className="grid gap-2">
             {list.map((a) => (
               <li key={a.user_id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
-                <span><b className="block">{a.name}</b>{a.login_id}</span>
+                <span><b className="block">{a.name}</b>{t("people.loginId")}: <b className="tabular-nums">{a.login_number}</b></span>
                 <NewPasswords
                   count={1}
                   onDone={() => {}}

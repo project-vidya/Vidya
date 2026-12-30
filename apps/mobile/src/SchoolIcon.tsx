@@ -12,8 +12,8 @@ import { T } from "./ui";
 const Logo = ({ logo, style }: { logo: string; style: { width: number; height: number; borderRadius?: number } }) =>
   <Image source={server + logo} style={style} contentFit="contain" cachePolicy="disk" accessible={false} />;
 
-/** Like an icon on the home screen: the logo on the colour of the school, or its first letter without a logo. */
-export function SchoolIcon({ school, size, style }: { school: School | null; size: number; style?: StyleProp<ViewStyle> }) {
+/** Like an icon on the home screen: the logo on the colour of the school, or its first letter without a logo. Without a school, as before login: the icon of the app. */
+export function SchoolIcon({ school, size, style }: { school?: School; size: number; style?: StyleProp<ViewStyle> }) {
   const box = { width: size, height: size, borderRadius: size * 0.28 };
   if (!shared || !school) return <Image source={icon} style={[box, style as object]} accessible={false} />;
   return (

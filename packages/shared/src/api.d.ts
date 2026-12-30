@@ -244,8 +244,8 @@ export interface paths {
         put?: never;
         /**
          * Ask the school office for a new password
-         * @description Free: no SMS. The answer is the same whether or not the ID exists. Nothing happens for a student,
-         *     who has a code instead.
+         * @description Free: no SMS. The answer is the same whether or not the number exists. Students have a code
+         *     instead.
          */
         post: operations["forgot"];
         delete?: never;
@@ -263,7 +263,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Log in to a school */
+        /**
+         * Log in as a parent or staff
+         * @description The number says which school it is.
+         */
         post: operations["login"];
         delete?: never;
         options?: never;
@@ -1431,23 +1434,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/schools/{code}/branding": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Name, logo and colours of a school, before login */
-        get: operations["branding"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/schools/{code}/logo": {
         parameters: {
             query?: never;
@@ -2487,6 +2473,8 @@ export interface components {
         AdminRow: {
             is_active: boolean;
             login_id: string;
+            /** @description What this admin logs in with */
+            login_number?: string | null;
             name: string;
             /** Format: int64 */
             user_id: number;
@@ -2711,7 +2699,7 @@ export interface components {
             version: string;
         };
         ChangePassword: {
-            /** @description At least 8 letters or digits, and not the login ID. */
+            /** @description At least 8 letters or digits, and not the number of the login. */
             new_password: string;
             old_password: string;
         };
@@ -3068,8 +3056,10 @@ export interface components {
             lessons_without_teacher: number;
         };
         Forgot: {
-            login_id: string;
-            school_code: string;
+            /** @description The six digits that the school gave */
+            number: string;
+            /** @description Sent by a school's own app */
+            school_code?: string | null;
         };
         /** @description Somebody who can take a lesson: here on this day, without a lesson then, and not taking another */
         FreeTeacher: {
@@ -3285,19 +3275,6 @@ export interface components {
             /** Format: date-time */
             read_at?: string | null;
             title: string;
-        };
-        /**
-         * @description Somebody who could log in with P + this student ID too, as the result sheet has said, and now
-         *     cannot. Tell this person
-         */
-        Instead: {
-            /** @description What this person logs in with */
-            login_id: string;
-            name: string;
-            /** @description What opens another login from now on, or none */
-            old: string;
-            /** Format: int64 */
-            user_id: number;
         };
         JoinParents: {
             /**
@@ -3526,13 +3503,15 @@ export interface components {
             blocked_by_hand: boolean;
             /** @description Every child linked to this login, this one too */
             children: components["schemas"]["LinkedChild"][];
-            /** @description P + student ID opens this one's login, unless another login has just that ID */
+            /** @description P + student ID means this one, unless another login has just that ID */
             first_contact: boolean;
             /** Format: int64 */
             guardian_id: number;
             has_logged_in: boolean;
             is_active: boolean;
             login_id?: string | null;
+            /** @description What this parent logs in with */
+            login_number?: string | null;
             name: string;
             not_by_you: boolean;
             phone?: string | null;
@@ -3563,13 +3542,16 @@ export interface components {
             /** @description Six digits, only when the user has switched on two-step login. */
             code?: string | null;
             /**
-             * @description P + student ID, or staff ID. Students log in with a code.
-             * @example P1001
+             * @description The six digits that the school gave. Spaces and hyphens are fine. Students log in with a code.
+             * @example 482915
              */
-            login_id: string;
+            number: string;
             password: string;
-            /** @example ABC01 */
-            school_code: string;
+            /**
+             * @description Sent by a school's own app, which opens nothing of another school.
+             * @example ABC01
+             */
+            school_code?: string | null;
         };
         LoginResult: (components["schemas"]["Session"] & {
             /** @enum {string} */
@@ -3659,7 +3641,10 @@ export interface components {
         Me: {
             /** Format: int64 */
             id: number;
+            /** @description What the school calls this person in its lists */
             login_id: string;
+            /** @description What this person logs in with. Empty for a student, who has a code */
+            login_number?: string | null;
             /** @description The parts of the app that this school has now */
             modules: components["schemas"]["Module"][];
             must_change_password: boolean;
@@ -4000,6 +3985,8 @@ export interface components {
         };
         NewPassword: {
             login_id: string;
+            /** @description What this person logs in with */
+            login_number: string;
             name: string;
             /** @description Shown this once. The server keeps only a hash. */
             password: string;
@@ -4188,6 +4175,7 @@ export interface components {
                 /** Format: int64 */
                 id: number;
                 login_id: string;
+                login_number?: string | null;
                 name: string;
                 phone?: string | null;
                 /** Format: int64 */
@@ -4271,7 +4259,10 @@ export interface components {
                  * @description The last working day, also one ahead
                  */
                 left_on?: string | null;
+                /** @description What the school calls this person */
                 login_id: string;
+                /** @description What this person logs in with */
+                login_number?: string | null;
                 name: string;
                 phone?: string | null;
                 roles: components["schemas"]["Role"][];
@@ -4318,6 +4309,8 @@ export interface components {
             has_logged_in: boolean;
             is_active: boolean;
             login_id?: string | null;
+            /** @description What this parent logs in with */
+            login_number?: string | null;
             name: string;
             /** @description Empty also for those who may not see it */
             phone?: string | null;
@@ -4329,12 +4322,8 @@ export interface components {
         ParentsChanged: {
             /** @description The fields are `parent` for the name, `phone` and `relation` */
             errors: components["schemas"]["FieldError"][];
-            /** @description Those whose login has its ID, but does not open any more with that of a child */
-            instead: components["schemas"]["Instead"][];
             /** @description First passwords, shown this once */
             logins: components["schemas"]["ParentLogin"][];
-            /** @description Logins with another ID now. Tell these people */
-            renamed: components["schemas"]["Renamed"][];
             /** @description Here already with this name and phone: choose one of them, or send it again with `sure` */
             same: components["schemas"]["Person"][];
         };
@@ -4455,6 +4444,8 @@ export interface components {
             /** @description False: this login is blocked */
             is_active: boolean;
             login_id: string;
+            /** @description What this person logs in with */
+            login_number: string;
             name: string;
             /** @description You cannot link this person: it is you, or somebody with more rights than you */
             not_by_you: boolean;
@@ -4469,6 +4460,8 @@ export interface components {
         };
         PersonAccess: {
             login_id: string;
+            /** @description What this person logs in with */
+            login_number?: string | null;
             name: string;
             rights: components["schemas"]["PersonRight"][];
             roles: components["schemas"]["Role"][];
@@ -4658,14 +4651,6 @@ export interface components {
             /** @description Of this parent. Empty for one without a login */
             seen: components["schemas"]["SeenChildren"][];
         };
-        /** @description A login that has another ID now. The person has to be told */
-        Renamed: {
-            from: string;
-            name: string;
-            to: string;
-            /** Format: int64 */
-            user_id: number;
-        };
         Reopen: {
             /** @description Up to 300 letters */
             reason: string;
@@ -4676,6 +4661,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             login_id: string;
+            login_number?: string | null;
             name: string;
             phone?: string | null;
             /** Format: int64 */
@@ -5513,6 +5499,8 @@ export interface components {
              */
             left_on?: string | null;
             login_id: string;
+            /** @description What this person logs in with */
+            login_number?: string | null;
             name: string;
             phone?: string | null;
             /** @description Kept for teachers only */
@@ -5619,7 +5607,10 @@ export interface components {
              * @description The last working day, also one ahead
              */
             left_on?: string | null;
+            /** @description What the school calls this person */
             login_id: string;
+            /** @description What this person logs in with */
+            login_number?: string | null;
             name: string;
             phone?: string | null;
             roles: components["schemas"]["Role"][];
@@ -5746,7 +5737,7 @@ export interface components {
         StudentLogin: {
             /**
              * @description Small letters, spaces and hyphens are fine.
-             * @example K7M4XP
+             * @example K7M4XPA2
              */
             code: string;
             /**
@@ -5759,8 +5750,11 @@ export interface components {
              * @example Redmi Note 12
              */
             phone_name?: string | null;
-            /** @example ABC01 */
-            school_code: string;
+            /**
+             * @description Sent by a school's own app, which opens nothing of another school.
+             * @example ABC01
+             */
+            school_code?: string | null;
             /** @description Only after the answer `student_id_needed`. */
             student_id?: string | null;
         };
@@ -9059,35 +9053,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-        };
-    };
-    branding: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                code: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Brand"];
-                };
-            };
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
             };
         };
     };

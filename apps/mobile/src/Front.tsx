@@ -4,13 +4,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Sky } from "./Sky";
 import { c } from "./colors";
 import { SchoolIcon } from "./SchoolIcon";
-import { type School } from "./school";
 import { LanguageButton, Rise, T, glass } from "./ui";
 
 export type FrontLook = { /** The keyboard is up. */ typing: boolean; /** A small phone, on which it leaves room for the drawer only. */ tight: boolean; gap: number };
 
 /** The pages before login: the sky, icon and name in it, and a glass drawer that rises with the keyboard. */
-export function Front({ school, name, under, children }: { school: School | null; name: string; /** Small, below the name. */ under?: ReactNode; children: (look: FrontLook) => ReactNode }) {
+export function Front({ name, children }: { name: string; children: (look: FrontLook) => ReactNode }) {
   const page = useRef<ComponentRef<typeof ScrollView>>(null);
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -37,9 +36,8 @@ export function Front({ school, name, under, children }: { school: School | null
         >
           <View style={[s.hero, tight && s.heroTight]}>
             {!typing && <View style={s.language}><LanguageButton /></View>}
-            {!typing && <Rise style={s.halo}><SchoolIcon school={school} size={height < 700 ? 76 : 104} style={s.icon} /></Rise>}
+            {!typing && <Rise style={s.halo}><SchoolIcon size={height < 700 ? 76 : 104} style={s.icon} /></Rise>}
             {!tight && <T kind="title" accessibilityRole="header" color={c.white} style={s.name}>{name}</T>}
-            {!typing && under}
           </View>
           <Rise at={1} style={[glass, s.drawer, { gap, paddingTop: tight ? 10 : 24, paddingBottom: tight ? 10 : (typing ? 0 : insets.bottom) + 22 }]}>
             {children({ typing, tight, gap })}
