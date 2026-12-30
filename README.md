@@ -18,7 +18,7 @@ docker compose up
 
 **On Windows** open Docker Desktop first and wait until it has started. Then open the folder and double-click `vidya.cmd` instead of the last line, or write `.\vidya` in the terminal. It does the same, and also shows the address that your phone needs.
 
-The first start downloads and builds everything, which takes several minutes. Later ones are quick. When the window says "Vidya is running", open:
+The first start downloads everything, which takes several minutes. Later ones are quick. The server comes ready from GitHub, which builds it after each merge in about 10 minutes. Only server code that you have changed yourself is built on your computer: that needs about 2.5 GB of free memory, and the first time it can take half an hour. When the window says "Vidya is running", open:
 
 | Page | Address |
 | --- | --- |
@@ -36,6 +36,19 @@ The server is open to your Wi-Fi on port 8900, so that your phone reaches it, an
 **Without Docker,** on Linux with Node 22, Rust and MySQL 8 (`mysqld`) installed: `npm run dev`. Ctrl+C stops everything, `npm run dev:fresh` deletes the local data and loads the demo schools again. The data is in `.data/`, the secrets are made on the first start in `.env`. Neither goes into git. It has its own data, apart from Docker's. Only this way can run `npm test`, and it needs JDK 17 and the Android SDK, in `~/Android/Sdk` or where `ANDROID_HOME` points, to build the Android app.
 
 ## The app on your Android phone
+
+**The test app** needs only the phone and Vidya running on your computer.
+
+1. On the phone open [the test app](https://github.com/project-vidya/Vidya/releases/tag/test-app), download `vidya-test.apk`, tap it, and allow the browser to install apps.
+2. Phone and computer are in the same Wi-Fi. Start Vidya with `vidya.cmd`. Its window shows the address for the phone, such as `192.168.1.5`. If Windows asks about the network, allow private networks.
+3. Open "Vidya Test" on the phone and type that address. The app remembers it.
+4. Log in with a [demo login](#demo-logins). A mother is "Parent or staff", `100007`, `Demo-School-1`. A student is "Student", `AAAA2222`.
+
+If it does not connect: the address changes sometimes, so look at the window again and press "Change the computer". Wi-Fi of an office, a college or for guests often keeps devices apart, then use the hotspot of your phone.
+
+After a change in the app a new file is needed: on GitHub open Actions, "Test app for Android", "Run workflow", and download it again when it is done. The app for the stores never asks for an address, its server is built in.
+
+**With the Android tools on Linux,** through a cable or Wireless debugging:
 
 1. On the phone: Developer options, Wireless debugging on. The first time: "Pair device with pairing code", then `adb pair PHONE_IP:PORT` on the computer.
 2. `adb connect PHONE_IP:PORT`, with the address shown under Wireless debugging.

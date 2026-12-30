@@ -3,9 +3,9 @@ import mark from "@school/mark.png";
 import { localName } from "@vidya/shared";
 import { Image } from "expo-image";
 import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
-import { server } from "./api";
 import { c } from "./colors";
 import { shared, type School } from "./school";
+import { server } from "./server";
 import { T } from "./ui";
 
 /** The logo stays on the phone: its address changes with the picture. */

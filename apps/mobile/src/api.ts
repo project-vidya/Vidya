@@ -3,9 +3,8 @@ import * as SecureStore from "expo-secure-store";
 import createClient from "openapi-fetch";
 import { Platform } from "react-native";
 import { onlySchool } from "./school";
+import { server } from "./server";
 
-// The phone reaches the server on your computer through the cable or Wireless debugging (adb reverse)
-export const server = process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:8900";
 const KEY = "refresh_token";
 
 export const stored: Keep = {

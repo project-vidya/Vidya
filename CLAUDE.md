@@ -5,7 +5,7 @@ White-label school platform. `apps/api` Rust (Axum, SeaORM, MySQL), `apps/web` R
 Payroll, the third part of the group Staff, is built in a first version: `docs/PAYROLL.md`. Its rates and rules wait for an accountant: do not change one because it looks wrong, ask the owner.
 
 ## Commands
-- `docker compose up`, on Windows `vidya.cmd`: everything, with only Docker installed. The owner works this way, so keep it working: scripts in `docker/`, no Linux commands for the owner. `npm run dev` is the same without Docker: MySQL 3310, API 8900, web 5173. `npm test`: every check. Run it before saying a phase is done.
+- `docker compose up`, on Windows `vidya.cmd`: everything, with only Docker installed. The owner works this way, so keep it working: scripts in `docker/`, no Linux commands for the owner. That computer is small (building the server took it 37 minutes), so Docker takes the server that `.github/workflows/dev-server.yml` builds after each merge, found by the name that `docker/server-name.sh` makes from the code. `npm run dev` is the same without Docker: MySQL 3310, API 8900, web 5173. `npm test`: every check. Run it before saying a phase is done.
 - After changing a route or a response type: `npm run types`.
 
 ## Agents
@@ -94,7 +94,7 @@ A wrong plan is not a weak model: if the report says the plan does not fit, plan
 - Notifications: `src/alerts.ts` shows new messages on the phone. A message leads to a page by its `kind`: `ABOUT` in `packages/shared/src/leave.ts`, then `pageOf` in `src/messages.ts`. It is loaded in `index.ts` before the screens, because the phone also starts only that part while the app is closed. Some phones (Realme) do not start a closed app unless the person allows "Auto launch". Messages at once need Firebase, not built yet.
 - Import icons one by one (`lucide-react-native/icons/phone`): the main import puts all of them into the app.
 - Expo decides the versions of native libraries. Reanimated, Worklets and Gesture Handler are listed only because npm would otherwise take newer ones that do not build. React is pinned in the root `overrides`: two copies crash the app.
-- Test on the owner's phone, not an emulator. Build and test only the shared app, `npm run app`: a school's own app differs only in name, icon, code and app ID. Build another one only when the owner needs it, or when `app.config.ts` or the school folders changed.
+- The owner tests with the test app: `EXPO_PUBLIC_TEST_APP=1`, made by `.github/workflows/test-app.yml` at the press of a button. It asks for the address of the owner's computer (`src/server.ts`, `src/Computer.tsx`); no other build has that page. The other way, with `adb`: test on the owner's phone, not an emulator. Build and test only the shared app, `npm run app`: a school's own app differs only in name, icon, code and app ID. Build another one only when the owner needs it, or when `app.config.ts` or the school folders changed.
 
 ## Login
 Links between parents and children change only in `parents.rs`, the upload and a new student, always with the office's yes: take `locked_year`, then the rows of `students`, then `lock_users`. A login called P + a student ID must belong to a parent of that student (`ParentIds`), and only `set_active` opens a login that was blocked by hand.
