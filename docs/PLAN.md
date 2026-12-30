@@ -169,6 +169,7 @@ I stop after each one and wait for your approval.
 | Docker, 30/12/2026 | For development: `docker compose up` starts everything, so a Windows computer needs only Docker Desktop and Git. `npm run dev` still works without it. Production comes later |
 | Demo schools | ABC black, XYZ dark green |
 | App, 30/12/2026 | One shared app for all schools. After login it shows the name, logo and colour of the school. A school's own app stays possible as a paid extra |
+| Testing the app, 30/12/2026 | A test app from GitHub, made only when somebody presses the button. It asks for the address of the owner's computer |
 | Login, 25/12/2026 | ID and password for everybody. Still so for parents and staff |
 | Login without a school, 30/12/2026 | Nobody types a school code. Parents and staff: a number of 6 digits and the password, no mobile number. Students: only their code, now with 8 signs, because it has to be the only one on the whole platform |
 | Login of students, 27/12/2026 | A sign-in code only, about 6 letters and digits, random, which class teachers and the school office can look up. Replaces the line above for students. Built on 28/12/2026 |

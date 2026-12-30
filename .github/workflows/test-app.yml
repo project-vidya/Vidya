@@ -1,0 +1,48 @@
+# Builds the test app for Android phones and puts it on the page "Releases". Runs only when somebody presses the
+# button: Actions, "Test app for Android", Run workflow. It is needed after each change in the app.
+name: Test app for Android
+on: workflow_dispatch
+
+permissions:
+  contents: write
+
+concurrency:
+  group: test-app
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/mobile
+    env:
+      EXPO_PUBLIC_TEST_APP: "1"
+      EXPO_NO_TELEMETRY: "1"
+      CI: "1"
+      NODE_ENV: production
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund --include=dev -w apps/mobile -w packages/shared
+        working-directory: .
+      - run: npx expo prebuild -p android --clean --no-install
+      # Only for the processors of phones, not for an emulator, or the file is twice as big
+      - run: JAVA_HOME=$JAVA_HOME_17_X64 ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --console=plain -q
+        working-directory: apps/mobile/android
+      - name: Put it on the page Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk vidya-test.apk
+          text="For testing only, together with Vidya on your own computer. How to use it stands in the README. Built from ${GITHUB_SHA::7}."
+          gh release view test-app >/dev/null 2>&1 || gh release create test-app --prerelease --title "Test app for Android" --notes "$text"
+          gh release upload test-app vidya-test.apk --clobber
+          gh release edit test-app --notes "$text"

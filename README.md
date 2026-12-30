@@ -37,6 +37,19 @@ The server is open to your Wi-Fi on port 8900, so that your phone reaches it, an
 
 ## The app on your Android phone
 
+**The test app** needs only the phone and Vidya running on your computer.
+
+1. On the phone open [the test app](https://github.com/project-vidya/Vidya/releases/tag/test-app), download `vidya-test.apk`, tap it, and allow the browser to install apps.
+2. Phone and computer are in the same Wi-Fi. Start Vidya with `vidya.cmd`. Its window shows the address for the phone, such as `192.168.1.5`. If Windows asks about the network, allow private networks.
+3. Open "Vidya Test" on the phone and type that address. The app remembers it.
+4. Log in with a [demo login](#demo-logins). A mother is "Parent or staff", `100007`, `Demo-School-1`. A student is "Student", `AAAA2222`.
+
+If it does not connect: the address changes sometimes, so look at the window again and press "Change the computer". Wi-Fi of an office, a college or for guests often keeps devices apart, then use the hotspot of your phone.
+
+After a change in the app a new file is needed: on GitHub open Actions, "Test app for Android", "Run workflow", and download it again when it is done. The app for the stores never asks for an address, its server is built in.
+
+**With the Android tools on Linux,** through a cable or Wireless debugging:
+
 1. On the phone: Developer options, Wireless debugging on. The first time: "Pair device with pairing code", then `adb pair PHONE_IP:PORT` on the computer.
 2. `adb connect PHONE_IP:PORT`, with the address shown under Wireless debugging.
 3. `npm run dev` in one terminal.
