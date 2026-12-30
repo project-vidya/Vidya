@@ -1438,7 +1438,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Name and colours of a school, before login */
+        /** Name, logo and colours of a school, before login */
         get: operations["branding"];
         put?: never;
         post?: never;

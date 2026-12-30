@@ -1,0 +1,63 @@
+name: Try the test app in an emulator
+on: { push: { branches: [try-windows] } }
+permissions: { contents: read }
+jobs:
+  try:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: PHONE_ADDRESS=10.0.2.2 nohup docker compose up > up.log 2>&1 &
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm; sleep 1; ls -l /dev/kvm
+          export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
+          (yes || true) | sdkmanager "emulator" "platform-tools" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1 || tail -5 sdk.log
+          echo no | avdmanager create avd -n t -k "system-images;android-34;google_apis;x86_64" -d pixel_6 > /dev/null
+          nohup emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > emu.log 2>&1 &
+          curl -sL -o t.apk https://github.com/project-vidya/Vidya/releases/download/test-app/vidya-test.apk; ls -la t.apk
+          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          adb install t.apk
+          for i in $(seq 150); do grep -q "Vidya is running" up.log && grep -q "Waiting on http" up.log && break; sleep 5; done
+          grep -A14 "=====" up.log | head -16; docker stats --no-stream
+          cat > ui.py <<'P'
+          import subprocess,re,sys,time,base64
+          import xml.etree.ElementTree as E
+          def sh(*a): return subprocess.run(["adb",*a],capture_output=True).stdout
+          def nodes():
+              for _ in range(6):
+                  x=sh("shell","uiautomator dump /sdcard/d.xml >/dev/null; cat /sdcard/d.xml").decode(errors="ignore")
+                  try: return list(E.fromstring(x[x.index("<?xml"):]).iter("node"))
+                  except Exception: time.sleep(2)
+              return []
+          def words(): return [n.get("text") or n.get("content-desc") for n in nodes() if n.get("text") or n.get("content-desc")]
+          def tap(what,wait=60,field=False):
+              end=time.time()+wait
+              while time.time()<end:
+                  for n in nodes():
+                      if (field and n.get("class","").endswith("EditText") and (what in (n.get("text")+n.get("content-desc")) or what=="")) or (not field and what in (n.get("text"),n.get("content-desc"))):
+                          a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds"))); sh("shell","input","tap",str((a+c)//2),str((b+d)//2)); time.sleep(1.5); return True
+                  time.sleep(2)
+              print("NOT FOUND",what,words()); return False
+          def shot(name):
+              open("s.png","wb").write(sh("exec-out","screencap","-p"))
+              subprocess.run(["convert","s.png","-resize","400x","-quality","60","s.jpg"])
+              print("SHOT",name,base64.b64encode(open("s.jpg","rb").read()).decode()); print("WORDS",name,words(),flush=True)
+          def text(t): sh("shell","input","text",t); time.sleep(1)
+          sh("shell","monkey","-p","demo.vidya.app.test","1"); time.sleep(12); shot("1-first-start")
+          tap("Enter URL manually",20) or tap("New development server",5); time.sleep(1); shot("2-address")
+          tap("",10,True); text("10.0.2.2:8081"); tap("Connect",15); time.sleep(75); shot("3-connected")
+          for x in ("Continue","Close","Got it"):
+              if x in words(): tap(x,5)
+          time.sleep(3); shot("4-school-code")
+          tap("",20,True); text("abc01"); tap("Next",20); time.sleep(6); shot("5-login")
+          tap("Parent or staff",20); tap("",20,True); text("P1001"); sh("shell","input","keyevent","66"); time.sleep(1); text("Demo-School-1"); sh("shell","input","keyevent","66"); time.sleep(10); shot("6-home")
+          for x in ("Allow","ALLOW"):
+              if x in words(): tap(x,5)
+          time.sleep(2); shot("7-home"); tap("Menu",15); time.sleep(2); shot("8-menu")
+          sh("shell","input","keyevent","4"); sh("shell","am","force-stop","demo.vidya.app.test"); time.sleep(2)
+          sh("shell","monkey","-p","demo.vidya.app.test","1"); time.sleep(25); shot("9-second-start")
+          P
+          which convert || sudo apt-get install -y -qq imagemagick >/dev/null
+          python3 ui.py; adb logcat -d -t 400 *:E | grep -i -E "vidya|ReactNative|AndroidRuntime" | tail -20; grep "app-1" up.log | tail -15
