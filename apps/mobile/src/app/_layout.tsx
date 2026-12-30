@@ -1,4 +1,4 @@
-import { Failure, retry, type About } from "@vidya/shared";
+import { Failure, retry, startsFromClasses, type About } from "@vidya/shared";
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
 import { clearLastNotificationResponse, useLastNotificationResponse } from "expo-notifications";
 import { Stack, router } from "expo-router";
@@ -13,7 +13,7 @@ import { startAlerts } from "@/alerts";
 import { useSending } from "@/attendance";
 import { pageOf } from "@/messages";
 import { askComputer } from "@/server";
-import { SessionProvider, hasPassword, may, seesAttendance, seesBus, seesHomework, seesMyDays, seesMyLeave, seesTimetable, useSession, uses, worksHere } from "@/session";
+import { SessionProvider, hasPassword, may, seesAnyWeek, seesAttendance, seesBus, seesHomework, seesMyDays, seesMyLeave, seesTimetable, useSession, uses, worksHere } from "@/session";
 import { c } from "@/colors";
 
 void SplashScreen.preventAutoHideAsync();
@@ -65,6 +65,9 @@ function Screens() {
       <Stack.Protected guard={ready && hasPassword(me)}>
         <Stack.Screen name="password" />
       </Stack.Protected>
+      <Stack.Protected guard={ready && startsFromClasses(me)}>
+        <Stack.Screen name="class" />
+      </Stack.Protected>
       <Stack.Protected guard={ready && seesAttendance(me)}>
         <Stack.Screen name="attendance" />
       </Stack.Protected>
@@ -83,7 +86,7 @@ function Screens() {
       <Stack.Protected guard={ready && seesHomework(me)}>
         <Stack.Screen name="homework" />
       </Stack.Protected>
-      <Stack.Protected guard={ready && seesTimetable(me)}>
+      <Stack.Protected guard={ready && (seesTimetable(me) || seesAnyWeek(me))}>
         <Stack.Screen name="timetable" />
       </Stack.Protected>
       <Stack.Protected guard={ready && seesBus(me)}>

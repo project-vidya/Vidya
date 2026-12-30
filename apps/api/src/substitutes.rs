@@ -247,7 +247,7 @@ impl Plan {
         let day = row.on_date.format("%d/%m/%Y");
         let section = self.week.sections.get(&row.section_id)?;
         let period = self.week.periods.iter().find(|p| p.id == row.period_id)?;
-        let place = format!("{}-{}", section.class_name, section.section_name);
+        let place = section.label();
         let (from, until) = (clock(period.starts_at), clock(period.ends_at));
         let time = format!("{} ({from}–{until})", period.name);
         let (title, body) = match takes {

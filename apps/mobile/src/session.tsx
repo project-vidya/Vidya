@@ -51,6 +51,9 @@ export const seesAttendance = (me: Me) => uses(me, "ATTENDANCE") && (may(me, "SE
 /** Families see the week of the class, teachers their own lessons. */
 export const seesTimetable = (me: Me) => uses(me, "TIMETABLE") && me.roles.some((r) => r === "PARENT" || r === "STUDENT" || r === "TEACHER");
 
+/** The week of any class, opened from the class. */
+export const seesAnyWeek = (me: Me) => uses(me, "TIMETABLE") && may(me, "SEE_TIMETABLE");
+
 /** Families see the assignments of the class, teachers those of the own sections. */
 export const seesHomework = (me: Me) => uses(me, "ASSIGNMENTS") && (may(me, "SEE_HOMEWORK") || me.roles.some((r) => r === "PARENT" || r === "STUDENT"));
 
