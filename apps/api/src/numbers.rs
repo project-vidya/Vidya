@@ -12,7 +12,8 @@ use std::collections::HashSet;
 
 /// 900,000 numbers. As these get full, new ones get longer by themselves, and the old ones stay.
 const DIGITS: u32 = 6;
-const DIGITS_MAX: u32 = 12;
+/// Never ten: that is a mobile number, which parents may type too.
+const DIGITS_MAX: u32 = 9;
 /// So many in a row that are taken: then one digit more.
 const TRIES: u32 = 12;
 
@@ -104,16 +105,8 @@ mod tests {
         for text in ["482915", " 482 915 ", "482-915", "4 8 2 9 1 5\u{a0}"] {
             assert_eq!(typed(text).as_deref(), Some("482915"), "{text}");
         }
-        assert!(typed("1234567").is_some(), "for later");
-        for wrong in [
-            "",
-            "T1",
-            "P1001",
-            "48291",
-            "4829151234567",
-            "48291a",
-            "४८२९१५",
-        ] {
+        assert!(typed("123456789").is_some(), "for later");
+        for wrong in ["", "T1", "P1001", "48291", "9876543210", "48291a", "४८२९१५"] {
             assert_eq!(typed(wrong), None, "{wrong}");
         }
     }

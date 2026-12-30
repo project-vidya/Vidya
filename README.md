@@ -132,7 +132,7 @@ Every developer gets their own `.env` and their own local data on the first star
 
 ## Demo logins
 
-Only on your computer: in production the server refuses to load them. Parents and staff log in with a user ID, a number of six digits. Password for all of them: `Demo-School-1`. Students have no password, only a code, in the app.
+Only on your computer: in production the server refuses to load them. Parents and staff log in with a user ID, a number of six digits. Parents can also type their mobile number: `9000000001` (mother) or `9000000003` (father). Both have a login in each demo school, so they are asked which one. Password for all of them: `Demo-School-1`. Students have no password, only a code, in the app.
 
 | Who | At ABC Public School | At XYZ Senior Secondary School | In the lists of the school |
 | --- | --- | --- | --- |
