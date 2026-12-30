@@ -430,13 +430,7 @@ table!(platform login_attempts "login_attempts" {
 table!(school school_branding "school_branding" {
     #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
     app_name: String, primary_color: String, secondary_color: String,
-    /// The fingerprint of its picture in `school_logos`
-    logo_key: Option<String>,
     phone: Option<String>, email: Option<String>,
-});
-table!(school school_logos "school_logos" {
-    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
-    png: Vec<u8>,
 });
 table!(school users "users" {
     #[sea_orm(primary_key)] id: u64,

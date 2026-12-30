@@ -28,11 +28,8 @@ export class Login {
   private url: string;
   private keep?: Keep;
   private wait?: number;
-  /**
-   * On a phone, how many logins have ended. What was on its way for the last person must not go on as the next one,
-   * perhaps of another school. Whoever keeps an answer on the phone compares this before and after.
-   */
-  ended = 0;
+  /** On a phone, how many logins have ended. What was on its way for the last person must not go on as the next one. */
+  private ended = 0;
 
   constructor(url: string, keep?: Keep) {
     this.url = url;

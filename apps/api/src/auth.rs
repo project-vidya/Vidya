@@ -1182,8 +1182,6 @@ pub struct Brand {
     pub name: String,
     pub name_hi: Option<String>,
     pub primary_color: String,
-    /// Where its picture is, on this server. A new logo has a new address.
-    pub logo: Option<String>,
     pub phone: Option<String>,
 }
 
@@ -1201,9 +1199,7 @@ pub struct MyStudent {
 async fn brand(db: &SchoolDb) -> Res<Brand> {
     let school = db.school().await?.ok_or(NOT_FOUND)?;
     let look = db.one(school_branding::Entity::find()).await?;
-    let key = look.as_ref().and_then(|l| l.logo_key.as_ref());
     Ok(Brand {
-        logo: key.map(|k| crate::look::logo_path(&school.code, k)),
         code: school.code,
         name: school.name,
         name_hi: school.name_hi,
@@ -1214,20 +1210,16 @@ async fn brand(db: &SchoolDb) -> Res<Brand> {
     })
 }
 
-/// The school with this code, for what everybody may see before login.
-pub(crate) async fn open_school(app: &App, code: &str) -> Res<SchoolDb> {
-    let school = app.db.school_by_code(code.trim()).await?.ok_or(NOT_FOUND)?;
-    Ok(app.db.school(SchoolId::trusted(school.id)).await?)
-}
-
-/// Name, logo and colours of a school, before login
+/// Name and colours of a school, before login
 #[utoipa::path(get, path = "/schools/{code}/branding", tag = "login", security(()),
     params(("code" = String, Path)), responses((status = 200, body = Brand), (status = 404, body = ApiError)))]
 pub async fn branding(
     State(app): State<App>,
     axum::extract::Path(code): axum::extract::Path<String>,
 ) -> Res<Json<Brand>> {
-    Ok(Json(brand(&open_school(&app, &code).await?).await?))
+    let school = app.db.school_by_code(code.trim()).await?.ok_or(NOT_FOUND)?;
+    let db = app.db.school(SchoolId::trusted(school.id)).await?;
+    Ok(Json(brand(&db).await?))
 }
 
 /// Picks a parent's children, or the student themself.

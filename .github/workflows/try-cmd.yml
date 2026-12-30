@@ -1,0 +1,18 @@
+name: Try vidya.cmd on Windows
+on: { push: { branches: [try-windows] } }
+permissions: { contents: read }
+jobs:
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - shell: pwsh
+        run: |
+          (Get-Content vidya.cmd) -replace 'docker compose up','docker compose config' | Set-Content try.cmd
+          "free:"; '' | cmd /c try.cmd | Select-String 'PHONE_ADDRESS|not running|Another'
+          $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 5173); $l.Start()
+          "busy:"; '' | cmd /c try.cmd | Select-String 'PHONE_ADDRESS|not running|Another'
+          $l.Stop()
+          "fresh:"; '' | cmd /c ".\try fresh" 2>&1 | Select-String 'PHONE_ADDRESS|vidya_mysql$|not running|Another'

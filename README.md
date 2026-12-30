@@ -1,6 +1,6 @@
 # ProjectVidya
 
-White-label school management for India: one server, one app and many schools, each with its own name, logo and colour. Rust server, React web panels, React Native apps, MySQL.
+White-label school management for India: one server, many schools, each school with its own app name and colours. Rust server, React web panels, React Native apps, MySQL.
 
 Now ready: Phase 1 (server, panels), the first part of Phase 2 (school set-up), the base of the mobile app, notifications, the live school bus, attendance, the school calendar, the timetable, assignments, staff attendance, and staff leave with substitute teachers. What comes next is in [docs/PLAN.md](docs/PLAN.md), first the 7 changes in [docs/PHASE_1_REDESIGN.md](docs/PHASE_1_REDESIGN.md), of which the first four, permissions as switches, modules by plan, student codes and parent links, are built. Services, costs and accounts you need are in [docs/RESOURCES.md](docs/RESOURCES.md).
 
@@ -37,40 +37,22 @@ The server is open to your Wi-Fi on port 8900, so that your phone reaches it, an
 
 ## The app on your Android phone
 
-**The test app** needs only the phone and Vidya running on your computer.
-
-1. On the phone open [the test app](https://github.com/project-vidya/Vidya/releases/tag/test-app), download `vidya-test.apk`, tap it, and allow the browser to install apps.
-2. Phone and computer are in the same Wi-Fi. Start Vidya with `vidya.cmd`. Its window shows the address for the phone, such as `192.168.1.5`. If Windows asks about the network, allow private networks.
-3. Open "Vidya Test" on the phone and type that address. The app remembers it.
-4. Type the school code `ABC01` and log in with a demo login, see below.
-
-If it does not connect: the address changes sometimes, so look at the window again and press "Change the computer". Wi-Fi of an office, a college or for guests often keeps devices apart, then use the hotspot of your phone.
-
-After a change in the app a new file is needed: on GitHub open Actions, "Test app for Android", "Run workflow", and download it again when it is done. The app for the stores never asks for an address, its server is built in.
-
-**With the Android tools on Linux,** through a cable or Wireless debugging:
-
 1. On the phone: Developer options, Wireless debugging on. The first time: "Pair device with pairing code", then `adb pair PHONE_IP:PORT` on the computer.
 2. `adb connect PHONE_IP:PORT`, with the address shown under Wireless debugging.
 3. `npm run dev` in one terminal.
 4. In another terminal:
 
 ```bash
-npm run app
+npm run app -- demo-abc
 ```
 
-This builds the one app for all schools, puts it on the phone and opens it. The first time it asks for the school code: `ABC01` or `XYZ01`. The first build takes several minutes. The phone reaches this computer through the debugging connection, so after connecting it again, run this once more or `adb reverse tcp:8900 tcp:8900`.
+This builds the app of ABC School, puts it on the phone and opens it. `demo-xyz` builds the app of XYZ School; both can be on the phone together. The first build takes several minutes. The phone reaches this computer through the debugging connection, so after connecting it again, run this once more or `adb reverse tcp:8900 tcp:8900`.
 
-**A new school in the app** needs no new build:
+**An app for another school** (white label):
 
 1. In the Super Admin panel press "Add school". Write down the school code and the first password of its admin.
-2. The school admin opens School set-up, "Look in the app", on the panel, and chooses the logo and a dark colour.
-3. Everybody at the school installs the same app and types the school code once. From then on it shows the name, logo and colour of that school. "Another school" on the login page leads back to the code.
-
-**A school's own app**, with its own name and icon in the store, for a school that pays extra:
-
-1. Get the school's logo as a PNG with a see-through background, and choose a dark colour. White must be readable on it.
-2. Make its app folder, with the short name that stands under the icon, at most 30 letters:
+2. Get the school's logo as a PNG with a see-through background, and choose a dark colour. White must be readable on it.
+3. Make its app folder, with the short name that stands under the icon, at most 30 letters:
 
 ```bash
 npm run new-app -- sunrise SUN01 ~/logo.png "#7A1F2B" in.sunrise.app "Sunrise School"
@@ -78,13 +60,13 @@ npm run new-app -- sunrise SUN01 ~/logo.png "#7A1F2B" in.sunrise.app "Sunrise Sc
 
 This takes the names from the server, draws the icon, and stops when something is wrong. Look at the two pictures in `apps/mobile/schools/sunrise`. The app ID can never change after the first upload to a store.
 
-3. Build it with `npm run app -- sunrise`. The code is the same, only this app never asks for a school code. `demo-abc` and `demo-xyz` are two examples. It needs its own upload to the store at every update.
+4. Build it with `npm run app -- sunrise`. Nothing else in the code changes.
 
 **Send a notification:** log in as school admin, on the panel or in the app, open Notifications, choose everyone, students, parents, teachers or only some IDs. On the panel the IDs can come from Excel: download the empty file, fill it, upload it. Wrong rows are shown and nothing is sent. The app shows new messages within 30 seconds while it is open, and about every 15 minutes in the background. On some phones (Realme, Oppo, Xiaomi) a fully closed app gets them only when "Auto launch" is on for it.
 
 **Set up the school:** as school admin on the panel.
 
-- School set-up: classes and sections, subjects, and for each section the class teacher and who teaches what. Under "Look in the app" the logo and the colour of the school.
+- School set-up: classes and sections, subjects, and for each section the class teacher and who teaches what.
 - Students, Staff: "Add" for one person, press a name to change it. For a student, "Has left the school" blocks the logins; "Has come back" allows them again. For staff, "Leaves the school" asks for the last working day: the login closes by itself after it, and "Came back" opens it again. Helpers, guards and peons get the role "Other staff".
 - At the end of the year, School set-up, School year: add the next year, choose for every section who goes up, stays, has passed out or leaves, then start the new year. Until then nothing changes. **After the start there is no way back.** Roll numbers are empty in the new year.
 
@@ -166,7 +148,7 @@ Super Admin: `owner@example.com`. The first login shows a picture to scan with a
 | Command | Does |
 | --- | --- |
 | `npm test` | Every check: format, lint, types, builds, tests on an empty MySQL |
-| `npm run app` | Builds the Android app for all schools and installs it. `npm run app -- SCHOOL` does it for a school's own app. `--build-only` only makes the file in `.data/apps` |
+| `npm run app -- SCHOOL` | Builds a school's Android app and installs it. `--build-only` only makes the file in `.data/apps` |
 | `npm run new-app -- ...` | Makes the app folder of a new school, see above |
 | `npm run types` | Writes the TypeScript types again after a change in the API |
 | `cargo run -- super-admin EMAIL "NAME"` in `apps/api`, with `DATABASE_URL` set | Adds a real Super Admin and shows the password once |

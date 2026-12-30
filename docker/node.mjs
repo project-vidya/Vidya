@@ -3,6 +3,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 const from = "/code";
 const to = "/vidya";
@@ -25,7 +26,8 @@ function* files(path) {
 
 /** What was copied last time, so that a file deleted while Docker was off goes too */
 const list = join(to, ".copied.json");
-let had = existsSync(list) ? JSON.parse(readFileSync(list, "utf8")) : {};
+let had = {};
+try { had = JSON.parse(readFileSync(list, "utf8")); } catch { /* The first time, or cut off while it was written: copy all */ }
 function copy() {
   const now = Object.fromEntries([...always, ...part.folders].flatMap((p) => [...files(p)]));
   const changed = Object.keys(now).filter((p) => now[p] !== had[p]);
@@ -39,7 +41,19 @@ function copy() {
   return changed;
 }
 
-copy();
+let said = "";
+/** Copies what is new, or tries again a second later: an editor can be in the middle of writing a file, or the memory is full. */
+function look() {
+  try {
+    const changed = copy();
+    said = "";
+    return changed;
+  } catch (e) {
+    if (said !== e.code) console.log(`Cannot read the code just now (${(said = e.code)}), trying again.`);
+    return [];
+  }
+}
+do look(); while (said && (await sleep(1000), true));
 const lock = readFileSync(join(to, "package-lock.json"), "utf8");
 const installed = join(to, ".installed");
 if (!existsSync(installed) || readFileSync(installed, "utf8") !== lock) {
@@ -49,17 +63,17 @@ if (!existsSync(installed) || readFileSync(installed, "utf8") !== lock) {
   writeFileSync(installed, lock);
 }
 
+// Without the server every page only shows an error
+const there = () => fetch(process.env.API_URL).then(() => true, () => false);
+if (!(await there())) console.log("Ready, and waiting for the server.");
+while (!(await there())) await sleep(1000);
+
 const [command, ...args] = part.run;
 const child = spawn(join(to, command), args, { cwd: join(to, part.cwd), stdio: "inherit" });
 child.on("exit", (code) => process.exit(code ?? 1));
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => child.kill(signal));
 
 setInterval(() => {
-  try {
-    // New packages: end here, Docker starts this again and installs them
-    if (copy().includes("package-lock.json")) process.exit(1);
-  } catch (e) {
-    // An editor can be in the middle of writing a file. The next look gets it
-    if (e.code !== "ENOENT" && e.code !== "EBUSY") throw e;
-  }
+  // New packages: end here, Docker starts this again and installs them
+  if (look().includes("package-lock.json")) process.exit(1);
 }, 1000);

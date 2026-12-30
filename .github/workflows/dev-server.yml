@@ -1,0 +1,47 @@
+# Builds the server after each merge that changes it, so that nobody has to do that on their own computer.
+# docker/api.sh looks for it by the name that docker/server-name.sh makes from the code.
+name: Ready server for development
+on:
+  push:
+    branches: [try-windows]
+    paths: ["apps/api/**", "docker/server-name.sh", "docker-compose.yml", ".github/workflows/dev-server.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dev-server
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v6
+        with:
+          path: ~/built
+          key: dev-server-${{ hashFiles('apps/api/Cargo.lock', 'docker-compose.yml') }}
+      # The same image as on the computers of the developers, or the server would not run there
+      - run: |
+          image=$(grep -o 'rust:[^ ]*' docker-compose.yml)
+          mkdir -p ~/built/cargo ~/built/target
+          docker run --rm -v "$PWD:/code:ro" -v "$HOME/built/cargo:/usr/local/cargo/registry" -v "$HOME/built/target:/target" \
+            -e CARGO_TARGET_DIR=/target -e CARGO_PROFILE_DEV_DEBUG=0 -e CARGO_INCREMENTAL=0 -w /code/apps/api "$image" \
+            sh -c 'cargo build --locked && strip -o /target/vidya-api /target/debug/vidya-api; chmod -R a+rwX /target /usr/local/cargo/registry'
+      - name: Put it on the page Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          name=$(bash docker/server-name.sh)
+          gzip -c ~/built/target/vidya-api > "$name.gz"
+          gh release view dev-server >/dev/null 2>&1 || gh release create dev-server --prerelease --title "Ready server for development" \
+            --notes "Not for people: vidya.cmd and docker compose up take the server from here instead of building it."
+          gh release upload dev-server "$name.gz" --clobber
+          # The five newest are enough
+          gh release view dev-server --json assets --jq '.assets | sort_by(.createdAt) | reverse | .[5:] | .[].name' |
+            while read -r old; do gh release delete-asset dev-server "$old" --yes; done

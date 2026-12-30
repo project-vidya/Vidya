@@ -10,7 +10,6 @@ pub mod error;
 pub mod homework;
 pub mod import;
 mod limits;
-pub mod look;
 pub mod models;
 pub mod modules;
 pub mod notify;
@@ -496,9 +495,7 @@ fn api() -> OpenApiRouter<App> {
                 .routes(routes!(rights::set_person_right))
                 .routes(routes!(rights::list_holders))
                 .routes(routes!(modules::get_plan))
-                .routes(routes!(modules::hide_module))
-                .routes(routes!(look::remove_logo))
-                .routes(routes!(look::set_color)),
+                .routes(routes!(modules::hide_module)),
         ),
     ];
     // Before login
@@ -506,7 +503,6 @@ fn api() -> OpenApiRouter<App> {
         .routes(routes!(people::health))
         .routes(routes!(people::ready))
         .routes(routes!(auth::branding))
-        .routes(routes!(look::logo))
         .routes(routes!(auth::login))
         .routes(routes!(auth::new_phone))
         .routes(routes!(auth::student_login))
@@ -548,8 +544,7 @@ fn api() -> OpenApiRouter<App> {
             file(&[SendNotifications], routes!(import::check_recipients)),
         ))
         .merge(file(&[ChangeStudents], routes!(import::import_students)))
-        .merge(file(&[ChangeStaff], routes!(import::import_staff)))
-        .merge(file(&[ChangePermissions], routes!(look::set_logo)));
+        .merge(file(&[ChangeStaff], routes!(import::import_staff)));
     OpenApiRouter::new().nest("/api/v1", v1)
 }
 
@@ -583,11 +578,7 @@ pub fn router(app: App) -> Router {
         .layer(set(header::X_CONTENT_TYPE_OPTIONS, "nosniff"))
         .layer(set(header::X_FRAME_OPTIONS, "DENY"))
         .layer(set(header::REFERRER_POLICY, "no-referrer"))
-        // Only a logo says something else
-        .layer(SetResponseHeaderLayer::if_not_present(
-            header::CACHE_CONTROL,
-            HeaderValue::from_static("no-store"),
-        ))
+        .layer(set(header::CACHE_CONTROL, "no-store"))
         // For `limits::files`, which has no other way to the settings
         .layer(Extension(app.clone()))
         .with_state(app)

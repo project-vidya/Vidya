@@ -2,8 +2,9 @@ import { Login, get, type Keep, type Schema, type paths } from "@vidya/shared";
 import * as SecureStore from "expo-secure-store";
 import createClient from "openapi-fetch";
 import { Platform } from "react-native";
-import { server } from "./server";
 
+// The phone reaches the server on your computer through the cable or Wireless debugging (adb reverse)
+const server = process.env.EXPO_PUBLIC_API_URL ?? "http://127.0.0.1:8900";
 const KEY = "refresh_token";
 
 export const stored: Keep = {
