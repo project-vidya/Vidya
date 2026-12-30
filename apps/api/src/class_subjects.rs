@@ -149,7 +149,7 @@ fn chosen_row(enrolment: u64, subject: u64) -> student_subjects::ActiveModel {
 }
 
 /// A new year begins with the subjects of the classes of the one before. A class that has some there
-/// already keeps those. A student keeps the optional ones that the new class has as optional too.
+/// already keeps those. A student goes on with what they took, where the new class has it as optional.
 pub(crate) async fn take_over(db: &SchoolDb, old: u64, new: u64) -> Res<()> {
     let before = db.all(of_year(old)).await?;
     let there = db.all(of_year(new)).await?;
@@ -171,22 +171,23 @@ pub(crate) async fn take_over(db: &SchoolDb, old: u64, new: u64) -> Res<()> {
     let chosen = stored(db, &ids).await?;
     let was: HashMap<u64, _> = was.into_iter().map(|e| (e.student_id, e)).collect();
     let (old_classes, new_classes) = (by_class(&before), by_class(&db.all(of_year(new)).await?));
+    let none = BTreeSet::new();
     let mut rows = vec![];
     for e in now {
-        // The office has chosen for the new year already
-        if chosen.contains_key(&e.id) {
-            continue;
-        }
         let Some(was) = was.get(&e.student_id) else {
             continue;
         };
-        let (Some(had), Some(before)) = (chosen.get(&was.id), old_classes.get(&was.class_id))
-        else {
+        let before = old_classes.get(&was.class_id);
+        let class = new_classes.get(&e.class_id);
+        let (Some(before), Some(class)) = (before, class) else {
             continue;
         };
-        let class = new_classes.get(&e.class_id);
-        let kept = optional_taken(before, had).into_iter();
-        let kept = kept.filter(|s| class.and_then(|c| c.get(s)) == Some(&true));
+        let had = chosen.get(&was.id).unwrap_or(&none);
+        // Stored already, when the subject became optional in the new year
+        let has = chosen.get(&e.id).unwrap_or(&none);
+        let optional = class.iter().filter(|(_, optional)| **optional);
+        let kept = optional.map(|(subject, _)| *subject);
+        let kept = kept.filter(|s| takes(before, had, *s) && !has.contains(s));
         rows.extend(kept.map(|s| chosen_row(e.id, s)));
     }
     db.insert_many(rows).await?;
@@ -314,7 +315,28 @@ async fn in_use(db: &SchoolDb, year: u64, class: u64, subjects: &[u64]) -> Res<b
         || db.one(work.limit(1)).await?.is_some())
 }
 
+/// Stores these optional subjects for everybody who is in the class that year.
+async fn keep_taking(db: &SchoolDb, year: u64, class: u64, subjects: &[u64]) -> Res<()> {
+    let q = student_enrollments::Entity::find()
+        .filter(En::AcademicYearId.eq(year))
+        .filter(En::ClassId.eq(class));
+    let enrolments: Vec<u64> = db.all(q).await?.into_iter().map(|e| e.id).collect();
+    // Some were stored before, when the subject was optional the last time
+    let chosen = stored(db, &enrolments).await?;
+    let mut rows = vec![];
+    for enrolment in enrolments {
+        let has = chosen.get(&enrolment);
+        let missing = subjects.iter().copied();
+        let missing = missing.filter(|s| !has.is_some_and(|has| has.contains(s)));
+        rows.extend(missing.map(|s| chosen_row(enrolment, s)));
+    }
+    db.insert_many(rows).await?;
+    Ok(())
+}
+
 /// Say which subjects a class has in a school year. Replaces what was there
+///
+/// Where a compulsory subject becomes optional, every student of the class that year goes on with it.
 ///
 /// 409 `in_use`: one that would go has a teacher, a lesson or an assignment in this class that year.
 /// 422 `year_closed`: the school year is over.
@@ -371,6 +393,13 @@ pub async fn set_class_subjects(
             ..Default::default()
         });
     db.insert_many(rows.collect()).await?;
+    let loosened = wanted
+        .iter()
+        .filter(|(subject, optional)| **optional && old.get(*subject) == Some(&false));
+    let loosened: Vec<u64> = loosened.map(|(subject, _)| *subject).collect();
+    if !loosened.is_empty() {
+        keep_taking(db, year, id, &loosened).await?;
+    }
     let logged = |all: &OfClass| json!({ "year": year, "subject_and_optional": all.iter().collect::<Vec<_>>() });
     db.audit(
         &a.actor,
@@ -403,6 +432,8 @@ pub struct StudentChoice {
 
 #[derive(Serialize, ToSchema)]
 pub struct StudentSubjects {
+    /// The school year that is shown, by `id`
+    pub year_id: u64,
     /// The optional subjects of the class, by name
     pub subjects: Vec<ClassSubject>,
     /// Who is in the section that year, by roll number
@@ -450,7 +481,11 @@ pub async fn list_student_subjects(
     }
     let mut subjects = named(db, year, section.class_id).await?;
     subjects.retain(|s| s.optional);
-    Ok(Json(StudentSubjects { subjects, students }))
+    Ok(Json(StudentSubjects {
+        year_id: year,
+        subjects,
+        students,
+    }))
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -465,16 +500,16 @@ pub struct OneChoice {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetStudentSubjects {
-    /// The school year, by `id`
+    /// The school year, by `id`: only the current one
     year: u64,
     /// Up to 200. Students who are not named keep what they have
     students: Vec<OneChoice>,
 }
 
-/// Say which optional subjects students of a section take in a school year
+/// Say which optional subjects students of a section take in the current school year
 ///
 /// 404 also when one of the students is not in the section that year. Then nothing is saved.
-/// 422 `year_closed`: the school year is over.
+/// 422 `only_this_year`: `year` is not the current one.
 #[utoipa::path(put, path = "/sections/{id}/student-subjects", tag = "school set-up", params(("id" = u64, Path)),
     responses((status = 204), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn set_student_subjects(
@@ -486,7 +521,11 @@ pub async fn set_student_subjects(
     // Nobody moves a student or changes the subjects of the class meanwhile
     let current = locked_year(db).await?;
     let section = section(db, id).await?;
-    let year = open_year(db, &current, b.year).await?;
+    // A later year gets its choices when it starts: saving the move-up plan again would lose them
+    if b.year != current.id {
+        return Err(bad("only_this_year"));
+    }
+    let year = current.id;
     if !a
         .sections(Permission::ChangeStudents, year)
         .await?

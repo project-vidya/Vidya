@@ -16,6 +16,7 @@ Added on 30/12/2026:
 | --- | --- |
 | Homework of an optional subject | Only the students who take that subject see it, count for it and get its message |
 | Past school years | Their class subjects and optional choices can no longer be changed |
+| After the review, 30/12/2026 | Choices of students are set only for the current year. A subject that becomes optional stays ticked for every student of the class until the office unticks them. At the new year a student keeps every subject they took, compulsory or optional |
 
 ## How it works
 

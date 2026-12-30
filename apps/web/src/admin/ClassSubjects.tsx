@@ -26,7 +26,7 @@ export const useClassSubjects = (id: number, year?: number, enabled = true) => u
   queryFn: () => get(school.GET("/api/v1/classes/{id}/subjects", { params: { path: { id }, query: { year } } })),
 });
 
-const useYears = (enabled = true) => useQuery({ queryKey: ["admin", "years"], enabled, queryFn: () => get(school.GET("/api/v1/years")) });
+const useYears = () => useQuery({ queryKey: ["admin", "years"], queryFn: () => get(school.GET("/api/v1/years")) });
 
 /** The year that was picked, else the current one. `past`: nothing of it can be changed any more. */
 function chosenYear(rows: Year[], picked?: number) {
@@ -161,40 +161,32 @@ function SubjectTicks({ classId, year, now, all, onDone }: {
 
 // ── Who takes an optional one ───────────────────────────────────────────────
 
-const useChoices = (section: number, year?: number) => useQuery({
-  queryKey: ["admin", "student-subjects", section, year ?? "current"],
-  gcTime: 0,
-  queryFn: () => get(school.GET("/api/v1/sections/{id}/student-subjects", { params: { path: { id: section }, query: { year } } })),
-});
+type Choosing = Schema["StudentSubjects"] & { year_id: number };
 
-/** Nothing at all for a class without optional subjects. */
+/** Of the current year. Nothing at all for a class without optional subjects. */
 export function OptionalSubjects({ section }: { section: number }) {
   const { t } = useTranslation();
-  const me = useMe();
-  // Saving names the year, and the years are for those who see the school
-  const years = useYears(may(me, "SEE_SCHOOL"));
-  const [picked, setPicked] = useState<number>();
-  const current = useChoices(section);
-  const q = useChoices(section, picked);
-  if (current.data && !current.data.subjects.length) return null;
-  const { year, past } = chosenYear(years.data ?? [], picked);
+  const changes = may(useMe(), "CHANGE_STUDENTS");
+  const q = useQuery({
+    queryKey: ["admin", "student-subjects", section],
+    gcTime: 0,
+    // `year_id` is typed by hand until the types are made again
+    queryFn: async () => await get(school.GET("/api/v1/sections/{id}/student-subjects", { params: { path: { id: section } } })) as Choosing,
+  });
+  if (q.data && !q.data.subjects.length) return null;
   return (
     <section className="grid min-w-0 content-start gap-3">
       <h2 className="text-xl font-bold">{t("setup.optionalSubjects")}</h2>
-      {year && <div className="max-w-sm"><YearSelect rows={years.data ?? []} value={year.id} onChange={setPicked} /></div>}
-      {past && <Closed />}
-      {years.isError && <FormError error={years.error} />}
       <Load q={q}>
-        {(d) => !d.subjects.length || !d.students.length
-          ? <div className="rounded-xl border"><Empty title={t(d.subjects.length ? "year.noStudents" : "setup.noOptional")} /></div>
-          : <Choices key={year?.id} section={section} year={may(me, "CHANGE_STUDENTS") && !past ? year?.id : undefined} data={d} />}
+        {(d) => !d.students.length
+          ? <div className="rounded-xl border"><Empty title={t("year.noStudents")} /></div>
+          : <Choices key={d.year_id} section={section} changes={changes} data={d} />}
       </Load>
     </section>
   );
 }
 
-/** `year`: the one to save in. Without it nothing can be changed. */
-function Choices({ section, year, data }: { section: number; year?: number; data: Schema["StudentSubjects"] }) {
+function Choices({ section, changes, data }: { section: number; changes: boolean; data: Choosing }) {
   const { t } = useTranslation();
   const reload = useReload();
   /** Only the students whose ticks were touched */
@@ -202,10 +194,10 @@ function Choices({ section, year, data }: { section: number; year?: number; data
   const of = (s: Schema["StudentChoice"]) => picked.get(s.id) ?? s.subject_ids;
   const changed = data.students.filter((s) => of(s).length !== s.subject_ids.length || of(s).some((x) => !s.subject_ids.includes(x)));
   const m = useMutation({
-    mutationFn: async (year: number) => {
+    mutationFn: async () => {
       const students = changed.map((s) => ({ id: s.id, subject_ids: of(s) }));
       for (let i = 0; i < students.length; i += AT_ONCE) {
-        await get(school.PUT("/api/v1/sections/{id}/student-subjects", { params: { path: { id: section } }, body: { year, students: students.slice(i, i + AT_ONCE) } }));
+        await get(school.PUT("/api/v1/sections/{id}/student-subjects", { params: { path: { id: section } }, body: { year: data.year_id, students: students.slice(i, i + AT_ONCE) } }));
       }
     },
     onSuccess: async () => {
@@ -222,7 +214,7 @@ function Choices({ section, year, data }: { section: number; year?: number; data
       header: localName(x),
       cell: ({ row: { original: s } }) => (
         <Checkbox
-          checked={of(s).includes(x.subject_id)} disabled={!year || m.isPending} aria-label={t("setup.takes", { name: localName(s), subject: localName(x) })}
+          checked={of(s).includes(x.subject_id)} disabled={!changes || m.isPending} aria-label={t("setup.takes", { name: localName(s), subject: localName(x) })}
           onCheckedChange={(on) => setPicked(new Map(picked).set(s.id, on ? [...of(s), x.subject_id] : of(s).filter((id) => id !== x.subject_id)))}
         />
       ),
@@ -232,7 +224,7 @@ function Choices({ section, year, data }: { section: number; year?: number; data
     <>
       <DataTable columns={columns} rows={data.students} id={(s) => s.id} />
       <FormError error={m.error} />
-      {year && <Button className="h-11 justify-self-start" disabled={!changed.length || m.isPending} onClick={() => m.mutate(year)}>{m.isPending ? t("app.loading") : t("setup.saveChoices")}</Button>}
+      {changes && <Button className="h-11 justify-self-start" disabled={!changed.length || m.isPending} onClick={() => m.mutate()}>{m.isPending ? t("app.loading") : t("setup.saveChoices")}</Button>}
     </>
   );
 }

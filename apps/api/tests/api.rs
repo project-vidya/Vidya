@@ -20156,6 +20156,13 @@ async fn an_optional_subject_is_taken_by_those_the_office_names() {
     );
     give(eleven, year, &eleventh).await;
     assert_eq!(taken(&admin, x).await[1], (two, both.clone()));
+    // Who took it while it was compulsory goes on with it, also without a choice from before
+    assert_eq!(
+        taken(&admin, x).await,
+        [(one, both.clone()), (two, both.clone())]
+    );
+    let b = choose(year, &[(one, &[maths])]);
+    ok(&app, "PUT", &path(x), &admin, b).await;
 
     // A student who moves to a class without the subject does not take it, and again after moving back
     let move_to_class = async |class: &str| {
@@ -20182,6 +20189,16 @@ async fn an_optional_subject_is_taken_by_those_the_office_names() {
     let next = ok(&app, "POST", "/years", &admin, json!({})).await["id"]
         .as_u64()
         .unwrap();
+    // Choices are made only for the current year
+    let b = choose(next, &[(one, &[])]);
+    refused(&app, "PUT", &path(x), &admin, b, "only_this_year").await;
+    // The page says which year it shows, without being asked the current one
+    let shown = async |query: &str| {
+        let url = format!("{}{query}", path(x));
+        get(&app, &url, &admin).await["year_id"].clone()
+    };
+    assert_eq!(shown("").await, year);
+    assert_eq!(shown(&format!("?year={next}")).await, next);
     // The office has said for the new year what class 5 has
     give(five, next, &[(maths, false)]).await;
     let decide = async |section: u64, all: Value| {
@@ -20226,8 +20243,84 @@ async fn an_optional_subject_is_taken_by_those_the_office_names() {
     let b = of_class(year, &[(english, false)]);
     refused(&app, "PUT", &url, &admin, b, "year_closed").await;
     let b = choose(year, &[(two, &[])]);
-    refused(&app, "PUT", &path(x), &admin, b, "year_closed").await;
+    refused(&app, "PUT", &path(x), &admin, b, "only_this_year").await;
     assert_eq!(get(&app, &before, &admin).await, had);
+    assert_eq!(shown("").await, next);
+    assert_eq!(shown(&format!("?year={year}")).await, year);
+}
+
+/// Compulsory in one class and optional in the next: who took it goes on with it.
+#[tokio::test]
+async fn a_subject_that_is_optional_in_the_next_class_goes_along() {
+    let app = app(223).await;
+    let school = "SUB4";
+    let (admin, _, _) = school_with_days(&app, school).await;
+    for name in ["11", "12"] {
+        let b = json!({ "name": name, "sections": ["A"] });
+        ok(&app, "POST", "/classes", &admin, b).await;
+    }
+    let eleven = class_id(&app, &admin, "11").await;
+    let twelve = class_id(&app, &admin, "12").await;
+    let classes = get(&app, "/classes", &admin).await;
+    let section = |class: u64| {
+        let mut all = classes.as_array().unwrap().iter();
+        let class = all.find(|c| c["id"] == class).unwrap();
+        class["sections"][0]["id"].as_u64().unwrap()
+    };
+    let (x, y) = (section(eleven), section(twelve));
+    let english = subject_of_nobody(&app, &admin, "English").await;
+    let maths = subject_of_nobody(&app, &admin, "Maths").await;
+    let biology = subject_of_nobody(&app, &admin, "Biology").await;
+    let year = year_now(&app, &admin).await;
+    let give = async |class: u64, year: u64, all: &[(u64, bool)]| {
+        let path = format!("/classes/{class}/subjects");
+        ok(&app, "PUT", &path, &admin, of_class(year, all)).await;
+    };
+    let eleventh = [(english, false), (maths, false), (biology, true)];
+    give(eleven, year, &eleventh).await;
+
+    let add = async |id: &str| {
+        let b = json!({ "id": id, "name": format!("Child {id}"), "class": "11", "section": "A",
+            "roll": id, "parent": "Geeta", "phone": "9000000001" });
+        let a = save_student(&app, &admin, b).await;
+        assert_eq!(a["errors"], json!([]));
+        a["code"]["student"]["id"].as_u64().unwrap()
+    };
+    let (one, two) = (add("1").await, add("2").await);
+    let path = format!("/sections/{x}/student-subjects");
+    let students = json!([{ "id": two, "subject_ids": [biology] }]);
+    let b = json!({ "year": year, "students": students });
+    ok(&app, "PUT", &path, &admin, b).await;
+
+    let next = ok(&app, "POST", "/years", &admin, json!({})).await["id"]
+        .as_u64()
+        .unwrap();
+    let moves = json!([
+        { "id": one, "outcome": "PROMOTED", "section_id": y },
+        { "id": two, "outcome": "PROMOTED", "section_id": y },
+    ]);
+    let path = format!("/sections/{x}/move-up");
+    ok(&app, "PUT", &path, &admin, json!({ "students": moves })).await;
+    // In the next year all three are optional in class 12. English was compulsory there at first
+    let at_first = [(english, false), (maths, true), (biology, true)];
+    give(twelve, next, &at_first).await;
+    let twelfth = [(english, true), (maths, true), (biology, true)];
+    give(twelve, next, &twelfth).await;
+    let start = format!("/years/{next}/start");
+    ok(&app, "POST", &start, &admin, json!({})).await;
+
+    let page = get(&app, &format!("/sections/{y}/student-subjects"), &admin).await;
+    let all = page["students"].as_array().unwrap().iter();
+    let taken: Vec<_> = all
+        .map(|s| (s["id"].as_u64().unwrap(), s["subject_ids"].clone()))
+        .collect();
+    assert_eq!(
+        taken,
+        [
+            (one, json!([english, maths])),
+            (two, json!([english, maths, biology])),
+        ]
+    );
 }
 
 #[tokio::test]

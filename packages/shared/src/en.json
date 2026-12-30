@@ -1093,6 +1093,7 @@
     "not_a_teacher": "Choose a teacher who works here and whose login is not blocked",
     "not_in_class": "This class does not have this subject. First add it to the subjects of the class, or choose another subject.",
     "not_optional": "Only an optional subject of this class can be chosen for a student",
+    "only_this_year": "Optional subjects of students can be changed only for the current school year",
     "no_next_year": "Add the next school year first",
     "move_up_wrong": "This choice does not fit. The next class must be another class, and repeating stays in the same class.",
     "class_needed": "Choose the class and section for this student",
@@ -1416,7 +1417,6 @@
     "noClassSubjectsText": "First say which subjects the class has. Then name their teachers.",
     "openClassSubjects": "Choose the subjects of the class",
     "optionalSubjects": "Optional subjects",
-    "noOptional": "No optional subjects in this school year",
     "takes": "{{name}} takes {{subject}}",
     "saveChoices": "Save choices"
   },
