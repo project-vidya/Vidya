@@ -21,9 +21,10 @@ jobs:
           timeout 240 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 emu.log; exit 1; }
           adb install t.apk
           for i in $(seq 150); do grep -q "Vidya is running" up.log && grep -q "Waiting on http" up.log && break; sleep 5; done
-          grep -A14 "=====" up.log | head -16; docker stats --no-stream
+          grep "Test app" up.log; docker stats --no-stream
           cat > ui.py <<'P'
           import subprocess,re,sys,time,base64
+          from PIL import Image
           import xml.etree.ElementTree as E
           def sh(*a): return subprocess.run(["adb",*a],capture_output=True).stdout
           def nodes():
@@ -43,7 +44,7 @@ jobs:
               print("NOT FOUND",what,words()); return False
           def shot(name):
               open("s.png","wb").write(sh("exec-out","screencap","-p"))
-              subprocess.run(["convert","s.png","-resize","400x","-quality","60","s.jpg"])
+              i=Image.open("s.png").convert("RGB"); i.thumbnail((400,900)); i.save("s.jpg",quality=60)
               print("SHOT",name,base64.b64encode(open("s.jpg","rb").read()).decode()); print("WORDS",name,words(),flush=True)
           def text(t): sh("shell","input","text",t); time.sleep(1)
           sh("shell","monkey","-p","demo.vidya.app.test","1"); time.sleep(12); shot("1-first-start")
@@ -60,5 +61,5 @@ jobs:
           sh("shell","input","keyevent","4"); sh("shell","am","force-stop","demo.vidya.app.test"); time.sleep(2)
           sh("shell","monkey","-p","demo.vidya.app.test","1"); time.sleep(25); shot("9-second-start")
           P
-          which convert || sudo apt-get install -y -qq imagemagick >/dev/null
+          pip install -q --break-system-packages pillow 2>&1 | tail -1
           python3 ui.py; adb logcat -d -t 400 *:E | grep -i -E "vidya|ReactNative|AndroidRuntime" | tail -20; grep "app-1" up.log | tail -15
