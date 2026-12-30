@@ -86,6 +86,7 @@ async fn school(db: &Db, key: &[u8; 32], id: u64, tag: &str, color: &str, hash: 
         ..Default::default()
     })
     .await?;
+    crate::look::save_logo(&db, Some(include_bytes!("../demo/logo.png").to_vec())).await?;
     let (name, starts_on, ends_on) = year_of(today_in_india()).expect("a valid date");
     let year = db
         .insert(academic_years::ActiveModel {

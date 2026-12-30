@@ -1,4 +1,3 @@
-import icon from "@school/icon.png";
 import { localName, number } from "@vidya/shared";
 import { useQuery } from "@tanstack/react-query";
 import { router, usePathname, type Href } from "expo-router";
@@ -21,12 +20,13 @@ import UserRoundCheck from "lucide-react-native/icons/user-round-check";
 import X from "lucide-react-native/icons/x";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Image, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import Animated, { SlideInLeft } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { loadInbox } from "./alerts";
 import type { Me } from "./api";
 import { c } from "./colors";
+import { SchoolIcon } from "./SchoolIcon";
 import { hasPassword, may, seesAttendance, seesBus, seesHomework, seesMyDays, seesMyLeave, seesPayslips, seesTimetable, useMe, uses } from "./session";
 import { IconButton, T, black } from "./ui";
 
@@ -78,7 +78,7 @@ export function TopBar({ look }: { look?: "black" }) {
           <Animated.View entering={SlideInLeft.duration(280)} style={s.menu} accessibilityViewIsModal>
             <View style={[s.head, { paddingTop: insets.top + 16 }]}>
               <View style={s.line}>
-                <Image source={icon} style={s.icon} accessibilityIgnoresInvertColors />
+                <SchoolIcon school={me.school} size={72} />
                 <IconButton icon={X} label={t("app.close")} onPress={close} />
               </View>
               <T kind="heading" color={c.white} accessibilityRole="header">{localName(me.school)}</T>
@@ -109,7 +109,6 @@ const s = StyleSheet.create({
   menu: { width: "84%", maxWidth: 340, height: "100%", overflow: "hidden", backgroundColor: c.page, borderTopRightRadius: 38, borderBottomRightRadius: 38, borderCurve: "continuous" },
   head: { gap: 14, paddingHorizontal: 20, paddingBottom: 20, backgroundColor: c.ink },
   line: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" },
-  icon: { width: 72, height: 72, borderRadius: 20 },
   list: { gap: 6, padding: 12, paddingTop: 16 },
   item: { borderWidth: 1, borderColor: "transparent", minHeight: 58, borderRadius: 29, borderCurve: "continuous", paddingHorizontal: 18, paddingVertical: 10, flexDirection: "row", alignItems: "center", gap: 16 },
 });

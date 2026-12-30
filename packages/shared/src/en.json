@@ -57,6 +57,9 @@
   "login": {
     "title": "Log in",
     "schoolCode": "School code",
+    "schoolCodeHelp": "Your school gives you this code. You type it only once.",
+    "noSchool": "No school has this code. Look at it again, or ask your school.",
+    "otherSchool": "Another school",
     "id": "User ID",
     "idHelp": "Parents: P + student ID, such as P1001. Staff: staff ID",
     "password": "Password",
@@ -804,6 +807,9 @@
     "ip": "Address",
     "system": "System",
     "action": {
+      "logo_changed": "Changed the logo",
+      "logo_removed": "Removed the logo",
+      "color_changed": "Changed the colour of the school",
       "login": "Logged in",
       "logout_all": "Logged out everywhere",
       "password_changed": "Changed own password",
@@ -906,6 +912,7 @@
     "before": "Before",
     "after": "After",
     "field": {
+      "color": "Colour",
       "name": "Name",
       "parents": "Parents",
       "children": "Children",
@@ -1035,6 +1042,8 @@
     "OTHER": "Other"
   },
   "error": {
+    "not_a_logo": "This picture cannot be used as a logo. Choose a PNG, JPG or WebP that is at least 64 pixels wide and high.",
+    "color_too_light": "This colour is too light: white cannot be read on it. Choose a darker one.",
     "unknown": "Something went wrong. Please try again.",
     "offline": "No internet connection. Please try again.",
     "server_error": "The server has a problem. Please try again in a few minutes.",
@@ -1353,6 +1362,19 @@
     "OTHER": "Other"
   },
   "setup": {
+    "look": "Look in the app",
+    "lookText": "The app shows this logo and colour to everybody who types the code of your school, already before login. The panel keeps its own look.",
+    "logo": "Logo",
+    "logoHelp": "A PNG with a see-through background looks best. The panel makes a large picture small by itself.",
+    "logoPick": "Choose a picture",
+    "logoNew": "Choose another picture",
+    "logoRemove": "Remove the logo",
+    "logoRemoveAsk": "Remove the logo?",
+    "logoRemoveText": "The app then shows the first letter of the school's name.",
+    "logoGone": "Logo removed",
+    "color": "Colour behind the logo",
+    "colorHelp": "Dark enough to read white letters on it.",
+    "preview": "So it looks in the app",
     "parts": "Parts of school set-up",
     "classes": "Classes",
     "subjects": "Subjects",

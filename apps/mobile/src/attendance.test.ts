@@ -24,6 +24,8 @@ vi.mock("react", async (real) => ({ ...(await real<object>()), useSyncExternalSt
 vi.mock("./i18n", () => ({}));
 vi.mock("./trip", () => ({ endTrip: () => Promise.resolve(), stopSending: () => Promise.resolve() }));
 vi.mock("./ui", () => ({}));
+vi.mock("./server", () => ({ server: "http://127.0.0.1:8900" }));
+vi.mock("./school", () => ({ keepSchool: () => {} }));
 
 // ---- The server. It takes a save once for each client_id, and only on top of the newest version
 
@@ -449,6 +451,21 @@ test("the school ends the login while a save is being sent: it stays, and goes o
   await app.enter(RAVI);
   await app.sendWaiting();
   expect([server.posts.map((x) => x.client_id), queue()]).toEqual([["save-1"], []]);
+});
+
+test("a late answer about the last person is not taken for the next one", async () => {
+  const app = await ready();
+  const go = hold("/me");
+  const late = app.startSession(true).catch((e: unknown) => e);
+  await vi.waitFor(() => expect(server.access.size).toBe(1));
+  await app.leave();
+  server.hold = null;
+  await app.enter(MEERA);
+  go();
+  expect(await late).toMatchObject({ code: "signed_out" });
+  await saveOffline(app, { 1: "ABSENT" });
+  expect([states(RAVI), states(MEERA)]).toEqual([[], ["waiting"]]);
+  expect(everything()).not.toContain("Ravi");
 });
 
 test("a round of the last person that breaks off does not stop the one of the next", async () => {

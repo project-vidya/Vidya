@@ -11,6 +11,7 @@ import "@/i18n";
 import { startAlerts } from "@/alerts";
 import { useSending } from "@/attendance";
 import { pageOf } from "@/messages";
+import { useSchool } from "@/school";
 import { SessionProvider, hasPassword, may, seesAttendance, seesBus, seesHomework, seesMyDays, seesMyLeave, seesTimetable, useSession, uses, worksHere } from "@/session";
 import { c } from "@/colors";
 
@@ -33,6 +34,7 @@ AppState.addEventListener("change", (state) => focusManager.setFocused(state ===
 
 function Screens() {
   const me = useSession();
+  const school = useSchool();
   const ready = !!me && !me.must_change_password;
   const works = !!me && worksHere(me);
   // The app works without alerts, so a problem here stops nothing
@@ -49,7 +51,10 @@ function Screens() {
   }, [me, ready, pressed]);
   return (
     <Stack screenOptions={{ headerShown: false, animation: "fade", contentStyle: { backgroundColor: c.ink } }}>
-      <Stack.Protected guard={!me}>
+      <Stack.Protected guard={!me && !school}>
+        <Stack.Screen name="school" />
+      </Stack.Protected>
+      <Stack.Protected guard={!me && !!school}>
         <Stack.Screen name="login" />
       </Stack.Protected>
       <Stack.Protected guard={!!me?.must_change_password}>

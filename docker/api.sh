@@ -20,6 +20,8 @@ stop() { [ -z "$server" ] || { kill "$server" 2>/dev/null; wait "$server"; }; se
 trap 'stop; exit 0' TERM INT
 
 welcome() {
+  local phone="the address stands here when you start with vidya.cmd"
+  [ -z "$PHONE_ADDRESS" ] || phone="$PHONE_ADDRESS:8081, to type into the app on your phone"
   until curl -s -o /dev/null http://127.0.0.1:8900/ && curl -s -o /dev/null http://web:5173/; do sleep 1; done
   cat <<TEXT
 
@@ -32,7 +34,7 @@ welcome() {
                  owner@example.com, asks for an authenticator app the first time
   Password       Demo-School-1, for both
 
-  Address for the phone:  ${PHONE_ADDRESS:-shown only when you start with vidya.cmd}
+  Test app       $phone
 ==================================================================
 
 TEXT

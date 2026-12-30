@@ -1,4 +1,3 @@
-import mark from "@school/mark.png";
 import { errorText, get, localName, number } from "@vidya/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, type Href } from "expo-router";
@@ -6,11 +5,12 @@ import KeyRound from "lucide-react-native/icons/key-round";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useReducedMotion } from "react-native-reanimated";
-import { ActivityIndicator, Image, Linking, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Linking, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
 import { api, type Me } from "@/api";
 import { usePrepare } from "@/attendance";
 import { c } from "@/colors";
 import { icons } from "@/icons";
+import { SchoolMark } from "@/SchoolIcon";
 import { hasPassword, marksClasses, may, seesAttendance, seesHomework, useMe, uses } from "@/session";
 import { Thought } from "@/Thought";
 import { TopBar } from "@/TopBar";
@@ -121,6 +121,7 @@ function Students({ list }: { list: Me["students"] }) {
 /** Like a card in a phone wallet. */
 function StudentCard({ student: x }: { student: Me["students"][number] }) {
   const { t } = useTranslation();
+  const { school } = useMe();
   const facts = [
     [t("people.class"), x.class_name && `${x.class_name}-${x.section_name}`],
     [t("people.roll"), x.roll_no],
@@ -128,7 +129,7 @@ function StudentCard({ student: x }: { student: Me["students"][number] }) {
   ].filter(([, value]) => value);
   return (
     <View style={s.card} accessible>
-      <Image source={mark} style={s.mark} accessibilityIgnoresInvertColors />
+      <View style={s.mark}><SchoolMark school={school} style={s.markSize} /></View>
       <Shine />
       <View style={s.person}>
         <View style={s.letter} importantForAccessibility="no"><T kind="heading" color={c.white}>{[...localName(x)][0]}</T></View>
@@ -219,7 +220,8 @@ const s = StyleSheet.create({
     backgroundImage: "linear-gradient(130deg, rgba(255,255,255,0.30), rgba(255,255,255,0.02) 42%, rgba(255,255,255,0.20))",
     boxShadow: "inset 0px 1px 0px rgba(255,255,255,0.4), 0px 12px 26px rgba(10,12,17,0.25)",
   },
-  mark: { position: "absolute", right: -50, top: -30, width: 230, height: 230, opacity: 0.12 },
+  mark: { position: "absolute", right: -50, top: -30, opacity: 0.12 },
+  markSize: { width: 230, height: 230 },
   person: { flexDirection: "row", alignItems: "center", gap: 14 },
   letter: { width: 52, height: 52, borderRadius: 26, backgroundColor: "rgba(255,255,255,0.14)", borderWidth: 1.5, borderColor: "rgba(255,255,255,0.6)", alignItems: "center", justifyContent: "center" },
   facts: { flexDirection: "row", flexWrap: "wrap", gap: 28 },

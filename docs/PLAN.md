@@ -8,7 +8,7 @@ Status: **Phases 1 and 3 are done**, and the first part of phase 2. You asked fo
 
 ```mermaid
 flowchart LR
-  M["School apps<br/>one per school + common app<br/>Expo, React Native"] --> A
+  M["One app for all schools<br/>+ own apps as a paid extra<br/>Expo, React Native"] --> A
   W["Web panels<br/>/admin and /super<br/>React, Vite"] --> A
   A["Rust API /api/v1<br/>Axum"] --> DB[("MySQL 8<br/>data + job queue")]
   A --> S["Private files<br/>S3 / MinIO"]
@@ -168,6 +168,7 @@ I stop after each one and wait for your approval.
 | Redis | Left out. Can be added when several servers are needed |
 | Docker, 30/12/2026 | For development: `docker compose up` starts everything, so a Windows computer needs only Docker Desktop and Git. `npm run dev` still works without it. Production comes later |
 | Demo schools | ABC black, XYZ dark green |
+| App, 30/12/2026 | One shared app for all schools: the school code once, then the name, logo and colour of that school. A school's own app stays possible as a paid extra |
 | Login, 25/12/2026 | ID and password for everybody. Still so for parents and staff |
 | Login of students, 27/12/2026 | A sign-in code only, about 6 letters and digits, random, which class teachers and the school office can look up. Replaces the line above for students. Built on 28/12/2026 |
 | Changes to phase 1, 27/12/2026 | The 7 in [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) |

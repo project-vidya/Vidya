@@ -1,9 +1,10 @@
-import { get } from "@vidya/shared";
+import { Failure, get } from "@vidya/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, use, useEffect, type ReactNode } from "react";
 import { forgetAlerts } from "./alerts";
 import { api, login, stored, type Me } from "./api";
 import { begin, forgetClass, isAway, keptMe } from "./attendance";
+import { keepSchool } from "./school";
 import { endTrip, stopSending } from "./trip";
 import { Loading, Problem } from "./ui";
 
@@ -64,9 +65,12 @@ async function load(): Promise<Session | null> {
     await forgetClass().catch(() => undefined);
     return null;
   }
+  const { ended } = login;
   const me = await get(api.GET("/api/v1/me"));
-  // Logged out while the answer was on its way
+  // Logged out while the answer was on its way. If somebody else is in by now, this was not about them
+  if (ended !== login.ended && login.token) throw new Failure("signed_out");
   if (!login.token) return null;
+  keepSchool(me.school);
   // Without a store the app works, only not without internet
   await begin(me, marksClasses(me)).catch(() => undefined);
   return me;
