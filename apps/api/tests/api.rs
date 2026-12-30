@@ -20110,7 +20110,7 @@ async fn a_parent_asks_and_the_teacher_of_the_section_answers() {
     );
     yes(decide(&app, &s.admin, &s.t1, id, true).await);
     let (told, title, body) = newest_message(s.school).await;
-    assert_eq!(told, [s.mother.clone()]);
+    assert_eq!(told, std::slice::from_ref(&s.mother));
     assert!(title.starts_with("Leave approved: Child 1 / "), "{title}");
     assert!(!body.contains(ILL), "{body}");
     // An answer is given once
@@ -20259,7 +20259,7 @@ async fn the_app_has_limits_that_the_office_has_not() {
         (&json!("APPROVED"), &json!(41), &json!(false))
     );
     let (told, title, body) = newest_message(s.school).await;
-    assert_eq!(told, [s.aunt.clone()]);
+    assert_eq!(told, std::slice::from_ref(&s.aunt));
     assert!(title.starts_with("Leave entered: Child 2 / "), "{title}");
     assert!(!body.contains(ILL), "{body}");
 }
