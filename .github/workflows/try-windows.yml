@@ -4,13 +4,50 @@ name: Test app for Android
 on: { push: { branches: [try-windows] } }
 
 permissions:
-  contents: read
+  contents: write
   actions: read
 
 concurrency:
-  group: quick
+  group: test-app
+  cancel-in-progress: true
 
 jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/mobile
+    env:
+      EXPO_PUBLIC_TEST_APP: "1"
+      EXPO_NO_TELEMETRY: "1"
+      CI: "1"
+      NODE_ENV: production
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund --include=dev -w apps/mobile -w packages/shared
+        working-directory: .
+      - run: npx expo prebuild -p android --clean --no-install
+      # Only for the processors of phones, not for an emulator, or the file is twice as big
+      - run: JAVA_HOME=$JAVA_HOME_17_X64 ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --console=plain -q
+        working-directory: apps/mobile/android
+      - name: Put it on the page Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk vidya-test.apk
+          text="For testing only, together with Vidya on your own computer. How to use it stands in the README. Built from ${GITHUB_SHA::7}."
+          gh release view test-app >/dev/null 2>&1 || gh release create test-app --prerelease --title "Test app for Android" --notes "$text"
+          gh release upload test-app vidya-test.apk --clobber
+          gh release edit test-app --notes "$text"
+
   try:
     runs-on: ubuntu-24.04
     timeout-minutes: 70
@@ -30,8 +67,19 @@ jobs:
         with: { persist-credentials: false, path: main }
       - run: PHONE_ADDRESS=10.0.2.2 nohup docker compose up > ../up.log 2>&1 &
         working-directory: main
-      - uses: actions/download-artifact@v5
-        with: { name: x86, path: apps/mobile/android/app/build/outputs/apk/release, run-id: 52705027676, github-token: "${{ github.token }}" }
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund --include=dev -w apps/mobile -w packages/shared
+        working-directory: .
+      - run: npx expo prebuild -p android --clean --no-install
+      # Only for the processors of phones, not for an emulator, or the file is twice as big
+      - run: JAVA_HOME=$JAVA_HOME_17_X64 ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --console=plain -q
+        working-directory: apps/mobile/android
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with: { name: x86, path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk }
       - working-directory: .
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
@@ -95,23 +143,28 @@ jobs:
               tap("My account",20); time.sleep(2); tap("Log out",20); time.sleep(4); tap("Log out",4)
               time.sleep(3)
           sh("install","t.apk"); sh("shell","pm","grant",A,"android.permission.POST_NOTIFICATIONS")
+          def lit(y):
+              i=Image.open(__import__("io").BytesIO(sh("exec-out","screencap","-p"))).convert("RGB"); return min(i.getpixel((int(i.width*0.2),int(i.height*y))))>240
           try:
-              # 1. With movement: the drawer must stay when the keyboard goes
-              start(45); snap("a1-start"); at(190,690,4); snap("a1-keyboard"); text("10.0.2.99",0.6)
-              for i in range(3): enter(9) if i==0 else time.sleep(6); snap(f"a2-wrong-{i}")
-              motion(0); sh("shell","pm","clear",A); sh("shell","pm","grant",A,"android.permission.POST_NOTIFICATIONS"); start(20)
+              # 1. The drawer is there at every start, with movement and without. The first page of the test app
+              start(45); snap("a0-start")
+              bad=0
+              for i in range(8):
+                  start(9)
+                  if not lit(0.937): bad+=1; snap(f"a1-missing-{i}")
+              print("MISSING with movement",bad,flush=True); motion(0); bad=0
+              for i in range(8):
+                  start(8)
+                  if "Next" not in words(): bad+=1; snap(f"a2-missing-{i}")
+              print("MISSING without movement",bad,flush=True)
               field(0); text("10.0.2.99"); enter(12); snap("a3-wrong",True); field(0); clear(); text("10.0.2.2"); enter(12); snap("b1-login",True)
-              for i in range(2): field(0); clear(); text("nope222"+"ABCDE"[i]); enter(5); snap(f"b2-wrong-code-{i}",i==0)
-              field(0); clear(); text("aaaa2222"); snap("b3-code"); enter(12); snap("b4-student",True)
-              logout(); snap("b5-out",True)
-              tap("Parent or staff",20); field(0); text("P1001"); field(1); text("Demo-School-1"); enter(6); snap("c1-old-id",True)
-              field(0); clear(); text("100007"); field(1); clear(20); text("wrong-one-1"); enter(6); snap("c2-wrong-password",True)
-              field(1); clear(20); text("Demo-School-1"); snap("c3-typed"); enter(12); snap("c4-parent",True)
-              tap("Menu",20); snap("c5-menu"); tap("Close",10); start(14); snap("c6-second-start"); logout()
-              tap("Parent or staff",20); field(0); clear(); text("100005"); field(1); clear(20); text("Demo-School-1"); enter(12); snap("c7-driver",True); logout()
-              tap("Parent or staff",20); field(0); clear(); text("200004"); field(1); clear(20); text("Demo-School-1"); enter(12); snap("d1-teacher-xyz",True)
-              tap("Menu",20); snap("d2-menu"); tap("Close",10); tap("My account",20); snap("d3-account",True)
-              motion(1); start(25); snap("e1-home"); at(45,45,12); snap("e2-menu")
+              field(0); clear(); text("nope2222"); enter(5); snap("b2-wrong-code",True); field(0); clear(); text("aaaa2222"); enter(12); snap("b4-student",True); logout()
+              for n,(who,name) in enumerate([("100007","parent"),("100005","driver"),("100004","teacher"),("200004","teacher-xyz")]):
+                  tap("Parent or staff",20); field(0); clear(); text(who); field(1); clear(20); text("Demo-School-1"); enter(12); snap(f"c{n}-{name}",True)
+                  tap("Menu",20); snap(f"c{n}-{name}-menu"); tap("Close",10)
+                  if n==0: start(14); snap("c0-second-start",True)
+                  logout(); snap(f"c{n}-out","Log in" not in words())
+              motion(1); start(20); snap("e1-login"); 
           except Exception as x: print("STOPPED",repr(x)); snap("x",True)
           P
           pip install -q --break-system-packages pillow 2>&1 | tail -1
