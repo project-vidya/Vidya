@@ -46,7 +46,7 @@ export default function Account() {
         </View>
         <View>
           <T kind="small" color={c.muted}>{t(hasPassword(me) ? "account.loginId" : "people.studentId")}</T>
-          <T kind="strong">{me.login_id}</T>
+          <T kind="strong">{me.login_number ?? me.login_id}</T>
         </View>
         <View>
           <T kind="small" color={c.muted}>{t("account.school")}</T>

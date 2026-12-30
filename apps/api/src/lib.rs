@@ -14,6 +14,7 @@ pub mod look;
 pub mod models;
 pub mod modules;
 pub mod notify;
+pub mod numbers;
 pub mod parents;
 pub mod pay;
 pub mod payroll;
@@ -58,6 +59,8 @@ pub struct Settings {
     pub data_key: [u8; 32],
     pub production: bool,
     pub trust_proxy: bool,
+    /// See `auth::WRONG_CODES_ALL`. Another number only in tests
+    pub wrong_codes_all: u64,
 }
 pub type App = Arc<Settings>;
 
@@ -91,6 +94,7 @@ impl Settings {
             data_key,
             production,
             trust_proxy: std::env::var("TRUST_PROXY").is_ok_and(|v| v == "1"),
+            wrong_codes_all: auth::WRONG_CODES_ALL,
         })
     }
 }
@@ -505,7 +509,6 @@ fn api() -> OpenApiRouter<App> {
     let open = OpenApiRouter::new()
         .routes(routes!(people::health))
         .routes(routes!(people::ready))
-        .routes(routes!(auth::branding))
         .routes(routes!(look::logo))
         .routes(routes!(auth::login))
         .routes(routes!(auth::new_phone))

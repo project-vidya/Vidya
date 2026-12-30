@@ -5,7 +5,7 @@
 //! school it all goes one after the other, then the rows of `students`, then the logins.
 
 use crate::{
-    auth::{Auth, MyStudent, find_login, lock_users, sign_out_everywhere},
+    auth::{Auth, MyStudent, lock_users, sign_out_everywhere},
     byhand::{FieldError, by_field, check_parent, lonely_parents, set_logins},
     codes::lock_students,
     crypto::FirstPassword,
@@ -68,6 +68,8 @@ async fn children(db: &SchoolDb, q: Select<students::Entity>) -> Res<Vec<LinkedC
 pub struct Person {
     pub user_id: u64,
     pub login_id: String,
+    /// What this person logs in with
+    pub login_number: String,
     pub name: String,
     pub phone: Option<String>,
     /// False: this login is blocked
@@ -132,6 +134,7 @@ pub(crate) async fn people(a: &Auth, ids: &[u64]) -> Res<HashMap<u64, Person>> {
             let person = Person {
                 user_id: u.id,
                 login_id: u.login_id,
+                login_number: u.login_number.unwrap_or_default(),
                 name,
                 phone,
                 is_active: u.is_active,
@@ -277,8 +280,9 @@ pub(crate) async fn make_parents(db: &SchoolDb, user_ids: &[u64]) -> Res<HashMap
 
 // ── Login IDs ───────────────────────────────────────────────────────────────
 //
-// P + a student ID opens the login with exactly this ID, and otherwise the first contact of that
-// student. So a login may be called P + a student ID only when it is linked to that student.
+// What the school calls a parent in its lists and when it writes to people. Nobody logs in with it, see
+// `numbers.rs`. P + a student ID means the login with exactly this ID, and otherwise the first contact of
+// that student. So a login may be called P + a student ID only when it is linked to that student.
 
 /// Finds free login IDs for parents. The caller holds the year.
 pub(crate) struct ParentIds {
@@ -351,66 +355,10 @@ pub(crate) async fn only_for_parents(db: &SchoolDb, ids: &[String]) -> Res<HashS
     Ok(found)
 }
 
-/// A login that has another ID now. The person has to be told
-#[derive(Serialize, ToSchema)]
-pub struct Renamed {
-    pub user_id: u64,
-    pub name: String,
-    pub from: String,
-    pub to: String,
-}
-
-/// Somebody who could log in with P + this student ID too, as the result sheet has said, and now
-/// cannot. Tell this person
-#[derive(Serialize, ToSchema)]
-pub struct Instead {
-    pub user_id: u64,
-    pub name: String,
-    /// What opens another login from now on, or none
-    pub old: String,
-    /// What this person logs in with
-    pub login_id: String,
-}
-
-/// P + the ID of each of these students, with the login that this opens now.
-async fn opened(db: &SchoolDb, students: &[students::Model]) -> Res<Vec<(String, u64)>> {
-    let mut opened = vec![];
-    for s in students {
-        let id = format!("P{}", s.admission_no);
-        if let Some(user) = find_login(db, &id).await? {
-            opened.push((id, user.id));
-        }
-    }
-    Ok(opened)
-}
-
-/// Whom to tell after links have changed: those who can log in, but no more with an ID that `before`
-/// has opened their login. `renamed` tells of its own.
-async fn instead(
-    a: &Auth,
-    before: Vec<(String, u64)>,
-    renamed: Option<&Renamed>,
-) -> Res<Vec<Instead>> {
-    let mut lost = vec![];
-    for (id, user) in before {
-        let told = renamed.is_some_and(|r| r.user_id == user && r.from.eq_ignore_ascii_case(&id));
-        let now = find_login(&a.db, &id).await?;
-        if !told && now.is_none_or(|u| u.id != user) {
-            lost.push((id, user));
-        }
-    }
-    let users: Vec<u64> = lost.iter().map(|(_, user)| *user).collect();
-    let people = people(a, &users).await?;
-    let lost = lost.into_iter().filter_map(|(old, user)| {
-        let person = people.get(&user).filter(|p| p.is_active)?;
-        Some(Instead {
-            user_id: user,
-            name: person.name.clone(),
-            old,
-            login_id: person.login_id.clone(),
-        })
-    });
-    Ok(lost.collect())
+/// What the school calls a parent after a child has gone. The number of the login stays.
+struct Renamed {
+    from: String,
+    to: String,
 }
 
 async fn rename(db: &SchoolDb, user_id: u64, to: &str) -> Res<()> {
@@ -463,8 +411,6 @@ async fn links_ended(db: &SchoolDb, person: &Person, gone: &[u64]) -> Res<Option
     let to = ParentIds::load(db).await?.give(&children);
     rename(db, person.user_id, &to).await?;
     Ok(Some(Renamed {
-        user_id: person.user_id,
-        name: person.name.clone(),
         from: person.login_id.clone(),
         to,
     }))
@@ -601,11 +547,13 @@ pub struct LinkedParent {
     /// Empty when this parent has no login
     pub user_id: Option<u64>,
     pub login_id: Option<String>,
+    /// What this parent logs in with
+    pub login_number: Option<String>,
     pub name: String,
     pub phone: Option<String>,
     /// MOTHER, FATHER or GUARDIAN
     pub relation: String,
-    /// P + student ID opens this one's login, unless another login has just that ID
+    /// P + student ID means this one, unless another login has just that ID
     pub first_contact: bool,
     pub is_active: bool,
     /// As in `Person`, as is `not_by_you`
@@ -647,6 +595,7 @@ pub async fn list_parents(a: Auth, Path(id): Path<u64>) -> Res<Json<StudentParen
             guardian_id: g.id,
             user_id: g.user_id,
             login_id: login.as_ref().map(|p| p.login_id.clone()),
+            login_number: login.as_ref().map(|p| p.login_number.clone()),
             name: g.name.clone(),
             phone: g.phone.clone(),
             relation: l.relation,
@@ -714,6 +663,7 @@ pub async fn find_parents(a: Auth, Query(q): Query<ParentQuery>) -> Res<Json<Vec
     let matches = Condition::any()
         .add(U::Name.like(contains(&text)))
         .add_option(also(U::LoginId, &text))
+        .add_option(also(U::LoginNumber, &text))
         .add_option(also(U::Phone, &text))
         .add(U::Id.in_subquery(parents.clone().filter(parent).into_query()));
     // Neither a student's login nor one that was closed
@@ -785,10 +735,6 @@ pub struct ParentsChanged {
     pub same: Vec<Person>,
     /// First passwords, shown this once
     pub logins: Vec<ParentLogin>,
-    /// Logins with another ID now. Tell these people
-    pub renamed: Vec<Renamed>,
-    /// Those whose login has its ID, but does not open any more with that of a child
-    pub instead: Vec<Instead>,
 }
 
 /// What somebody typed as the reason for a change.
@@ -865,11 +811,14 @@ async fn login_for(
                 password: Some(password.clone()),
                 roles: vec![Role::Parent],
             };
-            let user_id = add_logins(db, std::slice::from_ref(&login)).await?[&login.login_id];
+            let added = add_logins(db, std::slice::from_ref(&login)).await?;
+            let added = added[&login.login_id].clone();
+            let user_id = added.user_id;
             let handed_out = NewPassword {
                 user_id,
                 name: login.name,
                 login_id: login.login_id,
+                login_number: added.number.unwrap_or_default(),
                 password: password.text,
             };
             (user_id, Some(handed_out))
@@ -922,7 +871,6 @@ pub async fn add_parent(
         Err(out) => return Ok(Json(out)),
     };
     let before = family(db, &child).await?;
-    let ids = opened(db, std::slice::from_ref(&child)).await?;
     let first = b.first_contact || links_of(db, id).await?.is_empty();
     let lonely = lonely_parents(db, &known).await?;
     let named_after = [(child.admission_no.as_str(), first)];
@@ -947,7 +895,6 @@ pub async fn add_parent(
         .await?;
     let out = ParentsChanged {
         logins: with_children(&a, password.into_iter().collect()).await?,
-        instead: instead(&a, ids, None).await?,
         ..Default::default()
     };
     a.db.commit().await?;
@@ -993,7 +940,6 @@ pub async fn remove_parent(
     let people = hold(&a, &login.into_iter().collect::<Vec<_>>(), &b.seen).await?;
 
     let before = family(db, &child).await?;
-    let ids = opened(db, std::slice::from_ref(&child)).await?;
     take_links(db, guardian_id, Some(&[id])).await?;
     if link.is_primary {
         set_first(db, id, next).await?;
@@ -1022,8 +968,6 @@ pub async fn remove_parent(
     db.audit_because(&a.actor, "parent_removed", ("student", id), change, reason)
         .await?;
     let out = ParentsChanged {
-        instead: instead(&a, ids, renamed.as_ref()).await?,
-        renamed: renamed.into_iter().collect(),
         ..Default::default()
     };
     a.db.commit().await?;
@@ -1051,7 +995,6 @@ pub async fn first_contact(
         return Ok(Json(ParentsChanged::default()));
     }
     let before = family(db, &child).await?;
-    let ids = opened(db, std::slice::from_ref(&child)).await?;
     set_first(db, id, guardian_id).await?;
     let change = Change {
         before: Some(before),
@@ -1061,7 +1004,6 @@ pub async fn first_contact(
     db.audit_because(&a.actor, action, ("student", id), change, reason)
         .await?;
     let out = ParentsChanged {
-        instead: instead(&a, ids, None).await?,
         ..Default::default()
     };
     a.db.commit().await?;
@@ -1130,7 +1072,7 @@ pub async fn join_parents(a: Auth, Json(b): Json<JoinParents>) -> Res<Json<Paren
     let mut parent = guardians_of(db, &[b.keep, b.close]).await?;
     let q = student_guardians::Entity::find().filter(L::GuardianId.is_in(parent.values().copied()));
     let children: Vec<u64> = db.all(q).await?.into_iter().map(|l| l.student_id).collect();
-    let children = lock_students(db, &children).await?;
+    lock_students(db, &children).await?;
     let people = hold(&a, &[b.keep, b.close], &b.seen).await?;
     let (keep, close) = (&people[&b.keep], &people[&b.close]);
     if close.works_here {
@@ -1141,7 +1083,6 @@ pub async fn join_parents(a: Auth, Json(b): Json<JoinParents>) -> Res<Json<Paren
     }
 
     let before = json!({ "keep": account(keep), "close": account(close) });
-    let ids = opened(db, &children).await?;
     parent.extend(make_parents(db, &[b.keep]).await?);
     let links = take_links(db, parent[&b.close], None).await?;
     put_links(db, links, parent[&b.keep]).await?;
@@ -1153,7 +1094,7 @@ pub async fn join_parents(a: Auth, Json(b): Json<JoinParents>) -> Res<Json<Paren
     db.delete(q).await?;
     db.delete(guardians::Entity::delete_many().filter(G::UserId.eq(b.close)))
         .await?;
-    // Its ID opens the one that stays from now on. No ID has a ~
+    // Its ID means the one that stays from now on. No ID has a ~
     let end = format!("~{}", b.close);
     let old: String = close.login_id.chars().take(40 - end.len()).collect();
     let closed = old + &end;
@@ -1168,7 +1109,6 @@ pub async fn join_parents(a: Auth, Json(b): Json<JoinParents>) -> Res<Json<Paren
     db.audit_because(&a.actor, "parents_joined", ("user", b.keep), change, reason)
         .await?;
     let out = ParentsChanged {
-        instead: instead(&a, ids, None).await?,
         ..Default::default()
     };
     a.db.commit().await?;
@@ -1216,7 +1156,7 @@ pub async fn separate_parents(
         return Err(bad("not_understood"));
     }
     locked_year(db).await?;
-    let children = lock_students(db, &go).await?;
+    lock_students(db, &go).await?;
     let mut both = known.clone();
     both.push(b.user_id);
     let people = hold(&a, &both, &b.seen).await?;
@@ -1235,12 +1175,11 @@ pub async fn separate_parents(
 
     let of_known = known.first().map(|id| account(&people[id]));
     let before = json!({ "login": account(old), "other": of_known });
-    let ids = opened(db, &children).await?;
     let lonely = lonely_parents(db, &known).await?;
     let parent = guardians_of(db, &[b.user_id]).await?[&b.user_id];
     let links = take_links(db, parent, Some(&go)).await?;
     // First, because it may free the ID for the other parent
-    let renamed = links_ended(db, old, &go).await?;
+    links_ended(db, old, &go).await?;
     let first: HashMap<u64, bool> = links.iter().map(|l| (l.student_id, l.is_primary)).collect();
     let named_after = old.children.iter();
     let named_after: Vec<_> = named_after
@@ -1269,8 +1208,6 @@ pub async fn separate_parents(
         .await?;
     let out = ParentsChanged {
         logins: with_children(&a, logins).await?,
-        instead: instead(&a, ids, renamed.as_ref()).await?,
-        renamed: renamed.into_iter().collect(),
         ..Default::default()
     };
     a.db.commit().await?;

@@ -1,4 +1,4 @@
-//! The code a student logs in with, in place of an ID and a password: six random signs. Class
+//! The code a student logs in with, in place of an ID and a password: eight random signs. Class
 //! teachers and the office can look it up and renew it. The login itself is in `auth.rs`.
 //!
 //! Whoever has a code can log in as that child, so it never stands in a log or an error.
@@ -29,9 +29,10 @@ use utoipa::ToSchema;
 
 const STUDENTS_MAX: usize = 200;
 
-/// Can be read out or copied from paper: no I L O S 0 1. 729 million codes.
+/// Can be read out or copied from paper: no I L O S 0 1. 656 billion codes: the code alone says who
+/// it is, on the whole platform, so among a million students a guess is right once in 650,000.
 const SIGNS: &[u8] = b"ABCDEFGHJKMNPQRTUVWXYZ23456789";
-const LENGTH: usize = 6;
+const LENGTH: usize = 8;
 
 /// Without `Debug` on purpose, so that it cannot slip into a log.
 #[derive(Clone)]
@@ -57,8 +58,8 @@ impl Code {
     }
 
     /// Finds the code at login. With a key: a plain hash of so short a code is tried out in seconds.
-    pub fn hash(&self, key: &[u8; 32], school: u64) -> String {
-        crypto::keyed_hash(key, &format!("student code {school} {}", self.0))
+    pub fn hash(&self, key: &[u8; 32]) -> String {
+        crypto::keyed_hash(key, &format!("student code {}", self.0))
     }
 }
 
@@ -74,7 +75,7 @@ pub async fn give(
     give_from(db, key, students, by, Code::random).await
 }
 
-/// `make` is asked again for each code that the school has had before, also long ago.
+/// `make` is asked again for each code that any school has had before, also long ago.
 pub async fn give_from(
     db: &SchoolDb,
     key: &[u8; 32],
@@ -82,11 +83,10 @@ pub async fn give_from(
     by: Option<u64>,
     mut make: impl FnMut() -> Code,
 ) -> Res<HashMap<u64, Code>> {
-    let school = db.school_id();
     let mut seen = HashSet::new();
     let mut next = || loop {
         let code = make();
-        let hash = code.hash(key, school);
+        let hash = code.hash(key);
         if seen.insert(hash.clone()) {
             return (code, hash);
         }
@@ -96,14 +96,11 @@ pub async fn give_from(
         let mut new: Vec<(Code, String)> = part.iter().map(|_| next()).collect();
         let mut clashes = 0;
         loop {
-            let q = student_codes::Entity::find()
-                .filter(C::CodeHash.is_in(new.iter().map(|(_, hash)| hash.clone())))
-                .select_only()
-                .column(C::CodeHash);
-            let taken: Vec<Taken> = db.rows(q).await?;
+            let hashes: Vec<String> = new.iter().map(|(_, hash)| hash.clone()).collect();
+            let taken = db.codes_taken(&hashes).await?;
             if !taken.is_empty() {
                 for n in new.iter_mut() {
-                    if taken.iter().any(|t| t.code_hash == n.1) {
+                    if taken.contains(&n.1) {
                         *n = next();
                     }
                 }
@@ -133,11 +130,6 @@ pub async fn give_from(
         given.extend(part.iter().copied().zip(new.into_iter().map(|(c, _)| c)));
     }
     Ok(given)
-}
-
-#[derive(FromQueryResult)]
-struct Taken {
-    code_hash: String,
 }
 
 /// Fails when a code that is there now does not open: codes made with another key next to it would
@@ -392,14 +384,7 @@ pub async fn renew(
     let ids = asked_for(&a, &of, true).await?;
     // The codes before the logins, as at login: one who is logging in with the old code right now
     // is either done, and logged out below, or finds it replaced
-    for part in ids.chunks(1000) {
-        let q = student_codes::Entity::update_many()
-            .col_expr(C::ReplacedAt, Expr::value(Utc::now()))
-            .col_expr(C::CodeEnc, Expr::value(None::<Vec<u8>>))
-            .filter(C::StudentId.is_in(part.to_vec()))
-            .filter(C::ReplacedAt.is_null());
-        db.update(q).await?;
-    }
+    replace(db, &ids).await?;
     give(db, &app.data_key, &ids, Some(a.user.id)).await?;
     let q = students::Entity::find().filter(students::Column::Id.is_in(ids.clone()));
     let logins = db.all(q).await?.into_iter().filter_map(|s| s.user_id);
@@ -408,6 +393,19 @@ pub async fn renew(
     log(&a, "student_codes_renewed", &of, &rows).await?;
     a.db.commit().await?;
     Ok(Json(rows))
+}
+
+/// These students have no code any more. Give them others at once.
+pub(crate) async fn replace(db: &SchoolDb, students: &[u64]) -> Res<()> {
+    for part in students.chunks(1000) {
+        let q = student_codes::Entity::update_many()
+            .col_expr(C::ReplacedAt, Expr::value(Utc::now()))
+            .col_expr(C::CodeEnc, Expr::value(None::<Vec<u8>>))
+            .filter(C::StudentId.is_in(part.to_vec()))
+            .filter(C::ReplacedAt.is_null());
+        db.update(q).await?;
+    }
+    Ok(())
 }
 
 // ── New phones ──────────────────────────────────────────────────────────────
@@ -559,25 +557,37 @@ mod tests {
             let code = Code::random();
             assert_eq!(Code::typed(code.text()).unwrap().text(), code.text());
         }
-        for typed in ["K7M4XP", "k7m4xp", " k7m-4xp ", "K 7 M\u{a0}4 X P"] {
-            assert_eq!(Code::typed(typed).unwrap().text(), "K7M4XP", "{typed}");
+        for typed in [
+            "K7M4XPA2",
+            "k7m4xpa2",
+            " k7m4-xpa2 ",
+            "K 7 M\u{a0}4 X P A 2",
+        ] {
+            assert_eq!(Code::typed(typed).unwrap().text(), "K7M4XPA2", "{typed}");
         }
         for wrong in [
-            "", "K7M4X", "K7M4XPA", "K7M4X0", "K7M4X1", "KIM4XP", "SOLID2", "K7M4X_", "क7M4X",
-            "K7M4é",
+            "",
+            "K7M4XP",
+            "K7M4XPA",
+            "K7M4XPA2B",
+            "K7M4XPA0",
+            "K7M4XPA1",
+            "KIM4XPA2",
+            "K7M4XPA_",
+            "क7M4XPA",
+            "K7M4XPé",
         ] {
             assert!(Code::typed(wrong).is_none(), "{wrong}");
         }
     }
 
     #[test]
-    fn the_hash_needs_the_key_and_the_school() {
-        let code = Code::typed("K7M4XP").unwrap();
-        let hash = code.hash(&[1; 32], 1);
+    fn the_hash_needs_the_key() {
+        let code = Code::typed("K7M4XPA2").unwrap();
+        let hash = code.hash(&[1; 32]);
         assert_eq!(hash.len(), 64);
-        assert_eq!(hash, code.hash(&[1; 32], 1));
-        assert_ne!(hash, code.hash(&[2; 32], 1));
-        assert_ne!(hash, code.hash(&[1; 32], 2));
+        assert_eq!(hash, code.hash(&[1; 32]));
+        assert_ne!(hash, code.hash(&[2; 32]));
     }
 
     #[test]

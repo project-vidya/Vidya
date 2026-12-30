@@ -45,14 +45,14 @@ File paths start with `schools/<school_id>/` and jobs carry their school. Super 
 
 Parents and staff: ID and password. Students: a random code only. No OTP, so no cost for each login. You chose this on 25/12/2026, and the code for students on 27/12/2026. How the codes work: [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md#1-students-log-in-with-a-code).
 
-| Who | ID |
+| Who | What they log in with |
 | --- | --- |
-| Student | A code such as `K7M4XP`, only in the app. No ID and no password |
-| Parent | P + student ID, with a password. A second parent has a number behind it, such as `P1001-2`. One login for all children in the school |
-| Teacher, driver, admin, principal, accountant, other staff | Staff ID. An authenticator code can be switched on |
+| Student | A code of 8 signs such as `K7M4XPA2`, only in the app. No ID and no password |
+| Parent | A number of 6 digits, with a password. One login for all children in the school |
+| Teacher, driver, admin, principal, accountant, other staff | The same: a number of 6 digits and a password. An authenticator code can be switched on |
 | Super Admin | Email, password, authenticator code always |
 
-The school's app knows its school. On the web the school code is typed once. Passwords come from the Excel file or are made at random, and must be changed at the first login. Forgotten: the person asks in the app, the office checks who it is and gives a new one. Five wrong tries from one place stop that ID there for 15 minutes.
+Nobody types a school, in the app or on the web: numbers and codes are random and there only once on the whole platform, so they say which school it is. Somebody who works at two schools has two numbers. There are 900,000 numbers with 6 digits; when they get full, new ones get 7 by themselves. The staff ID and P + student ID stay as names in the school's lists. Passwords come from the Excel file or are made at random, and must be changed at the first login. Forgotten: the person asks in the app, the office checks who it is and gives a new one. Five wrong tries from one place stop that number there for 15 minutes.
 
 Access token 15 minutes, refresh token 30 days and changed on every use. If an old refresh token is used again, that login is closed on the spot.
 
@@ -168,9 +168,10 @@ I stop after each one and wait for your approval.
 | Redis | Left out. Can be added when several servers are needed |
 | Docker, 30/12/2026 | For development: `docker compose up` starts everything, so a Windows computer needs only Docker Desktop and Git. `npm run dev` still works without it. Production comes later |
 | Demo schools | ABC black, XYZ dark green |
-| App, 30/12/2026 | One shared app for all schools: the school code once, then the name, logo and colour of that school. A school's own app stays possible as a paid extra |
+| App, 30/12/2026 | One shared app for all schools. After login it shows the name, logo and colour of the school. A school's own app stays possible as a paid extra |
 | Testing the app, 30/12/2026 | A test app from GitHub, made only when somebody presses the button. It asks for the address of the owner's computer |
 | Login, 25/12/2026 | ID and password for everybody. Still so for parents and staff |
+| Login without a school, 30/12/2026 | Nobody types a school code. Parents and staff: a number of 6 digits and the password, no mobile number. Students: only their code, now with 8 signs, because it has to be the only one on the whole platform |
 | Login of students, 27/12/2026 | A sign-in code only, about 6 letters and digits, random, which class teachers and the school office can look up. Replaces the line above for students. Built on 28/12/2026 |
 | Changes to phase 1, 27/12/2026 | The 7 in [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) |
 | Order of these changes, 28/12/2026 | Permissions first, "open as another user" last. Ready-made roles first, own roles of a school later |

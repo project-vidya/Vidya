@@ -58,7 +58,9 @@ The server asks. The panel and the app only hide what would be refused.
 
 ## 1. Students log in with a code
 
-**Built on 28/12/2026.** Each student has a random code such as `K7M4XP` and types only that, in the school's app. No ID, no password. The student ID stays on lists and cards, but nobody can log in with it any more.
+**Built on 28/12/2026.** Since 30/12/2026 the code has 8 signs, such as `K7M4XPA2`, because it is there only once on the whole platform and nobody types a school any more. What stands below about 6 signs and wrong tries at one school is from before.
+
+Each student has a random code such as `K7M4XP` and types only that, in the school's app. No ID, no password. The student ID stays on lists and cards, but nobody can log in with it any more.
 
 **How it works**
 
@@ -130,7 +132,7 @@ The server asks. The panel and the app only hide what would be refused.
 
 - **Data:** migration 0008. No new table. A message about a child knows which child, and a login knows whether the office blocked it by hand. The reason stands in the activity log.
 - **Server:** `parents.rs`, the matches in `import.rs`.
-- **Login IDs:** a login called P + a student ID always belongs to a parent of that student. When that link ends, the login gets another ID, and the panel says whom to tell. A school may have student IDs such as `1001-2`; then `P1001-2` is kept for that child's parent.
+- **IDs:** since 30/12/2026 parents log in with a number that never changes, and this ID is only a name in the lists. A login called P + a student ID always belongs to a parent of that student. When that link ends, the login gets another ID. A school may have student IDs such as `1001-2`; then `P1001-2` is kept for that child's parent.
 - **Right:** "Link parents and children", at the start only for the school admin.
 - **Excel:** three optional columns for a second parent: name, relation, phone. An old file without them is accepted.
 - **App:** nothing new, it already shows several children.

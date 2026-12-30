@@ -33,7 +33,7 @@ export function PasswordForm({ me, onSaved }: { me: Me; onSaved: () => void }) {
   return (
     <form onSubmit={submit} className="grid max-w-md gap-5">
       {/* Lets a password manager save the new password under the right name */}
-      <input type="text" name="username" autoComplete="username" value={me.login_id} readOnly hidden />
+      <input type="text" name="username" autoComplete="username" value={me.login_number ?? ""} readOnly hidden />
       <PasswordField label={t("password.old")} name="old" autoComplete="current-password" maxLength={128} required />
       <PasswordField label={t("password.new")} help={t("password.rule")} name="new" autoComplete="new-password" minLength={8} maxLength={128} required />
       <PasswordField

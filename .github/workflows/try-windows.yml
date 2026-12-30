@@ -77,9 +77,7 @@ jobs:
         continue-on-error: true
         with: { name: x86, path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk }
       - uses: actions/checkout@v7
-        with: { persist-credentials: false, ref: main, path: main }
-      - uses: actions/download-artifact@v4
-        with: { name: x86, path: old, run-id: 52692296971, github-token: "${{ github.token }}" }
+        with: { persist-credentials: false, path: main }
       - run: PHONE_ADDRESS=10.0.2.2 nohup docker compose up > ../up.log 2>&1 &
         working-directory: main
       - working-directory: .
@@ -90,7 +88,7 @@ jobs:
           (yes || true) | sdkmanager "emulator" "platform-tools" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1 || tail -5 sdk.log
           export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p $ANDROID_AVD_HOME
           echo no | avdmanager create avd -n t -k "system-images;android-34;google_apis;x86_64" -d pixel_6 > /dev/null
-          for i in $(seq 100); do grep -q "Vidya is running" up.log && break; sleep 5; done
+          for i in $(seq 220); do grep -q "Vidya is running" up.log && break; sleep 5; done
           nohup emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > emu.log 2>&1 &
           cp ../apps/mobile/android/app/build/outputs/apk/release/app-release.apk t.apk 2>/dev/null || cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk t.apk; ls -la t.apk
           timeout 240 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 emu.log; exit 1; }
@@ -135,32 +133,31 @@ jobs:
           for _ in range(20):
               if "Wait" in words(): tap("Wait",5); time.sleep(8)
               else: break
-          # 1. Does the drawer stay when the keyboard goes? The file from before, and the new one
-          for who,f in (("a-old","old/app-release.apk"),("b-new","t.apk")):
-              sh("uninstall",A); print(who,sh("install",f))
-              for again in (1,2):
-                  start(18); at(190,656,3); text("10.0.2.99",0.6); snap(f"{who}{again}-typed"); enter(9); snap(f"{who}{again}-after-9"); time.sleep(8); snap(f"{who}{again}-after-17"); time.sleep(12); snap(f"{who}{again}-after-30")
-          # 2. The whole way, without movement, so that this slow phone keeps up
-          motion(0); start(12); snap("c01-start",True)
-          tap("Address of your computer"); text("10.0.2.2"); snap("c02-typed"); enter(12); snap("c03-school-code",True)
-          tap("School code"); text("nope1"); enter(6); snap("c04-wrong-code",True)
-          for _ in range(6): sh("shell","input","keyevent","67")
-          text("abc01"); enter(8); snap("c05-login",True)
-          tap("Parent or staff*",8) or tap("Parent*",8)
-          snap("c06-parent",True)
-          F=[n for n in nodes() if n.get("class","").endswith("EditText")]; print("FIELDS",[(n.get("text"),n.get("bounds")) for n in F])
           def field(k):
               F=[n for n in nodes() if n.get("class","").endswith("EditText")]
               a,b,c,d=map(int,re.findall(r"\d+",F[k].get("bounds"))); sh("shell","input","tap",str(a+200),str((b+d)//2)); time.sleep(2)
+          def clear(n=16):
+              sh("shell","input","keyevent","123")
+              for _ in range(n): sh("shell","input","keyevent","67")
+          def logout():
+              tap("My account",20); time.sleep(2); tap("Log out",20); time.sleep(4); tap("Log out",4)
+              time.sleep(3)
+          sh("install","t.apk"); sh("shell","pm","grant",A,"android.permission.POST_NOTIFICATIONS")
           try:
-              field(0); text("P1001"); field(1); text("Demo-School-1"); snap("c07-typed"); enter(12); snap("c08-in",True)
-              sh("shell","pm","grant",A,"android.permission.POST_NOTIFICATIONS"); tap("Allow",6); time.sleep(2); snap("c09-home",True)
-              tap("Menu*",10); snap("c10-menu",True); tap("Homework",10); time.sleep(5); snap("c11-homework",True)
-              start(14); snap("c12-second-start",True)
-              tap("Log out*",3); tap("My account*",8); time.sleep(3); snap("c13-account",True)
-              # 3. The same with movement
-              motion(1); start(25); snap("d1-home"); at(45,45,12); snap("d2-menu")
-              subprocess.run("docker stop vidya-api-1",shell=True); motion(0); start(40); snap("d3-server-gone",True)
+              # 1. With movement: the drawer must stay when the keyboard goes
+              start(20); snap("a1-start"); at(190,656,3); text("10.0.2.99",0.6)
+              for i in range(3): enter(9); snap(f"a2-wrong-{i}"); at(190,640,3)
+              motion(0); start(12); field(0); clear(); text("10.0.2.2"); enter(12); snap("b1-login",True)
+              for i in range(5): field(0); clear(); text("nope222"+"ABCDE"[i]); enter(5); snap(f"b2-wrong-code-{i}",i==0)
+              field(0); clear(); text("aaaa2222"); snap("b3-code"); enter(12); snap("b4-student",True)
+              logout(); snap("b5-out",True)
+              tap("Parent or staff",20); field(0); text("P1001"); field(1); text("Demo-School-1"); enter(6); snap("c1-old-id",True)
+              field(0); clear(); text("100007"); field(1); clear(20); text("wrong-one-1"); enter(6); snap("c2-wrong-password",True)
+              field(1); clear(20); text("Demo-School-1"); snap("c3-typed"); enter(12); snap("c4-parent",True)
+              tap("Menu",20); snap("c5-menu"); tap("Close",10); start(14); snap("c6-second-start"); logout()
+              tap("Parent or staff",20); field(0); clear(); text("200004"); field(1); clear(20); text("Demo-School-1"); enter(12); snap("d1-teacher-xyz",True)
+              tap("Menu",20); snap("d2-menu"); tap("Close",10); tap("My account",20); snap("d3-account",True)
+              motion(1); start(25); snap("e1-home"); at(45,45,12); snap("e2-menu")
           except Exception as x: print("STOPPED",repr(x)); snap("x",True)
           P
           pip install -q --break-system-packages pillow 2>&1 | tail -1

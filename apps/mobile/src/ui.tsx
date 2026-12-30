@@ -11,9 +11,9 @@ import { useState, type ComponentRef, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ActivityIndicator, Image, KeyboardAvoidingView, Modal, Pressable, RefreshControl, StyleSheet, Text, TextInput, View,
-  type ImageSourcePropType, type ImageStyle, type PressableProps, type ScrollViewProps, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewProps, type ViewStyle,
+  type ImageSourcePropType, type ImageStyle, type PressableProps, type ScrollViewProps, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle,
 } from "react-native";
-import Animated, { css, useAnimatedRef, useAnimatedStyle, useDerivedValue, useReducedMotion, useScrollOffset, type SharedValue } from "react-native-reanimated";
+import Animated, { FadeInDown, SlideInDown, useAnimatedRef, useAnimatedStyle, useDerivedValue, useReducedMotion, useScrollOffset, type SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { c } from "./colors";
 import { forgetComputer, testApp } from "./server";
@@ -80,7 +80,7 @@ export function Screen({ row, title, hello, first, bar, children, ...p }: Scroll
             <T kind="title" color={c.white} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5} style={s.onSky}>{hello[1]}</T>
           </View>
         )}
-        <Comes how="up" ms={hello ? 0 : 420} style={s.body} onLayout={(e) => setRoom(e.nativeEvent.layout.height)}>
+        <Animated.View entering={hello ? undefined : SlideInDown.duration(420)} style={s.body} onLayout={(e) => setRoom(e.nativeEvent.layout.height)}>
           <Animated.ScrollView
             ref={page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} {...p}
             // So high that a short page can slide up too
@@ -94,7 +94,7 @@ export function Screen({ row, title, hello, first, bar, children, ...p }: Scroll
             </View>
           </Animated.ScrollView>
           {bar && <View style={[s.bar, { paddingBottom: insets.bottom + 10 }]} pointerEvents="box-none" onLayout={(e) => setBarHeight(e.nativeEvent.layout.height)}>{bar}</View>}
-        </Comes>
+        </Animated.View>
         {row && <Animated.View style={[s.topRow, pushed]} pointerEvents="box-none" onLayout={(e) => setFixed(e.nativeEvent.layout.height)}>{row}</Animated.View>}
       </KeyboardAvoidingView>
     </View>
@@ -112,28 +112,9 @@ export function usePull(load: () => Promise<unknown>) {
   return <RefreshControl refreshing={pulled} onRefresh={() => void refresh()} colors={[c.white]} progressBackgroundColor={c.ink} tintColor={c.white} />;
 }
 
-const comes = {
-  rise: css.keyframes({ from: { opacity: 0, transform: [{ translateY: 25 }] }, to: { opacity: 1, transform: [{ translateY: 0 }] } }),
-  up: css.keyframes({ from: { transform: [{ translateY: "110%" }] }, to: { transform: [{ translateY: "0%" }] } }),
-  right: css.keyframes({ from: { transform: [{ translateX: "-100%" }] }, to: { transform: [{ translateX: "0%" }] } }),
-};
-/**
- * A part that moves to its place when it appears.
- * Not with `entering`: if the page changes meanwhile, such as when the keyboard goes, such a part can stay invisible.
- */
-export function Comes({ how, ms, after = 0, style, ...p }: ViewProps & { how: keyof typeof comes; ms: number; after?: number }) {
-  const still = useReducedMotion() || !ms;
-  return (
-    <Animated.View
-      {...p}
-      style={[style, !still && { animationName: comes[how], animationDuration: ms, animationDelay: after, animationFillMode: "backwards", animationTimingFunction: "ease-out" }]}
-    />
-  );
-}
-
 /** Parts of a screen float in one after the other: `at` is the place in the row. */
 export function Rise({ at = 0, children, style }: { at?: number; children: ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <Comes how="rise" ms={500} after={at * 70} style={style}>{children}</Comes>;
+  return <Animated.View entering={FadeInDown.delay(at * 70).duration(500)} style={style}>{children}</Animated.View>;
 }
 
 /** A white card. */
@@ -357,11 +338,11 @@ export function Popup({ open, title, onClose, children }: { open: boolean; title
     <Modal visible={open} transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={onClose}>
       <KeyboardAvoidingView behavior="padding" style={s.shade}>
         <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel={t("app.close")} onPress={onClose} />
-        <Comes how="up" ms={380} style={[s.sheet, { marginBottom: bottom + 12 }]} accessibilityViewIsModal>
+        <Animated.View entering={SlideInDown.duration(380)} style={[s.sheet, { marginBottom: bottom + 12 }]} accessibilityViewIsModal>
           <View style={s.grip} />
           <Heading>{title}</Heading>
           {children}
-        </Comes>
+        </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
   );

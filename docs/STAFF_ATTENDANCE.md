@@ -32,7 +32,7 @@ There is one list for the whole school and day.
 
 ## People who work here
 
-- **"Other staff"** is a new kind of login, for helpers, guards, peons and clerks. They log in with staff ID and password like all staff, and have no rights at the start. In the app they see messages, the calendar, their own days and their own leave.
+- **"Other staff"** is a new kind of login, for helpers, guards, peons and clerks. They log in with a user ID and password like all staff, and have no rights at the start. In the app they see messages, the calendar, their own days and their own leave.
 - **Job title and joining date** can now be entered for everybody, by hand and in the Excel file. Before, only teachers had a joining date.
 - **Somebody leaves:** under Staff, press the name, then "Leaves the school". Choose the last working day, which may be over already or up to a year ahead, and give a reason. The login works on that day, and from the next one on it is closed by itself.
 - **A parent keeps the parent side.** Only the part of the staff closes, as long as a child is at the school.
@@ -82,7 +82,7 @@ The rules on the server have tests. The pages were built without a browser and w
 
 To look at them, run `npm run dev`. It adds no demo login to a school that is already there. `npm run dev:fresh` does, but it **deletes the local data first**. All logins are in the [README](../README.md#demo-logins).
 
-1. Panel, as `ADMIN1` of `ABC01`: open Staff attendance, set `H1` to absent and save. Go back one day and save that too, then change it: now it asks for a reason. Look at Month.
+1. Panel, as the admin of ABC (`100001`): open Staff attendance, set `H1` to absent and save. Go back one day and save that too, then change it: now it asks for a reason. Look at Month.
 2. Do the same on a Sunday: nobody is marked at the start.
 3. Panel, Staff: press the name of `H1`, then "Leaves the school" with yesterday as the last day. The login must be closed. Choose "Has left" above the list, open the name again and press "Came back".
 4. App, as `H1`: "My attendance" on the home screen and in the side menu. As `T1`: "Attendance" and "My attendance" stand side by side and must not be mixed up.

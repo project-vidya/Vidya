@@ -30,8 +30,16 @@ export function Sky({ height, spot }: { height: number; spot: number }) {
       <Canvas opaque style={StyleSheet.absoluteFill}>
         <Fill><Shader source={effect} uniforms={uniforms} /></Fill>
       </Canvas>
+      {/* An opaque canvas lies behind the page. Android remembers where nothing stands in front of it, and is not told when a part
+          of the page moves there, such as the login when the keyboard goes: then that part stays invisible. This layer,
+          which nobody can see, stands in front of it everywhere */}
+      <View style={[StyleSheet.absoluteFill, s.layer]} />
     </View>
   );
 }
 
-const s = StyleSheet.create({ sky: { position: "absolute", top: 0, left: 0, right: 0, backgroundColor: c.ink } });
+const s = StyleSheet.create({
+  sky: { position: "absolute", top: 0, left: 0, right: 0, backgroundColor: c.ink },
+  // Not 0: Android would leave it out
+  layer: { backgroundColor: "rgba(0,0,0,0.005)" },
+});

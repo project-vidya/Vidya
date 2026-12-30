@@ -18,7 +18,7 @@ export function Computer() {
   const submit = () => { if (address.trim() && !m.isPending) m.mutate(); };
   const nobody = m.isError || m.data === false;
   return (
-    <Front school={null} name={localName(app)}>
+    <Front name={localName(app)}>
       {() => (
         <>
           <Field
