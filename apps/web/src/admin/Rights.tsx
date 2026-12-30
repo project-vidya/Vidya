@@ -312,7 +312,7 @@ function WhoHas({ info }: { info: Info }) {
         </Button>
         <DialogHeader>
           <DialogTitle>{open.name}</DialogTitle>
-          <DialogDescription>{t("people.loginId")}: {open.login_id}</DialogDescription>
+          <DialogDescription>{t("people.staffId")}: {open.login_id}</DialogDescription>
         </DialogHeader>
         <PersonRights userId={open.user_id} />
       </>

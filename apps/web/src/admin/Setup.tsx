@@ -14,20 +14,24 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { NativeSelectOption } from "@/components/ui/native-select";
 import { number } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { LookPart } from "./Look";
 import { may, useMe, useReload, uses } from "./session";
 import { YearPart } from "./Year";
 
-const PARTS = ["classes", "subjects", "year"] as const;
+const PARTS = ["classes", "subjects", "year", "look"] as const;
 
 export function SetupPage() {
   const { t } = useTranslation();
   const [params] = useSearchParams();
-  const part = PARTS.find((p) => p === params.get("part")) ?? "classes";
+  const me = useMe();
+  // The same right as the page Plan: what holds for the whole school
+  const parts = PARTS.filter((p) => p !== "look" || may(me, "CHANGE_PERMISSIONS"));
+  const part = parts.find((p) => p === params.get("part")) ?? "classes";
   return (
     <>
       <Heading title={t("nav.setup")} />
       <nav aria-label={t("setup.parts")} className="flex flex-wrap gap-2">
-        {PARTS.map((p) => (
+        {parts.map((p) => (
           <Link
             key={p} to={`?part=${p}`} aria-current={p === part ? "page" : undefined}
             className="flex min-h-11 items-center rounded-lg border px-4 font-semibold aria-[current=page]:border-black aria-[current=page]:bg-black aria-[current=page]:text-white"
@@ -36,7 +40,7 @@ export function SetupPage() {
           </Link>
         ))}
       </nav>
-      {part === "classes" ? <Classes /> : part === "subjects" ? <Subjects /> : <YearPart />}
+      {part === "classes" ? <Classes /> : part === "subjects" ? <Subjects /> : part === "year" ? <YearPart /> : <LookPart />}
     </>
   );
 }

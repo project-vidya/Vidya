@@ -1,5 +1,3 @@
-import icon from "@school/icon.png";
-import school from "@school/school.json";
 import { Failure, get, localName } from "@vidya/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import * as SecureStore from "expo-secure-store";
@@ -8,15 +6,15 @@ import CircleCheck from "lucide-react-native/icons/circle-check";
 import KeyRound from "lucide-react-native/icons/key-round";
 import LockKeyhole from "lucide-react-native/icons/lock-keyhole";
 import UserRound from "lucide-react-native/icons/user-round";
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { useRef, useState, type ComponentRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Image, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type TextInput } from "react-native";
+import { Keyboard, Pressable, StyleSheet, View, type TextInput } from "react-native";
 import Animated, { useReducedMotion } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, login, studentLogin } from "@/api";
-import { Sky } from "@/Sky";
-import { Button, ErrorLine, Field, LanguageButton, Popup, Rise, T, glass } from "@/ui";
+import { Front, shadow } from "@/Front";
 import { c } from "@/colors";
+import { app, onlySchool } from "@/school";
+import { Button, ErrorLine, Field, Popup, T } from "@/ui";
 
 /** Who logged in on this phone the last time: "student" or "other". */
 const WHO = "login_as";
@@ -35,29 +33,12 @@ export default function LoginScreen() {
   const [help, setHelp] = useState(false);
   const first = useRef<ComponentRef<typeof TextInput>>(null);
   const second = useRef<ComponentRef<typeof TextInput>>(null);
-  const page = useRef<ComponentRef<typeof ScrollView>>(null);
-  const insets = useSafeAreaInsets();
-  const { height } = useWindowDimensions();
-  /** Where the keyboard begins, 0 without one. */
-  const [keyboard, setKeyboard] = useState(0);
-  // Makes room for the drawer, which goes up with the keyboard
-  useEffect(() => {
-    const on = Keyboard.addListener("keyboardDidShow", (e) => setKeyboard(e.endCoordinates.screenY));
-    const off = Keyboard.addListener("keyboardDidHide", () => setKeyboard(0));
-    return () => { on.remove(); off.remove(); };
-  }, []);
-  const typing = keyboard > 0;
-  // A small phone has room for the drawer only
-  const tight = typing && keyboard - insets.top < 440;
-  const gap = tight ? 8 : 14;
-  // If even that is too little, the button is what stays above the keyboard
-  const showButton = () => { if (typing) page.current?.scrollToEnd({ animated: false }); };
 
   const m = useMutation({
     mutationFn: async () => {
-      if (student) await studentLogin(school.code, code, idNeeded ? studentId : undefined);
+      if (student) await studentLogin(code, idNeeded ? studentId : undefined);
       else {
-        const body = { school_code: school.code, login_id: id, password, code: digits || undefined };
+        const body = { number: id, school_code: onlySchool, password, code: digits || undefined };
         const r = await get(api.POST("/api/v1/auth/login", { body }));
         if (r.status !== "ok") return setStep("digits");
         await login.start(r);
@@ -78,7 +59,7 @@ export default function LoginScreen() {
   const passwordStep = () => { setStep("password"); setDigits(""); m.reset(); };
   const choose = (next: boolean) => {
     // The first field is the same one for both. While it has the focus, the keyboard stays where it is
-    if (typing) first.current?.focus();
+    if (Keyboard.isVisible()) first.current?.focus();
     SecureStore.setItem(WHO, next ? "student" : "other");
     setStudent(next);
     setIdNeeded(false);
@@ -87,21 +68,11 @@ export default function LoginScreen() {
     passwordStep();
   };
 
-  const small = height < 700 && s.iconSmall;
   return (
-    <View style={s.fill}>
-      <Sky height={height} spot={insets.top + 46} />
-      <KeyboardAvoidingView style={s.fill} behavior="padding">
-        <ScrollView
-          ref={page} onLayout={showButton} onContentSizeChange={showButton}
-          keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={[s.page, { paddingTop: insets.top + (tight ? 4 : 10) }]}
-        >
-          <View style={[s.hero, tight && s.heroTight]}>
-            {!typing && <View style={s.language}><LanguageButton /></View>}
-            {!typing && <Rise style={[s.halo, small]}><Image source={icon} style={[s.icon, small]} accessibilityIgnoresInvertColors /></Rise>}
-            {!tight && <T kind="title" accessibilityRole="header" color={c.white} style={s.name}>{localName(school)}</T>}
-          </View>
-          <Rise at={1} style={[glass, s.drawer, { gap, paddingTop: tight ? 10 : 24, paddingBottom: tight ? 10 : (typing ? 0 : insets.bottom) + 22 }]}>
+    <>
+      <Front name={localName(app)}>
+        {({ typing, gap }) => (
+          <>
             <Who student={student} busy={m.isPending} onChange={choose} />
             {/* Both choices are equally high, so nothing moves away under the thumb */}
             <View style={{ gap, minHeight: error || step === "digits" ? undefined : 2 * FIELD + gap }}>
@@ -117,8 +88,8 @@ export default function LoginScreen() {
                       autoCapitalize: "characters", autoComplete: "off", spellCheck: false, style: code ? s.signs : undefined,
                       returnKeyType: idNeeded ? "next" : "go", onSubmitEditing: idNeeded ? () => second.current?.focus() : submit,
                     } : {
-                      glass: UserRound, label: t("login.id"), help: t("login.idHelp"), value: id, onChangeText: setId, maxLength: 40,
-                      autoComplete: "username", returnKeyType: "next", onSubmitEditing: () => second.current?.focus(),
+                      glass: UserRound, label: t("login.id"), help: t("login.idHelp"), value: id, onChangeText: setId, maxLength: 20,
+                      keyboardType: "number-pad", autoComplete: "username", returnKeyType: "next", onSubmitEditing: () => second.current?.focus(),
                     })}
                   />
                   {student && !error && (
@@ -144,9 +115,9 @@ export default function LoginScreen() {
             {!student && step === "digits"
               ? <Link text={t("app.back")} onPress={passwordStep} />
               : !typing && <Link text={t(student ? "login.lostCode" : "login.forgot")} onPress={() => setHelp(true)} />}
-          </Rise>
-        </ScrollView>
-      </KeyboardAvoidingView>
+          </>
+        )}
+      </Front>
       <Popup open={help} title={t(student ? "login.lostCodeTitle" : "login.forgotTitle")} onClose={() => setHelp(false)}>
         {student ? (
           <>
@@ -155,7 +126,7 @@ export default function LoginScreen() {
           </>
         ) : <Forgot id={id} onClose={() => setHelp(false)} />}
       </Popup>
-    </View>
+    </>
   );
 }
 
@@ -199,8 +170,8 @@ function Forgot({ id: typed, onClose }: { id: string; onClose: () => void }) {
   const [id, setId] = useState(typed);
   const m = useMutation({
     mutationFn: async () => {
-      const { response } = await api.POST("/api/v1/auth/forgot", { body: { school_code: school.code, login_id: id } });
-      if (!response.ok) throw new Failure(response.status === 429 ? "too_many_tries" : "unknown");
+      const { response } = await api.POST("/api/v1/auth/forgot", { body: { number: id, school_code: onlySchool } });
+      if (!response.ok) throw new Failure(response.status === 429 ? "too_many_tries" : response.status === 422 ? "number_needed" : "unknown");
     },
   });
   return m.isSuccess ? (
@@ -211,7 +182,7 @@ function Forgot({ id: typed, onClose }: { id: string; onClose: () => void }) {
   ) : (
     <>
       <T color={c.muted}>{t("login.forgotText")}</T>
-      <Field label={t("login.id")} help={t("login.idHelp")} value={id} onChangeText={setId} maxLength={40} />
+      <Field label={t("login.id")} help={t("login.idHelp")} value={id} onChangeText={setId} maxLength={20} keyboardType="number-pad" />
       <ErrorLine error={m.error} />
       <Button text={t("login.forgotButton")} busy={m.isPending} onPress={() => id.trim() && m.mutate()} />
       <Button kind="quiet" text={t("app.cancel")} onPress={onClose} />
@@ -221,18 +192,8 @@ function Forgot({ id: typed, onClose }: { id: string; onClose: () => void }) {
 
 /** Height of a `Field`. */
 const FIELD = 58;
-const shadow = { textShadowColor: "rgba(0,16,56,0.45)", textShadowRadius: 12, textShadowOffset: { width: 0, height: 2 } };
 const s = StyleSheet.create({
-  fill: { flex: 1 },
-  page: { flexGrow: 1 },
-  hero: { flexGrow: 1, alignItems: "center", justifyContent: "center", gap: 18, paddingHorizontal: 20, paddingVertical: 16 },
-  language: { position: "absolute", left: 20, top: 0, zIndex: 1 },
   center: { textAlign: "center" },
-  heroTight: { paddingVertical: 0 },
-  name: { textAlign: "center", ...shadow },
-  halo: { borderRadius: 30, borderCurve: "continuous", boxShadow: "0px 14px 40px rgba(0,0,0,0.35), 0px 0px 0px 2px rgba(255,255,255,0.55)" },
-  icon: { width: 104, height: 104, borderRadius: 30, borderCurve: "continuous" },
-  iconSmall: { width: 76, height: 76, borderRadius: 24 },
   who: { borderRadius: 28, borderCurve: "continuous", padding: 4, backgroundColor: "rgba(10,12,17,0.42)", borderWidth: 1, borderColor: "rgba(255,255,255,0.3)" },
   halves: { flexDirection: "row" },
   chosen: { position: "absolute", top: 0, bottom: 0, borderRadius: 24, borderCurve: "continuous", backgroundColor: c.white },
@@ -243,7 +204,6 @@ const s = StyleSheet.create({
   // Big and apart, to compare sign by sign with the paper
   signs: { fontSize: 24, fontWeight: "600", letterSpacing: 5, paddingVertical: 6 },
   help: { paddingHorizontal: 8, fontWeight: "500", ...shadow },
-  drawer: { paddingHorizontal: 20, borderTopLeftRadius: 38, borderTopRightRadius: 38, borderBottomWidth: 0 },
   error: { borderRadius: 20, borderCurve: "continuous", padding: 12, backgroundColor: c.white },
   link: { minHeight: 48, justifyContent: "center" },
 });

@@ -28,7 +28,7 @@ for dir in apps/mobile/schools/*/; do
 done
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-for school in demo-abc demo-xyz; do
+for school in vidya demo-xyz; do
   (cd apps/mobile && SCHOOL=$school CI=1 EXPO_NO_TELEMETRY=1 npx expo export -p android --output-dir "$tmp/$school" >/dev/null)
 done
 
@@ -154,6 +154,13 @@ for right in SEE_STAFF_ATTENDANCE SEE_STAFF_LEAVE; do
     UNION ALL SELECT school_id, user_id, reach, ends_on FROM user_permissions WHERE permission = '$right'")
   [ "$got" = $'1\t1\tSCHOOL\tNULL\n2\t23\tSCHOOL\t2027-01-31' ] || { echo "Whoever sets passwords has not got $right: $got"; exit 1; }
 done
+# The old codes had six signs and were only alone at their school. They stop, and `migrate` makes new ones
+cat apps/api/migrations/0016_*.sql apps/api/migrations/0017_*.sql | my vidya_test
+my vidya_test -e "INSERT INTO student_codes (id, school_id, student_id, code_hash, code_enc, replaced_at) VALUES
+  (1, 1, 1, 'a', 'x', NULL), (2, 1, 1, 'b', NULL, '2026-12-01'), (3, 1, 2, 'c', 'x', NULL)"
+my vidya_test < apps/api/migrations/0018_login_numbers.sql
+got=$(my vidya_test -e "SELECT COUNT(*), SUM(replaced_at IS NULL), SUM(code_enc IS NOT NULL), SUM(replaced_at = '2026-12-01') FROM student_codes")
+[ "$got" = $'3\t0\t0\t1' ] || { echo "Migration 0018 is wrong about the old codes: $got"; exit 1; }
 my vidya_test -e "DROP DATABASE vidya_test; CREATE DATABASE vidya_test CHARACTER SET utf8mb4"
 
 cargo run -q --manifest-path apps/api/Cargo.toml --locked -- migrate

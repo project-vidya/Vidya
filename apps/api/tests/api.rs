@@ -29,7 +29,7 @@ async fn busy_app(ip: u8) -> Router {
 }
 
 async fn app_with(ip: u8, connections: u32, trust_proxy: bool) -> Router {
-    app_on(ip, connect(connections).await, trust_proxy).await
+    app_on(ip, connect(connections).await, trust_proxy, 100_000).await
 }
 
 async fn connect(connections: u32) -> Db {
@@ -37,11 +37,14 @@ async fn connect(connections: u32) -> Db {
     Db::connect(&url, connections).await.unwrap()
 }
 
-async fn app_on(ip: u8, db: Db, trust_proxy: bool) -> Router {
+/// `wrong_codes`: at so many wrong codes in an hour students need their ID too. High, because the tests
+/// share one database.
+async fn app_on(ip: u8, db: Db, trust_proxy: bool, wrong_codes: u64) -> Router {
     tracing_subscriber::fmt().with_test_writer().try_init().ok();
     let mut s = Settings::from_env().await.expect("run this with npm test");
     s.db = db;
     s.trust_proxy = trust_proxy;
+    s.wrong_codes_all = wrong_codes;
     router(Arc::new(s)).layer(MockConnectInfo(SocketAddr::from(([10, 0, 0, ip], 1))))
 }
 
@@ -90,12 +93,44 @@ async fn get(app: &Router, path: &str, token: &str) -> Value {
     a.body
 }
 
+/// What somebody at this school logs in with. `id` is what the school calls this person. When there is
+/// nobody: a number that nobody has, always the same one for this ID.
+async fn number_of(school: &str, id: &str) -> String {
+    if let Some(number) = seed::number(school, id) {
+        return number.into();
+    }
+    let db = Settings::from_env().await.unwrap().db;
+    if let Some(s) = db.school_by_code(school).await.unwrap() {
+        let id_of = vidya_api::db::SchoolId::trusted(s.id);
+        let db = db.school(id_of).await.unwrap();
+        let user = vidya_api::auth::find_login(&db, id).await.ok().unwrap();
+        if let Some(number) = user.and_then(|u| u.login_number) {
+            return number;
+        }
+    }
+    made_up_number(school, id)
+}
+
+/// Longer than those the server makes, so that the two never meet.
+fn made_up_number(school: &str, id: &str) -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    (school, id).hash(&mut h);
+    format!("7{:011}", h.finish() % 100_000_000_000)
+}
+
 async fn try_login(app: &Router, school: &str, id: &str, password: &str) -> Answer {
-    let b = json!({ "school_code": school, "login_id": id, "password": password });
+    let number = number_of(school, id).await;
+    let b = json!({ "number": number, "password": password });
     send(app, "POST", "/auth/login", "", Some(b)).await
 }
 
-/// `more`: fields besides the school and the code.
+async fn ask_for_password(app: &Router, school: &str, id: &str) -> StatusCode {
+    let b = json!({ "number": number_of(school, id).await });
+    send(app, "POST", "/auth/forgot", "", Some(b)).await.status
+}
+
+/// As a school's own app sends it, with the school. `more`: fields besides these two.
 async fn try_code(app: &Router, school: &str, code: &str, more: Value) -> Answer {
     let mut b = json!({ "school_code": school, "code": code });
     for (k, v) in more.as_object().unwrap() {
@@ -111,10 +146,8 @@ fn one_phone() -> Value {
 
 /// The demo students log in with their code, all others with the demo password.
 async fn login(app: &Router, school: &str, id: &str) -> String {
-    let demo = ["ABC01", "XYZ01"].contains(&school);
-    let mut codes = seed::CODES.iter().filter(|_| demo);
-    let a = match codes.find(|(student, _)| *student == id) {
-        Some((_, code)) => try_code(app, school, code, one_phone()).await,
+    let a = match seed::code(school, id) {
+        Some(code) => try_code(app, school, code, one_phone()).await,
         None => try_login(app, school, id, seed::PASSWORD).await,
     };
     assert_eq!(a.status, 200, "{school} {id}: {}", a.body);
@@ -142,8 +175,26 @@ async fn upload_with(
         body.extend(b"\r\n--x\r\nContent-Disposition: form-data; name=\"answers\"\r\n\r\n");
         body.extend(answers.to_string().as_bytes());
     }
+    send_form(app, Method::POST, path, token, body).await
+}
+
+async fn put_file(app: &Router, path: &str, token: &str, file: &[u8]) -> Answer {
+    let mut body = b"--x\r\nContent-Disposition: form-data; name=\"file\"\r\n\r\n".to_vec();
+    body.extend(file);
+    send_form(app, Method::PUT, path, token, body).await
+}
+
+async fn send_form(
+    app: &Router,
+    method: Method,
+    path: &str,
+    token: &str,
+    mut body: Vec<u8>,
+) -> Answer {
     body.extend(b"\r\n--x--\r\n");
-    let r = Request::post(format!("/api/v1{path}"))
+    let r = Request::builder()
+        .method(method)
+        .uri(format!("/api/v1{path}"))
         .header("authorization", format!("Bearer {token}"))
         .header("content-type", "multipart/form-data; boundary=x")
         .body(body.into())
@@ -215,7 +266,8 @@ fn students(rows: &[[&str; 8]]) -> Vec<u8> {
     student_file(&rows)
 }
 
-/// What opens each login of the sheet that saving returns, by login ID: a code or a password.
+/// What opens each login of the sheet that saving returns: a code or a password. By student ID, P + the
+/// ID for the first parent, and the same with -2 for the second.
 fn passwords(result: &Value) -> BTreeMap<String, String> {
     use calamine::{Reader, Xlsx};
     let file = STANDARD
@@ -227,8 +279,12 @@ fn passwords(result: &Value) -> BTreeMap<String, String> {
     sheet
         .rows()
         .skip(1)
-        .flat_map(|r| [4, 7, 10].map(|i| (cell(r, i), cell(r, i + 1))))
-        .filter(|(id, _)| !id.is_empty())
+        .flat_map(|r| {
+            let parent = format!("P{}", cell(r, 4));
+            let second = (format!("{parent}-2"), cell(r, 11));
+            [(cell(r, 4), cell(r, 5)), (parent, cell(r, 8)), second]
+        })
+        .filter(|(_, opens)| !opens.is_empty())
         // A login of several children has its password in one row
         .fold(BTreeMap::new(), |mut all, (id, password)| {
             if !all.contains_key(&id) || !password.contains(' ') {
@@ -290,7 +346,7 @@ async fn every_role_can_log_in_at_both_schools() {
 const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("GET /health", "open", "", ""),
     ("GET /ready", "open", "", ""),
-    ("GET /schools/{code}/branding", "open", "", ""),
+    ("GET /schools/{code}/logo", "open", "", ""),
     ("POST /auth/login", "open", "", ""),
     ("POST /auth/phone", "open", "", ""),
     ("POST /auth/student-login", "open", "", ""),
@@ -676,6 +732,9 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ),
     ("GET /plan", "A", "CHANGE_PERMISSIONS", ""),
     ("PUT /plan/modules/{module}", "A", "CHANGE_PERMISSIONS", ""),
+    ("PUT /school/logo", "A", "CHANGE_PERMISSIONS", ""),
+    ("DELETE /school/logo", "A", "CHANGE_PERMISSIONS", ""),
+    ("PUT /school/color", "A", "CHANGE_PERMISSIONS", ""),
     ("GET /super/plans", "super", "", ""),
     ("POST /super/plans", "super", "", ""),
     ("PUT /super/plans/{id}", "super", "", ""),
@@ -1427,6 +1486,7 @@ async fn excel_to_first_login() {
     );
     let blocked = send(&app, "POST", "/me/two-step/setup", &token, None).await;
     assert_eq!(blocked.body["code"], "change_password_first");
+    let number = me["login_number"].as_str().unwrap();
     let change = |old: &str, new: &str| Some(json!({ "old_password": old, "new_password": new }));
     let path = "/auth/change-password";
     let a = send(
@@ -1434,7 +1494,7 @@ async fn excel_to_first_login() {
         "POST",
         path,
         &token,
-        change(&pw["P2001"], "p2001-abc"),
+        change(&pw["P2001"], &format!("abc{number}")),
     )
     .await;
     assert_eq!(a.body["code"], "password_easy");
@@ -1466,7 +1526,7 @@ async fn excel_to_first_login() {
         "ok"
     );
     // The student has a code, which is no password
-    assert_eq!(pw["2001"].len(), 6);
+    assert_eq!(pw["2001"].len(), 8);
     let a = try_login(&app, "ABC01", "2001", &pw["2001"]).await;
     assert_eq!(a.body["code"], "bad_login");
     let a = try_code(&app, "ABC01", &pw["2001"], json!({})).await;
@@ -1532,10 +1592,9 @@ async fn excel_to_first_login() {
 async fn forgotten_password_goes_through_the_office() {
     let app = app(5).await;
     let admin = login(&app, "XYZ01", "ADMIN1").await;
-    let forgot = |id: &str| Some(json!({ "school_code": "XYZ01", "login_id": id }));
     for id in ["ACC1", "ACC1", "NOBODY"] {
-        let a = send(&app, "POST", "/auth/forgot", "", forgot(id)).await;
-        assert_eq!(a.status, 204, "same answer whether or not {id} exists");
+        let a = ask_for_password(&app, "XYZ01", id).await;
+        assert_eq!(a, 204, "same answer whether or not {id} exists");
     }
     let waiting = async || {
         let r = get(&app, "/password-requests", &admin).await["rows"].clone();
@@ -1794,15 +1853,14 @@ async fn hindi_can_be_typed_everywhere() {
     assert_eq!(staff["total"], 0);
     for (school, id) in [("ABC01", "आशा"), ("ABC01", "P१००१"), ("आशा", "1001")]
     {
-        let a = try_login(&app, school, id, "x").await;
-        assert_eq!(a.body["code"], "bad_login", "{school} {id}");
-        let b = json!({ "school_code": school, "login_id": id });
-        assert_eq!(
-            send(&app, "POST", "/auth/forgot", "", Some(b)).await.status,
-            204
-        );
+        let mut b = json!({ "number": id, "school_code": school });
+        let a = send(&app, "POST", "/auth/forgot", "", Some(b.clone())).await;
+        assert_eq!(a.body["code"], "number_needed", "{school} {id}");
+        b["password"] = json!("x");
+        let a = send(&app, "POST", "/auth/login", "", Some(b)).await;
+        assert_eq!(a.body["code"], "number_needed", "{school} {id}");
     }
-    let a = send(&app, "GET", &format!("/schools/{hindi}/branding"), "", None).await;
+    let a = send(&app, "GET", &format!("/schools/{hindi}/logo"), "", None).await;
     assert_eq!(a.status, 404);
     let b =
         json!({ "title": "x", "body": "y", "audience": { "to": "PEOPLE", "login_ids": ["आशा"] } });
@@ -1913,7 +1971,7 @@ async fn sessions_rotate_and_end() {
             .body(b.to_string().into())
             .unwrap()
     };
-    let b = json!({ "school_code": "ABC01", "login_id": "PRIN1", "password": seed::PASSWORD });
+    let b = json!({ "number": seed::number("ABC01", "PRIN1"), "password": seed::PASSWORD });
     let a = raw(&app, web("/auth/login", "", b)).await;
     assert!(a.body["refresh_token"].is_null());
     let set = a.cookie.unwrap();
@@ -1988,7 +2046,7 @@ async fn two_step_login() {
         try_login(&app, "ABC01", "P2101", seed::PASSWORD).await.body["status"],
         "code_needed"
     );
-    let b = json!({ "school_code": "ABC01", "login_id": "P2101", "password": seed::PASSWORD, "code": code });
+    let b = json!({ "number": number_of("ABC01", "P2101").await, "password": seed::PASSWORD, "code": code });
     let a = send(&app, "POST", "/auth/login", "", Some(b)).await;
     assert_eq!(a.body["code"], "bad_code", "a code works once");
 }
@@ -2110,7 +2168,11 @@ async fn a_whole_school_logs_in_at_once() {
                 try_login(&app, "XYZ01", &format!("X{i}"), "wrong").await;
             }
             match role {
-                "STUDENT" => try_code(&app, "XYZ01", "AAA222", one_phone()).await.status,
+                "STUDENT" => {
+                    try_code(&app, "XYZ01", "DDDD5555", one_phone())
+                        .await
+                        .status
+                }
                 _ => try_login(&app, "XYZ01", id, seed::PASSWORD).await.status,
             }
         });
@@ -2128,7 +2190,7 @@ async fn many_requests_at_once_are_all_answered() {
     let t = login(&app, "ABC01", "1001").await;
     let mut work = tokio::task::JoinSet::new();
     for _ in 0..60 {
-        for (path, token) in [("/me", t.clone()), ("/schools/ABC01/branding", "".into())] {
+        for (path, token) in [("/me", t.clone()), ("/schools/ABC01/logo", "".into())] {
             let app = app.clone();
             work.spawn(async move { send(&app, "GET", path, &token, None).await.status });
         }
@@ -2191,7 +2253,7 @@ async fn a_burst_of_guesses_is_checked_only_a_few_times() {
     for _ in 0..80 {
         let app = app.clone();
         work.spawn(async move {
-            let b = json!({ "school_code": "ABC01", "login_id": "BURST1", "password": "wrong" });
+            let b = json!({ "number": "799999999999", "password": "wrong" });
             let r = Request::post("/api/v1/auth/login")
                 .header("content-type", "application/json")
                 .body(Body::from(b.to_string()))
@@ -2221,13 +2283,21 @@ async fn strangers_cannot_lock_a_login_out_at_home() {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
     use vidya_api::models::login_attempts as tries;
     let app = app_with(33, 1, true).await;
-    // The path, the right login, and the name its tries are counted by
-    let password =
-        json!({ "school_code": "XYZ01", "login_id": "P1001", "password": seed::PASSWORD });
-    let code = json!({ "school_code": "XYZ01", "student_id": "1003", "code": "CCC444" });
-    for (path, right, counted) in [
-        ("/api/v1/auth/login", password, "P1001"),
-        ("/api/v1/auth/student-login", code, "student 1003"),
+    let db = Settings::from_env().await.unwrap().db;
+    let school = db.school_by_code("XYZ01").await.unwrap().unwrap().id;
+    // The path, the right login, the school and the name its tries are counted by, and what then comes
+    // elsewhere. Many schools have a student with this ID, so there it stops nobody
+    let password = json!({ "number": seed::number("XYZ01", "P1001"), "password": seed::PASSWORD });
+    let code = json!({ "student_id": "1003", "code": seed::code("XYZ01", "1003") });
+    for (path, right, school, counted, elsewhere) in [
+        ("/api/v1/auth/login", password, Some(school), "200007", 429),
+        (
+            "/api/v1/auth/student-login",
+            code,
+            None,
+            "student 1003",
+            200,
+        ),
     ] {
         let from = async |ip: &str| {
             let r = Request::post(path)
@@ -2242,12 +2312,10 @@ async fn strangers_cannot_lock_a_login_out_at_home() {
         assert_eq!(from("2001:db8:1:2::a").await, 200);
 
         // Fifty wrong tries from other addresses
-        let db = Settings::from_env().await.unwrap().db;
-        let school = db.school_by_code("XYZ01").await.unwrap().unwrap().id;
         let p = db.platform().await.unwrap();
         for i in 0..50 {
             p.insert(tries::ActiveModel {
-                school_id: Set(Some(school)),
+                school_id: Set(school),
                 login_id: Set(counted.into()),
                 ip: Set(format!("192.0.2.{i}")),
                 created_at: Set(Utc::now()),
@@ -2258,14 +2326,12 @@ async fn strangers_cannot_lock_a_login_out_at_home() {
         }
         p.commit().await.unwrap();
 
-        assert_eq!(from("2001:db8:9:9::a").await, 429);
+        assert_eq!(from("2001:db8:9:9::a").await, elsewhere);
         // At home the phone has a new address by now, in the same network
         assert_eq!(from("2001:db8:1:2:7::b").await, 200);
 
         let p = db.platform().await.unwrap();
-        let made = tries::Entity::delete_many()
-            .filter(tries::Column::SchoolId.eq(school))
-            .filter(tries::Column::LoginId.eq(counted));
+        let made = tries::Entity::delete_many().filter(tries::Column::LoginId.eq(counted));
         p.delete(made).await.unwrap();
         p.commit().await.unwrap();
     }
@@ -2275,7 +2341,7 @@ async fn strangers_cannot_lock_a_login_out_at_home() {
 async fn forgotten_passwords_do_not_stop_logins_from_that_address() {
     let app = app(35).await;
     for i in 0..201 {
-        let b = json!({ "school_code": "ABC01", "login_id": format!("NOBODY{i}") });
+        let b = json!({ "number": format!("{}", 700_000_000 + i) });
         let a = send(&app, "POST", "/auth/forgot", "", Some(b)).await;
         assert_eq!(a.status, if i < 200 { 204 } else { 429 });
     }
@@ -2526,6 +2592,7 @@ async fn school_without_plan(app: &Router, code: &str) -> String {
         .insert(users::ActiveModel {
             name: Set("Office".into()),
             login_id: Set("ADMIN1".into()),
+            login_number: Set(Some(made_up_number(code, "ADMIN1"))),
             password_hash: Set(Some(
                 vidya_api::crypto::hash(seed::PASSWORD.into())
                     .await
@@ -3265,6 +3332,7 @@ async fn person(
     let user = users::ActiveModel {
         name: Set(format!("Person {id}")),
         login_id: Set(id.into()),
+        login_number: Set(Some(made_up_number(school, id))),
         password_hash: Set(hash),
         must_change_password: Set(false),
         is_active: Set(true),
@@ -4214,7 +4282,7 @@ async fn a_right_taken_away_during_an_upload_refuses_it() {
 async fn a_right_taken_away_while_a_file_is_read_refuses_it() {
     use vidya_api::{db::SchoolId, models::Role};
     let db = connect(1).await;
-    let app = app_on(50, db.clone(), false).await;
+    let app = app_on(50, db.clone(), false, 100_000).await;
     let code = "RIGHT11";
     let admin = school_with_rights(&app, code).await;
     let (user, token) = person(&app, code, "D1", Role::Driver).await;
@@ -5577,7 +5645,7 @@ async fn a_module_taken_away_during_an_upload_refuses_it() {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
     use vidya_api::{models::school_features as f, modules::Module};
     let db = connect(1).await;
-    let app = app_on(67, db.clone(), false).await;
+    let app = app_on(67, db.clone(), false, 100_000).await;
     let admin = new_school(&app, "MOD8").await;
     let school = school_id("MOD8").await;
     let file = list_file(&[vec!["ADMIN1", ""]]);
@@ -5669,11 +5737,11 @@ async fn code_from(app: &Router, ip: &str, school: &str, code: &str, id: Option<
     raw(app, r).await
 }
 
-/// Six signs of a code each time, and never the same.
+/// Eight signs of a code each time, and never the same.
 fn wrong_code(n: usize) -> String {
     const SIGNS: &[u8] = b"ABCDEFGHJKMNPQRTUVWXYZ23456789";
     let sign = |i: u32| SIGNS[n / 30usize.pow(i) % 30] as char;
-    format!("ZZ{}{}{}Z", sign(2), sign(1), sign(0))
+    format!("ZZZZ{}{}{}Z", sign(2), sign(1), sign(0))
 }
 
 /// Everything the log of a school holds, as one text.
@@ -5687,40 +5755,51 @@ async fn whole_log(code: &str) -> String {
 #[tokio::test]
 async fn a_student_logs_in_with_the_code_alone() {
     let app = app(70).await;
-    // Each school's own child, with the same code
-    for (school, name) in [
-        ("ABC01", "Asha Kumari (ABC)"),
-        ("XYZ01", "Asha Kumari (XYZ)"),
+    // The code says which school it is. Both have a child with this ID
+    for (school, name, typed) in [
+        (
+            "ABC01",
+            "Asha Kumari (ABC)",
+            ["AAAA2222", "aaaa2222", " aaaa-2222 ", "A A A A 2 2 2 2"],
+        ),
+        (
+            "XYZ01",
+            "Asha Kumari (XYZ)",
+            ["DDDD5555", "dddd5555", " dddd-5555 ", "D D D D 5 5 5 5"],
+        ),
     ] {
-        for typed in ["AAA222", "aaa222", " aaa-222 ", "A A A 2 2 2"] {
-            let t = token_of(&try_code(&app, school, typed, one_phone()).await);
-            let me = get(&app, "/me", &t).await;
+        for typed in typed {
+            let mut b = one_phone();
+            b["code"] = json!(typed);
+            let a = send(&app, "POST", "/auth/student-login", "", Some(b)).await;
+            let me = get(&app, "/me", &token_of(&a)).await;
             assert_eq!(
-                (&me["name"], &me["login_id"]),
-                (&json!(name), &json!("1001"))
+                (&me["name"], &me["login_id"], &me["school"]["code"]),
+                (&json!(name), &json!("1001"), &json!(school))
             );
+            assert_eq!(me["login_number"], Value::Null);
             assert_eq!(me["students"].as_array().unwrap().len(), 1);
         }
-        let a = try_login(&app, school, "1001", seed::PASSWORD).await;
-        assert_eq!(
-            (a.status.as_u16(), &a.body["code"]),
-            (401, &json!("bad_login"))
-        );
-        let a = try_login(&app, school, "1001", "AAA222").await;
-        assert_eq!(a.body["code"], "bad_login");
+        for password in [seed::PASSWORD, typed[0]] {
+            let a = try_login(&app, school, "1001", password).await;
+            assert_eq!(
+                (a.status.as_u16(), &a.body["code"]),
+                (401, &json!("bad_login"))
+            );
+        }
     }
     let (admin, ..) = school_with_sections(&app, "CODE1").await;
     let one = child(&app, &admin, "1", "A", ("Geeta", "9000000001")).await;
     let a = try_code(&app, "CODE1", code_text(&one), json!({})).await;
     assert_eq!(a.status, 200);
-    // Nobody of another school, and all wrong answers are one
+    // A school's own app opens nothing of another school, and all wrong answers are one
     for (school, code) in [
         ("ABC01", code_text(&one)),
-        ("CODE1", "AAA222"),
-        ("NOSUCH", "AAA222"),
-        ("आशा", "AAA222"),
-        ("", "AAA222"),
-        ("CODE1", "AAA22"),
+        ("CODE1", "AAAA2222"),
+        ("NOSUCH", "AAAA2222"),
+        ("आशा", "AAAA2222"),
+        ("", "AAAA2222"),
+        ("CODE1", "AAAA222"),
         ("CODE1", "आशा"),
         ("CODE1", ""),
     ] {
@@ -5774,7 +5853,7 @@ async fn a_student_logs_in_with_the_code_alone() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn wrong_codes_at_once_do_not_pass_the_limit() {
-    let app = app_with(71, 20, true).await;
+    let app = app_on(71, connect(20).await, true, 300).await;
     let school = "CODE2";
     let (admin, ..) = school_with_sections(&app, school).await;
     let one = child(&app, &admin, "1", "A", ("Geeta", "9000000001")).await;
@@ -5804,7 +5883,8 @@ async fn wrong_codes_at_once_do_not_pass_the_limit() {
         }
     }
     assert!(
-        (100..=103).contains(&looked_at),
+        // Those of other tests count too
+        (150..=303).contains(&looked_at),
         "{looked_at} codes looked at"
     );
     assert_eq!(get(&app, "/dashboard", &admin).await["code_guessing"], true);
@@ -5834,11 +5914,13 @@ async fn wrong_codes_at_once_do_not_pass_the_limit() {
     let a = code_from(&app, home, school, one, None).await;
     assert_eq!(a.body["code"], "student_id_needed");
 
-    // Another school goes on, also from an address that has tried here
-    let a = code_from(&app, "198.51.100.7", "ABC01", "AAA222", None).await;
+    // The same at every school: a wrong code names none
+    let a = code_from(&app, home, "ABC01", "AAAA2222", None).await;
+    assert_eq!(a.body["code"], "student_id_needed");
+    let a = code_from(&app, home, "ABC01", "AAAA2222", Some("1001")).await;
     assert_eq!(a.status, 200);
     let abc = login(&app, "ABC01", "ADMIN1").await;
-    assert_eq!(get(&app, "/dashboard", &abc).await["code_guessing"], false);
+    assert_eq!(get(&app, "/dashboard", &abc).await["code_guessing"], true);
 }
 
 #[tokio::test]
@@ -5874,7 +5956,7 @@ async fn one_address_may_try_only_a_few_codes() {
     // The rest of an IPv6 address says nothing
     let same_line = "2001:db8:7:7:1:2:3:4";
     for school in [school, "XYZ01", "ABC01", "NOSUCH"] {
-        for code in [one, "AAA222", "hello"] {
+        for code in [one, "AAAA2222", "hello"] {
             let a = answer(same_line, school, code, None).await;
             assert_eq!(a, (401, "student_id_needed".into()), "{school} {code}");
         }
@@ -6126,7 +6208,7 @@ async fn a_new_code_ends_the_old_one_and_every_phone() {
         assert_eq!(r.replaced_at.is_some(), r.code_enc.is_none());
     }
     let id = one["student"]["id"].as_u64().unwrap();
-    let hash = Code::typed(&old(&one)).unwrap().hash(&key, db.school_id());
+    let hash = Code::typed(&old(&one)).unwrap().hash(&key);
     assert!(
         rows.iter()
             .any(|r| r.code_hash == hash && r.student_id == id)
@@ -6135,17 +6217,16 @@ async fn a_new_code_ends_the_old_one_and_every_phone() {
     db.delete(q.filter(sc::Column::ReplacedAt.is_null()))
         .await
         .unwrap();
-    let mut wanted = [old(&one), old(&two), old(&all[1]), "K7M4XP".into()].into_iter();
+    let mut wanted = [old(&one), old(&two), old(&all[1]), "K7M4XPA2".into()].into_iter();
     let make = || Code::typed(&wanted.next().unwrap()).unwrap();
     let given = codes::give_from(&db, &key, &[id], None, make)
         .await
         .ok()
         .unwrap();
-    assert_eq!(given[&id].text(), "K7M4XP");
+    assert_eq!(given[&id].text(), "K7M4XPA2");
     db.commit().await.unwrap();
-    // The other school may have the same
     assert_eq!(
-        code_login(&app, school, &json!({ "code": "K7M4XP" })).await,
+        code_login(&app, school, &json!({ "code": "K7M4XPA2" })).await,
         200
     );
     let again = sc::ActiveModel {
@@ -6179,16 +6260,132 @@ async fn a_code_taken_in_this_moment_is_replaced() {
         given.ok().unwrap()[&id].text().to_string()
     };
     let (first, second) = (school_db(school).await, school_db(school).await);
-    assert_eq!(give(&first, ids[0], ["AAA333", "x"]).await, "AAA333");
-    let (code, _) = tokio::join!(give(&second, ids[1], ["AAA333", "BBB444"]), async {
+    assert_eq!(give(&first, ids[0], ["AAAA3333", "x"]).await, "AAAA3333");
+    let (code, _) = tokio::join!(give(&second, ids[1], ["AAAA3333", "BBBB4444"]), async {
         tokio::time::sleep(Duration::from_millis(500)).await;
         first.commit().await.unwrap();
     });
-    assert_eq!(code, "BBB444");
+    assert_eq!(code, "BBBB4444");
     second.commit().await.unwrap();
-    for (code, id) in [("AAA333", "1"), ("BBB444", "2")] {
+    for (code, id) in [("AAAA3333", "1"), ("BBBB4444", "2")] {
         let t = token_of(&try_code(&app, school, code, json!({})).await);
         assert_eq!(get(&app, "/me", &t).await["login_id"], id);
+    }
+}
+
+/// No school is asked for at login. The number says it, and no two people have the same one.
+#[tokio::test]
+async fn parents_and_staff_log_in_with_a_number() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, sea_query::Expr};
+    use vidya_api::{models::users, numbers};
+    let app = app(86).await;
+    let school = "NUM01";
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let b = json!({ "id": "T7", "name": "Ravi", "role": "Teacher" });
+    let teacher = ok(&app, "POST", "/staff", &admin, b).await["logins"][0].clone();
+    let b = json!({ "id": "1", "name": "Child", "class": "5", "section": "A", "parent": "Geeta" });
+    let mother = ok(&app, "POST", "/students", &admin, b).await["logins"][0].clone();
+    let opens = async |b: Value| {
+        let a = send(&app, "POST", "/auth/login", "", Some(b)).await;
+        let code = a.body["code"].as_str().unwrap_or("").to_string();
+        (a.status.as_u16(), code)
+    };
+    for (login, id) in [(&teacher, "T7"), (&mother, "P1")] {
+        let number = login["login_number"].as_str().unwrap();
+        assert_eq!((number.len(), &login["login_id"]), (6, &json!(id)));
+        assert_ne!(&number[..1], "0");
+        let password = &login["password"];
+        let (first, rest) = number.split_at(3);
+        for typed in [
+            number.to_string(),
+            format!(" {first} {rest} "),
+            format!("{first}-{rest}"),
+        ] {
+            let b = json!({ "number": typed, "password": password });
+            assert_eq!(opens(b).await.0, 200, "{typed}");
+        }
+        // A school's own app opens nothing of another school, and does not say why
+        let b = json!({ "number": number, "password": password, "school_code": "num01" });
+        assert_eq!(opens(b).await.0, 200);
+        let wrong = (401, "bad_login".to_string());
+        let b = json!({ "number": number, "password": password, "school_code": "ABC01" });
+        assert_eq!(opens(b).await, wrong);
+        for number in [number, "799999999998"] {
+            let b = json!({ "number": number, "password": "wrong" });
+            assert_eq!(opens(b).await, wrong);
+        }
+        // What the school calls them is no way in
+        for typed in [id, "NUM01-T7", "12345", "", "1234567890123"] {
+            let b = json!({ "number": typed, "password": password });
+            let code = match typed {
+                "" => (401, "bad_login".into()),
+                _ => (422, "number_needed".into()),
+            };
+            assert_eq!(opens(b).await, code, "{typed}");
+        }
+    }
+    // The office finds them by it, and the lists show it
+    for (path, login) in [("/staff", &teacher), ("/parents", &mother)] {
+        let number = login["login_number"].as_str().unwrap();
+        let found = get(&app, &format!("{path}?search={number}"), &admin).await;
+        let row = found.get("rows").unwrap_or(&found)[0].clone();
+        assert_eq!(row["user_id"], login["user_id"], "{path}");
+        assert_eq!(row["login_number"], login["login_number"], "{path}");
+    }
+
+    // Those from before get one from `migrate`, once, and students none
+    let db = school_db(school).await;
+    let q = users::Entity::update_many()
+        .col_expr(users::Column::LoginNumber, Expr::value(None::<String>))
+        .filter(users::Column::LoginId.is_in(["T7", "P1"]));
+    assert_eq!(db.update(q).await.unwrap(), 2);
+    db.commit().await.unwrap();
+    let all = connect(2).await;
+    assert_eq!(numbers::fill(&all).await.ok().unwrap(), 2);
+    assert_eq!(numbers::fill(&all).await.ok().unwrap(), 0);
+    assert_eq!(first_login(&app, school, &teacher).await, 200);
+    let db = school_db(school).await;
+    let everybody = db.all(users::Entity::find()).await.unwrap();
+    assert_eq!(everybody.len(), 4);
+    for u in everybody {
+        assert_eq!(u.login_number.is_some(), u.password_hash.is_some());
+    }
+
+    // The database itself refuses the same number at another school
+    let taken = seed::number("ABC01", "T1").unwrap();
+    let q = users::Entity::update_many()
+        .col_expr(users::Column::LoginNumber, Expr::value(taken))
+        .filter(users::Column::LoginId.eq("T7"));
+    let e = db.update(q).await.unwrap_err();
+    assert!(e.to_string().contains("uq_users_number"), "{e}");
+}
+
+/// Demo data from before the numbers and the longer codes gets those of the README.
+#[tokio::test]
+async fn old_demo_data_gets_the_new_logins() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, sea_query::Expr};
+    use vidya_api::models::{student_code_phones as phones, student_codes as sc, users};
+    let app = app(87).await;
+    let key = Settings::from_env().await.unwrap().data_key;
+    let db = school_db("XYZ01").await;
+    let q = users::Entity::update_many()
+        .col_expr(users::Column::LoginNumber, Expr::value("799999999997"))
+        .filter(users::Column::LoginId.eq("ACC1"));
+    db.update(q).await.unwrap();
+    let hash = codes::Code::typed("FFFF7777").unwrap().hash(&key);
+    let q = sc::Entity::find().filter(sc::Column::CodeHash.eq(&hash));
+    let old = db.one(q).await.unwrap().unwrap().id;
+    let q = phones::Entity::delete_many().filter(phones::Column::CodeId.eq(old));
+    db.delete(q).await.unwrap();
+    let q = sc::Entity::update_many()
+        .col_expr(sc::Column::CodeHash, Expr::value("old"))
+        .filter(sc::Column::Id.eq(old));
+    db.update(q).await.unwrap();
+    db.commit().await.unwrap();
+    for _ in 0..2 {
+        seed::run(&connect(1).await, &key).await.ok().unwrap();
+        login(&app, "XYZ01", "ACC1").await;
+        login(&app, "XYZ01", "1003").await;
     }
 }
 
@@ -6719,8 +6916,7 @@ async fn students_have_no_password_to_ask_for_or_to_give() {
     assert_eq!(numbers().await, (json!(1), json!(0)));
 
     for id in ["1", "P1"] {
-        let b = json!({ "school_code": school, "login_id": id });
-        ok(&app, "POST", "/auth/forgot", "", b).await;
+        assert_eq!(ask_for_password(&app, school, id).await, 204);
     }
     let waiting = get(&app, "/password-requests", &admin).await;
     assert_eq!(
@@ -7132,7 +7328,6 @@ async fn father_and_mother_have_a_login_each() {
         ),
     )
     .await;
-    assert_eq!(father["renamed"], json!([]));
     let father = father["logins"][0].clone();
     assert_eq!(
         (&father["login_id"], &father["name"]),
@@ -7205,7 +7400,7 @@ async fn father_and_mother_have_a_login_each() {
     let row = &rows["parents"][1];
     assert_eq!(
         *row,
-        json!({ "guardian_id": row["guardian_id"], "user_id": father["user_id"], "login_id": "P1-2",
+        json!({ "guardian_id": row["guardian_id"], "user_id": father["user_id"], "login_id": "P1-2", "login_number": father["login_number"],
             "name": "Ramesh Kumar", "phone": "9000000002", "relation": "FATHER",
             "first_contact": false, "is_active": true, "blocked_by_hand": false,
             "has_logged_in": true, "works_here": false, "not_by_you": false,
@@ -7344,7 +7539,7 @@ async fn a_wrong_link_is_refused() {
     assert_eq!(a["logins"], json!([]));
     assert_eq!(
         a["same"],
-        json!([{ "user_id": kamla["user_id"], "login_id": "P2", "name": "Kamla",
+        json!([{ "user_id": kamla["user_id"], "login_id": "P2", "login_number": kamla["login_number"], "name": "Kamla",
             "phone": "9000000002", "is_active": true, "blocked_by_hand": false, "works_here": false,
             "not_by_you": false, "children": [get(&app, &format!("/students/{other}/parents"), &admin).await["student"]] }])
     );
@@ -7480,13 +7675,7 @@ async fn one_who_is_removed_sees_nothing_any_more() {
     let rows = parents_of(&app, &admin, one).await;
     let remove = format!("{path}/{}/remove", guardian(&rows, 0));
     let a = changed(&app, &admin, &remove, json!({})).await;
-    assert_eq!(
-        (&a["renamed"], &a["logins"]),
-        (
-            &json!([{ "user_id": mother["user_id"], "name": "Geeta", "from": "P1", "to": "P2" }]),
-            &json!([])
-        )
-    );
+    assert_eq!((&a["errors"], &a["logins"]), (&json!([]), &json!([])));
     is_out(&app, &her).await;
     assert_eq!(status(&app, "/me", &him.0).await, 200);
     let rows = parents_of(&app, &admin, one).await;
@@ -7528,8 +7717,7 @@ async fn one_who_is_removed_sees_nothing_any_more() {
     assert_eq!(parent_ids(&app, &admin, one).await, ["P2", "P1-2", "P1-3"]);
     let rows = parents_of(&app, &admin, one).await;
     let remove = format!("{path}/{}/remove", guardian(&rows, 1));
-    let a = changed(&app, &admin, &remove, json!({})).await;
-    assert_eq!(a["renamed"], json!([]), "P1-2 names nobody");
+    changed(&app, &admin, &remove, json!({})).await;
     is_out(&app, &him).await;
     assert_eq!(opens(&app, school, "P1-2", "neem tree 88").await, None);
     let remove = format!("{path}/{}/remove", guardian(&rows, 0));
@@ -7572,8 +7760,9 @@ async fn a_blocked_login_does_not_keep_the_id_of_the_child() {
     settle(&app, school, &father, "neem tree 88").await;
     let mother_row = parents_of(&app, &admin, one).await[0]["guardian_id"].clone();
     let remove = format!("{path}/{mother_row}/remove");
-    let a = changed(&app, &admin, &remove, json!({})).await;
-    assert_eq!(a["renamed"][0]["to"], "P1-3");
+    changed(&app, &admin, &remove, json!({})).await;
+    let number = number_of(school, "P1-3").await;
+    assert_eq!(mother["login_number"], number.as_str(), "it stays");
     assert_eq!(
         opens(&app, school, "P1", "neem tree 88").await.unwrap(),
         ["1"]
@@ -7583,8 +7772,7 @@ async fn a_blocked_login_does_not_keep_the_id_of_the_child() {
         assert_eq!(opens(&app, school, id, new).await, None, "{id}");
     }
     // Asked for a new password under P1, it is the father who gets it
-    let b = json!({ "school_code": school, "login_id": "P1" });
-    ok(&app, "POST", "/auth/forgot", "", b).await;
+    assert_eq!(ask_for_password(&app, school, "P1").await, 204);
     let waiting = get(&app, "/password-requests", &admin).await;
     assert_eq!(waiting["rows"][0]["user_id"], father["user_id"]);
 }
@@ -7616,16 +7804,12 @@ async fn two_logins_of_one_person_are_joined() {
     }
     let b = json!({ "title": "Holiday", "body": "On Monday", "audience": { "to": "SCHOOL" } });
     ok(&app, "POST", "/notifications", &admin, b).await;
-    let b = json!({ "school_code": school, "login_id": "P2" });
-    ok(&app, "POST", "/auth/forgot", "", b).await;
+    assert_eq!(ask_for_password(&app, school, "P2").await, 204);
     assert_eq!(get(&app, "/password-requests", &admin).await["total"], 1);
 
     let b = json!({ "keep": keep["user_id"], "close": close["user_id"] });
     let a = changed(&app, &admin, "/parents/join", b.clone()).await;
-    assert_eq!(
-        a,
-        json!({ "errors": [], "same": [], "logins": [], "renamed": [], "instead": [] })
-    );
+    assert_eq!(a, json!({ "errors": [], "same": [], "logins": [] }));
     is_out(&app, &old).await;
     assert_eq!(children_of(&app, &her.0).await, ["1", "2", "3"]);
     // Every old ID opens the login that stays, with its password
@@ -7726,8 +7910,7 @@ async fn two_families_joined_by_mistake_are_separated() {
     assert_eq!(children_of(&app, &phone_b.0).await, ["1", "2"]);
 
     // One of them has asked for a new password. She gets one here
-    let forgot = json!({ "school_code": school, "login_id": "P1" });
-    ok(&app, "POST", "/auth/forgot", "", forgot).await;
+    assert_eq!(ask_for_password(&app, school, "P1").await, 204);
     let waiting = async || get(&app, "/password-requests", &admin).await["total"].clone();
     assert_eq!(waiting().await, 1);
 
@@ -7744,10 +7927,6 @@ async fn two_families_joined_by_mistake_are_separated() {
     );
     b["sure"] = json!(true);
     let a = changed(&app, &admin, "/parents/separate", b).await;
-    assert_eq!(
-        a["renamed"],
-        json!([{ "user_id": both["user_id"], "name": "Sunita", "from": "P1", "to": "P2" }])
-    );
     let logins = a["logins"].as_array().unwrap();
     assert_eq!(
         (logins.len(), &logins[0]["login_id"], &logins[1]["login_id"]),
@@ -7869,7 +8048,7 @@ async fn a_teacher_sees_work_and_child_with_one_login() {
     let path = format!("/students/{one}/parents");
     let link = || add(known_who(&json!(teacher)), "Father", false);
     let a = changed(&app, &admin, &path, link()).await;
-    assert_eq!((&a["logins"], &a["renamed"]), (&json!([]), &json!([])));
+    assert_eq!(a["logins"], json!([]));
     assert_eq!(
         sees().await,
         (vec!["PARENT".into(), "TEACHER".into()], vec!["1".into()])
@@ -7904,8 +8083,7 @@ async fn a_teacher_sees_work_and_child_with_one_login() {
         add(known_who(&mother["user_id"]), "", true),
     )
     .await;
-    let a = changed(&app, &admin, &remove(1), json!({})).await;
-    assert_eq!(a["renamed"], json!([]));
+    changed(&app, &admin, &remove(1), json!({})).await;
     assert_eq!(status(&app, "/me", &token).await, 401);
     let token = login(&app, school, "T1").await;
     let me = get(&app, "/me", &token).await;
@@ -9013,93 +9191,6 @@ async fn a_login_blocked_by_hand_is_opened_only_by_hand() {
         changed(&app, &admin, "/parents/separate", b).await;
         assert_eq!(get_in(who).await, opens);
     }
-}
-
-/// The sheet of an upload says "Parent ID P2" also when the login is called P1. Whoever used that and
-/// cannot any more has to hear of it.
-#[tokio::test]
-async fn whoever_loses_a_login_id_is_named() {
-    let app = app(121).await;
-    let school = "PAR21";
-    let (admin, ..) = school_with_sections(&app, school).await;
-    let mut ids = vec![];
-    let mut mother = Value::Null;
-    for id in ["1", "2", "3", "4"] {
-        let (child, _, login) = family(&app, &admin, id, ("Geeta", "9000000001")).await;
-        ids.push(child);
-        if id == "1" {
-            mother = login;
-        }
-    }
-    let path = |n: usize| format!("/students/{}/parents", ids[n - 1]);
-    let row = async |n: usize, login: &Value| {
-        let rows = parents_of(&app, &admin, ids[n - 1]).await.into_iter();
-        let mut rows = rows.filter(|r| r["user_id"] == login["user_id"]);
-        format!("{}/{}", path(n), rows.next().unwrap()["guardian_id"])
-    };
-    let tell = |login: &Value, old: &str, now: &str| json!([{ "user_id": login["user_id"], "name": login["name"], "old": old, "login_id": now }]);
-    let nobody = json!([]);
-
-    // A new first contact is called P2. She was that until now
-    let b = add(new_who("Ramesh", "9000000002"), "Father", true);
-    let a = changed(&app, &admin, &path(2), b).await;
-    let father = a["logins"][0].clone();
-    assert_eq!(father["login_id"], "P2");
-    assert_eq!(father["children"].as_array().unwrap().len(), 1);
-    assert_eq!(father["children"][0]["student_id"], "2");
-    assert_eq!(a["instead"], tell(&mother, "P2", "P1"));
-    // P2 is his, whoever is the first contact
-    let first = format!("{}/first", row(2, &mother).await);
-    let a = changed(&app, &admin, &first, json!({})).await;
-    assert_eq!(a["instead"], nobody);
-
-    // P3 goes with the first contact
-    let his = || known_who(&father["user_id"]);
-    let a = changed(&app, &admin, &path(3), add(his(), "Father", false)).await;
-    assert_eq!(a["instead"], nobody);
-    for (now, before, id) in [(&father, &mother, "P1"), (&mother, &father, "P2")] {
-        let first = format!("{}/first", row(3, now).await);
-        let a = changed(&app, &admin, &first, json!({})).await;
-        assert_eq!(a["instead"], tell(before, "P3", id));
-    }
-    let a = changed(&app, &admin, &path(4), add(his(), "Father", true)).await;
-    assert_eq!(a["instead"], tell(&mother, "P4", "P1"));
-    let remove = format!("{}/remove", row(4, &father).await);
-    let a = changed(&app, &admin, &remove, json!({})).await;
-    assert_eq!(a["instead"], tell(&father, "P4", "P2"));
-    assert_eq!(
-        opens(&app, school, "P4", father["password"].as_str().unwrap()).await,
-        None
-    );
-
-    // Somebody who cannot log in at all is not told
-    let block = format!("/users/{}/active", mother["user_id"]);
-    ok(&app, "PUT", &block, &admin, json!({ "is_active": false })).await;
-    let first = format!("{}/first", row(3, &father).await);
-    let a = changed(&app, &admin, &first, json!({})).await;
-    assert_eq!(a["instead"], nobody);
-    ok(&app, "PUT", &block, &admin, json!({ "is_active": true })).await;
-
-    // The ID that `renamed` names is not said twice, the other one is, with the new ID
-    let b = json!({ "user_id": mother["user_id"], "student_ids": [ids[0], ids[3]], "who": new_who("Sunita", "") });
-    let a = changed(&app, &admin, "/parents/separate", b).await;
-    assert_eq!(
-        (&a["renamed"][0]["from"], &a["renamed"][0]["to"]),
-        (&json!("P1"), &json!("P2-2"))
-    );
-    assert_eq!(a["instead"], tell(&mother, "P4", "P2-2"));
-    let shows = |n: usize| {
-        let children = a["logins"][n]["children"].as_array().unwrap().iter();
-        let ids: Vec<&Value> = children.map(|c| &c["student_id"]).collect();
-        (a["logins"][n]["login_id"].clone(), json!(ids))
-    };
-    assert_eq!(shows(0), (json!("P1"), json!(["1", "4"])));
-    assert_eq!(shows(1), (json!("P2-2"), json!(["2", "3"])));
-
-    // A closed login has nobody to tell
-    let b = json!({ "keep": mother["user_id"], "close": a["logins"][0]["user_id"] });
-    let a = changed(&app, &admin, "/parents/join", b).await;
-    assert_eq!(a["instead"], nobody);
 }
 
 /// Somebody else has changed the children of a login while the last look was on the screen.
@@ -14533,8 +14624,7 @@ async fn who_leaves_can_log_in_until_the_last_day() {
         401,
         "bad_login",
     );
-    let forgot = json!({ "school_code": school, "login_id": "T1" });
-    ok(&app, "POST", "/auth/forgot", "", forgot).await;
+    assert_eq!(ask_for_password(&app, school, "T1").await, 204);
     assert_eq!(get(&app, "/password-requests", &admin).await["total"], 0);
     assert_eq!(staff(false).await, [(json!("ADMIN1"), Value::Null)]);
     assert_eq!(staff(true).await.len(), 2);
@@ -19078,4 +19168,92 @@ async fn the_demo_schools_can_pay() {
             (&json!(24000.0), &json!(2160.0))
         );
     }
+}
+
+#[tokio::test]
+async fn a_school_has_its_own_logo_and_color() {
+    let app = app(170).await;
+    let picture = async |path: &str| {
+        let r = Request::builder().uri(path).body(Body::empty()).unwrap();
+        let r = app.clone().oneshot(r).await.unwrap();
+        let (status, cache) = (r.status(), r.headers()["cache-control"].clone());
+        let bytes = axum::body::to_bytes(r.into_body(), 1_000_000).await;
+        (status, cache.to_str().unwrap().to_string(), bytes.unwrap())
+    };
+    let admin = login(&app, "ABC01", "ADMIN1").await;
+    let other_admin = login(&app, "XYZ01", "ADMIN1").await;
+    let brand = async |code: &str| {
+        let token = if code == "ABC01" {
+            &admin
+        } else {
+            &other_admin
+        };
+        get(&app, "/me", token).await["school"].clone()
+    };
+    let before = brand("ABC01").await;
+    let other = brand("XYZ01").await;
+
+    // Without a login, as pictures are loaded, and kept by the phone only under the address of this very picture
+    let path = before["logo"].as_str().unwrap().to_string();
+    let (status, cache, old) = picture(&path).await;
+    assert_eq!(status, 200);
+    assert!(cache.contains("immutable"), "{cache}");
+    let (status, cache, _) = picture("/api/v1/schools/ABC01/logo").await;
+    assert_eq!((status.as_u16(), cache.as_str()), (200, "no-store"));
+    let (status, cache, _) = picture("/api/v1/schools/ABC01/logo?v=0123456789abcdef").await;
+    assert_eq!((status.as_u16(), cache.as_str()), (404, "no-store"));
+    let (status, _, _) = picture("/api/v1/schools/NONE/logo").await;
+    assert_eq!(status, 404);
+
+    // The same picture with one more byte in the middle
+    let mut new = old.to_vec();
+    new.insert(old.len() - 12, 0);
+    let a = upload(&app, "/school/logo", &admin, &new).await;
+    assert_eq!(a.status, 405, "PUT only");
+    let a = put_file(&app, "/school/logo", &admin, &new).await;
+    assert_eq!(a.status, 204, "{}", a.body);
+    let now = brand("ABC01").await["logo"].as_str().unwrap().to_string();
+    assert_ne!(now, path);
+    assert_eq!(picture(&now).await.2, new);
+    let me = get(&app, "/me", &login(&app, "ABC01", "P1001").await).await;
+    assert_eq!(me["school"]["logo"], now.as_str());
+    assert_eq!(
+        brand("XYZ01").await,
+        other,
+        "the other school keeps its own"
+    );
+
+    let mut huge = old.to_vec();
+    huge[16..20].copy_from_slice(&5000u32.to_be_bytes());
+    let mut long = old.to_vec();
+    long.splice(100..100, vec![0; 400 * 1024]);
+    for (file, code) in [
+        (&b"<svg onload=alert(1)>"[..], "not_a_logo"),
+        (&old[..old.len() - 1], "not_a_logo"),
+        (&old[..20], "not_a_logo"),
+        (&huge, "not_a_logo"),
+        (&long, "file_too_big"),
+    ] {
+        let a = put_file(&app, "/school/logo", &admin, file).await;
+        assert_eq!((a.status.as_u16(), &a.body["code"]), (422, &json!(code)));
+    }
+
+    let set = async |color: &str| {
+        let body = Some(json!({ "color": color }));
+        send(&app, "PUT", "/school/color", &admin, body).await
+    };
+    assert_eq!(set("#7a1f2b").await.status, 204);
+    assert_eq!(brand("ABC01").await["primary_color"], "#7A1F2B");
+    assert_eq!(set("#FFEE00").await.body["code"], "color_too_light");
+
+    let a = send(&app, "DELETE", "/school/logo", &admin, None).await;
+    assert_eq!(a.status, 204);
+    assert_eq!(brand("ABC01").await["logo"], Value::Null);
+    assert_eq!(picture(&now).await.0, 404);
+    assert_eq!(brand("XYZ01").await, other);
+
+    // As it was, for the other tests
+    put_file(&app, "/school/logo", &admin, &old).await;
+    set(before["primary_color"].as_str().unwrap()).await;
+    assert_eq!(brand("ABC01").await, before);
 }

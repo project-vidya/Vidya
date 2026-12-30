@@ -1,4 +1,4 @@
-import { aboutOf, get } from "@vidya/shared";
+import { Failure, aboutOf, get } from "@vidya/shared";
 import * as BackgroundTask from "expo-background-task";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
@@ -18,8 +18,11 @@ Notifications.setNotificationHandler({
 
 /** The newest messages. New ones also appear on the phone like any other notification, each only once. */
 export async function loadInbox() {
+  const { ended } = login;
   const inbox = await get(api.GET("/api/v1/me/notifications"));
   const last = Number(await SecureStore.getItemAsync(SHOWN));
+  // The messages of the last person, who has logged out while they were on their way
+  if (ended !== login.ended) throw new Failure("signed_out");
   const fresh = inbox.rows.filter((r) => !r.read_at && r.id > last);
   if (fresh.length) {
     await SecureStore.setItemAsync(SHOWN, String(fresh[0]!.id));

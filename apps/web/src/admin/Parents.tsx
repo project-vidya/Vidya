@@ -32,16 +32,16 @@ type Done = (r: Changed, said: string) => void;
 const REASON_MAX = 300;
 /** The server finds this many */
 const FOUND_MAX = 20;
-const personOf = (p: Linked): Person => ({ ...p, user_id: p.user_id!, login_id: p.login_id! });
+const personOf = (p: Linked): Person => ({ ...p, user_id: p.user_id!, login_id: p.login_id!, login_number: p.login_number! });
 
 /**
  * The box for all changes, and what starts one. The page holds it, not the box of the student: first
- * passwords and new login IDs are shown once, so they also show when that box has gone meanwhile.
+ * passwords are shown once, so they also show when that box has gone meanwhile.
  */
 export function useParentLinks() {
   const reload = useReload();
   const [act, setAct] = useState<Act | null>(null);
-  const [made, setMade] = useState<{ logins: ShownPassword[] } & Pick<Changed, "renamed" | "instead">>();
+  const [made, setMade] = useState<ShownPassword[]>();
   // After a change the button that started it may be gone, with its parent. This one stays
   const add = useRef<HTMLButtonElement>(null);
   const saved = useRef(false);
@@ -51,9 +51,9 @@ export function useParentLinks() {
   const done = (a: Act): Done => (r, said) => {
     toast.success(said);
     saved.current = true;
-    if (r.logins.length || r.renamed.length || r.instead.length) {
+    if (r.logins.length) {
       const logins = r.logins.map((l) => ({ ...l, children: childNames(l.children) }));
-      setMade((old) => ({ logins: [...(old?.logins ?? []), ...logins], renamed: [...(old?.renamed ?? []), ...r.renamed], instead: [...(old?.instead ?? []), ...r.instead] }));
+      setMade((old) => [...(old ?? []), ...logins]);
     }
     end(a);
     void reload();
@@ -62,7 +62,7 @@ export function useParentLinks() {
     // What is shown only once goes with its own button, not with Escape
     <Dialog open={!!act || !!made} onOpenChange={(o) => !o && !made && close()} disablePointerDismissal>
       <DialogContent data-print={made ? "" : undefined} showCloseButton={!made} finalFocus={() => (saved.current && add.current) || true}>
-        {made ? <Passwords list={made.logins} renamed={made.renamed} instead={made.instead} onClose={close} /> : act && <Flow act={act} onDone={done(act)} onClose={() => end(act)} />}
+        {made ? <Passwords list={made} onClose={close} /> : act && <Flow act={act} onDone={done(act)} onClose={() => end(act)} />}
       </DialogContent>
     </Dialog>
   );
@@ -120,7 +120,7 @@ function ParentCard({ parent: p, parents, student, canEdit, onStart, onDone }: {
   const child = childName(student);
   return (
     <LoginCard
-      title={t(`relation.${p.relation}`)} name={p.name} loginId={p.login_id} phone={p.phone} userId={p.user_id}
+      title={t(`relation.${p.relation}`)} name={p.name} loginId={p.login_number} phone={p.phone} userId={p.user_id}
       active={p.is_active} used={p.has_logged_in} canEdit={canEdit} onDone={onDone}
       state={p.user_id ? <LoginState active={p.is_active} used={p.has_logged_in} unused={t("parents.notYet")} /> : <Badge variant="outline">{t("parents.noLogin")}</Badge>}
       more={
@@ -231,32 +231,6 @@ function ChangeError({ error }: { error: unknown }) {
   );
 }
 
-const parentId = (s: Student) => `P${s.student_id}`;
-/** The parent whose login is called P + the ID of this student. While there is one, that ID opens no other login. */
-const calledAfter = (student: Student, parents: Linked[]) => parents.find((p) => p.login_id?.toUpperCase() === parentId(student).toUpperCase());
-
-/** What P + student ID opens once this parent is the first contact. `loginId`: empty for a new login, which gets that ID when it is free. */
-function useOpens() {
-  const { t } = useTranslation();
-  return (student: Student, parents: Linked[], to: { name: string; login_id?: string | null; open: boolean }) => {
-    const id = parentId(student);
-    const called = calledAfter(student, parents);
-    const own = !!called && called.login_id === to.login_id;
-    const other = own ? undefined : called;
-    if (other ? !other.is_active : !to.open) return t("parents.opensNothing", { id, name: (other ?? to).name });
-    return own ? t("parents.opensOwn", { id }) : other ? t("parents.opensOther", { id, name: other.name }) : t("parents.opens", { id });
-  };
-}
-
-/** Said before saving: who cannot log in with P + this student ID any more when another first contact comes. Known only for the student whose parents are on the screen. */
-function useLoses() {
-  const { t } = useTranslation();
-  return (student: Student, parents: Linked[], to?: number | null) => {
-    const now = calledAfter(student, parents) ? undefined : parents.find((p) => p.first_contact);
-    return now?.user_id && now.is_active && now.user_id !== to ? t("parents.loses", { name: now.name, id: parentId(student) }) : undefined;
-  };
-}
-
 // ── Looking for somebody ────────────────────────────────────────────────────
 
 function Find({ search, onSearch, refuse, onChoose, onNew }: {
@@ -320,8 +294,6 @@ type Who = { person: Person } | { person?: undefined; name: string; phone: strin
 function Link({ student, parents, from, onDone, onClose }: { student: Student; parents: Linked[]; from?: Person; onDone: Done; onClose: () => void }) {
   const { t } = useTranslation();
   const inFull = useInFull();
-  const opens = useOpens();
-  const loses = useLoses();
   const notByYou = useNotByYou();
   const { step, moved, go } = useSteps<"children" | "find" | "details" | "look" | "same">(from ? "children" : "find");
   const [ticked, setTicked] = useState<number[]>([]);
@@ -344,7 +316,6 @@ function Link({ student, parents, from, onDone, onClose }: { student: Student; p
   const now = parents.find((p) => p.first_contact);
   const together = [...(person?.children ?? []), ...moving.filter((c) => !person?.children.some((x) => x.id === c.id))];
   const open = opensWith(person, together);
-  const opensFor = opens(student, parents, { name, login_id: person?.login_id, open });
 
   const m = useChange(
     ({ who: w, sure }: { who: Who; sure: boolean }) => {
@@ -370,9 +341,6 @@ function Link({ student, parents, from, onDone, onClose }: { student: Student; p
   const next = (to: typeof step) => (e: SyntheticEvent<HTMLFormElement>) => { e.preventDefault(); go(to); };
   const send = (sure: boolean) => { if (!m.isPending) m.mutate({ who, sure }); };
   const typed = { name, phone, children: [] };
-  const lost = from
-    ? moving.some((c) => c.id === student.id) && now?.user_id === from.user_id && opensWith(from, staying) && loses(student, parents)
-    : first && loses(student, parents, person?.user_id);
 
   if (step === "children" && from) {
     const all = !staying.length;
@@ -428,7 +396,7 @@ function Link({ student, parents, from, onDone, onClose }: { student: Student; p
               <Checkbox className="mt-0.5" checked={first} onCheckedChange={setFirst} />
               <span className="min-w-0 break-words">
                 <b className="block">{t("parents.first")}</b>
-                <span className="text-sm text-muted-foreground">{now ? t("parents.firstHelp", { name: now.name, opens: opensFor }) : opensFor}</span>
+                {now && <span className="text-sm text-muted-foreground">{t("parents.firstHelp", { name: now.name })}</span>}
               </span>
             </label>
           </>
@@ -457,8 +425,6 @@ function Link({ student, parents, from, onDone, onClose }: { student: Student; p
           <h3 className="font-bold">{t("parents.after")}</h3>
           <div className="rounded-xl border p-4">
             <PersonInfo person={{ ...from, children: staying, is_active: opensWith(from, staying) }} note={t(from.works_here ? "parents.keepsOwn" : "parents.getsNew")} />
-            <Renames person={from} gone={moving} />
-            {lost && <p className="mt-1 break-words">{lost}</p>}
           </div>
           <div className="rounded-xl border p-4">
             {person
@@ -481,7 +447,6 @@ function Link({ student, parents, from, onDone, onClose }: { student: Student; p
           [t("parents.reason"), reason],
         ]}
       />
-      {!from && first && <Note>{opensFor} {lost}</Note>}
       {!from && !person && <Note>{t("parents.passwordAfter")}</Note>}
       <ChangeError error={m.error} />
       <Buttons onCancel={onClose} onBack={() => go("details")} busy={m.isPending}>
@@ -502,20 +467,6 @@ function Facts({ rows }: { rows: [string, string][] }) {
       ))}
     </dl>
   );
-}
-
-/** P + a student ID is only for a parent of that student, so this login gets another ID once the child has gone. */
-function useRename() {
-  const { t } = useTranslation();
-  return (p: { login_id?: string | null; works_here: boolean }, gone: Student[]) => {
-    const child = p.works_here ? undefined : gone.find((c) => p.login_id?.toUpperCase() === `P${c.student_id}`.toUpperCase());
-    return child && t("parents.renames", { id: p.login_id, child: childName(child) });
-  };
-}
-
-function Renames({ person, gone }: { person: Person; gone: Student[] }) {
-  const text = useRename()(person, gone);
-  return text && <p className="mt-1 break-words">{text}</p>;
 }
 
 // ── Join two logins of one person ───────────────────────────────────────────
@@ -582,7 +533,7 @@ function Join({ one, onDone, onClose }: { one: Person; onDone: Done; onClose: ()
         <p>{t("parents.lookClosed", { who: inFull(close) })}</p>
       </div>
       <Facts rows={[[t("parents.reason"), reason]]} />
-      <Note>{t("parents.joinTell", { id: keep.login_id })}</Note>
+      <Note>{t("parents.joinTell", { id: keep.login_number })}</Note>
       <ChangeError error={m.error} />
       <Buttons onCancel={onClose} onBack={() => go("which")} busy={m.isPending}>
         <SaveButton text={t("parents.join")} danger busy={m.isPending} onSave={() => { if (!m.isPending) m.mutate({ keep: keep.user_id, close: close.user_id }); }} />
@@ -615,8 +566,6 @@ function OneStep({ title, lines, yes, danger, m, onClose }: {
 function First({ act: { student, parents, parent }, onDone, onClose }: { act: With<"first">; onDone: Done; onClose: () => void }) {
   const { t } = useTranslation();
   const inFull = useInFull();
-  const opens = useOpens();
-  const loses = useLoses();
   const { name } = parent;
   const child = childName(student);
   const now = parents.find((p) => p.first_contact);
@@ -629,8 +578,6 @@ function First({ act: { student, parents, parent }, onDone, onClose }: { act: Wi
       title={t("parents.firstAsk", { name, child })} yes={t("parents.makeFirst")} m={m} onClose={onClose}
       lines={[
         now ? t("parents.firstWho", { who: inFull(parent), old: inFull(now) }) : t("parents.firstWhoNone", { who: inFull(parent) }),
-        !!parent.user_id && opens(student, parents, { ...parent, open: parent.is_active }),
-        loses(student, parents, parent.user_id),
         t("parents.firstKeep"),
       ]}
     />
@@ -640,8 +587,6 @@ function First({ act: { student, parents, parent }, onDone, onClose }: { act: Wi
 function Remove({ act: { student, parents, parent }, onDone, onClose }: { act: With<"remove">; onDone: Done; onClose: () => void }) {
   const { t } = useTranslation();
   const inFull = useInFull();
-  const renames = useRename();
-  const loses = useLoses();
   const { name } = parent;
   const child = childName(student);
   const left = parent.children.filter((c) => c.id !== student.id);
@@ -662,8 +607,6 @@ function Remove({ act: { student, parents, parent }, onDone, onClose }: { act: W
           ? t(left.length ? "parents.removeStill" : "parents.removeWorks", { children: childNames(left) })
           : t(parent.blocked_by_hand ? "parents.staysBlocked" : "parents.removeBlocked")),
         parent.first_contact && next && t("parents.removeNext", { name: next.name, child }),
-        parent.first_contact && open && loses(student, parents),
-        renames(parent, [student]),
       ]}
     />
   );

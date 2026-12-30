@@ -1,8 +1,8 @@
 //! Who is asking, what they may do, and how they sign in.
 //!
-//! Parents and staff log in with an ID and a password: P + student ID, or the staff ID. The first
-//! password comes from the school and must be changed at first login. Students log in with a code
-//! alone, see `codes.rs`.
+//! Parents and staff log in with a number and a password, see `numbers.rs`. The first password comes
+//! from the school and must be changed at first login. Students log in with a code alone, see
+//! `codes.rs`. Both say by themselves which school it is.
 
 use crate::{
     App,
@@ -12,6 +12,7 @@ use crate::{
     error::*,
     models::*,
     modules::{self, InModule, Module, Modules},
+    numbers,
     rights::{Changes, Permission, Right, Rights},
     staff::{is_staff, roles_today},
 };
@@ -353,8 +354,23 @@ async fn logged_in_from(db: PlatformDb, school: Option<u64>, user: u64, from: &s
     Ok(logins.any(|ip| network(&ip) == from))
 }
 
-/// `user` is the one the ID belongs to, when there is one. Opens its own connection, so the caller
-/// must not hold one.
+/// `may_try` without the limit for one ID from everywhere: students of many schools have the same ID,
+/// and strangers must not lock all of them out. The code beside it is too long to be guessed.
+async fn may_try_here(app: &App, login: &str, ip: &str) -> Res<()> {
+    use login_attempts::{Column as C, Entity as E};
+    let db = app.db.platform().await?;
+    let recent = E::find()
+        .filter(C::CreatedAt.gt(Utc::now() - TimeDelta::minutes(15)))
+        .filter(C::Ip.eq(network(ip)));
+    let of_id = recent.clone().filter(C::LoginId.eq(login));
+    match db.count(of_id).await? >= TRIES_ID_AND_IP || db.count(recent).await? >= TRIES_IP {
+        true => Err(TOO_MANY),
+        false => Ok(()),
+    }
+}
+
+/// `user` is the one the number belongs to, when there is one. Opens its own connection, so the
+/// caller must not hold one.
 async fn may_try(
     app: &App,
     school: Option<u64>,
@@ -431,9 +447,10 @@ async fn forget_tries(db: &PlatformDb, school: Option<u64>, login: &str, ip: &st
 /// Wrong tries with only a code are noted under this name. It has a space, so it is no ID, and
 /// begins otherwise than the names of tries with an ID.
 pub const WRONG_CODE: &str = "code only";
-/// A code names nobody, so tries are counted for the school and for the address. After so many in an
-/// hour the student ID is needed too: who has it still gets in, who guesses starts from nothing.
-pub const WRONG_CODES_SCHOOL: u64 = 100;
+/// A wrong code names nobody and no school, so tries are counted for all schools together and for the
+/// address. After so many in an hour the student ID is needed too: who has it still gets in, who
+/// guesses starts from nothing.
+pub const WRONG_CODES_ALL: u64 = 1000;
 /// Low, although a school may share one address: its students then type their ID as well.
 const WRONG_CODES_IP: u64 = 20;
 
@@ -443,18 +460,16 @@ pub fn an_hour_ago() -> chrono::DateTime<Utc> {
 
 /// Refuses a try without a student ID while somebody is guessing. Opens its own connection, as
 /// `may_try` does.
-async fn code_is_enough(app: &App, school: Option<u64>, ip: &str) -> Res<()> {
+async fn code_is_enough(app: &App, ip: &str) -> Res<()> {
     use login_attempts::{Column as C, Entity as E};
     let db = app.db.platform().await?;
     let recent = E::find()
+        .filter(C::SchoolId.is_null())
         .filter(C::LoginId.eq(WRONG_CODE))
         .filter(C::CreatedAt.gt(an_hour_ago()));
     let of_ip = recent.clone().filter(C::Ip.eq(network(ip)));
-    let mut much = db.count(of_ip).await? >= WRONG_CODES_IP;
-    if let Some(s) = school {
-        much |= db.count(recent.filter(C::SchoolId.eq(s))).await? >= WRONG_CODES_SCHOOL;
-    }
-    match much {
+    match db.count(of_ip).await? >= WRONG_CODES_IP || db.count(recent).await? >= app.wrong_codes_all
+    {
         true => Err(err(
             axum::http::StatusCode::UNAUTHORIZED,
             "student_id_needed",
@@ -673,12 +688,13 @@ pub async fn sign_out_everywhere(db: &SchoolDb, user_ids: &[u64]) -> Res<()> {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Login {
-    #[schema(example = "ABC01")]
-    school_code: String,
-    /// P + student ID, or staff ID. Students log in with a code.
-    #[schema(example = "P1001")]
-    login_id: String,
+    /// The six digits that the school gave. Spaces and hyphens are fine. Students log in with a code.
+    #[schema(example = "482915")]
+    number: String,
     password: String,
+    /// Sent by a school's own app, which opens nothing of another school.
+    #[schema(example = "ABC01")]
+    school_code: Option<String>,
     /// Six digits, only when the user has switched on two-step login.
     code: Option<String>,
 }
@@ -691,8 +707,35 @@ fn sane(parts: &[&str]) -> Res<()> {
     }
 }
 
-/// Finds the login. A parent with several children has one account, named after the first child, and
-/// may also type P + the ID of any other child.
+/// Not a number at all, such as what the school calls somebody in its lists. Says nothing about who is
+/// there.
+fn number_typed(text: &str) -> Res<String> {
+    numbers::typed(text).ok_or(bad("number_needed"))
+}
+
+/// The school of this number, when the caller may ask for that one.
+async fn school_of(app: &App, number: &str, only: Option<&str>) -> Res<Option<schools::Model>> {
+    let school = app.db.school_of_number(number).await?;
+    Ok(school.filter(|s| is_school(s, only)))
+}
+
+fn is_school(school: &schools::Model, only: Option<&str>) -> bool {
+    only.is_none_or(|code| school.code.eq_ignore_ascii_case(code.trim()))
+}
+
+/// What wrong tries of this login are counted under.
+fn number_of(user: &users::Model) -> String {
+    let number = user.login_number.as_ref();
+    number.unwrap_or(&user.login_id).clone()
+}
+
+async fn with_number(db: &SchoolDb, number: &str) -> Res<Option<users::Model>> {
+    let q = users::Entity::find().filter(users::Column::LoginNumber.eq(number));
+    if_open(db, db.one(q).await?).await
+}
+
+/// Finds somebody by what the school calls them. Nobody logs in with this. A parent with several
+/// children has one account, named after the first child, and P + the ID of any other child is fine too.
 pub async fn find_login(db: &SchoolDb, login_id: &str) -> Res<Option<users::Model>> {
     // IDs are in English letters, and MySQL fails when they are compared with Hindi
     if !login_id.is_ascii() {
@@ -724,7 +767,9 @@ pub async fn find_login(db: &SchoolDb, login_id: &str) -> Res<Option<users::Mode
     }
 }
 
-/// Log in to a school
+/// Log in as a parent or staff
+///
+/// The number says which school it is.
 #[utoipa::path(post, path = "/auth/login", tag = "login", security(()),
     params(("x-client" = Option<String>, Header, description = "`web` gets the refresh token as a cookie")),
     responses((status = 200, body = LoginResult), (status = 401, body = ApiError), (status = 429, body = ApiError)))]
@@ -734,9 +779,9 @@ pub async fn login(
     h: HeaderMap,
     Json(b): Json<Login>,
 ) -> Res<Response> {
-    let (code, login_id) = (b.school_code.trim(), b.login_id.trim());
-    sane(&[code, login_id, &b.password])?;
-    let school = app.db.school_by_code(code).await?;
+    sane(&[&b.number, &b.password])?;
+    let number = number_typed(&b.number)?;
+    let school = school_of(&app, &number, b.school_code.as_deref()).await?;
     let school_id = school.as_ref().map(|s| s.id);
 
     // Kept to the end, so a wrong try is noted before the next one in line is checked
@@ -744,16 +789,16 @@ pub async fn login(
     let user = match &school {
         Some(s) => {
             let db = app.db.school(SchoolId::trusted(s.id)).await?;
-            if_open(&db, find_login(&db, login_id).await?).await?
+            with_number(&db, &number).await?
         }
         None => None,
     };
     let known = user.as_ref().map(|u| u.id);
-    may_try(&app, school_id, known, login_id, &ip).await?;
+    may_try(&app, school_id, known, &number, &ip).await?;
     let hash = user.as_ref().and_then(|u| u.password_hash.clone());
     let (right, _turn) = crypto::verify(turn, b.password, hash).await?;
     let (Some(school), Some(user), true) = (school, user, right) else {
-        note_try(&app, school_id, login_id, &ip).await?;
+        note_try(&app, school_id, &number, &ip).await?;
         return Err(BAD_LOGIN);
     };
 
@@ -762,15 +807,10 @@ pub async fn login(
         let Some(code) = b.code.filter(|c| !c.is_empty()) else {
             return Ok(Json(LoginResult::CodeNeeded).into_response());
         };
-        let totp = open_totp(
-            &app,
-            user.totp_secret_enc.as_deref(),
-            &user.login_id,
-            &school.name,
-        )?;
+        let totp = open_totp(&app, user.totp_secret_enc.as_deref(), &number, &school.name)?;
         step = crypto::check_code(&totp, &code, user.totp_last_step);
         if step.is_none() {
-            note_try(&app, school_id, login_id, &ip).await?;
+            note_try(&app, school_id, &number, &ip).await?;
             return Err(err(axum::http::StatusCode::UNAUTHORIZED, "bad_code"));
         }
     }
@@ -798,7 +838,7 @@ pub async fn login(
         .await?;
     db.commit().await?;
     let limits = app.db.platform().await?;
-    forget_tries(&limits, Some(school.id), login_id, &actor.ip).await?;
+    forget_tries(&limits, Some(school.id), &number, &actor.ip).await?;
     limits.commit().await?;
     reply(&app, &h, SCHOOL_COOKIE, session, true)
 }
@@ -812,11 +852,12 @@ const TOO_MANY_PHONES: ApiError = err(axum::http::StatusCode::TOO_MANY_REQUESTS,
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StudentLogin {
-    #[schema(example = "ABC01")]
-    school_code: String,
     /// Small letters, spaces and hyphens are fine.
-    #[schema(example = "K7M4XP")]
+    #[schema(example = "K7M4XPA2")]
     code: String,
+    /// Sent by a school's own app, which opens nothing of another school.
+    #[schema(example = "ABC01")]
+    school_code: Option<String>,
     /// Only after the answer `student_id_needed`.
     student_id: Option<String>,
     /// What `/auth/phone` gave this phone, for whichever student logs in on it. Without it the phone
@@ -874,63 +915,45 @@ pub async fn student_login(
 ) -> Res<Json<Session>> {
     let student_id = b.student_id.map(|id| id.trim().to_ascii_uppercase());
     let student_id = student_id.filter(|id| !id.is_empty());
-    let school_code = b.school_code.trim();
-    sane(&[school_code, student_id.as_deref().unwrap_or("-")]).map_err(|_| BAD_CODE)?;
-    let school = app.db.school_by_code(school_code).await?;
-    let school_id = school.as_ref().map(|s| s.id);
+    sane(&[student_id.as_deref().unwrap_or("-")]).map_err(|_| BAD_CODE)?;
 
     // Kept until a wrong try is noted, so that of a thousand at once only a few are looked at above
     // the limit. Not a `crypto::turn`: guessing codes must not hold up the logins with a password
     static PLACES: Semaphore = Semaphore::const_new(4);
     let _place = PLACES.acquire().await.map_err(internal)?;
-    let (name, only) = match &student_id {
+    let name = match &student_id {
         Some(id) => {
-            let student = match school_id {
-                Some(s) => {
-                    let db = app.db.school(SchoolId::trusted(s)).await?;
-                    student_with_id(&db, id).await?
-                }
-                None => None,
-            };
             let name = format!("student {id}");
-            let owner = student.as_ref().and_then(|s| s.user_id);
-            may_try(&app, school_id, owner, &name, &ip).await?;
-            (name, Some(student.map_or(0, |s| s.id)))
+            may_try_here(&app, &name, &ip).await?;
+            name
         }
         None => {
-            code_is_enough(&app, school_id, &ip).await?;
-            (WRONG_CODE.into(), None)
+            code_is_enough(&app, &ip).await?;
+            WRONG_CODE.into()
         }
     };
     let code = Code::typed(&b.code).ok_or(BAD_CODE)?;
     let phone = Phone::of(b.phone, b.phone_name.as_deref());
-    let done = match school_id {
+    let hash = code.hash(&app.data_key);
+    let school = app.db.school_of_code(&hash, student_id.as_deref()).await?;
+    let done = match school.filter(|s| is_school(s, b.school_code.as_deref())) {
         Some(s) => {
-            let db = app.db.school(SchoolId::trusted(s)).await?;
-            open_with_code(&app, db, &code, only, phone, &ip).await?
+            let db = app.db.school(SchoolId::trusted(s.id)).await?;
+            open_with_code(&app, db, &hash, phone, &ip).await?
         }
         None => None,
     };
     let Some(done) = done else {
-        note_try(&app, school_id, &name, &ip).await?;
+        note_try(&app, None, &name, &ip).await?;
         return Err(BAD_CODE);
     };
     // Tries with only a code are not forgotten: with one real code somebody could guess for ever
     if student_id.is_some() {
         let limits = app.db.platform().await?;
-        forget_tries(&limits, school_id, &name, &ip).await?;
+        forget_tries(&limits, None, &name, &ip).await?;
         limits.commit().await?;
     }
     Ok(Json(done))
-}
-
-async fn student_with_id(db: &SchoolDb, student_id: &str) -> Res<Option<students::Model>> {
-    // MySQL fails when this column is compared with Hindi text
-    if !student_id.is_ascii() {
-        return Ok(None);
-    }
-    let q = students::Entity::find().filter(students::Column::AdmissionNo.eq(student_id));
-    Ok(db.one(q).await?)
 }
 
 /// The whole login in one transaction. Nothing when the code opens no login now.
@@ -938,24 +961,17 @@ async fn student_with_id(db: &SchoolDb, student_id: &str) -> Res<Option<students
 /// Holds the student, the code and then the logins, in the order in which codes are renewed. So a
 /// code renewed or a login blocked at this moment either comes first and opens nothing, or comes
 /// after and ends this session with the others.
-///
-/// `only`: must be this student's code. Part of the search, so that the time it takes does not tell
-/// whether somebody else has the code.
 async fn open_with_code(
     app: &App,
     db: SchoolDb,
-    code: &Code,
-    only: Option<u64>,
+    code_hash: &str,
     phone: Phone,
     ip: &str,
 ) -> Res<Option<Session>> {
     use student_codes::Column as C;
-    let mut q = student_codes::Entity::find()
-        .filter(C::CodeHash.eq(code.hash(&app.data_key, db.school_id())))
+    let q = student_codes::Entity::find()
+        .filter(C::CodeHash.eq(code_hash))
         .filter(C::ReplacedAt.is_null());
-    if let Some(student) = only {
-        q = q.filter(C::StudentId.eq(student));
-    }
     let Some(code) = db.one(q.clone()).await? else {
         return Ok(None);
     };
@@ -1109,25 +1125,27 @@ pub async fn logout_all(State(app): State<App>, a: Auth) -> Res<Response> {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Forgot {
-    school_code: String,
-    login_id: String,
+    /// The six digits that the school gave
+    number: String,
+    /// Sent by a school's own app
+    school_code: Option<String>,
 }
 
 /// Ask the school office for a new password
 ///
-/// Free: no SMS. The answer is the same whether or not the ID exists. Nothing happens for a student,
-/// who has a code instead.
+/// Free: no SMS. The answer is the same whether or not the number exists. Students have a code
+/// instead.
 #[utoipa::path(post, path = "/auth/forgot", tag = "login", security(()), responses((status = 204), (status = 429, body = ApiError)))]
 pub async fn forgot(
     State(app): State<App>,
     Ip(ip): Ip,
     Json(b): Json<Forgot>,
 ) -> Res<axum::http::StatusCode> {
-    let (code, login_id) = (b.school_code.trim(), b.login_id.trim());
-    sane(&[code, login_id])?;
-    let school = app.db.school_by_code(code).await?;
+    sane(&[&b.number])?;
+    let number = number_typed(&b.number)?;
+    let school = school_of(&app, &number, b.school_code.as_deref()).await?;
     // Its own name in the list of tries, so asking does not use up the password tries
-    let name = format!("forgot {login_id}");
+    let name = format!("forgot {number}");
     let school_id = school.as_ref().map(|s| s.id);
     // Its own address too: many of these from a school must not stop its logins
     let from = format!("forgot {}", network(&ip));
@@ -1135,8 +1153,7 @@ pub async fn forgot(
     note_try(&app, school_id, &name, &from).await?;
     if let Some(s) = school {
         let db = app.db.school(SchoolId::trusted(s.id)).await?;
-        let user = if_open(&db, find_login(&db, login_id).await?).await?;
-        if let Some(u) = user.filter(|u| u.password_hash.is_some()) {
+        if let Some(u) = with_number(&db, &number).await? {
             let added = db
                 .insert(password_requests::ActiveModel {
                     user_id: Set(u.id),
@@ -1161,7 +1178,10 @@ pub async fn forgot(
 pub struct Me {
     pub id: u64,
     pub name: String,
+    /// What the school calls this person in its lists
     pub login_id: String,
+    /// What this person logs in with. Empty for a student, who has a code
+    pub login_number: Option<String>,
     pub roles: Vec<Role>,
     /// What this person may do now. Rights that are not there are not listed.
     pub rights: Vec<Right>,
@@ -1182,6 +1202,8 @@ pub struct Brand {
     pub name: String,
     pub name_hi: Option<String>,
     pub primary_color: String,
+    /// Where its picture is, on this server. A new logo has a new address.
+    pub logo: Option<String>,
     pub phone: Option<String>,
 }
 
@@ -1199,7 +1221,9 @@ pub struct MyStudent {
 async fn brand(db: &SchoolDb) -> Res<Brand> {
     let school = db.school().await?.ok_or(NOT_FOUND)?;
     let look = db.one(school_branding::Entity::find()).await?;
+    let key = look.as_ref().and_then(|l| l.logo_key.as_ref());
     Ok(Brand {
+        logo: key.map(|k| crate::look::logo_path(&school.code, k)),
         code: school.code,
         name: school.name,
         name_hi: school.name_hi,
@@ -1210,16 +1234,10 @@ async fn brand(db: &SchoolDb) -> Res<Brand> {
     })
 }
 
-/// Name and colours of a school, before login
-#[utoipa::path(get, path = "/schools/{code}/branding", tag = "login", security(()),
-    params(("code" = String, Path)), responses((status = 200, body = Brand), (status = 404, body = ApiError)))]
-pub async fn branding(
-    State(app): State<App>,
-    axum::extract::Path(code): axum::extract::Path<String>,
-) -> Res<Json<Brand>> {
+/// The school with this code, for what everybody may see before login.
+pub(crate) async fn open_school(app: &App, code: &str) -> Res<SchoolDb> {
     let school = app.db.school_by_code(code.trim()).await?.ok_or(NOT_FOUND)?;
-    let db = app.db.school(SchoolId::trusted(school.id)).await?;
-    Ok(Json(brand(&db).await?))
+    Ok(app.db.school(SchoolId::trusted(school.id)).await?)
 }
 
 /// Picks a parent's children, or the student themself.
@@ -1254,6 +1272,7 @@ pub async fn me(a: Auth) -> Res<Json<Me>> {
         id: a.user.id,
         name: a.user.name,
         login_id: a.user.login_id,
+        login_number: a.user.login_number,
         roles: a.roles,
         rights: a.rights.list(),
         must_change_password: a.user.must_change_password,
@@ -1265,11 +1284,11 @@ pub async fn me(a: Auth) -> Res<Json<Me>> {
 #[serde(deny_unknown_fields)]
 pub struct ChangePassword {
     old_password: String,
-    /// At least 8 letters or digits, and not the login ID.
+    /// At least 8 letters or digits, and not the number of the login.
     new_password: String,
 }
 
-fn check_new_password(new: &str, old: &str, login_id: &str) -> Res<()> {
+fn check_new_password(new: &str, old: &str, number: &str) -> Res<()> {
     if new.chars().count() < PASSWORD_MIN {
         return Err(bad("password_short"));
     }
@@ -1280,7 +1299,7 @@ fn check_new_password(new: &str, old: &str, login_id: &str) -> Res<()> {
         return Err(bad("password_same"));
     }
     let l = new.to_lowercase();
-    if l.contains(&login_id.to_lowercase()) || l.chars().all(|c| l.starts_with(c)) {
+    if l.contains(number) || l.chars().all(|c| l.starts_with(c)) {
         return Err(bad("password_easy"));
     }
     if [
@@ -1307,20 +1326,20 @@ pub async fn change_password(
     Json(b): Json<ChangePassword>,
 ) -> Res<Response> {
     let (school, id) = (a.db.school_id(), a.user.id);
-    let (login_id, ip) = (a.user.login_id.clone(), a.actor.ip.clone());
+    let (number, ip) = (number_of(&a.user), a.actor.ip.clone());
     let old_hash = a.user.password_hash.clone();
     let work = async {
         let turn = crypto::turn().await?;
-        may_try(&app, Some(school), Some(id), &login_id, &ip).await?;
+        may_try(&app, Some(school), Some(id), &number, &ip).await?;
         let old = b.old_password.clone();
         let (right, turn) = crypto::verify(turn, old, old_hash).await?;
         if !right {
-            note_try(&app, Some(school), &login_id, &ip).await?;
+            note_try(&app, Some(school), &number, &ip).await?;
             return Err(bad("old_password_wrong"));
         }
         // `hash` takes a turn of its own
         drop(turn);
-        check_new_password(&b.new_password, &b.old_password, &login_id)?;
+        check_new_password(&b.new_password, &b.old_password, &number)?;
         crypto::hash(b.new_password).await
     };
     let (a, hash) = a.away(&app, work).await?;
@@ -1384,7 +1403,7 @@ pub async fn two_step_setup(State(app): State<App>, a: Auth) -> Res<Json<CodeSet
     .await?;
     let school = brand(&a.db).await?;
     a.db.commit().await?;
-    let t = crypto::totp(secret, &a.user.login_id, &school.name)?;
+    let t = crypto::totp(secret, &number_of(&a.user), &school.name)?;
     Ok(Json(code_setup(&t)?))
 }
 
@@ -1407,15 +1426,15 @@ pub async fn two_step(
         return Err(bad("two_step_not_started"));
     }
     let (school, id) = (a.db.school_id(), a.user.id);
-    let (login_id, ip) = (a.user.login_id.clone(), a.actor.ip.clone());
+    let (number, ip) = (number_of(&a.user), a.actor.ip.clone());
     let (sealed, last) = (a.user.totp_secret_enc.clone(), a.user.totp_last_step);
     let work = async {
         // One after the other, so a wrong code is noted before the next one is checked
         let _turn = crypto::turn().await?;
-        may_try(&app, Some(school), Some(id), &login_id, &ip).await?;
-        let t = open_totp(&app, sealed.as_deref(), &login_id, "x")?;
+        may_try(&app, Some(school), Some(id), &number, &ip).await?;
+        let t = open_totp(&app, sealed.as_deref(), &number, "x")?;
         let Some(step) = crypto::check_code(&t, &b.code, last) else {
-            note_try(&app, Some(school), &login_id, &ip).await?;
+            note_try(&app, Some(school), &number, &ip).await?;
             return Err(bad("bad_code"));
         };
         Ok(step)
@@ -1593,11 +1612,11 @@ mod tests {
 
     #[test]
     fn easy_passwords_are_refused() {
-        for p in ["short", "11111111", "p1001p1001", "12345678", "old-one-1"] {
-            assert!(check_new_password(p, "old-one-1", "P1001").is_err(), "{p}");
+        for p in ["short", "11111111", "x482915x", "12345678", "old-one-1"] {
+            assert!(check_new_password(p, "old-one-1", "482915").is_err(), "{p}");
         }
-        assert!(check_new_password("mango tree 7", "old-one-1", "P1001").is_ok());
-        assert!(check_new_password("मेरा स्कूल", "old-one-1", "P1001").is_ok());
+        assert!(check_new_password("mango tree 7", "old-one-1", "482915").is_ok());
+        assert!(check_new_password("मेरा स्कूल", "old-one-1", "482915").is_ok());
     }
 
     #[test]

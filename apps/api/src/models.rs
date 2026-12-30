@@ -430,12 +430,21 @@ table!(platform login_attempts "login_attempts" {
 table!(school school_branding "school_branding" {
     #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
     app_name: String, primary_color: String, secondary_color: String,
+    /// The fingerprint of its picture in `school_logos`
+    logo_key: Option<String>,
     phone: Option<String>, email: Option<String>,
+});
+table!(school school_logos "school_logos" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    png: Vec<u8>,
 });
 table!(school users "users" {
     #[sea_orm(primary_key)] id: u64,
+    /// What the school calls this person in its lists
     school_id: u64, name: String, login_id: String,
-    /// Empty for students, who log in with a code
+    /// What this person logs in with, see `numbers.rs`. Empty for students, who log in with a code
+    login_number: Option<String>,
+    /// Empty for students too
     password_hash: Option<String>,
     must_change_password: bool, session_epoch: u32, phone: Option<String>, email: Option<String>,
     totp_secret_enc: Option<Vec<u8>>, totp_enabled: bool, totp_last_step: Option<u64>,

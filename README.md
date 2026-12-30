@@ -1,6 +1,6 @@
 # ProjectVidya
 
-White-label school management for India: one server, many schools, each school with its own app name and colours. Rust server, React web panels, React Native apps, MySQL.
+White-label school management for India: one server, one app and many schools, each with its own name, logo and colour. Rust server, React web panels, React Native apps, MySQL.
 
 Now ready: Phase 1 (server, panels), the first part of Phase 2 (school set-up), the base of the mobile app, notifications, the live school bus, attendance, the school calendar, the timetable, assignments, staff attendance, and staff leave with substitute teachers. What comes next is in [docs/PLAN.md](docs/PLAN.md), first the 7 changes in [docs/PHASE_1_REDESIGN.md](docs/PHASE_1_REDESIGN.md), of which the first four, permissions as switches, modules by plan, student codes and parent links, are built. Services, costs and accounts you need are in [docs/RESOURCES.md](docs/RESOURCES.md).
 
@@ -43,16 +43,21 @@ The server is open to your Wi-Fi on port 8900, so that your phone reaches it, an
 4. In another terminal:
 
 ```bash
-npm run app -- demo-abc
+npm run app
 ```
 
-This builds the app of ABC School, puts it on the phone and opens it. `demo-xyz` builds the app of XYZ School; both can be on the phone together. The first build takes several minutes. The phone reaches this computer through the debugging connection, so after connecting it again, run this once more or `adb reverse tcp:8900 tcp:8900`.
+This builds the one app for all schools, puts it on the phone and opens it. The first build takes several minutes. The phone reaches this computer through the debugging connection, so after connecting it again, run this once more or `adb reverse tcp:8900 tcp:8900`.
 
-**An app for another school** (white label):
+**A new school in the app** needs no new build:
 
-1. In the Super Admin panel press "Add school". Write down the school code and the first password of its admin.
-2. Get the school's logo as a PNG with a see-through background, and choose a dark colour. White must be readable on it.
-3. Make its app folder, with the short name that stands under the icon, at most 30 letters:
+1. In the Super Admin panel press "Add school". Write down the user ID and the first password of its admin.
+2. The school admin opens School set-up, "Look in the app", on the panel, and chooses the logo and a dark colour.
+3. Everybody at the school installs the same app and logs in. Nobody types a school: the user ID or the code of a student says which one it is, and the app shows its name, logo and colour.
+
+**A school's own app**, with its own name and icon in the store, for a school that pays extra:
+
+1. Get the school's logo as a PNG with a see-through background, and choose a dark colour. White must be readable on it.
+2. Make its app folder, with the short name that stands under the icon, at most 30 letters:
 
 ```bash
 npm run new-app -- sunrise SUN01 ~/logo.png "#7A1F2B" in.sunrise.app "Sunrise School"
@@ -60,13 +65,13 @@ npm run new-app -- sunrise SUN01 ~/logo.png "#7A1F2B" in.sunrise.app "Sunrise Sc
 
 This takes the names from the server, draws the icon, and stops when something is wrong. Look at the two pictures in `apps/mobile/schools/sunrise`. The app ID can never change after the first upload to a store.
 
-4. Build it with `npm run app -- sunrise`. Nothing else in the code changes.
+3. Build it with `npm run app -- sunrise`. The code is the same, only this app shows the school already before login and opens nothing of another school. `demo-abc` and `demo-xyz` are two examples. It needs its own upload to the store at every update.
 
 **Send a notification:** log in as school admin, on the panel or in the app, open Notifications, choose everyone, students, parents, teachers or only some IDs. On the panel the IDs can come from Excel: download the empty file, fill it, upload it. Wrong rows are shown and nothing is sent. The app shows new messages within 30 seconds while it is open, and about every 15 minutes in the background. On some phones (Realme, Oppo, Xiaomi) a fully closed app gets them only when "Auto launch" is on for it.
 
 **Set up the school:** as school admin on the panel.
 
-- School set-up: classes and sections, subjects, and for each section the class teacher and who teaches what.
+- School set-up: classes and sections, subjects, and for each section the class teacher and who teaches what. Under "Look in the app" the logo and the colour of the school.
 - Students, Staff: "Add" for one person, press a name to change it. For a student, "Has left the school" blocks the logins; "Has come back" allows them again. For staff, "Leaves the school" asks for the last working day: the login closes by itself after it, and "Came back" opens it again. Helpers, guards and peons get the role "Other staff".
 - At the end of the year, School set-up, School year: add the next year, choose for every section who goes up, stays, has passed out or leaves, then start the new year. Until then nothing changes. **After the start there is no way back.** Roll numbers are empty in the new year.
 
@@ -127,19 +132,21 @@ Every developer gets their own `.env` and their own local data on the first star
 
 ## Demo logins
 
-Only on your computer: in production the server refuses to load them. Password for all of them but the students: `Demo-School-1`
+Only on your computer: in production the server refuses to load them. Parents and staff log in with a user ID, a number of six digits. Password for all of them: `Demo-School-1`. Students have no password, only a code, in the app.
 
-| School code | ID | Who |
-| --- | --- | --- |
-| `ABC01` or `XYZ01` | `ADMIN1` | School admin |
-| | `PRIN1` | Principal |
-| | `ACC1` | Accountant |
-| | `T1` | Teacher, also a parent |
-| | `D1` | Bus driver |
-| | `H1` | Helper, a peon |
-| | `P1001` | Mother of two children. `P1002` opens the same login |
-| | `P1001-2` | Father of `1001` |
-| | none | Students `1001`, `1002`, `1003`: only a code and no password, in the app: `AAA222`, `BBB333`, `CCC444` |
+| Who | At ABC Public School | At XYZ Senior Secondary School | In the lists of the school |
+| --- | --- | --- | --- |
+| School admin | `100001` | `200001` | `ADMIN1` |
+| Principal | `100002` | `200002` | `PRIN1` |
+| Accountant | `100003` | `200003` | `ACC1` |
+| Teacher, also a parent | `100004` | `200004` | `T1` |
+| Bus driver | `100005` | `200005` | `D1` |
+| Helper, a peon | `100006` | `200006` | `H1` |
+| Mother of two children | `100007` | `200007` | `P1001` |
+| Father of the first one | `100008` | `200008` | `P1001-2` |
+| Student | code `AAAA2222` | code `DDDD5555` | `1001` |
+| Student | code `BBBB3333` | code `EEEE6666` | `1002` |
+| Student | code `CCCC4444` | code `FFFF7777` | `1003` |
 
 Super Admin: `owner@example.com`. The first login shows a picture to scan with an authenticator app such as Google Authenticator.
 
@@ -148,7 +155,7 @@ Super Admin: `owner@example.com`. The first login shows a picture to scan with a
 | Command | Does |
 | --- | --- |
 | `npm test` | Every check: format, lint, types, builds, tests on an empty MySQL |
-| `npm run app -- SCHOOL` | Builds a school's Android app and installs it. `--build-only` only makes the file in `.data/apps` |
+| `npm run app` | Builds the Android app for all schools and installs it. `npm run app -- SCHOOL` does it for a school's own app. `--build-only` only makes the file in `.data/apps` |
 | `npm run new-app -- ...` | Makes the app folder of a new school, see above |
 | `npm run types` | Writes the TypeScript types again after a change in the API |
 | `cargo run -- super-admin EMAIL "NAME"` in `apps/api`, with `DATABASE_URL` set | Adds a real Super Admin and shows the password once |

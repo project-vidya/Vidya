@@ -29,13 +29,13 @@ export const opensWith = (p: Pick<Person, "works_here" | "blocked_by_hand"> | un
 export const seen = (...people: (Person | undefined)[]): Schema["SeenChildren"][] =>
   people.flatMap((p) => (p ? { user_id: p.user_id, student_ids: p.children.map((c) => c.id) } : []));
 
-/** A whole person inside a sentence: "Sunita Devi (P1002, 98765 43210, sees Rohan 3-B)" */
+/** A whole person inside a sentence: "Sunita Devi (482915, 98765 43210, sees Rohan 3-B)" */
 export function useInFull() {
   const { t } = useTranslation();
-  return (p: { name: string; login_id?: string | null; phone?: string | null; is_active?: boolean; works_here?: boolean; children?: Child[] }) => {
+  return (p: { name: string; login_number?: string | null; phone?: string | null; is_active?: boolean; works_here?: boolean; children?: Child[] }) => {
     const blocked = p.is_active === false;
     const more = [
-      p.login_id, p.phone ? phoneText(p.phone) : !p.login_id && t("parents.noPhone"), p.works_here && t("parents.worksHere"), blocked && t("people.blocked"),
+      p.login_number, p.phone ? phoneText(p.phone) : !p.login_number && t("parents.noPhone"), p.works_here && t("parents.worksHere"), blocked && t("people.blocked"),
       p.children?.length && t(blocked ? "parents.ofShort" : "parents.seesShort", { children: childNames(p.children) }),
     ];
     return `${p.name} (${more.filter(Boolean).join(", ")})`;
@@ -59,14 +59,14 @@ export function useSettled() {
   return settled;
 }
 
-/** Only spans, because it also stands in buttons and labels. Without a login ID: one that is still to be made. */
-export function PersonInfo({ person: p, note }: { person: Omit<Person, "user_id" | "login_id" | "not_by_you"> & { login_id?: string | null }; note?: ReactNode }) {
+/** Only spans, because it also stands in buttons and labels. Without a number: one that is still to be made. */
+export function PersonInfo({ person: p, note }: { person: Omit<Person, "user_id" | "login_id" | "login_number" | "not_by_you"> & { login_number?: string | null }; note?: ReactNode }) {
   const { t } = useTranslation();
   return (
     <span className="grid min-w-0 flex-1 justify-items-start gap-1 text-left font-normal break-words">
       <b className="text-base">{p.name}</b>
       <span className="tabular-nums">
-        {p.login_id ? <>{t("people.loginId")}: <b>{p.login_id}</b></> : <b>{t("parents.newLogin")}</b>}, {p.phone ? phoneText(p.phone) : t("parents.noPhone")}
+        {p.login_number ? <>{t("people.loginId")}: <b>{p.login_number}</b></> : <b>{t("parents.newLogin")}</b>}, {p.phone ? phoneText(p.phone) : t("parents.noPhone")}
       </span>
       <span>{p.children.length ? t(p.is_active ? "parents.sees" : "parents.of", { children: childNames(p.children) }) : t("parents.seesNone")}</span>
       {(p.works_here || !p.is_active) && (

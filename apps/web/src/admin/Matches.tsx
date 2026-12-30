@@ -113,7 +113,7 @@ function MatchCard({ match: m, answer, reopened, twice, onAnswer }: {
             const no = twice(value) ? t("import.twice") : notByYou(p);
             return (
               <Choice key={value} {...choice(value)} disabled={!!no}>
-                <span className="grid gap-1"><span className="font-semibold">{t("import.known", { name: p.name, id: p.login_id })}</span><PersonInfo person={p} note={no} /></span>
+                <span className="grid gap-1"><span className="font-semibold">{t("import.known", { name: p.name, id: p.login_number })}</span><PersonInfo person={p} note={no} /></span>
               </Choice>
             );
           })}

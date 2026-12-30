@@ -2,9 +2,7 @@
 
 use crate::{
     App,
-    auth::{
-        Auth, MyStudent, WRONG_CODE, WRONG_CODES_SCHOOL, an_hour_ago, roles_of, sign_out_everywhere,
-    },
+    auth::{Auth, MyStudent, WRONG_CODE, an_hour_ago, roles_of, sign_out_everywhere},
     codes::CodeSections,
     crypto,
     db::{Page, SchoolDb},
@@ -158,6 +156,8 @@ pub struct ParentRow {
     pub first_contact: bool,
     pub user_id: Option<u64>,
     pub login_id: Option<String>,
+    /// What this parent logs in with
+    pub login_number: Option<String>,
     pub is_active: bool,
     pub has_logged_in: bool,
 }
@@ -237,6 +237,7 @@ pub async fn list_students(a: Auth, Query(q): Query<StudentQuery>) -> Res<Json<P
                     first_contact: l.is_primary,
                     user_id: g.user_id,
                     login_id: u.map(|u| u.login_id.clone()),
+                    login_number: u.and_then(|u| u.login_number.clone()),
                     is_active: u.is_some_and(|u| u.is_active),
                     has_logged_in: u.is_some_and(|u| !u.must_change_password),
                 })
@@ -278,7 +279,10 @@ pub struct StaffQuery {
 #[derive(Serialize, ToSchema)]
 pub struct StaffRow {
     pub user_id: u64,
+    /// What the school calls this person
     pub login_id: String,
+    /// What this person logs in with
+    pub login_number: Option<String>,
     pub name: String,
     pub job_title: Option<String>,
     /// The last working day, also one ahead
@@ -295,6 +299,7 @@ pub struct StaffRow {
 struct StaffPart {
     id: u64,
     login_id: String,
+    login_number: Option<String>,
     name: String,
     job_title: Option<String>,
     left_on: Option<chrono::NaiveDate>,
@@ -342,6 +347,7 @@ pub async fn list_staff(a: Auth, Query(q): Query<StaffQuery>) -> Res<Json<Page<S
             Condition::any()
                 .add(U::Name.like(contains(&text)))
                 .add_option(also(U::LoginId, &text))
+                .add_option(also(U::LoginNumber, &text))
                 .add_option(also(U::Phone, &text)),
         );
     }
@@ -360,6 +366,7 @@ pub async fn list_staff(a: Auth, Query(q): Query<StaffQuery>) -> Res<Json<Page<S
             .collect(),
         user_id: u.id,
         login_id: u.login_id,
+        login_number: u.login_number,
         name: u.name,
         job_title: u.job_title,
         left_on: u.left_on,
@@ -525,6 +532,8 @@ pub struct NewPassword {
     pub user_id: u64,
     pub name: String,
     pub login_id: String,
+    /// What this person logs in with
+    pub login_number: String,
     /// Shown this once. The server keeps only a hash.
     pub password: String,
 }
@@ -566,6 +575,7 @@ pub async fn new_passwords(db: &SchoolDb, ids: &[u64]) -> Res<Vec<NewPassword>> 
             user_id: u.id,
             name: u.name,
             login_id: u.login_id,
+            login_number: u.login_number.unwrap_or_default(),
             password: password.text,
         })
         .collect())
@@ -624,6 +634,7 @@ pub struct RequestRow {
     pub user_id: u64,
     pub name: String,
     pub login_id: String,
+    pub login_number: Option<String>,
     pub phone: Option<String>,
     pub created_at: chrono::DateTime<Utc>,
 }
@@ -642,7 +653,7 @@ pub async fn list_requests(a: Auth, Query(q): Query<PageQuery>) -> Res<Json<Page
         .join(JoinType::InnerJoin, user)
         .select_only()
         .columns([P::Id, P::UserId, P::CreatedAt])
-        .columns([U::Name, U::LoginId, U::Phone])
+        .columns([U::Name, U::LoginId, U::LoginNumber, U::Phone])
         .order_by_asc(P::Id);
     Ok(Json(
         a.db.page(s, q.page.unwrap_or(1), q.size.unwrap_or(25))
@@ -747,7 +758,7 @@ pub struct Dashboard {
 
 /// Numbers for the first page
 #[utoipa::path(get, path = "/dashboard", tag = "people", responses((status = 200, body = Dashboard)))]
-pub async fn dashboard(a: Auth) -> Res<Json<Dashboard>> {
+pub async fn dashboard(State(app): State<App>, a: Auth) -> Res<Json<Dashboard>> {
     let db = &a.db;
     let role = |r: Role| roles_now(db).filter(user_roles::Column::Role.eq(r));
     let office = STAFF.iter().copied().filter(|r| *r != Role::Teacher);
@@ -777,7 +788,7 @@ pub async fn dashboard(a: Auth) -> Res<Json<Dashboard>> {
     let plan = db.bought().await?;
     let wrong_codes = db.wrong_tries(WRONG_CODE, an_hour_ago()).await?;
     Ok(Json(Dashboard {
-        code_guessing: wrong_codes >= WRONG_CODES_SCHOOL,
+        code_guessing: wrong_codes >= app.wrong_codes_all,
         students: active_students(db).await?,
         student_limit: plan.and_then(|p| p.student_limit),
         teachers: db.count(role(Role::Teacher)).await?,

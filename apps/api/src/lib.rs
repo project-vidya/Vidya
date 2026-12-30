@@ -10,9 +10,11 @@ pub mod error;
 pub mod homework;
 pub mod import;
 mod limits;
+pub mod look;
 pub mod models;
 pub mod modules;
 pub mod notify;
+pub mod numbers;
 pub mod parents;
 pub mod pay;
 pub mod payroll;
@@ -57,6 +59,8 @@ pub struct Settings {
     pub data_key: [u8; 32],
     pub production: bool,
     pub trust_proxy: bool,
+    /// See `auth::WRONG_CODES_ALL`. Another number only in tests
+    pub wrong_codes_all: u64,
 }
 pub type App = Arc<Settings>;
 
@@ -90,6 +94,7 @@ impl Settings {
             data_key,
             production,
             trust_proxy: std::env::var("TRUST_PROXY").is_ok_and(|v| v == "1"),
+            wrong_codes_all: auth::WRONG_CODES_ALL,
         })
     }
 }
@@ -495,14 +500,16 @@ fn api() -> OpenApiRouter<App> {
                 .routes(routes!(rights::set_person_right))
                 .routes(routes!(rights::list_holders))
                 .routes(routes!(modules::get_plan))
-                .routes(routes!(modules::hide_module)),
+                .routes(routes!(modules::hide_module))
+                .routes(routes!(look::remove_logo))
+                .routes(routes!(look::set_color)),
         ),
     ];
     // Before login
     let open = OpenApiRouter::new()
         .routes(routes!(people::health))
         .routes(routes!(people::ready))
-        .routes(routes!(auth::branding))
+        .routes(routes!(look::logo))
         .routes(routes!(auth::login))
         .routes(routes!(auth::new_phone))
         .routes(routes!(auth::student_login))
@@ -544,7 +551,8 @@ fn api() -> OpenApiRouter<App> {
             file(&[SendNotifications], routes!(import::check_recipients)),
         ))
         .merge(file(&[ChangeStudents], routes!(import::import_students)))
-        .merge(file(&[ChangeStaff], routes!(import::import_staff)));
+        .merge(file(&[ChangeStaff], routes!(import::import_staff)))
+        .merge(file(&[ChangePermissions], routes!(look::set_logo)));
     OpenApiRouter::new().nest("/api/v1", v1)
 }
 
@@ -578,7 +586,11 @@ pub fn router(app: App) -> Router {
         .layer(set(header::X_CONTENT_TYPE_OPTIONS, "nosniff"))
         .layer(set(header::X_FRAME_OPTIONS, "DENY"))
         .layer(set(header::REFERRER_POLICY, "no-referrer"))
-        .layer(set(header::CACHE_CONTROL, "no-store"))
+        // Only a logo says something else
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store"),
+        ))
         // For `limits::files`, which has no other way to the settings
         .layer(Extension(app.clone()))
         .with_state(app)

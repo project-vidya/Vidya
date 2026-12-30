@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Builds one school's Android app and puts it on the connected phone, where it uses the server on this computer.
-# npm run app -- demo-xyz     --build-only makes the APK without a phone.
+# Builds the Android app and puts it on the connected phone, where it uses the server on this computer.
+# npm run app: the app for all schools. npm run app -- demo-xyz: the own app of that school.  --build-only makes the APK without a phone.
 set -euo pipefail
 cd "$(dirname "$0")/../apps/mobile"
-school=demo-abc only=
+school=vidya only=
 for a in "$@"; do [ "$a" = --build-only ] && only=1 || school=$a; done
 [ -f "schools/$school/school.json" ] || { echo "No folder apps/mobile/schools/$school"; exit 1; }
 export SCHOOL=$school LOCAL=1 EXPO_NO_TELEMETRY=1 CI=1 ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}" NODE_ENV=production

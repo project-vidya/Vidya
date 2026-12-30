@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { Copy, KeyRound, Printer, TriangleAlert } from "lucide-react";
+import { Copy, KeyRound, Printer } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -16,10 +16,6 @@ type Shown = {
   list: ShownPassword[];
   /** The code of a new student */
   student?: Schema["StudentCode"] | null;
-  /** Logins that have another ID now */
-  renamed?: Schema["Renamed"][];
-  /** Those who cannot log in with the ID of a child any more */
-  instead?: Schema["Instead"][];
   /** What can be done next. Not on paper */
   note?: string;
   onClose: () => void;
@@ -70,37 +66,28 @@ export function NewPasswords({ count, give, onDone, children }: {
   );
 }
 
-/** New passwords with Copy and Print, the code of a new student, and changed login IDs. The DialogContent around it needs `data-print`. */
-export function Passwords({ list, student, renamed, instead, ...rest }: Shown) {
+/** New passwords with Copy and Print, and the code of a new student. The DialogContent around it needs `data-print`. */
+export function Passwords({ list, student, ...rest }: Shown) {
   const { t } = useTranslation();
-  const tell = [...(renamed ?? []).map((r) => t("parents.renamed", r)), ...(instead ?? []).map((r) => t("parents.instead", r))];
   const copy = async () => {
-    const lines = list.map((p) => [p.name, p.login_id, p.password, ...(p.children ? [p.children] : [])].join("\t"));
+    const lines = list.map((p) => [p.name, p.login_number, p.password, ...(p.children ? [p.children] : [])].join("\t"));
     if (student?.code) lines.unshift(`${student.student.name}\t${student.student.student_id}\t${student.code}`);
-    await navigator.clipboard.writeText([...lines, ...tell].join("\n"));
+    await navigator.clipboard.writeText(lines.join("\n"));
     toast.success(t("app.copied"));
   };
-  return <PasswordList list={list} student={student} tell={tell} onCopy={copy} {...rest} />;
+  return <PasswordList list={list} student={student} onCopy={copy} {...rest} />;
 }
 
-export function PasswordList({ list, student, tell = [], note, onCopy, onClose }: Omit<Shown, "renamed" | "instead"> & {
-  /** Who has to hear of a changed login ID */
-  tell?: string[]; onCopy: () => void;
-}) {
+export function PasswordList({ list, student, note, onCopy, onClose }: Shown & { onCopy: () => void }) {
   const { t } = useTranslation();
   const row = "flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border bg-secondary px-4 py-3";
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{student ? t("codes.savedTitle", { name: student.student.name }) : t(list.length ? "people.newTitle" : "parents.renamedTitle")}</DialogTitle>
+        <DialogTitle>{student ? t("codes.savedTitle", { name: student.student.name }) : t("people.newTitle")}</DialogTitle>
         {/* The code can be looked up later, the password cannot */}
-        <DialogDescription>{t(!student ? (list.length ? "people.newText" : "parents.renamedText") : list.length ? "codes.savedText" : "codes.savedKnown")}</DialogDescription>
+        <DialogDescription>{t(!student ? "people.newText" : list.length ? "codes.savedText" : "codes.savedKnown")}</DialogDescription>
       </DialogHeader>
-      {tell.map((text) => (
-        <p key={text} className="flex items-start gap-3 rounded-lg border-2 border-primary px-4 py-3 text-base font-semibold">
-          <TriangleAlert className="mt-0.5 size-5 shrink-0 text-primary" aria-hidden /> <span className="min-w-0 break-words">{text}</span>
-        </p>
-      ))}
       <ul className="grid max-h-[50dvh] gap-2 overflow-y-auto print:max-h-none">
         {student && (
           <li className={row}>
@@ -116,7 +103,7 @@ export function PasswordList({ list, student, tell = [], note, onCopy, onClose }
             <span className="min-w-0 break-words">
               <b className="block">{p.name}</b>
               {student && <span className="block text-muted-foreground">{t("codes.ofParent")}</span>}
-              <span className="text-muted-foreground">{p.login_id}</span>
+              <span className="text-muted-foreground">{t("people.loginId")}: <b className="text-foreground tabular-nums">{p.login_number}</b></span>
               {p.children && <span className="block">{t("parents.of", { children: p.children })}</span>}
             </span>
             <code className="text-xl font-bold tracking-wider">{p.password}</code>

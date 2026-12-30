@@ -12,18 +12,53 @@ use crate::{
 };
 use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
-use sea_orm::*;
+use sea_orm::{sea_query::Expr, *};
 
 /// Demo password of every seeded login but the students, also in the README.
 pub const PASSWORD: &str = "Demo-School-1";
-/// Student ID and code. The same in both schools on purpose: each opens the child of its own school.
-pub const CODES: [(&str, &str); 3] = [("1001", "AAA222"), ("1002", "BBB333"), ("1003", "CCC444")];
+/// The two schools have the same IDs on purpose, so that the wrong school is easy to see. Student ID,
+/// and the code at ABC01 and XYZ01.
+const CODES: [(&str, [&str; 2]); 3] = [
+    ("1001", ["AAAA2222", "DDDD5555"]),
+    ("1002", ["BBBB3333", "EEEE6666"]),
+    ("1003", ["CCCC4444", "FFFF7777"]),
+];
+/// Staff or parent ID, and the number to log in with at both. Real ones are made at random.
+const NUMBERS: [(&str, [&str; 2]); 8] = [
+    ("ADMIN1", ["100001", "200001"]),
+    ("PRIN1", ["100002", "200002"]),
+    ("ACC1", ["100003", "200003"]),
+    ("T1", ["100004", "200004"]),
+    ("D1", ["100005", "200005"]),
+    ("H1", ["100006", "200006"]),
+    ("P1001", ["100007", "200007"]),
+    ("P1001-2", ["100008", "200008"]),
+];
+const SCHOOLS: [&str; 2] = ["ABC01", "XYZ01"];
+
+fn of(all: &[(&str, [&'static str; 2])], school: &str, id: &str) -> Option<&'static str> {
+    let place = SCHOOLS.iter().position(|s| *s == school)?;
+    all.iter()
+        .find(|(i, _)| *i == id)
+        .map(|(_, both)| both[place])
+}
+
+/// The code of a demo student.
+pub fn code(school: &str, student_id: &str) -> Option<&'static str> {
+    of(&CODES, school, student_id)
+}
+
+/// What somebody else at a demo school logs in with.
+pub fn number(school: &str, login_id: &str) -> Option<&'static str> {
+    of(&NUMBERS, school, login_id)
+}
+
 pub const SUPER_EMAIL: &str = "owner@example.com";
 
 pub async fn run(db: &Db, key: &[u8; 32]) -> Res<()> {
     if db.school_by_code("ABC01").await?.is_some() {
         tracing::info!("demo data is already there");
-        return Ok(());
+        return keep_logins(db, key).await;
     }
     let hash = crypto::hash(PASSWORD.into()).await?;
     let p = db.platform().await?;
@@ -72,11 +107,55 @@ pub async fn run(db: &Db, key: &[u8; 32]) -> Res<()> {
         subscribe_to_all(&p, *id).await?;
     }
     p.commit().await?;
-    school(db, key, ids[0], "ABC", "#0A0C11", &hash).await?;
-    school(db, key, ids[1], "XYZ", "#08704E", &hash).await
+    school(db, key, (ids[0], "ABC01"), "#0A0C11", &hash).await?;
+    school(db, key, (ids[1], "XYZ01"), "#08704E", &hash).await
 }
 
-async fn school(db: &Db, key: &[u8; 32], id: u64, tag: &str, color: &str, hash: &str) -> Res<()> {
+/// Demo data from before the logins had numbers and codes of eight signs: `migrate` gave its people
+/// others, and now they get those of the README. Changes nothing the second time.
+async fn keep_logins(db: &Db, key: &[u8; 32]) -> Res<()> {
+    for school in SCHOOLS {
+        let Some(id) = db.school_by_code(school).await?.map(|s| s.id) else {
+            continue;
+        };
+        let db = db.school(SchoolId::trusted(id)).await?;
+        for (login, _) in NUMBERS {
+            let to = number(school, login).expect("listed above");
+            if !db.numbers_taken(&[to.into()]).await?.is_empty() {
+                continue;
+            }
+            let q = users::Entity::update_many()
+                .col_expr(users::Column::LoginNumber, Expr::value(to))
+                .filter(users::Column::LoginId.eq(login));
+            db.update(q).await?;
+        }
+        for (student_id, _) in CODES {
+            let to = code(school, student_id).and_then(Code::typed);
+            let to = to.expect("listed above");
+            let q = students::Entity::find().filter(students::Column::AdmissionNo.eq(student_id));
+            let Some(student) = db.one(q).await? else {
+                continue;
+            };
+            // Also when it was replaced since
+            if !db.codes_taken(&[to.hash(key)]).await?.is_empty() {
+                continue;
+            }
+            codes::replace(&db, &[student.id]).await?;
+            codes::give_from(&db, key, &[student.id], None, || to.clone()).await?;
+        }
+        db.commit().await?;
+    }
+    Ok(())
+}
+
+async fn school(
+    db: &Db,
+    key: &[u8; 32],
+    (id, school_code): (u64, &str),
+    color: &str,
+    hash: &str,
+) -> Res<()> {
+    let tag = &school_code[..3];
     let db = db.school(SchoolId::trusted(id)).await?;
     db.insert(school_branding::ActiveModel {
         app_name: Set(format!("{tag} School")),
@@ -86,6 +165,7 @@ async fn school(db: &Db, key: &[u8; 32], id: u64, tag: &str, color: &str, hash: 
         ..Default::default()
     })
     .await?;
+    crate::look::save_logo(&db, Some(include_bytes!("../demo/logo.png").to_vec())).await?;
     let (name, starts_on, ends_on) = year_of(today_in_india()).expect("a valid date");
     let year = db
         .insert(academic_years::ActiveModel {
@@ -129,6 +209,7 @@ async fn school(db: &Db, key: &[u8; 32], id: u64, tag: &str, color: &str, hash: 
         let id = db
             .insert(users::ActiveModel {
                 login_id: Set(login.into()),
+                login_number: Set(number(school_code, login).map(String::from)),
                 name: Set(format!("{name} ({tag})")),
                 phone: Set(Some("01662-000000".into())),
                 password_hash: Set((roles != [Role::Student]).then(|| hash.into())),
@@ -300,9 +381,8 @@ async fn school(db: &Db, key: &[u8; 32], id: u64, tag: &str, color: &str, hash: 
             })
             .await?;
         }
-        let mut fixed = CODES.iter().filter(|(id, _)| *id == no);
         let fixed = || {
-            let code = fixed.next().and_then(|(_, code)| Code::typed(code));
+            let code = code(school_code, no).and_then(Code::typed);
             code.expect("one code for each demo student")
         };
         codes::give_from(&db, key, &[student], None, fixed).await?;

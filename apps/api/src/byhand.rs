@@ -825,9 +825,10 @@ pub async fn add_staff(a: Auth, Json(b): Json<StaffForm>) -> Res<Json<Saved>> {
     let new: Vec<NewPassword> = logins
         .iter()
         .map(|l| NewPassword {
-            user_id: users[&l.login_id],
+            user_id: users[&l.login_id].user_id,
             name: l.name.clone(),
             login_id: l.login_id.clone(),
+            login_number: users[&l.login_id].number.clone().unwrap_or_default(),
             password: l.password_text(),
         })
         .collect();
@@ -837,7 +838,7 @@ pub async fn add_staff(a: Auth, Json(b): Json<StaffForm>) -> Res<Json<Saved>> {
             &a.actor,
             "staff_added",
             "user",
-            Some(users[&l.login_id]),
+            Some(users[&l.login_id].user_id),
             None,
             Some(after),
         )
@@ -856,6 +857,8 @@ pub async fn add_staff(a: Auth, Json(b): Json<StaffForm>) -> Res<Json<Saved>> {
 pub struct StaffDetail {
     pub user_id: u64,
     pub login_id: String,
+    /// What this person logs in with
+    pub login_number: Option<String>,
     pub name: String,
     pub phone: Option<String>,
     pub email: Option<String>,
@@ -893,6 +896,7 @@ async fn staff(db: &SchoolDb, user_id: u64) -> Res<StaffDetail> {
     Ok(StaffDetail {
         user_id,
         login_id: u.login_id,
+        login_number: u.login_number,
         name: u.name,
         phone: u.phone,
         email: u.email,

@@ -192,7 +192,7 @@ The rules on the server have tests. The pages were built without a browser and w
 
 To look at them, run `npm run dev`. Demo schools that are there already have no salaries: enter them first. `npm run dev:fresh` brings them from October 2026 on, with PF, but it **deletes the local data first**. All logins are in the [README](../README.md#demo-logins).
 
-1. Panel, as `ADMIN1` of `ABC01`: open Payroll, then "Payroll settings". Compare the rates with the table above.
+1. Panel, as the admin of ABC (`100001`): open Payroll, then "Payroll settings". Compare the rates with the table above.
 2. Open November 2026 and press the name of `T1`: ₹24,000, of that ₹2,160 for PF. On top stands that nobody has entered what was earned since April: enter "Nothing" for `T1`, and that name goes. Add a bonus for `T1`, then one for many.
 3. As `ACC1`: check November. "Approve" must not be there. As `PRIN1`: there is no Payroll in the menu.
 4. As `ADMIN1`: approve November. Under Staff attendance a day in November can no longer be saved.

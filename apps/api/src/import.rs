@@ -13,6 +13,7 @@ use crate::{
     error::*,
     models::*,
     notify::IDS_MAX,
+    numbers,
     parents::{ParentIds, ParentKey, Person, make_parents, only_for_parents, same_people},
     people::{NewPassword, current_year},
     rights::{Changes, Permission, Rights},
@@ -682,20 +683,21 @@ impl NewLogin {
     }
 }
 
-pub(crate) async fn add_logins(db: &SchoolDb, logins: &[NewLogin]) -> Res<HashMap<String, u64>> {
-    let passwords = logins.iter().filter_map(|l| l.password.clone()).collect();
-    let mut hashes = crypto::hash_all(passwords).await?.into_iter();
-    let rows = logins.iter().map(|l| users::ActiveModel {
-        name: Set(l.name.clone()),
-        login_id: Set(l.login_id.clone()),
-        password_hash: Set(l.password.as_ref().and_then(|_| hashes.next())),
-        must_change_password: Set(l.password.is_some()),
-        phone: Set(l.phone.clone()),
-        email: Set(l.email.clone()),
-        is_active: Set(true),
-        ..Default::default()
-    });
-    db.insert_many(rows.collect()).await?;
+/// A login that was added.
+#[derive(Clone)]
+pub(crate) struct Added {
+    pub(crate) user_id: u64,
+    /// To log in with. None for a student
+    pub(crate) number: Option<String>,
+}
+
+/// Gives each with a password a number to log in with. By `login_id`.
+pub(crate) async fn add_logins(db: &SchoolDb, logins: &[NewLogin]) -> Res<HashMap<String, Added>> {
+    let mut numbers = HashMap::new();
+    // As many as one statement takes: it does all or nothing, so it can be tried again
+    for part in logins.chunks(500) {
+        numbers.extend(insert_logins(db, part).await?);
+    }
     let ids = login_ids(db, logins.iter().map(|l| l.login_id.clone()).collect()).await?;
     let roles = logins.iter().flat_map(|l| {
         l.roles.iter().map(|r| user_roles::ActiveModel {
@@ -705,7 +707,47 @@ pub(crate) async fn add_logins(db: &SchoolDb, logins: &[NewLogin]) -> Res<HashMa
         })
     });
     db.insert_many(roles.collect()).await?;
-    Ok(ids)
+    let added = logins.iter().map(|l| {
+        let added = Added {
+            user_id: ids[&l.login_id],
+            number: numbers.remove(&l.login_id),
+        };
+        (l.login_id.clone(), added)
+    });
+    Ok(added.collect())
+}
+
+/// The numbers of those with a password, by `login_id`.
+async fn insert_logins(db: &SchoolDb, logins: &[NewLogin]) -> Res<HashMap<String, String>> {
+    let with_password = logins.iter().filter(|l| l.password.is_some());
+    let ids: Vec<&String> = with_password.clone().map(|l| &l.login_id).collect();
+    let passwords = with_password.filter_map(|l| l.password.clone()).collect();
+    let hashes = crypto::hash_all(passwords).await?;
+    let mut tries = 0;
+    loop {
+        let numbers = numbers::free(db, ids.len()).await?;
+        let mut given = hashes.iter().zip(&numbers);
+        let rows = logins.iter().map(|l| {
+            let given = l.password.as_ref().and_then(|_| given.next());
+            users::ActiveModel {
+                name: Set(l.name.clone()),
+                login_id: Set(l.login_id.clone()),
+                login_number: Set(given.map(|(_, number)| number.clone())),
+                password_hash: Set(given.map(|(hash, _)| hash.clone())),
+                must_change_password: Set(given.is_some()),
+                phone: Set(l.phone.clone()),
+                email: Set(l.email.clone()),
+                is_active: Set(true),
+                ..Default::default()
+            }
+        });
+        match db.insert_many(rows.collect()).await {
+            Ok(()) => return Ok(ids.into_iter().cloned().zip(numbers).collect()),
+            // Another school was given one of them this very moment
+            Err(e) if tries < 5 && numbers::is_taken(&e) => tries += 1,
+            Err(e) => return Err(e.into()),
+        }
+    }
 }
 
 #[derive(Serialize, ToSchema)]
@@ -803,7 +845,7 @@ fn ask_about(new: &[NewStudent], places: &[Place], known: Vec<Person>) -> Match 
         class: class(&new[*i]),
     });
     Match {
-        key: crypto::sha256(&whole.to_string())[..16].into(),
+        key: crypto::sha256(whole.to_string())[..16].into(),
         name: person.name.clone(),
         phone: person.phone.clone(),
         students: students.collect(),
@@ -1028,6 +1070,8 @@ pub(crate) async fn check_against_school(
 pub(crate) struct SavedParent {
     user_id: u64,
     pub(crate) login_id: String,
+    /// To log in with
+    login_number: String,
     name: String,
     /// Of a new login. Only this once
     password: Option<String>,
@@ -1041,6 +1085,7 @@ impl SavedParent {
             user_id: self.user_id,
             name: self.name,
             login_id: self.login_id,
+            login_number: self.login_number,
             password: self.password?,
         })
     }
@@ -1116,8 +1161,8 @@ pub(crate) async fn save_students(
     ids.add_students(new.iter().map(|s| &s.id));
     let mut saved = vec![];
     for Parent { known, places } in parents {
-        let (user_id, login_id, name, password) = match known {
-            Some(p) => (p.user_id, p.login_id, p.name, None),
+        let (user_id, login_id, login_number, name, password) = match known {
+            Some(p) => (p.user_id, p.login_id, p.login_number, p.name, None),
             None => {
                 let children = places.iter();
                 let children = children.map(|(i, second)| (new[*i].id.as_str(), !second));
@@ -1131,12 +1176,15 @@ pub(crate) async fn save_students(
                     password: Some(p.password.clone()),
                     roles: vec![Role::Parent],
                 });
-                (0, login_id, p.name.clone(), Some(p.password.text.clone()))
+                // The first and the third come with `add_logins`
+                let password = Some(p.password.text.clone());
+                (0, login_id, String::new(), p.name.clone(), password)
             }
         };
         saved.push(SavedParent {
             user_id,
             login_id,
+            login_number,
             name,
             password,
             places,
@@ -1144,13 +1192,15 @@ pub(crate) async fn save_students(
     }
     let users = add_logins(db, &logins).await?;
     for p in saved.iter_mut().filter(|p| p.password.is_some()) {
-        p.user_id = users[&p.login_id];
+        let added = &users[&p.login_id];
+        p.user_id = added.user_id;
+        p.login_number = added.number.clone().unwrap_or_default();
     }
     let user_ids: Vec<u64> = saved.iter().map(|p| p.user_id).collect();
     let guardian_of = make_parents(db, &user_ids).await?;
 
     let rows = new.iter().map(|s| students::ActiveModel {
-        user_id: Set(Some(users[&s.id])),
+        user_id: Set(Some(users[&s.id].user_id)),
         admission_no: Set(s.id.clone()),
         name: Set(s.name.clone()),
         name_hi: Set(s.name_hi.clone()),
@@ -1168,7 +1218,7 @@ pub(crate) async fn save_students(
     db.insert_many(rows.collect()).await?;
 
     // Look the new rows up by their login, which is unique in the school
-    let logins: Vec<u64> = users.values().copied().collect();
+    let logins: Vec<u64> = users.values().map(|u| u.user_id).collect();
     let mut student_of = HashMap::new();
     for part in logins.chunks(1000) {
         let q = students::Entity::find().filter(students::Column::UserId.is_in(part.to_vec()));
@@ -1302,14 +1352,14 @@ pub async fn import_students(
             s.id.clone(),
             codes[&s.id].text().into(),
             s.parent.name.clone(),
-            format!("P{}", s.id),
+            parent_of[&(i, false)].login_number.clone(),
             password((i, false)),
         ];
         if let Some(p) = &s.second {
             let place = (i, true);
             line.extend([
                 p.name.clone(),
-                parent_of[&place].login_id.clone(),
+                parent_of[&place].login_number.clone(),
                 password(place),
             ]);
         }
@@ -1323,10 +1373,10 @@ pub async fn import_students(
         "Student ID",
         "Student code",
         "Parent name",
-        "Parent ID",
+        "Parent login number",
         "Parent password",
         "Second parent name",
-        "Second parent ID",
+        "Second parent login number",
         "Second parent password",
     ];
     out.logins_xlsx = Some(STANDARD.encode(write_sheet(&head, lines).map_err(internal)?));
@@ -1468,11 +1518,11 @@ pub(crate) async fn check_staff_against_school(
     Ok((new, errors))
 }
 
-/// Saves rows without errors. Gives back the logins and their user IDs.
+/// Saves rows without errors. Gives back the logins, with their user IDs and numbers by `login_id`.
 pub(crate) async fn save_staff(
     db: &SchoolDb,
     new: Vec<NewStaff>,
-) -> Res<(Vec<NewLogin>, HashMap<String, u64>)> {
+) -> Res<(Vec<NewLogin>, HashMap<String, Added>)> {
     let (logins, details): (Vec<_>, Vec<_>) = new
         .into_iter()
         .map(|s| (s.login, (s.job, s.qualification, s.joined)))
@@ -1480,7 +1530,7 @@ pub(crate) async fn save_staff(
     let users = add_logins(db, &logins).await?;
     let work = logins.iter().zip(&details);
     let work = work.map(|(l, (job, _, joined))| staff_members::ActiveModel {
-        user_id: Set(users[&l.login_id]),
+        user_id: Set(users[&l.login_id].user_id),
         job_title: Set(job.clone()),
         joined_on: Set(*joined),
         ..Default::default()
@@ -1491,7 +1541,7 @@ pub(crate) async fn save_staff(
         .zip(details)
         .filter(|(l, _)| l.roles.contains(&Role::Teacher))
         .map(|(l, (_, qualification, _))| teachers::ActiveModel {
-            user_id: Set(users[&l.login_id]),
+            user_id: Set(users[&l.login_id].user_id),
             employee_no: Set(l.login_id.clone()),
             qualification: Set(qualification),
             ..Default::default()
@@ -1521,14 +1571,17 @@ pub async fn import_staff(
     if !q.save || out.error_count > 0 {
         return Ok(Json(out));
     }
-    let (logins, _) = save_staff(db, new).await?;
+    let (logins, added) = save_staff(db, new).await?;
     let after = json!({ "staff": logins.len() });
     db.audit(&a.actor, "staff_imported", "user", None, None, Some(after))
         .await?;
-    let lines = logins
-        .iter()
-        .map(|l| vec![l.name.clone(), l.login_id.clone(), l.password_text()]);
-    let file = write_sheet(&["Name", "Staff ID", "Password"], lines).map_err(internal)?;
+    let lines = logins.iter().map(|l| {
+        let number = added[&l.login_id].number.clone().unwrap_or_default();
+        let (name, id) = (l.name.clone(), l.login_id.clone());
+        vec![name, id, number, l.password_text()]
+    });
+    let head = ["Name", "Staff ID", "Login number", "Password"];
+    let file = write_sheet(&head, lines).map_err(internal)?;
     out.logins_xlsx = Some(STANDARD.encode(file));
     out.saved = true;
     a.db.commit().await?;
