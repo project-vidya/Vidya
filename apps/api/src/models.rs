@@ -510,7 +510,7 @@ table!(school academic_years "academic_years" {
 table!(school calendar_entries "calendar_entries" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, kind: EntryKind, title: String, title_hi: Option<String>, from_date: Date,
-    to_date: Date, created_by: Option<u64>,
+    to_date: Date, created_by: Option<u64>, created_at: DateTimeUtc,
 });
 // No row for an entry: it is for the whole school
 table!(school calendar_entry_classes "calendar_entry_classes" {
@@ -599,8 +599,8 @@ table!(school homework_submissions "homework_submissions" {
 table!(school notifications "notifications" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, kind: String, title: String, body: String, audience: String,
-    role: Option<Role>, about_student_id: Option<u64>, status: String, created_by: Option<u64>,
-    created_at: DateTimeUtc,
+    section_id: Option<u64>, role: Option<Role>, about_student_id: Option<u64>, status: String,
+    created_by: Option<u64>, created_at: DateTimeUtc,
 });
 table!(school notification_deliveries "notification_deliveries" {
     #[sea_orm(primary_key)] id: u64,

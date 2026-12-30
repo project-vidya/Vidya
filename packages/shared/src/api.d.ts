@@ -870,6 +870,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/classes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The classes I can open, each with its lessons and its attendance of today. A teacher gets the own
+         *     ones, the office all of them, and a driver none
+         */
+        get: operations["my_classes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/homework": {
         parameters: {
             query?: never;
@@ -1464,6 +1484,26 @@ export interface paths {
         post?: never;
         /** Remove a section that nobody was ever in and nobody teaches */
         delete: operations["delete_section"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sections/{id}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What happened in a class this year, the newest first: assignments, attendance, messages to the
+         *     class and its entries in the calendar. Only what this person may see, and nothing about one child
+         */
+        get: operations["activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2457,6 +2497,19 @@ export interface components {
             permissions: components["schemas"]["PermissionInfo"][];
             roles: components["schemas"]["RoleRights"][];
         };
+        Activity: {
+            /** @description There are older ones */
+            more: boolean;
+            /** @description The newest first */
+            rows: components["schemas"]["ActivityRow"][];
+        };
+        ActivityRow: {
+            /** Format: date-time */
+            at: string;
+            /** @description To ask for what was before it */
+            key: string;
+            what: components["schemas"]["Happened"];
+        };
         AddParent: {
             /** @description In place of the one who is it now */
             first_contact: boolean;
@@ -2569,6 +2622,11 @@ export interface components {
             role: components["schemas"]["Role"];
             /** @enum {string} */
             to: "ROLE";
+        } | {
+            /** Format: int64 */
+            section_id: number;
+            /** @enum {string} */
+            to: "SECTION";
         } | {
             login_ids: string[];
             /** @enum {string} */
@@ -2736,6 +2794,49 @@ export interface components {
             /** Format: int32 */
             weekday: number;
         };
+        /** @description The attendance of today */
+        ClassAttendance: {
+            counts: components["schemas"]["Counts"];
+            may: components["schemas"]["MayMark"];
+            saved?: components["schemas"]["LastSave"] | null;
+            /**
+             * Format: int32
+             * @description Children without a mark
+             */
+            without: number;
+        };
+        ClassCard: {
+            attendance?: components["schemas"]["ClassAttendance"] | null;
+            /** Format: int64 */
+            class_id: number;
+            class_name: string;
+            /** @description Empty also for those who see neither the set-up of the school nor teach here */
+            class_teacher?: string | null;
+            /** @description I am class teacher */
+            class_teacher_is_me: boolean;
+            closed?: components["schemas"]["Closed"] | null;
+            /** @description By time. Empty also on a day without school, and for those who may not see the timetable */
+            lessons: components["schemas"]["TodayLesson"][];
+            /** @description I teach here or am class teacher */
+            mine: boolean;
+            /** @description What this person can open here. A part that the school does not have now is not in it */
+            parts: components["schemas"]["ClassPart"][];
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            /**
+             * Format: int64
+             * @description Empty for those who may not see them
+             */
+            students?: number | null;
+            /** @description What I teach here, by name */
+            subjects: components["schemas"]["HomeworkSubject"][];
+        };
+        /**
+         * @description A part of a class that this person can open
+         * @enum {string}
+         */
+        ClassPart: "STUDENTS" | "ATTENDANCE" | "ASSIGNMENTS" | "NEW_ASSIGNMENT" | "TIMETABLE";
         ClassRow: {
             /** Format: int64 */
             id: number;
@@ -3110,6 +3211,42 @@ export interface components {
          * @enum {string}
          */
         Half: "FIRST" | "SECOND";
+        Happened: {
+            by: string;
+            /** Format: date */
+            due_on: string;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            kind: "ASSIGNMENT";
+            subject: string;
+            subject_hi?: string | null;
+            title: string;
+        } | {
+            by: string;
+            /** @description By the office */
+            corrected: boolean;
+            counts: components["schemas"]["Counts"];
+            /** @enum {string} */
+            kind: "ATTENDANCE";
+            /** Format: date */
+            on: string;
+        } | {
+            body: string;
+            /** @enum {string} */
+            kind: "MESSAGE";
+            title: string;
+        } | {
+            entry: components["schemas"]["EntryKind"];
+            /** Format: date */
+            from_date: string;
+            /** @enum {string} */
+            kind: "CALENDAR";
+            title: string;
+            title_hi?: string | null;
+            /** Format: date */
+            to_date: string;
+        };
         HideModule: {
             hidden: boolean;
         };
@@ -3733,6 +3870,17 @@ export interface components {
             /** Format: int64 */
             to_section_id?: number | null;
         };
+        MyClasses: {
+            /** @description In the order of the classes */
+            classes: components["schemas"]["ClassCard"][];
+            /** @description By time. Empty without a timetable */
+            periods: components["schemas"]["Period"][];
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+        };
         /** @description A day without school */
         MyClosedDay: {
             /** Format: date */
@@ -3924,7 +4072,7 @@ export interface components {
             periods: components["schemas"]["Period"][];
             /**
              * @description With `student`: the section of the child, or none. Otherwise those where I teach a subject or
-             *     am class teacher, which can be asked for
+             *     am class teacher, which can be asked for, and the one that was asked for
              */
             sections: components["schemas"]["SectionName"][];
             /**
@@ -4228,7 +4376,7 @@ export interface components {
         };
         Page_SentRow: {
             rows: {
-                /** @description SCHOOL, ROLE or PEOPLE */
+                /** @description SCHOOL, ROLE, SECTION or PEOPLE */
                 audience: string;
                 body: string;
                 /** Format: date-time */
@@ -4238,6 +4386,8 @@ export interface components {
                 /** Format: int64 */
                 people: number;
                 role?: components["schemas"]["Role"] | null;
+                /** @description With SECTION, such as 5-A */
+                section?: string | null;
                 /** Format: int64 */
                 seen: number;
                 title: string;
@@ -5238,7 +5388,7 @@ export interface components {
             unknown: string[];
         };
         SentRow: {
-            /** @description SCHOOL, ROLE or PEOPLE */
+            /** @description SCHOOL, ROLE, SECTION or PEOPLE */
             audience: string;
             body: string;
             /** Format: date-time */
@@ -5248,6 +5398,8 @@ export interface components {
             /** Format: int64 */
             people: number;
             role?: components["schemas"]["Role"] | null;
+            /** @description With SECTION, such as 5-A */
+            section?: string | null;
             /** Format: int64 */
             seen: number;
             title: string;
@@ -5935,6 +6087,18 @@ export interface components {
             sections: components["schemas"]["SectionLessons"][];
             /** @description Who teaches here now and has an open login, and whoever still has lessons, by name */
             teachers: components["schemas"]["TeacherLessons"][];
+        };
+        /** @description A lesson of today */
+        TodayLesson: {
+            /** @description Who takes it today instead */
+            covered_by?: string | null;
+            /** Format: int64 */
+            period_id: number;
+            room?: string | null;
+            subject: string;
+            subject_hi?: string | null;
+            /** @description Empty: nobody teaches it yet */
+            teacher?: string | null;
         };
         TripSaved: {
             /**
@@ -7937,6 +8101,25 @@ export interface operations {
             };
         };
     };
+    my_classes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyClasses"];
+                };
+            };
+        };
+    };
     my_homework: {
         parameters: {
             query: {
@@ -8199,7 +8382,10 @@ export interface operations {
                  *     lessons as a teacher
                  */
                 student?: number;
-                /** @description The whole week of a section where I teach. Not together with `student` */
+                /**
+                 * @description The whole week of a section where I teach, or of any with SEE_TIMETABLE. Not together with
+                 *     `student`
+                 */
                 section?: number;
             };
             header?: never;
@@ -8323,6 +8509,14 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SendResult"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             422: {
@@ -9169,6 +9363,46 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    activity: {
+        parameters: {
+            query?: {
+                /** @description Only what was before the row with this `key` */
+                before?: string;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Activity"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

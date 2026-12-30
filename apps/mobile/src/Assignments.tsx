@@ -24,9 +24,9 @@ const useList = (section?: number) =>
   useInfiniteQuery({ queryKey: ["homework", "list", section], queryFn: ({ pageParam }) => load(pageParam, section), initialPageParam: 1, getNextPageParam: nextPage });
 
 /** What was set in the own sections, the newest first. */
-export function Assignments({ top }: { top: ReactNode }) {
+export function Assignments({ top, start }: { top: ReactNode; /** The section to begin with */ start?: number }) {
   const { t } = useTranslation();
-  const [section, setSection] = useState<number>();
+  const [section, setSection] = useState(start);
   const places = usePlaces();
   const all = useList();
   const q = useList(section);
@@ -41,7 +41,7 @@ export function Assignments({ top }: { top: ReactNode }) {
   return (
     <Screen row={<TopBar />} title={t("home.homework")} refreshControl={usePull(() => Promise.all([q.refetch(), places.isEnabled && places.refetch()]))}>
       {top}
-      {mayFirst && <Button icon={Plus} text={t("homework.new")} onPress={() => router.push({ pathname: "/homework", params: { form: "new" } })} />}
+      {mayFirst && <Button icon={Plus} text={t("homework.new")} onPress={() => router.push({ pathname: "/homework", params: { form: "new", section } })} />}
       {sections.length > MANY ? <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.wide} contentContainerStyle={s.line} accessibilityRole="radiogroup">{choices}</ScrollView>
         : sections.length > 1 && <View style={s.choices} accessibilityRole="radiogroup">{choices}</View>}
       {q.isPending ? <Loading /> : !q.data ? <Problem error={q.error} retry={() => void q.refetch()} /> : (

@@ -41,10 +41,11 @@ export const when = (iso: string) => whenFormat.format(new Date(iso));
 export const splitIds = (text: string) => [...new Set(text.split(/[\s,;]+/).filter(Boolean))];
 
 /** Who a notification can go to. */
-export const audiences = ["SCHOOL", "STUDENT", "PARENT", "TEACHER", "PEOPLE"] as const;
+export const audiences = ["SCHOOL", "STUDENT", "PARENT", "TEACHER", "SECTION", "PEOPLE"] as const;
 export type To = (typeof audiences)[number];
-export const audience = (to: To, ids: string): Schema["Audience"] =>
-  to === "SCHOOL" ? { to } : to === "PEOPLE" ? { to, login_ids: splitIds(ids) } : { to: "ROLE", role: to };
+/** `section`: only for a message to one class. 0 is none, which the server refuses. */
+export const audience = (to: To, ids: string, section = 0): Schema["Audience"] =>
+  to === "SCHOOL" ? { to } : to === "SECTION" ? { to, section_id: section } : to === "PEOPLE" ? { to, login_ids: splitIds(ids) } : { to: "ROLE", role: to };
 
 const clockFormat = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" });
 /** Only the time of day, for something that happened today */

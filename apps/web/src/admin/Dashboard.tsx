@@ -7,6 +7,7 @@ import { Heading } from "@/common/DataTable";
 import { Empty, Load } from "@/common/states";
 import { buttonVariants } from "@/components/ui/button";
 import { number, localName } from "@/i18n";
+import { StartClasses } from "./Classes";
 import { may, useMe } from "./session";
 
 function Tile({ icon: Icon, label, value, to }: { icon: LucideIcon; label: string; value: number; to?: string }) {
@@ -21,7 +22,13 @@ function Tile({ icon: Icon, label, value, to }: { icon: LucideIcon; label: strin
   return to ? <Link to={to} className={`${box} transition-colors hover:border-primary`}>{inside}</Link> : <div className={box}>{inside}</div>;
 }
 
-export function DashboardPage() {
+/** The first page: the classes, and for the office what waits and the numbers of the school. */
+export function StartPage() {
+  const me = useMe();
+  return may(me, "SEE_SCHOOL") ? <Office /> : <><Heading title={localName(me.school)} /><StartClasses /></>;
+}
+
+function Office() {
   const { t } = useTranslation();
   const me = useMe();
   const seesStudents = may(me, "SEE_STUDENTS");
@@ -47,6 +54,15 @@ export function DashboardPage() {
               <CircleAlert className="size-6 shrink-0 text-primary" aria-hidden /> {t("dashboard.limit", { n: number(d.students), max: number(d.student_limit) })}
             </p>
           )}
+          {d.students === 0 && adds && (
+            <div className="rounded-xl border">
+              <Empty title={t("dashboard.empty")} text={t("dashboard.emptyText")}>
+                <Link to="/admin/import" className={buttonVariants({ size: "lg", className: "mt-3" })}><FileSpreadsheet aria-hidden /> {t("dashboard.start")}</Link>
+              </Empty>
+            </div>
+          )}
+          {d.classes.length > 0 && <StartClasses />}
+          <h2 className="text-xl font-bold">{t("dashboard.numbers")}</h2>
           <section className="grid grid-cols-2 gap-3 lg:grid-cols-3">
             <Tile icon={GraduationCap} label={t("dashboard.students")} value={d.students} to={seesStudents ? "/admin/students" : undefined} />
             <Tile icon={UsersRound} label={t("dashboard.parents")} value={d.parents} />
@@ -55,41 +71,6 @@ export function DashboardPage() {
             <Tile icon={KeyRound} label={t("dashboard.neverLoggedIn")} value={d.never_logged_in} />
             <Tile icon={KeyRound} label={t("dashboard.requests")} value={d.password_requests} to={may(me, "MANAGE_LOGINS") ? "/admin/requests" : undefined} />
           </section>
-          {d.classes.length === 0 ? (
-            <div className="rounded-xl border">
-              <Empty title={t("dashboard.empty")} text={adds ? t("dashboard.emptyText") : undefined}>
-                {adds && (
-                  <Link to="/admin/import" className={buttonVariants({ size: "lg", className: "mt-3" })}>
-                    <FileSpreadsheet aria-hidden /> {t("dashboard.start")}
-                  </Link>
-                )}
-              </Empty>
-            </div>
-          ) : (
-            <section className="grid gap-3">
-              <h2 className="text-xl font-bold">{t("dashboard.classes")}</h2>
-              <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {d.classes.map((c) => (
-                  <li key={c.id} className="rounded-xl border p-4">
-                    <p className="text-lg font-bold">{t("people.class")} {c.name}</p>
-                    <ul className="mt-2 flex flex-wrap gap-2">
-                      {c.sections.map((s) => {
-                        const inside = <>{t("dashboard.section", { name: s.name })} <b className="tabular-nums">{number(s.students)}</b></>;
-                        const box = "inline-flex min-h-10 items-center gap-2 rounded-lg border bg-secondary px-3";
-                        return (
-                          <li key={s.id}>
-                            {may(me, "SEE_STUDENTS", true)
-                              ? <Link to={`/admin/students?class=${c.id}&section=${s.id}`} className={`${box} hover:border-primary`}>{inside}</Link>
-                              : <span className={box}>{inside}</span>}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
         </>
       )}
     </Load>

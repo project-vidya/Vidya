@@ -1,42 +1,42 @@
-import { dayPlan, dayText, dayToOpen, get, isOn, localName, nextOn, timeText, weekdayName, weekdayOf, weekdays, whyClosed, withCovering, type Period, type Schema, type ShownLesson } from "@vidya/shared";
-import { useQuery } from "@tanstack/react-query";
+import { dayPlan, dayText, dayToOpen, isOn, localName, nextOn, timeText, weekdayName, weekdayOf, weekdays, whyClosed, withCovering, type Period, type Schema, type ShownLesson } from "@vidya/shared";
+import { useLocalSearchParams } from "expo-router";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
-import { api } from "@/api";
 import { useTime, useToday } from "@/attendance";
+import { useWeek } from "@/classes";
 import { c } from "@/colors";
 import { icons } from "@/icons";
+import { LessonLine } from "@/Lesson";
 import { Who } from "@/MonthGrid";
 import { useMe } from "@/session";
 import { TopBar } from "@/TopBar";
 import { Box, Choice, ErrorLine, Heading, Loading, Picture, Press, Problem, Rows, Screen, T, black, usePull } from "@/ui";
 
-type Whose = { student?: number; section?: number };
-const load = (query: Whose) => get(api.GET("/api/v1/me/timetable", { params: { query } }));
-const useWeek = (of: Whose, enabled: boolean) => useQuery({ queryKey: ["timetable", of], queryFn: () => load(of), enabled });
-
-/** The week, a day at a time. A family sees the class of the child, a teacher the own lessons or a whole section. */
+/** The week, a day at a time. A family sees the class of the child, a teacher the own lessons or a whole section. With `section` it was opened from a class. */
 export default function Timetable() {
   const { t } = useTranslation();
   const { roles, students } = useMe();
+  const { section: asked } = useLocalSearchParams<{ section?: string }>();
   const teacher = roles.includes("TEACHER");
   const both = teacher && roles.some((r) => r === "PARENT" || r === "STUDENT");
-  const [teaches, setTeaches] = useState(teacher);
+  const [teaches, setTeaches] = useState(teacher || !!asked);
   const [childId, setChild] = useState<number>();
-  const [sectionId, setSection] = useState<number>();
+  const [sectionId, setSection] = useState(Number(asked) || undefined);
   /** Empty: the day that dayToOpen finds. Stays for another child or section */
   const [picked, setPicked] = useState<number>();
   const child = teaches ? undefined : (students.find((x) => x.id === childId) ?? students[0]);
   // The own week also says which sections can be chosen
-  const sections = useWeek({}, teaches).data?.sections ?? [];
-  const section = teaches ? sections.find((x) => x.section_id === sectionId) : undefined;
-  const q = useWeek({ student: child?.id, section: section?.section_id }, teaches || !!child);
-  const own = teaches && !section;
+  const mine = useWeek({}, teaches).data?.sections ?? [];
+  const q = useWeek(teaches ? { section: sectionId } : { student: child?.id }, teaches || !!child);
+  const own = teaches && !sectionId;
+  // The office can open every class, and has no lessons of its own to choose
+  const one = teaches && !mine.some((x) => x.section_id === sectionId) ? q.data?.sections.find((x) => x.section_id === sectionId) : undefined;
+  const sections = one ? [] : mine;
   return (
-    <Screen row={<TopBar />} title={t("home.timetable")} refreshControl={usePull(q.refetch)}>
-      {both && (
+    <Screen row={<TopBar />} title={one ? t("attendance.of", { label: `${one.class_name}-${one.section_name}` }) : t("home.timetable")} refreshControl={usePull(q.refetch)}>
+      {both && !one && (
         <View style={s.choices} accessibilityRole="radiogroup">
           <Choice text={t("attendance.myClasses")} on={teaches} onPress={() => setTeaches(true)} />
           <Choice text={t("home.children")} on={!teaches} onPress={() => setTeaches(false)} />
@@ -46,7 +46,7 @@ export default function Timetable() {
       {sections.length > 0 && teaches && (
         <View style={s.choices} accessibilityRole="radiogroup">
           <Choice text={t("timetable.mine")} on={own} onPress={() => setSection(undefined)} />
-          {sections.map((x) => <Choice key={x.section_id} text={`${x.class_name}-${x.section_name}`} on={x === section} onPress={() => setSection(x.section_id)} />)}
+          {sections.map((x) => <Choice key={x.section_id} text={`${x.class_name}-${x.section_name}`} on={x.section_id === sectionId} onPress={() => setSection(x.section_id)} />)}
         </View>
       )}
       {!teaches && !child ? <Box><T>{t("home.noChildren")}</T></Box> : q.isPending ? <Loading /> : !q.data ? <Problem error={q.error} retry={() => void q.refetch()} /> : (
@@ -86,7 +86,7 @@ function Week({ data: loaded, own, picked, pick }: { data: Schema["MyTimetable"]
                 {plan.map(({ period, lesson }) => {
                   const now = day === today && isOn(period, time);
                   // A new key: Android keeps square corners when a view only gets its gradient later
-                  return period.is_break && !lesson ? <Break key={period.id} period={period} now={now} /> : <Line key={`${period.id} ${now}`} period={period} lesson={lesson} on={nextOn(day, on)} own={own} now={now} />;
+                  return period.is_break && !lesson ? <Break key={period.id} period={period} now={now} /> : <LessonLine key={`${period.id} ${now}`} period={period} lesson={lesson} on={nextOn(day, on)} own={own} now={now} />;
                 })}
               </Rows>
             )}
@@ -133,30 +133,6 @@ function Taken({ lessons, periods, today, pick }: { lessons: ShownLesson[]; peri
           );
         })}
       </Rows>
-    </View>
-  );
-}
-
-/** One period. The one that is on now is black, one taken for somebody else has a thick edge. In the own week of a teacher the class comes first, else the subject. `on`: the next day with this weekday. */
-function Line({ period, lesson, on, own, now }: { period: Period; lesson?: ShownLesson; on: string; own: boolean; now: boolean }) {
-  const { t } = useTranslation();
-  const [color, muted] = now ? [c.white, c.line] : [c.ink, c.muted];
-  const subject = lesson && localName({ name: lesson.subject, name_hi: lesson.subject_hi });
-  const big = !lesson ? t("timetable.free") : own ? t("attendance.of", { label: `${lesson.class_name}-${lesson.section_name}` }) : subject;
-  const small = !lesson ? [period.name] : [own ? subject : (lesson.teacher ?? t("timetable.noTeacher")), lesson.room && t("timetable.room", { room: lesson.room })];
-  return (
-    <View style={[s.row, now ? [black, s.now] : lesson?.instead_of && s.taken]} accessible>
-      <View style={s.time}>
-        <T kind="small" color={color} style={s.start}>{timeText(period.starts_at)}</T>
-        <T kind="small" color={muted}>{timeText(period.ends_at)}</T>
-      </View>
-      <View style={s.fill}>
-        <T kind="strong" color={lesson ? color : muted}>{big}</T>
-        <T kind="small" color={muted}>{small.filter(Boolean).join(", ")}</T>
-        {lesson?.instead_of && <T kind="small" color={color} style={s.start}>{t("timetable.insteadOf", { name: lesson.instead_of })}, {dayText(on)}</T>}
-        {lesson?.covered_by && <T kind="small" color={color} style={s.start}>{t("timetable.coveredBy", { name: lesson.covered_by, day: dayText(on) })}</T>}
-      </View>
-      {now && <View style={s.sign}><T kind="small" style={s.signText}>{t("timetable.now")}</T></View>}
     </View>
   );
 }

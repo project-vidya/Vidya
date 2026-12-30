@@ -1,3 +1,4 @@
+import { startsFromClasses } from "@vidya/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Banknote, Bell, Bus, CalendarCheck, CalendarDays, CalendarOff, FileSpreadsheet, GraduationCap, History, IdCard, KeyRound, Layers, LayoutDashboard, NotebookPen, School, ShieldCheck, Table2, UserRound, UserRoundCheck, UserRoundPen, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -11,8 +12,9 @@ import { AccountPage } from "./Account";
 import { AttendancePage } from "./Attendance";
 import { BusesPage } from "./Buses";
 import { CalendarPage } from "./Calendar";
+import { ClassPage } from "./Classes";
 import { CodesPage, seesCodes } from "./Codes";
-import { DashboardPage } from "./Dashboard";
+import { StartPage } from "./Dashboard";
 import { HomeworkPage } from "./Homework";
 import { ImportPage } from "./Import";
 import { NotificationsPage } from "./Notifications";
@@ -40,7 +42,7 @@ function Panel() {
   const waiting = useQuery({ queryKey: ["admin", "staff-leave", "waiting"], queryFn: () => loadLeaves(false, { status: "PENDING", size: 1 }), enabled: seesLeave });
   // The server checks every one of these again. A part that is off has no line in the menu, but its page still opens to look at what is there
   const work = [
-    { show: may(me, "SEE_SCHOOL"), path: "", icon: LayoutDashboard, text: "dashboard", page: <DashboardPage /> },
+    { show: startsFromClasses(me), path: "", icon: LayoutDashboard, text: "home", page: <StartPage /> },
     { show: may(me, "SEE_STUDENTS"), path: "students", icon: GraduationCap, text: "students", page: <StudentsPage /> },
     { show: seesCodes(me), path: "codes", icon: IdCard, text: "codes", page: <CodesPage /> },
     { show: may(me, "SEE_ATTENDANCE"), path: "attendance", icon: CalendarCheck, text: "attendance", page: <AttendancePage />, module: "ATTENDANCE" as const },
@@ -64,12 +66,14 @@ function Panel() {
     { show: may(me, "SEE_LOG"), path: "audit", icon: History, text: "audit", page: <Audit area="admin" load={loadAudit} /> },
   ].filter((p) => p.show);
   const inMenu = work.filter((p) => (!p.module || uses(me, p.module)) && (!p.also || uses(me, p.also)));
+  // Opened from the first page, so without a line of its own
+  const inside = startsFromClasses(me) ? [{ path: "class", page: <ClassPage />, deep: false }] : [];
   const account = { path: "account", icon: UserRound, text: "account", page: <AccountPage onlyPage={inMenu.every((p) => p.path === "calendar")} />, count: undefined, deep: false };
   const items: NavItem[] = [...inMenu, account].map((p) => ({ to: `/admin/${p.path}`.replace(/\/$/, ""), text: t(`nav.${p.text}`), icon: p.icon, count: p.count, deep: p.deep }));
   return (
     <Shell title={localName(me.school)} subtitle={me.name} items={items} onLogout={() => leave(() => void logout())}>
       <Routes>
-        {[...work, account].map((p) => <Route key={p.path} path={p.deep ? `${p.path}/*` : p.path} element={p.page} />)}
+        {[...work, ...inside, account].map((p) => <Route key={p.path} path={p.deep ? `${p.path}/*` : p.path} element={p.page} />)}
         <Route path="*" element={<Navigate to={items[0]!.to} replace />} />
       </Routes>
     </Shell>

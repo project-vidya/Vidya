@@ -3,6 +3,7 @@ pub mod auth;
 pub mod bus;
 pub mod byhand;
 pub mod calendar;
+pub mod class_page;
 pub mod codes;
 pub mod crypto;
 pub mod db;
@@ -211,6 +212,12 @@ fn api() -> OpenApiRouter<App> {
             .routes(routes!(payroll::my_payslips))
             .routes(routes!(payroll::my_payslip)),
     ))
+    // Of no module: each part of a class asks for its own
+    .merge(
+        new()
+            .routes(routes!(class_page::my_classes))
+            .routes(routes!(class_page::activity)),
+    )
     .layer(Extension(Allowed(Need::Staff)));
     let groups = [
         with(

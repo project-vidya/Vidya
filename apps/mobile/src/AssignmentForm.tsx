@@ -1,41 +1,49 @@
-import { dayText, get, localName, nextSchoolDay, number, type Schema, type SchoolCalendar } from "@vidya/shared";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { dayText, get, localName, nextSchoolDay, number, ownSubject, type Schema, type SchoolCalendar } from "@vidya/shared";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import Check from "lucide-react-native/icons/check";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { api } from "./api";
+import { useCalendar, useClasses } from "./classes";
 import { c } from "./colors";
 import { DayField } from "./DayField";
 import { Body, LastDay, codeOf, oneKey, useAsk, useAssignment, useNotSaved, usePlaces } from "./homework";
-import { useMe, uses } from "./session";
 import { TopBar } from "./TopBar";
 import { Box, Button, Choice, ErrorLine, Field, Loading, Popup, Press, Problem, Screen, T } from "./ui";
 
-/** Set a new assignment, or with `id` change one. */
-export function AssignmentForm({ id }: { id?: number }) {
+/** Set a new assignment, or with `id` change one. `section`: the class it was opened from. */
+export function AssignmentForm({ id, section }: { id?: number; section?: number }) {
   const { t } = useTranslation();
   const places = usePlaces();
   const one = useAssignment(id ?? 0, !!id);
-  const calendar = useQuery({ queryKey: ["calendar", "whole"], queryFn: () => get(api.GET("/api/v1/calendar")), enabled: uses(useMe(), "CALENDAR") });
+  const calendar = useCalendar();
   const error = places.error ?? one.error;
   // Without the calendar it works too, only no day has a note
   const ready = places.data && (!id || one.data) && !calendar.isLoading;
   return (
     <Screen row={<TopBar />} title={t(id ? "homework.change" : "homework.new")}>
-      {ready ? <Form places={places.data} row={one.data} calendar={calendar.data} />
+      {ready ? <Form places={places.data} row={one.data} calendar={calendar.data} section={section} />
         : error ? <Problem error={error} retry={() => { void places.refetch(); if (id) void one.refetch(); }} /> : <Loading />}
     </Screen>
   );
 }
 
-function Form({ places, row, calendar }: { places: Schema["HomeworkPlaces"]; row?: Schema["HomeworkRow"]; calendar?: SchoolCalendar }) {
+function Form({ places, row, calendar, section }: { places: Schema["HomeworkPlaces"]; row?: Schema["HomeworkRow"]; calendar?: SchoolCalendar; section?: number }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const notSaved = useNotSaved();
-  const [subjectId, setSubject] = useState<number>();
-  const [chosen, setChosen] = useState<number[]>([]);
+  const card = useClasses().data?.classes.find((x) => x.section_id === section);
+  // The class it was opened from, and the subject when there is only one to set there, or only one they teach there
+  const [given] = useState(() => {
+    const here = places.sections.find((x) => x.section_id === section);
+    const own = ownSubject(card);
+    const subject = here?.subject_ids.length === 1 ? here.subject_ids[0] : here?.subject_ids.find((x) => x === own);
+    return { subject, sections: here ? [here.section_id] : [] };
+  });
+  const [subjectId, setSubject] = useState(given.subject);
+  const [chosen, setChosen] = useState(given.sections);
   const [title, setTitle] = useState(row?.title ?? "");
   const [body, setBody] = useState(row?.body ?? "");
   const [picked, setPicked] = useState(row?.due_on);
@@ -63,11 +71,13 @@ function Form({ places, row, calendar }: { places: Schema["HomeworkPlaces"]; row
       await client.refetchQueries({ queryKey: oneKey(row.id) });
       seen.current = client.getQueryData<Schema["HomeworkDetail"]>(oneKey(row.id))?.version;
     },
-    onSettled: () => void client.invalidateQueries({ queryKey: ["homework"] }),
+    onSettled: () => {
+      for (const queryKey of [["homework"], ["classes"]]) void client.invalidateQueries({ queryKey });
+    },
   });
   // It is there already when only the first answer was lost
   const saved = m.isSuccess || codeOf(m.error) === "homework_exists";
-  const entered = title !== (row?.title ?? "") || body !== (row?.body ?? "") || picked !== row?.due_on || chosen.length > 0 || subjectId !== undefined || tell;
+  const entered = title !== (row?.title ?? "") || body !== (row?.body ?? "") || picked !== row?.due_on || chosen !== given.sections || subjectId !== given.subject || tell;
   const { question, free } = useAsk(!saved && entered, m.isPending);
   // Given here and not above: they are not called once this page is gone, and the answer must not close another one
   const send = () => m.mutate(undefined, {
