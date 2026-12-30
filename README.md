@@ -41,7 +41,7 @@ The server is open to your Wi-Fi on port 8900, so that your phone reaches it, an
 
 1. On the phone open [the test app](https://github.com/project-vidya/Vidya/releases/tag/test-app), download `vidya-test.apk`, tap it, and allow the browser to install apps.
 2. Phone and computer are in the same Wi-Fi. Start Vidya with `vidya.cmd`. Its window shows the address of your computer, such as `192.168.1.5:8081`. If Windows asks about the network, allow private networks.
-3. Open "Vidya Test" on the phone, press "Enter URL manually", type that address and press "Connect". The first time the app takes a minute to load. Later it opens by itself with the same address.
+3. Open "Vidya Test" on the phone. If it asks you to log in at Expo, swipe that away: no account is needed. Type the address into the box with `http://` and press "Connect". The first time the app takes a minute to load. Later it opens by itself with the same address.
 4. Type the school code `ABC01` and log in with a demo login, see below.
 
 If it does not connect: the address changes sometimes, so look at the window again. Wi-Fi of an office, a college or for guests often keeps devices apart, then use the hotspot of your phone. A phone shaken, or held with three fingers, shows a menu for developers: "Reload" loads the app again, "Go home" leads back to the address.

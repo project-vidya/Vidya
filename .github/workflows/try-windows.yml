@@ -16,11 +16,12 @@ jobs:
           (yes || true) | sdkmanager "emulator" "platform-tools" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1 || tail -5 sdk.log
           export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p $ANDROID_AVD_HOME
           echo no | avdmanager create avd -n t -k "system-images;android-34;google_apis;x86_64" -d pixel_6 > /dev/null
+          for i in $(seq 100); do grep -q "Vidya is running" up.log && grep -q "Waiting on http" up.log && break; sleep 5; done
+          U=$(curl -s -H "expo-platform: android" -H "accept: application/expo+json" http://localhost:8081/ | jq -r .launchAsset.url); curl -s -o /dev/null -w "bundle %{http_code} %{size_download} %{time_total}\n" "$U"
           nohup emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > emu.log 2>&1 &
           curl -sL -o t.apk https://github.com/project-vidya/Vidya/releases/download/test-app/vidya-test.apk; ls -la t.apk
           timeout 240 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 emu.log; exit 1; }
           adb install t.apk
-          for i in $(seq 150); do grep -q "Vidya is running" up.log && grep -q "Waiting on http" up.log && break; sleep 5; done
           grep "Test app" up.log; docker stats --no-stream
           cat > ui.py <<'P'
           import subprocess,re,sys,time,base64
@@ -47,9 +48,14 @@ jobs:
               i=Image.open("s.png").convert("RGB"); i.thumbnail((400,900)); i.save("s.jpg",quality=60)
               print("SHOT",name,base64.b64encode(open("s.jpg","rb").read()).decode()); print("WORDS",name,words(),flush=True)
           def text(t): sh("shell","input","text",t); time.sleep(1)
-          sh("shell","monkey","-p","demo.vidya.app.test","1"); time.sleep(12); shot("1-first-start")
-          tap("Enter URL manually",20) or tap("New development server",5); time.sleep(1); shot("2-address")
-          tap("",10,True); text("10.0.2.2:8081"); tap("Connect",15); time.sleep(75); shot("3-connected")
+          def calm():
+              for _ in range(20):
+                  if "Wait" in words(): tap("Wait",5); time.sleep(8)
+                  else: return
+          time.sleep(20); calm()
+          sh("shell","monkey","-p","demo.vidya.app.test","1"); time.sleep(15); calm(); shot("1-first-start")
+          if "Sign up" in words(): sh("shell","input","keyevent","4"); time.sleep(2)
+          tap("",20,True); text("10.0.2.2:8081"); shot("2-address"); tap("Connect",15); time.sleep(45); calm(); shot("3-connected")
           for x in ("Continue","Close","Got it"):
               if x in words(): tap(x,5)
           time.sleep(3); shot("4-school-code")
