@@ -23,8 +23,8 @@ function wrong(s: School): string | undefined {
 const mistake = wrong(school);
 if (mistake) throw Error(`${folder}/school.json, ${mistake}`);
 const local = process.env.LOCAL === "1";
-/** The app to test with on your own phone: it gets its code from your computer and shows changes at once. It can be there beside the real one. */
-const test = process.env.TEST_APP === "1";
+/** The app to test with on your own phone: it asks for the address of your computer. It can be there beside the real one. */
+const test = process.env.EXPO_PUBLIC_TEST_APP === "1";
 const appId = test ? `${school.appId}.test` : school.appId;
 if (!local && process.env.EAS_BUILD && !process.env.EXPO_PUBLIC_API_URL?.startsWith("https://"))
   throw Error("Set EXPO_PUBLIC_API_URL to your https:// server");
