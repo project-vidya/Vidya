@@ -116,6 +116,29 @@ impl Db {
         }
     }
 
+    /// The parents with this mobile number who have a login, at every open school. Two parents may share
+    /// a phone, and one may have children at two schools.
+    pub async fn parents_with_phone(
+        &self,
+        phone: &str,
+    ) -> Result<Vec<(schools::Model, u64)>, DbErr> {
+        use guardians::Column as G;
+        let q = guardians::Entity::find()
+            .filter(G::Phone.eq(phone))
+            .filter(G::UserId.is_not_null())
+            .order_by_asc(G::Id)
+            .limit(20);
+        let found = q.all(&self.0).await?;
+        let ids = found.iter().map(|g| g.school_id);
+        let q = schools::Entity::find()
+            .filter(schools::Column::Id.is_in(ids))
+            .filter(schools::Column::Status.eq("ACTIVE"));
+        let schools: HashMap<u64, schools::Model> =
+            (q.all(&self.0).await?.into_iter().map(|s| (s.id, s))).collect();
+        let at = |g: guardians::Model| Some((schools.get(&g.school_id)?.clone(), g.user_id?));
+        Ok(found.into_iter().filter_map(at).collect())
+    }
+
     /// The same for the code of a student, by its hash. `only`: when it is the code of somebody with
     /// this student ID. Part of the search, so that the time it takes does not tell whether somebody
     /// else has the code.
