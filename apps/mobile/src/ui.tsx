@@ -16,7 +16,6 @@ import {
 import Animated, { css, useAnimatedRef, useAnimatedStyle, useDerivedValue, useReducedMotion, useScrollOffset, type SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { c } from "./colors";
-import { forgetComputer, testApp } from "./server";
 import { setLanguage } from "./i18n";
 import { Sky } from "./Sky";
 
@@ -342,7 +341,6 @@ export function Problem({ error, retry }: { error: unknown; retry: () => void })
       <Icon size={44} color={c.red} />
       <T kind="heading" style={s.center}>{errorText(error)}</T>
       <Button kind="quiet" text={t("app.retry")} onPress={retry} />
-      {testApp && <Button kind="quiet" text={t("testApp.change")} onPress={() => void forgetComputer()} />}
     </View>
   );
 }

@@ -4,7 +4,8 @@ name: vidya
 services:
   mysql:
     image: mysql:8.4
-    command: --character-set-server=utf8mb4
+    # Without its own statistics it needs half the memory
+    command: --character-set-server=utf8mb4 --performance-schema=OFF
     environment:
       MYSQL_DATABASE: vidya
       MYSQL_USER: vidya
@@ -44,8 +45,25 @@ services:
     volumes: [".:/code:ro", "web:/vidya"]
     restart: on-failure
 
+  # The test app on your phone gets its code from here, so a change shows within seconds
+  app:
+    image: node:22-bookworm-slim
+    command: node /code/docker/node.mjs app
+    init: true
+    environment:
+      API_URL: http://api:8900
+      PHONE_ADDRESS: ${PHONE_ADDRESS:-}
+      TEST_APP: "1"
+      EXPO_NO_TELEMETRY: "1"
+      # Expo would otherwise ask its own servers for newer versions at each start
+      EXPO_OFFLINE: "1"
+    ports: ["8081:8081", "8082:8082"]
+    volumes: [".:/code:ro", "app:/vidya"]
+    restart: on-failure
+
 volumes:
   mysql:
   api:
   cargo:
   web:
+  app:
