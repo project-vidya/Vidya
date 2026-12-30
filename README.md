@@ -37,6 +37,22 @@ The server is open to your Wi-Fi on port 8900, so that your phone reaches it, an
 
 ## The app on your Android phone
 
+**The test app** needs only the phone and Vidya running on your computer. It is installed once. Then it gets its code from your computer, so a change shows on the phone within seconds.
+
+1. Phone and computer are in the same Wi-Fi. Start Vidya with `vidya.cmd`. If Windows asks about the network, allow private networks.
+2. Scan the QR code in its window with the camera of the phone. <http://localhost:8082> on the computer shows it larger.
+3. A small page opens on the phone. The first time press "Download the app", tap the file, and allow the browser to install apps.
+4. Back on that page press "Open the app". The first time it takes about a minute to load.
+5. Log in with a [demo login](#demo-logins). A mother is "Parent or staff", `100007`, `Demo-School-1`. A student is "Student", `AAAA2222`.
+
+Later just open "Vidya Test": it remembers the computer. When the computer has a new address, scan again. The address can also be typed: it stands under the QR code, and in the app itself with `:8081` behind it.
+
+If it does not connect: Wi-Fi of an office, a college or for guests often keeps devices apart, then use the hotspot of your phone. A phone that is shaken shows a menu for developers. "Reload" loads the app again, "Go home" leads back to the address.
+
+A new file is needed only when a part of the phone itself is added, such as the camera: on GitHub open Actions, "Test app for Android", "Run workflow", and download it again afterwards. The app for the stores has nothing of this, its server is built in.
+
+**Without Docker,** the real app through a cable or Wireless debugging:
+
 1. On the phone: Developer options, Wireless debugging on. The first time: "Pair device with pairing code", then `adb pair PHONE_IP:PORT` on the computer.
 2. `adb connect PHONE_IP:PORT`, with the address shown under Wireless debugging.
 3. `npm run dev` in one terminal.
