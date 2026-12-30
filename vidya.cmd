@@ -17,7 +17,7 @@ rem Another program on the same port, such as "npm run dev" in WSL. When Vidya i
 set OURS=
 for /f "delims=" %%i in ('docker compose ps -q --status running') do set OURS=1
 set BUSY=
-if not defined OURS for %%p in (5173 8900) do (
+if not defined OURS for %%p in (5173 8900 8081 8082) do (
   netstat -ano | findstr /r /c:":%%p .*LISTENING" >nul && set BUSY=%%p
 )
 if defined BUSY (

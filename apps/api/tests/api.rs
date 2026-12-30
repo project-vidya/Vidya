@@ -116,7 +116,7 @@ fn made_up_number(school: &str, id: &str) -> String {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut h = DefaultHasher::new();
     (school, id).hash(&mut h);
-    format!("7{:011}", h.finish() % 100_000_000_000)
+    format!("7{:08}", h.finish() % 100_000_000)
 }
 
 async fn try_login(app: &Router, school: &str, id: &str, password: &str) -> Answer {
@@ -2256,7 +2256,7 @@ async fn a_burst_of_guesses_is_checked_only_a_few_times() {
     for _ in 0..80 {
         let app = app.clone();
         work.spawn(async move {
-            let b = json!({ "number": "799999999999", "password": "wrong" });
+            let b = json!({ "number": "799999999", "password": "wrong" });
             let r = Request::post("/api/v1/auth/login")
                 .header("content-type", "application/json")
                 .body(Body::from(b.to_string()))
@@ -6313,7 +6313,7 @@ async fn parents_and_staff_log_in_with_a_number() {
         let wrong = (401, "bad_login".to_string());
         let b = json!({ "number": number, "password": password, "school_code": "ABC01" });
         assert_eq!(opens(b).await, wrong);
-        for number in [number, "799999999998"] {
+        for number in [number, "799999998"] {
             let b = json!({ "number": number, "password": "wrong" });
             assert_eq!(opens(b).await, wrong);
         }
@@ -8405,6 +8405,147 @@ async fn a_parent_removed_in_this_moment_gets_no_message() {
 /// A token for a first password. Enough for nothing but the own account, so the password is replaced.
 async fn first_login_token(app: &Router, school: &str, login: &Value) -> String {
     settle(app, school, login, "mango tree 7").await.0
+}
+
+/// A parent may type the mobile number instead of the number of the login. The password decides which
+/// login it is.
+#[tokio::test]
+async fn parents_log_in_with_their_mobile_number() {
+    use vidya_api::models::password_requests::Entity as Requests;
+    let app = app(217).await;
+    let phone = "9811100217";
+    let (a, b) = ("PHN01", "PHN02");
+    let (admin, ..) = school_with_sections(&app, a).await;
+    let (admin_b, ..) = school_with_sections(&app, b).await;
+    let mother = family(&app, &admin, "1", ("Geeta", phone)).await.2;
+    // Two parents who share a phone, and the mother has a child at another school too
+    let father = family(&app, &admin, "2", ("Mohan", phone)).await.2;
+    let mother_b = family(&app, &admin_b, "1", ("Geeta", phone)).await.2;
+    for (school, login, password) in [
+        (a, &mother, "mango tree 7"),
+        (a, &father, "neem tree 8"),
+        (b, &mother_b, "mango tree 7"),
+    ] {
+        settle(&app, school, login, password).await;
+    }
+    let number = async |school, login: &Value| {
+        let id = login["login_id"].as_str().unwrap();
+        number_of(school, id).await
+    };
+    let try_phone = async |phone: &str, password: &str| {
+        let b = json!({ "number": phone, "password": password });
+        send(&app, "POST", "/auth/login", "", Some(b)).await
+    };
+
+    // The password fits one login, however the number is typed
+    for text in [phone, "+91 98111-00217", "098111 00217"] {
+        let r = try_phone(text, "neem tree 8").await;
+        assert_eq!(r.body["status"], "ok", "{text}: {}", r.body);
+        assert_eq!(children_of(&app, &token_of(&r)).await, ["2"]);
+    }
+    // It fits two: the person chooses, and gets in with the number of that login
+    let r = try_phone(phone, "mango tree 7").await;
+    let numbers = [number(a, &mother).await, number(b, &mother_b).await];
+    let logins = r.body["logins"].as_array().unwrap();
+    let got: Vec<_> = logins.iter().map(|l| l["number"].clone()).collect();
+    assert_eq!(
+        (&r.body["status"], json!(got)),
+        (&json!("choose"), json!(numbers))
+    );
+    assert!(r.body["refresh_token"].is_null() && r.cookie.is_none());
+    assert!(r.body["access_token"].is_null());
+    let r = try_phone(&numbers[1], "mango tree 7").await;
+    assert_eq!(r.body["status"], "ok");
+    // The own app of a school opens only that school
+    let body = json!({ "number": phone, "password": "mango tree 7", "school_code": b });
+    assert_eq!(
+        ok(&app, "POST", "/auth/login", "", body).await["status"],
+        "ok"
+    );
+
+    // A stranger sees no difference between a number that is there and one that is not
+    let nobody = "9811100218";
+    for _ in 0..5 {
+        for phone in [phone, nobody] {
+            let r = try_phone(phone, "wrong tree 1").await;
+            assert_eq!(
+                (r.status.as_u16(), &r.body["code"]),
+                (401, &json!("bad_login"))
+            );
+        }
+    }
+    for phone in [phone, nobody] {
+        assert_eq!(try_phone(phone, "wrong tree 1").await.status, 429);
+    }
+    // The number of the login still works then
+    assert_eq!(try_phone(&numbers[0], "mango tree 7").await.status, 200);
+
+    // Forgotten: the office gets a request for each login with this mobile number
+    for phone in [phone, nobody] {
+        let body = json!({ "number": phone, "school_code": a });
+        ok(&app, "POST", "/auth/forgot", "", body).await;
+    }
+    let db = school_db(a).await;
+    let q = <Requests as sea_orm::EntityTrait>::find();
+    assert_eq!(db.count(q).await.unwrap(), 2);
+}
+
+/// Whoever works at the school sees the data of others, so the mobile number is not enough there.
+#[tokio::test]
+async fn a_parent_who_works_here_needs_the_number() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, sea_query::Expr};
+    use vidya_api::models::refresh_tokens as r;
+    let app = app(218).await;
+    let (school, phone, password) = ("PHN03", "9811100219", "mango tree 7");
+    let (admin, ..) = school_with_sections(&app, school).await;
+    let mother = family(&app, &admin, "1", ("Geeta", phone)).await.2;
+    let user = mother["user_id"].as_u64().unwrap();
+    settle(&app, school, &mother, password).await;
+    let number = number_of(school, mother["login_id"].as_str().unwrap()).await;
+    let try_it = async |number: &str| {
+        let b = json!({ "number": number, "password": password });
+        let r = Request::post("/api/v1/auth/login")
+            .header("content-type", "application/json")
+            .header("x-client", "web")
+            .body(b.to_string().into())
+            .unwrap();
+        raw(&app, r).await
+    };
+    let day = 24 * 60 * 60;
+    let lasts = |a: &Answer, days: u64| {
+        let cookie = a.cookie.as_ref().unwrap();
+        assert!(
+            cookie.contains(&format!("Max-Age={}", days * day)),
+            "{days}"
+        );
+    };
+    // The login has not been opened for so many days
+    let rest = async |days: i64| {
+        let b = json!({ "number": number, "password": password });
+        let token = ok(&app, "POST", "/auth/login", "", b).await["refresh_token"].clone();
+        let db = school_db(school).await;
+        let then = chrono::Utc::now() - chrono::TimeDelta::days(days);
+        let q = r::Entity::update_many()
+            .col_expr(r::Column::CreatedAt, Expr::value(then))
+            .filter(r::Column::UserId.eq(user));
+        db.update(q).await.unwrap();
+        db.commit().await.unwrap();
+        let b = json!({ "refresh_token": token });
+        send(&app, "POST", "/auth/refresh", "", Some(b))
+            .await
+            .status
+    };
+
+    lasts(&try_it(phone).await, 180);
+    lasts(&try_it(&number).await, 180);
+    assert_eq!(rest(179).await, 200);
+    assert_eq!(rest(181).await, 401);
+    // Then she teaches here too
+    teacher_role(school, &mother["user_id"], true).await;
+    assert_eq!(try_it(phone).await.status, 401);
+    lasts(&try_it(&number).await, 30);
+    assert_eq!(rest(29).await, 200);
+    assert_eq!(rest(31).await, 401);
 }
 
 /// Many at once: the office adds and removes a parent of children who log in on new phones, and
@@ -12751,10 +12892,16 @@ async fn everybody_sees_only_the_own_timetable() {
         (&t2, of("section", c)),
         (&geeta, of("section", a)),
         (&child, of("section", a)),
-        (&admin, of("section", a)),
+        (&driver, of("section", a)),
+        (&admin, of("section", 0)),
     ] {
         assert_eq!(status(&app, &path, token).await, 404, "{path}");
     }
+    // Whoever sees the timetable of the school opens each class, and still has no lessons there
+    let whole = see(&admin, &format!("?section={b}")).await;
+    assert_eq!(sections(&whole), [b]);
+    let whole = see(&admin, &format!("?section={a}")).await;
+    assert_eq!(placed(&whole), [(1, p[0], u1), (1, p[1], u2)]);
     let both = format!("/me/timetable?student={one}&section={a}");
     is(
         send(&app, "GET", &both, &t1, None).await,
@@ -19345,6 +19492,9 @@ async fn everybody_who_works_here_starts_from_the_classes() {
     let looks = "STUDENTS ATTENDANCE ASSIGNMENTS TIMETABLE";
     assert_eq!(parts(&card(&app, &principal, b).await), looks);
     assert_eq!(parts(&card(&app, &accountant, a).await), "STUDENTS");
+    let week = format!("/me/timetable?section={a}");
+    assert_eq!(status(&app, &week, &principal).await, 200);
+    assert_eq!(status(&app, &week, &accountant).await, 404);
     assert_eq!(card(&app, t3, a).await, None);
     for nobody in [&driver, &new] {
         assert_eq!(get(&app, "/me/classes", nobody).await["classes"], json!([]));
