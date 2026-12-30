@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 const APP = "demo.vidya.app.test";
-const FILE = "https://github.com/project-vidya/Vidya/releases/download/test-app/vidya-test.apk";
+const FILE = "https://github.com/project-vidya/Vidya/releases/download/test-app/vidya-qr.apk";
 
 /** Two rows of the QR code in one line of text, white on black in every window, with an empty edge. */
 function drawn(rows) {

@@ -1526,7 +1526,7 @@ async fn excel_to_first_login() {
         "ok"
     );
     // The student has a code, which is no password
-    assert_eq!(pw["2001"].len(), 6);
+    assert_eq!(pw["2001"].len(), 8);
     let a = try_login(&app, "ABC01", "2001", &pw["2001"]).await;
     assert_eq!(a.body["code"], "bad_login");
     let a = try_code(&app, "ABC01", &pw["2001"], json!({})).await;

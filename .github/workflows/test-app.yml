@@ -41,8 +41,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk vidya-test.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk vidya-qr.apk
           text="For testing only, together with \`docker compose up\` on your computer. How to use it stands in the README. Built from ${GITHUB_SHA::7}."
           gh release view test-app >/dev/null 2>&1 || gh release create test-app --prerelease --title "Test app for Android" --notes "$text"
           gh release edit test-app --notes "$text"
-          gh release upload test-app vidya-test.apk --clobber
+          gh release upload test-app vidya-qr.apk --clobber
