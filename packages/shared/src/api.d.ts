@@ -265,7 +265,7 @@ export interface paths {
         put?: never;
         /**
          * Log in as a parent or staff
-         * @description The number says which school it is.
+         * @description The number says which school it is. A parent may type the mobile number instead.
          */
         post: operations["login"];
         delete?: never;
@@ -2699,7 +2699,7 @@ export interface components {
             version: string;
         };
         ChangePassword: {
-            /** @description At least 8 letters or digits, and not the number of the login. */
+            /** @description At least 8 letters or digits, and neither the number of the login nor a mobile number. */
             new_password: string;
             old_password: string;
         };
@@ -3056,7 +3056,7 @@ export interface components {
             lessons_without_teacher: number;
         };
         Forgot: {
-            /** @description The six digits that the school gave */
+            /** @description The six digits that the school gave, or the mobile number of a parent */
             number: string;
             /** @description Sent by a school's own app */
             school_code?: string | null;
@@ -3542,7 +3542,8 @@ export interface components {
             /** @description Six digits, only when the user has switched on two-step login. */
             code?: string | null;
             /**
-             * @description The six digits that the school gave. Spaces and hyphens are fine. Students log in with a code.
+             * @description The six digits that the school gave, or the mobile number of a parent. Spaces and hyphens are
+             *     fine. Students log in with a code.
              * @example 482915
              */
             number: string;
@@ -3559,6 +3560,10 @@ export interface components {
         }) | {
             /** @enum {string} */
             status: "code_needed";
+        } | {
+            logins: components["schemas"]["OneLogin"][];
+            /** @enum {string} */
+            status: "choose";
         } | (components["schemas"]["CodeSetup"] & {
             /** @enum {string} */
             status: "set_up_code";
@@ -4061,6 +4066,17 @@ export interface components {
             /** @description In place of those that stand there now. Up to 300 letters. The family sees them */
             remarks?: string | null;
             status?: components["schemas"]["HomeworkCheck"] | null;
+        };
+        /** @description One of several logins with the same mobile number and the same password. */
+        OneLogin: {
+            name: string;
+            /**
+             * @description Send this in place of the mobile number
+             * @example 482915
+             */
+            number: string;
+            school: string;
+            school_hi?: string | null;
         };
         OneMark: {
             /**

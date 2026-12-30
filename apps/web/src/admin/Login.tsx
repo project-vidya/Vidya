@@ -1,12 +1,13 @@
 import { useMutation } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Failure, get, logins, school } from "@/api";
+import { Failure, get, logins, school, type Schema } from "@/api";
 import { CodeField, Field, PasswordField } from "@/common/fields";
 import { Front } from "@/common/Shell";
 import { FormError } from "@/common/states";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { localName } from "@/i18n";
 
 export function LoginPage({ onLogin }: { onLogin: () => void }) {
   const { t } = useTranslation();
@@ -15,15 +16,18 @@ export function LoginPage({ onLogin }: { onLogin: () => void }) {
   const [step, setStep] = useState<"password" | "code">("password");
   const [digits, setDigits] = useState("");
   const [forgot, setForgot] = useState(false);
+  const [several, setSeveral] = useState<Schema["OneLogin"][]>();
 
   const m = useMutation({
-    mutationFn: async () => {
-      const body = { number, password, code: digits || undefined };
+    /** `chosen`: the number of one login, when the mobile number has several. */
+    mutationFn: async (chosen: string | void) => {
+      const body = { number: chosen || number, password, code: digits || undefined };
       const r = await get(school.POST("/api/v1/auth/login", { body }));
       if (r.status === "ok") {
         await logins.admin.start(r);
         onLogin();
-      } else setStep("code");
+      } else if (r.status === "choose") setSeveral(r.logins);
+      else setStep("code");
     },
   });
   const submit = (e: FormEvent) => {
@@ -74,6 +78,19 @@ export function LoginPage({ onLogin }: { onLogin: () => void }) {
           <Button variant="link" onClick={() => setForgot(true)}>{t("login.forgot")}</Button>
         )}
       </form>
+      <Dialog open={!!several} onOpenChange={() => setSeveral(undefined)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("login.choose")}</DialogTitle>
+            <DialogDescription>{t("login.chooseText")}</DialogDescription>
+          </DialogHeader>
+          {several?.map((l) => (
+            <Button key={l.number} variant="outline" size="lg" className="h-auto whitespace-normal py-3" onClick={() => { setSeveral(undefined); setNumber(l.number); m.mutate(l.number); }}>
+              {l.name}, {localName({ name: l.school, name_hi: l.school_hi })}
+            </Button>
+          ))}
+        </DialogContent>
+      </Dialog>
       <Dialog open={forgot} onOpenChange={setForgot}>
         <DialogContent>
           <DialogHeader>
