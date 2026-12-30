@@ -1040,7 +1040,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The leave of my children. For a student: the own leave, without the reason */
+        /** The leave of my children. For a student: the own leave, without the reason and the note */
         get: operations["my_student_leaves"];
         put?: never;
         /**
@@ -3253,7 +3253,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             may_take_back: boolean;
-            /** @description What the school wrote with its answer */
+            /** @description What the school wrote with its answer. Empty for the login of a student: it can say the reason */
             note?: string | null;
             /** @description Empty for the login of a student */
             reason: string;

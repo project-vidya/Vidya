@@ -1,8 +1,8 @@
 //! Leave of a student: a parent asks, the class teacher or the office answers, and the attendance knows
 //! it by itself (docs/STUDENT_LEAVE.md). Whole days only, and how many days of school a leave has is
 //! worked out each time and never stored. The reason can be about health: the parents and whoever sees
-//! student leave read it. It goes into no message and not into the log, and the login of a student does
-//! not get it.
+//! student leave read it. It goes into no message and not into the log, and the login of a student gets
+//! neither the reason nor the note of the school.
 //!
 //! What is held, in this order: the year, the sections concerned by their number, the leave, the student,
 //! the logins. Whoever moves a child, ends a status or says who a parent is holds the year alone.
@@ -895,7 +895,7 @@ pub struct FamilyLeave {
     pub status: LeaveStatus,
     /// Empty for the login of a student
     pub reason: String,
-    /// What the school wrote with its answer
+    /// What the school wrote with its answer. Empty for the login of a student: it can say the reason
     pub note: Option<String>,
     pub asked_by_me: bool,
     pub may_take_back: bool,
@@ -924,7 +924,7 @@ pub struct MyStudentLeaves {
     pub children: Vec<ChildLeaves>,
 }
 
-/// The leave of my children. For a student: the own leave, without the reason
+/// The leave of my children. For a student: the own leave, without the reason and the note
 #[utoipa::path(get, operation_id = "my_student_leaves", path = "/me/student-leaves", tag = "student leave",
     responses((status = 200, body = MyStudentLeaves)))]
 pub async fn mine(a: Auth) -> Res<Json<MyStudentLeaves>> {
@@ -956,7 +956,7 @@ pub async fn mine(a: Auth) -> Res<Json<MyStudentLeaves>> {
             true => String::new(),
             false => l.reason.clone(),
         },
-        note: note_shown(l),
+        note: note_shown(l).filter(|_| !is_student),
         asked_by_me: l.requested_by == a.user.id,
         may_take_back: is_parent && may_take_back(l, today),
         created_at: l.created_at,

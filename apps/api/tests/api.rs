@@ -20644,7 +20644,9 @@ async fn the_reason_of_a_leave_reaches_no_log_message_or_student() {
     drop(db);
     let child = token_of(&try_code(&app, s.school, code_text(&s.code), json!({})).await);
     let own = get(&app, "/me/student-leaves", &child).await.to_string();
-    assert!(!own.contains(ILL), "{own}");
+    for word in [ILL, "Exams are on", "Sports day"] {
+        assert!(!own.contains(word), "{own}");
+    }
     let inbox = get(&app, "/me/notifications", &child).await.to_string();
     assert!(!inbox.contains("student_leave"), "{inbox}");
 }
