@@ -19756,10 +19756,12 @@ async fn a_class_shows_what_happened_only_to_whom_it_is_for() {
     }
     assert_eq!(all.len(), 46);
     let mut keys: Vec<_> = all.iter().map(|r| r["key"].to_string()).collect();
-    assert!(
-        all.windows(2)
-            .all(|w| w[0]["at"].as_str() >= w[1]["at"].as_str())
-    );
+    // As times: a whole second is written without its fraction, which would sort wrongly as text
+    let times = all.iter().map(|r| r["at"].as_str().unwrap());
+    let times: Vec<_> = times
+        .map(|t| t.parse::<chrono::DateTime<chrono::Utc>>().unwrap())
+        .collect();
+    assert!(times.windows(2).all(|w| w[0] >= w[1]));
     keys.sort();
     keys.dedup();
     assert_eq!(keys.len(), 46);

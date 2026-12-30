@@ -180,6 +180,7 @@ I stop after each one and wait for your approval.
 | Order of these changes, 28/12/2026 | Permissions first, "open as another user" last. Ready-made roles first, own roles of a school later |
 | Attendance, 28/12/2026 | Before the gradebook. The class teacher marks, also without internet; families see each day and the month; the office corrects with a reason; parents of an absent child get a message in the app the same day |
 | Calendar, timetable, assignments, 28/12/2026 | In this order, before the rest. All three built on 28/12/2026 |
+| Start from the classes, 30/12/2026 | Everybody who works at a school starts from its classes, in the app and on the panel. The page of a class has assignments, attendance, students, timetable and what happened there. The gradebook comes next and gets its place on that page |
 | Payroll | The office checks, the admin approves, the school pays from its own bank and notes it, staff see the payslip in the app. With advances, months in part and a final settlement. Without Excel reports. Built on 29/12/2026 |
 
 Still needed from you before the first store upload: the start of the app IDs, such as `in.yourbrand.abcschool`. It cannot be changed after the first upload to a store. Each app shows only its school's name.

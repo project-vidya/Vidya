@@ -4072,7 +4072,7 @@ export interface components {
             periods: components["schemas"]["Period"][];
             /**
              * @description With `student`: the section of the child, or none. Otherwise those where I teach a subject or
-             *     am class teacher, which can be asked for
+             *     am class teacher, which can be asked for, and the one that was asked for
              */
             sections: components["schemas"]["SectionName"][];
             /**
@@ -8382,7 +8382,10 @@ export interface operations {
                  *     lessons as a teacher
                  */
                 student?: number;
-                /** @description The whole week of a section where I teach. Not together with `student` */
+                /**
+                 * @description The whole week of a section where I teach, or of any with SEE_TIMETABLE. Not together with
+                 *     `student`
+                 */
                 section?: number;
             };
             header?: never;
