@@ -21,14 +21,13 @@ import X from "lucide-react-native/icons/x";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
-import Animated, { SlideInLeft } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { loadInbox } from "./alerts";
 import type { Me } from "./api";
 import { c } from "./colors";
 import { SchoolIcon } from "./SchoolIcon";
 import { hasPassword, may, seesAttendance, seesBus, seesHomework, seesMyDays, seesMyLeave, seesPayslips, seesTimetable, useMe, uses } from "./session";
-import { IconButton, T, black } from "./ui";
+import { Comes, IconButton, T, black } from "./ui";
 
 /** All pages of the side menu. A new part of the app gets its line here when it is built. Without `who` it is for everyone. */
 const pages: [to: Href, LucideIcon, text: string, who?: (me: Me) => boolean][] = [
@@ -75,7 +74,7 @@ export function TopBar({ look }: { look?: "black" }) {
       <Modal visible={open} transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={close}>
         <View style={s.shade}>
           <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel={t("app.close")} onPress={close} />
-          <Animated.View entering={SlideInLeft.duration(280)} style={s.menu} accessibilityViewIsModal>
+          <Comes how="right" ms={280} style={s.menu} accessibilityViewIsModal>
             <View style={[s.head, { paddingTop: insets.top + 16 }]}>
               <View style={s.line}>
                 <SchoolIcon school={me.school} size={72} />
@@ -96,7 +95,7 @@ export function TopBar({ look }: { look?: "black" }) {
                 );
               })}
             </ScrollView>
-          </Animated.View>
+          </Comes>
         </View>
       </Modal>
     </>
