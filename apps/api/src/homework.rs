@@ -196,12 +196,7 @@ fn named(q: Select<homework::Entity>) -> Select<homework::Entity> {
 }
 
 /// Adds the numbers of each, and what the person asking may do.
-async fn counted(
-    db: &SchoolDb,
-    year: u64,
-    places: &Places,
-    rows: &mut [HomeworkRow],
-) -> Res<()> {
+async fn counted(db: &SchoolDb, year: u64, places: &Places, rows: &mut [HomeworkRow]) -> Res<()> {
     #[derive(FromQueryResult)]
     struct Found {
         homework_id: u64,
