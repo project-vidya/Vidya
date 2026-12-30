@@ -29,8 +29,8 @@ welcome() {
   School panel   http://localhost:5173/admin
                  school code ABC01, ID ADMIN1
   Super Admin    http://localhost:5173/super
-                 owner@example.com
-  Password       Demo-School-1  (for both)
+                 owner@example.com, asks for an authenticator app the first time
+  Password       Demo-School-1, for both
 
   Address for the phone:  ${PHONE_ADDRESS:-shown only when you start with vidya.cmd}
 ==================================================================
@@ -45,7 +45,7 @@ while true; do
   # A new migration alone is not seen by cargo
   sql=$(cat migrations/*.sql | cksum)
   [ "$sql" = "$(cat /data/sql 2>/dev/null)" ] || cargo clean -p vidya-api 2>/dev/null
-  cargo build --locked & 
+  cargo build --locked &
   if wait $!; then
     echo "$sql" > /data/sql
     stop
