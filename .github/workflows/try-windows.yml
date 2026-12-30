@@ -1,0 +1,19 @@
+name: Try vidya.cmd on Windows
+on: { push: { branches: [try-windows] } }
+permissions: { contents: read }
+jobs:
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - shell: pwsh
+        run: |
+          git config core.autocrlf
+          "scripts with CRLF:"; git ls-files --eol docker vidya.cmd apps/api/migrations/0001_init.sql
+          (Get-Content vidya.cmd) -replace 'docker compose up','docker compose config' | Set-Content try.cmd
+          '' | cmd /c try.cmd | Select-String 'PHONE_ADDRESS|error|not running'
+          "fresh:"; '' | cmd /c ".\try fresh" 2>&1 | Select-String 'PHONE_ADDRESS|vidya_mysql|error|not running'
+          "from another folder:"; cd C:\; '' | cmd /c "$env:GITHUB_WORKSPACE\try.cmd" | Select-String 'PHONE_ADDRESS|not running'
+          Get-NetIPConfiguration | Out-String
