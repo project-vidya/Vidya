@@ -142,8 +142,26 @@ async fn upload_with(
         body.extend(b"\r\n--x\r\nContent-Disposition: form-data; name=\"answers\"\r\n\r\n");
         body.extend(answers.to_string().as_bytes());
     }
+    send_form(app, Method::POST, path, token, body).await
+}
+
+async fn put_file(app: &Router, path: &str, token: &str, file: &[u8]) -> Answer {
+    let mut body = b"--x\r\nContent-Disposition: form-data; name=\"file\"\r\n\r\n".to_vec();
+    body.extend(file);
+    send_form(app, Method::PUT, path, token, body).await
+}
+
+async fn send_form(
+    app: &Router,
+    method: Method,
+    path: &str,
+    token: &str,
+    mut body: Vec<u8>,
+) -> Answer {
     body.extend(b"\r\n--x--\r\n");
-    let r = Request::post(format!("/api/v1{path}"))
+    let r = Request::builder()
+        .method(method)
+        .uri(format!("/api/v1{path}"))
         .header("authorization", format!("Bearer {token}"))
         .header("content-type", "multipart/form-data; boundary=x")
         .body(body.into())
@@ -291,6 +309,7 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("GET /health", "open", "", ""),
     ("GET /ready", "open", "", ""),
     ("GET /schools/{code}/branding", "open", "", ""),
+    ("GET /schools/{code}/logo", "open", "", ""),
     ("POST /auth/login", "open", "", ""),
     ("POST /auth/phone", "open", "", ""),
     ("POST /auth/student-login", "open", "", ""),
@@ -676,6 +695,9 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ),
     ("GET /plan", "A", "CHANGE_PERMISSIONS", ""),
     ("PUT /plan/modules/{module}", "A", "CHANGE_PERMISSIONS", ""),
+    ("PUT /school/logo", "A", "CHANGE_PERMISSIONS", ""),
+    ("DELETE /school/logo", "A", "CHANGE_PERMISSIONS", ""),
+    ("PUT /school/color", "A", "CHANGE_PERMISSIONS", ""),
     ("GET /super/plans", "super", "", ""),
     ("POST /super/plans", "super", "", ""),
     ("PUT /super/plans/{id}", "super", "", ""),
@@ -19078,4 +19100,84 @@ async fn the_demo_schools_can_pay() {
             (&json!(24000.0), &json!(2160.0))
         );
     }
+}
+
+#[tokio::test]
+async fn a_school_has_its_own_logo_and_color() {
+    let app = app(170).await;
+    let picture = async |path: &str| {
+        let r = Request::builder().uri(path).body(Body::empty()).unwrap();
+        let r = app.clone().oneshot(r).await.unwrap();
+        let (status, cache) = (r.status(), r.headers()["cache-control"].clone());
+        let bytes = axum::body::to_bytes(r.into_body(), 1_000_000).await;
+        (status, cache.to_str().unwrap().to_string(), bytes.unwrap())
+    };
+    let brand = async |code: &str| get(&app, &format!("/schools/{code}/branding"), "").await;
+    let admin = login(&app, "ABC01", "ADMIN1").await;
+    let before = brand("ABC01").await;
+    let other = brand("XYZ01").await;
+
+    // Before login, and kept by the phone only under the address of this very picture
+    let path = before["logo"].as_str().unwrap().to_string();
+    let (status, cache, old) = picture(&path).await;
+    assert_eq!(status, 200);
+    assert!(cache.contains("immutable"), "{cache}");
+    let (status, cache, _) = picture("/api/v1/schools/ABC01/logo").await;
+    assert_eq!((status.as_u16(), cache.as_str()), (200, "no-store"));
+    let (status, cache, _) = picture("/api/v1/schools/ABC01/logo?v=0123456789abcdef").await;
+    assert_eq!((status.as_u16(), cache.as_str()), (404, "no-store"));
+    let (status, _, _) = picture("/api/v1/schools/NONE/logo").await;
+    assert_eq!(status, 404);
+
+    // The same picture with one more byte in the middle
+    let mut new = old.to_vec();
+    new.insert(old.len() - 12, 0);
+    let a = upload(&app, "/school/logo", &admin, &new).await;
+    assert_eq!(a.status, 405, "PUT only");
+    let a = put_file(&app, "/school/logo", &admin, &new).await;
+    assert_eq!(a.status, 204, "{}", a.body);
+    let now = brand("ABC01").await["logo"].as_str().unwrap().to_string();
+    assert_ne!(now, path);
+    assert_eq!(picture(&now).await.2, new);
+    let me = get(&app, "/me", &login(&app, "ABC01", "P1001").await).await;
+    assert_eq!(me["school"]["logo"], now.as_str());
+    assert_eq!(
+        brand("XYZ01").await,
+        other,
+        "the other school keeps its own"
+    );
+
+    let mut huge = old.to_vec();
+    huge[16..20].copy_from_slice(&5000u32.to_be_bytes());
+    let mut long = old.to_vec();
+    long.splice(100..100, vec![0; 400 * 1024]);
+    for (file, code) in [
+        (&b"<svg onload=alert(1)>"[..], "not_a_logo"),
+        (&old[..old.len() - 1], "not_a_logo"),
+        (&old[..20], "not_a_logo"),
+        (&huge, "not_a_logo"),
+        (&long, "file_too_big"),
+    ] {
+        let a = put_file(&app, "/school/logo", &admin, file).await;
+        assert_eq!((a.status.as_u16(), &a.body["code"]), (422, &json!(code)));
+    }
+
+    let set = async |color: &str| {
+        let body = Some(json!({ "color": color }));
+        send(&app, "PUT", "/school/color", &admin, body).await
+    };
+    assert_eq!(set("#7a1f2b").await.status, 204);
+    assert_eq!(brand("ABC01").await["primary_color"], "#7A1F2B");
+    assert_eq!(set("#FFEE00").await.body["code"], "color_too_light");
+
+    let a = send(&app, "DELETE", "/school/logo", &admin, None).await;
+    assert_eq!(a.status, 204);
+    assert_eq!(brand("ABC01").await["logo"], Value::Null);
+    assert_eq!(picture(&now).await.0, 404);
+    assert_eq!(brand("XYZ01").await, other);
+
+    // As it was, for the other tests
+    put_file(&app, "/school/logo", &admin, &old).await;
+    set(before["primary_color"].as_str().unwrap()).await;
+    assert_eq!(brand("ABC01").await, before);
 }

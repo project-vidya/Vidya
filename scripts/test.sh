@@ -28,7 +28,7 @@ for dir in apps/mobile/schools/*/; do
 done
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-for school in demo-abc demo-xyz; do
+for school in vidya demo-xyz; do
   (cd apps/mobile && SCHOOL=$school CI=1 EXPO_NO_TELEMETRY=1 npx expo export -p android --output-dir "$tmp/$school" >/dev/null)
 done
 

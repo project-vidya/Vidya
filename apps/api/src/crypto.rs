@@ -142,7 +142,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-pub fn sha256(s: &str) -> String {
+pub fn sha256(s: impl AsRef<[u8]>) -> String {
     hex(&Sha256::digest(s))
 }
 
