@@ -23,6 +23,9 @@ function wrong(s: School): string | undefined {
 const mistake = wrong(school);
 if (mistake) throw Error(`${folder}/school.json, ${mistake}`);
 const local = process.env.LOCAL === "1";
+/** The app to test with on your own phone: it asks for the address of your computer. It can be there beside the real one. */
+const test = process.env.EXPO_PUBLIC_TEST_APP === "1";
+const appId = test ? `${school.appId}.test` : school.appId;
 if (!local && process.env.EAS_BUILD && !process.env.EXPO_PUBLIC_API_URL?.startsWith("https://"))
   throw Error("Set EXPO_PUBLIC_API_URL to your https:// server");
 
@@ -35,10 +38,10 @@ const amita = "../../node_modules/@expo-google-fonts/amita/700Bold/Amita_700Bold
 const fonts = { "400Regular": 400, "500Medium": 500, "600SemiBold": 600, "700Bold": 700 };
 
 const config: ExpoConfig = {
-  name: school.appName,
+  name: test ? `${school.appName} Test` : school.appName,
   slug: "school-app",
   version: "0.1.0",
-  scheme: school.appId,
+  scheme: appId,
   orientation: "portrait",
   userInterfaceStyle: "light",
   backgroundColor: "#FFFFFF",
@@ -46,7 +49,7 @@ const config: ExpoConfig = {
   extra: { google: !!google },
   android: {
     config: google ? { googleMaps: { apiKey: google } } : undefined,
-    package: school.appId,
+    package: appId,
     adaptiveIcon: { foregroundImage: `${folder}/mark.png`, monochromeImage: `${folder}/mark.png`, backgroundColor: school.color },
     // Children's data and logins must not end up in somebody's cloud backup
     allowBackup: false,
@@ -58,7 +61,7 @@ const config: ExpoConfig = {
       "android.permission.USE_FINGERPRINT",
     ],
   },
-  ios: { bundleIdentifier: school.appId, config: { usesNonExemptEncryption: false } },
+  ios: { bundleIdentifier: appId, config: { usesNonExemptEncryption: false } },
   plugins: [
     "expo-router",
     ["expo-font", {
@@ -83,8 +86,8 @@ const config: ExpoConfig = {
     "expo-maps",
     ["expo-secure-store", { faceIDPermission: false }],
     ["expo-splash-screen", { image: `${folder}/mark.png`, imageWidth: 200, backgroundColor: school.color }],
-    // Plain http only for the server on your own computer
-    ["expo-build-properties", { android: { usesCleartextTraffic: local } }],
+    // Plain http only for the server on your own computer. The other one makes the file of the test app smaller
+    ["expo-build-properties", { android: { usesCleartextTraffic: local || test, useLegacyPackaging: test } }],
   ],
 };
 export default config;
