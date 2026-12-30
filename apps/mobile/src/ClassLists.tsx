@@ -42,7 +42,7 @@ export function MyLessons({ classes }: { classes: ClassCard[] }) {
       {rest.length > 0 && (
         <Rise at={2} style={s.part}>
           <Heading>{t("classes.rest")}</Heading>
-          <Rows>{rest.map((x) => <LessonLine key={`${x.period.id} ${x.lesson.section_id}`} period={x.period} lesson={x.lesson} on={x.on} own now={false} onPress={open(x)} />)}</Rows>
+          <Rows>{rest.map((x) => <LessonLine key={`${x.period.id} ${x.lesson.section_id}`} period={x.period} lesson={x.lesson} on={x.on} own now={false} today onPress={open(x)} />)}</Rows>
         </Rise>
       )}
     </>

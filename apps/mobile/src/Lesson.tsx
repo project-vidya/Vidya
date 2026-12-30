@@ -5,8 +5,8 @@ import { StyleSheet, View } from "react-native";
 import { c } from "./colors";
 import { Press, T, black } from "./ui";
 
-/** One period. The one that is on now is black, one taken for somebody else has a thick edge. In the own week of a teacher the class comes first, else the subject. `on`: the next day with this weekday. With `onPress` it leads to the class. */
-export function LessonLine({ period, lesson, on, own, now, onPress }: { period: Period; lesson?: ShownLesson; on: string; own: boolean; now: boolean; onPress?: () => void }) {
+/** One period. The one that is on now is black, one taken for somebody else has a thick edge. In the own week of a teacher the class comes first, else the subject. `on`: the next day with this weekday. With `onPress` it leads to the class. `today`: under a heading that says so, without the day once more. */
+export function LessonLine({ period, lesson, on, own, now, today, onPress }: { period: Period; lesson?: ShownLesson; on: string; own: boolean; now: boolean; today?: boolean; onPress?: () => void }) {
   const { t } = useTranslation();
   const [color, muted] = now ? [c.white, c.line] : [c.ink, c.muted];
   const subject = lesson && localName({ name: lesson.subject, name_hi: lesson.subject_hi });
@@ -21,7 +21,7 @@ export function LessonLine({ period, lesson, on, own, now, onPress }: { period: 
       <View style={s.fill}>
         <T kind="strong" color={lesson ? color : muted}>{big}</T>
         <T kind="small" color={muted}>{small.filter(Boolean).join(", ")}</T>
-        {lesson?.instead_of && <T kind="small" color={color} style={s.start}>{t("timetable.insteadOf", { name: lesson.instead_of })}, {dayText(on)}</T>}
+        {lesson?.instead_of && <T kind="small" color={color} style={s.start}>{t("timetable.insteadOf", { name: lesson.instead_of })}{!today && `, ${dayText(on)}`}</T>}
         {lesson?.covered_by && <T kind="small" color={color} style={s.start}>{t("timetable.coveredBy", { name: lesson.covered_by, day: dayText(on) })}</T>}
       </View>
       {now && <View style={s.sign}><T kind="small" style={s.signText}>{t("timetable.now")}</T></View>}
