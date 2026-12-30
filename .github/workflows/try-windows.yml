@@ -14,10 +14,11 @@ jobs:
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm; sleep 1; ls -l /dev/kvm
           export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
           (yes || true) | sdkmanager "emulator" "platform-tools" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1 || tail -5 sdk.log
+          export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p $ANDROID_AVD_HOME
           echo no | avdmanager create avd -n t -k "system-images;android-34;google_apis;x86_64" -d pixel_6 > /dev/null
           nohup emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > emu.log 2>&1 &
           curl -sL -o t.apk https://github.com/project-vidya/Vidya/releases/download/test-app/vidya-test.apk; ls -la t.apk
-          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          timeout 240 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 emu.log; exit 1; }
           adb install t.apk
           for i in $(seq 150); do grep -q "Vidya is running" up.log && grep -q "Waiting on http" up.log && break; sleep 5; done
           grep -A14 "=====" up.log | head -16; docker stats --no-stream

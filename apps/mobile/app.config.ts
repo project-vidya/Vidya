@@ -86,8 +86,8 @@ const config: ExpoConfig = {
     "expo-maps",
     ["expo-secure-store", { faceIDPermission: false }],
     ["expo-splash-screen", { image: `${folder}/mark.png`, imageWidth: 200, backgroundColor: school.color }],
-    // Plain http only for the server on your own computer
-    ["expo-build-properties", { android: { usesCleartextTraffic: local || test } }],
+    // Plain http only for the server on your own computer. The other one makes the file of the test app smaller
+    ["expo-build-properties", { android: { usesCleartextTraffic: local || test, useLegacyPackaging: test } }],
   ],
 };
 export default config;
