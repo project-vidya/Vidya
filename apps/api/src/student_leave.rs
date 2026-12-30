@@ -173,7 +173,7 @@ impl Deciders {
 
     /// Whom to tell: the class teachers, and the office only when there is none. A parent of the student
     /// cannot answer while somebody else can, so is told only when there is nobody else.
-    fn to_ask(self, parents: &BTreeSet<u64>) -> Vec<u64> {
+    fn told(self, parents: &BTreeSet<u64>) -> Vec<u64> {
         for ids in [self.class_teachers, self.office] {
             let others = ids.into_iter().filter(|id| !parents.contains(id));
             let others: Vec<u64> = others.collect();
@@ -190,7 +190,7 @@ async fn asked_of(db: &SchoolDb, year: u64, section: u64, student: u64, me: u64)
     let mut parents = parents_of_each(db, &[student]).await?;
     let parents = parents.remove(&student).unwrap_or_default();
     let deciders = Deciders::of(db, year, section, me).await?;
-    Ok(deciders.to_ask(&parents))
+    Ok(deciders.told(&parents))
 }
 
 /// Nobody answers for the own child while somebody else can. Alone it is allowed, and the log shows it.

@@ -1111,8 +1111,8 @@ mod tests {
         let of = |r| Changes::default().rights(None, &[r]);
         let (principal, teacher) = (of(Role::Principal), of(Role::Teacher));
         assert!(of(Role::SchoolAdmin).covers(&principal) && of(Role::SchoolAdmin).covers(&teacher));
-        // A class teacher sees codes, marks attendance and sets homework, a principal only when the
-        // school says so
+        // A class teacher sees codes, marks attendance, sets homework and decides about the leave of
+        // students, a principal only when the school says so
         assert!(!principal.covers(&teacher));
         let mut more = role(Role::Principal, StudentCodes, Reach::School);
         assert!(!more.rights(None, &[Role::Principal]).covers(&teacher));
@@ -1121,6 +1121,9 @@ mod tests {
         assert!(!more.rights(None, &[Role::Principal]).covers(&teacher));
         let set = (Role::Principal, SetHomework);
         more.roles.insert(set, Reach::School);
+        assert!(!more.rights(None, &[Role::Principal]).covers(&teacher));
+        let decide = (Role::Principal, DecideStudentLeave);
+        more.roles.insert(decide, Reach::School);
         assert!(more.rights(None, &[Role::Principal]).covers(&teacher));
         assert!(principal.covers(&principal) && teacher.covers(&of(Role::Driver)));
         assert!(!of(Role::Accountant).covers(&principal) && !teacher.covers(&principal));
