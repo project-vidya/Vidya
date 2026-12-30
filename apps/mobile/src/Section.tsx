@@ -190,7 +190,7 @@ const Child = memo(function Child({ row, base, mark, put, onMore }: {
   const name = localName(row);
   return (
     <ChildLine
-      roll={row.roll_no} name={name} word={t(`attendance.mark.${mark ?? "NONE"}`)} sign={<Sign mark={mark} size={36} turned={dark} />} dark={dark} other={t("attendance.other", { name })}
+      roll={row.roll_no} name={name} small={row.on_leave ? t("studentLeave.approved") : undefined} word={t(`attendance.mark.${mark ?? "NONE"}`)} sign={<Sign mark={mark} size={36} turned={dark} />} dark={dark} other={t("attendance.other", { name })}
       onPress={put && (() => put(row.id, base, mark === "PRESENT" ? "ABSENT" : "PRESENT"))} onMore={put && (() => onMore(row))}
     />
   );

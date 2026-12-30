@@ -41,6 +41,15 @@ export function leaveRuns(days: Schema["MyLeaveDay"][]) {
   return runs;
 }
 
+// ---- Leave of a student
+
+type AskedForChild = Schema["AskStudentLeave"];
+/** A request keeps its ID as long as it says the same as the one sent before, so that a second try after a lost answer counts once. */
+export function withClientId(last: AskedForChild | undefined, body: Omit<AskedForChild, "client_id">, make: () => string): AskedForChild {
+  const same = last && (["student_id", "from_date", "to_date", "reason"] as const).every((k) => last[k] === body[k]);
+  return { ...body, client_id: same ? last.client_id : make() };
+}
+
 // ---- Who is away
 
 export type AwayDay = Partial<Record<Half, "APPROVED" | "PENDING">>;

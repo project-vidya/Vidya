@@ -2,7 +2,7 @@ import i18n from "i18next";
 import { expect, test } from "vitest";
 import {
   addDays, addEntry, addMonths, clockError, countMarks, dayText, differences, dropEntry, indiaDay, isOlder, keep, markFailed, markTaken, markTried, messages, monthGrid,
-  monthText, nextEntry, notPresent, onDay, openEntry, refusedEntry, startMark, stopsSending, unsent, weekdayText, withMarks, type Entry, type Register, type RegisterRow,
+  monthText, nextEntry, notPresent, onDay, openEntry, refusedEntry, startMark, stopsSending, takenMarks, unsent, weekdayText, withMarks, type Entry, type Register, type RegisterRow,
 } from "./attendance";
 
 const none: ReadonlySet<string> = new Set();
@@ -146,6 +146,22 @@ test("whose mark was not taken stays until it was seen, without names or marks",
   q = markTaken(q, "b", { version: 10, left_out: [1] });
   expect(q.map((e) => e.client_id)).toEqual(["b"]);
   expect(dropEntry(q, "b")).toEqual([]);
+});
+
+test("who was sent as absent and is on leave is told, until it was seen", () => {
+  const saved = { version: 9, left_out: [], leave_instead: [1] };
+  const q = markTaken([save("a", { state: "tried" })], "a", saved);
+  expect(q[0]).toMatchObject({ state: "left_out", left_out: [], leave_instead: [1], marks: [] });
+  expect(unsent(q)).toEqual([]);
+  expect(takenMarks([{ id: 1, mark: "ABSENT" }, { id: 2, mark: "ABSENT" }], saved)).toEqual([{ id: 1, mark: "LEAVE" }, { id: 2, mark: "ABSENT" }]);
+  // An answer of a server from before
+  const old = { version: 9, left_out: [] } as unknown as Parameters<typeof markTaken>[2];
+  expect(markTaken([save("a", { state: "tried" })], "a", old)).toEqual([]);
+  expect(takenMarks([{ id: 1, mark: "ABSENT" }], old)).toEqual([{ id: 1, mark: "ABSENT" }]);
+});
+
+test("a list kept by an older app says nothing about leave, and works", () => {
+  expect(startMark({ id: 1, mark: null } as RegisterRow, false)).toBe("PRESENT");
 });
 
 test("without internet or with a server that is ill, everything stays", () => {

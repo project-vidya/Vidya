@@ -11,7 +11,7 @@ import "@/i18n";
 import { startAlerts } from "@/alerts";
 import { useSending } from "@/attendance";
 import { pageOf } from "@/messages";
-import { SessionProvider, hasPassword, may, seesAnyWeek, seesAttendance, seesBus, seesHomework, seesMyDays, seesMyLeave, seesTimetable, useSession, uses, worksHere } from "@/session";
+import { SessionProvider, hasPassword, may, seesAnyWeek, seesAttendance, seesBus, seesChildLeave, seesHomework, seesMyDays, seesMyLeave, seesTimetable, useSession, uses, worksHere } from "@/session";
 import { c } from "@/colors";
 
 void SplashScreen.preventAutoHideAsync();
@@ -44,7 +44,7 @@ function Screens() {
     clearLastNotificationResponse();
     const about = pressed.notification.request.content.data?.about as About | undefined;
     // The page can be open already, with what was there before the message
-    void client.invalidateQueries({ queryKey: [about === "SUBSTITUTE" ? "timetable" : about === "PAYSLIP" ? "payslips" : "leave"] });
+    void client.invalidateQueries({ queryKey: [about === "SUBSTITUTE" ? "timetable" : about === "PAYSLIP" ? "payslips" : about?.startsWith("STUDENT_") ? "studentLeave" : "leave"] });
     router.navigate(pageOf(me, about ?? null) ?? "/notifications");
   }, [me, ready, pressed]);
   return (
@@ -68,6 +68,10 @@ function Screens() {
       </Stack.Protected>
       <Stack.Protected guard={ready && seesAttendance(me)}>
         <Stack.Screen name="attendance" />
+      </Stack.Protected>
+      {/* The requests also open while the part is off, to look at them */}
+      <Stack.Protected guard={ready && (seesChildLeave(me) || may(me, "SEE_STUDENT_LEAVE"))}>
+        <Stack.Screen name="student-leave" />
       </Stack.Protected>
       <Stack.Protected guard={ready && seesMyDays(me)}>
         <Stack.Screen name="my-days" />
