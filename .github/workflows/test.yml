@@ -29,6 +29,7 @@ jobs:
             ~/.npm
             ~/.cargo/registry
             apps/api/target
-          key: ${{ runner.os }}-${{ hashFiles('package-lock.json', 'apps/api/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-
+          # With the name of the repo: built files hold the path of its folder, and break when it is renamed
+          key: ${{ runner.os }}-${{ github.event.repository.name }}-${{ hashFiles('package-lock.json', 'apps/api/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ github.event.repository.name }}-
       - run: npm test
