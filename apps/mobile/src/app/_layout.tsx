@@ -8,9 +8,11 @@ import { useEffect } from "react";
 import { AppState } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import "@/i18n";
+import { Computer } from "@/Computer";
 import { startAlerts } from "@/alerts";
 import { useSending } from "@/attendance";
 import { pageOf } from "@/messages";
+import { askComputer } from "@/server";
 import { SessionProvider, hasPassword, may, seesAttendance, seesBus, seesHomework, seesMyDays, seesMyLeave, seesTimetable, useSession, uses, worksHere } from "@/session";
 import { c } from "@/colors";
 
@@ -105,9 +107,11 @@ export default function Layout() {
     <SafeAreaProvider>
       <StatusBar style="light" />
       <QueryClientProvider client={client}>
-        <SessionProvider>
-          <Screens />
-        </SessionProvider>
+        {askComputer ? <Computer /> : (
+          <SessionProvider>
+            <Screens />
+          </SessionProvider>
+        )}
       </QueryClientProvider>
       <HideSplash />
     </SafeAreaProvider>

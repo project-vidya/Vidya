@@ -25,7 +25,6 @@ vi.mock("./i18n", () => ({}));
 vi.mock("./trip", () => ({ endTrip: () => Promise.resolve(), stopSending: () => Promise.resolve() }));
 vi.mock("./ui", () => ({}));
 vi.mock("./school", () => ({}));
-vi.mock("./server", () => ({ server: "http://127.0.0.1:8900" }));
 
 // ---- The server. It takes a save once for each client_id, and only on top of the newest version
 
