@@ -9,24 +9,29 @@ import { AskDialog, type Ask } from "@/common/AskDialog";
 import { DataTable, Heading, type Columns } from "@/common/DataTable";
 import { Field, SelectField } from "@/common/fields";
 import { Empty, FormError, Load } from "@/common/states";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { NativeSelectOption } from "@/components/ui/native-select";
 import { number } from "@/i18n";
-import { can, useMe, useReload } from "./session";
+import { cn } from "@/lib/utils";
+import { LookPart } from "./Look";
+import { may, useMe, useReload, uses } from "./session";
 import { YearPart } from "./Year";
 
-const PARTS = ["classes", "subjects", "year"] as const;
+const PARTS = ["classes", "subjects", "year", "look"] as const;
 
 export function SetupPage() {
   const { t } = useTranslation();
   const [params] = useSearchParams();
-  const part = PARTS.find((p) => p === params.get("part")) ?? "classes";
+  const me = useMe();
+  // The same right as the page Plan: what holds for the whole school
+  const parts = PARTS.filter((p) => p !== "look" || may(me, "CHANGE_PERMISSIONS"));
+  const part = parts.find((p) => p === params.get("part")) ?? "classes";
   return (
     <>
       <Heading title={t("nav.setup")} />
       <nav aria-label={t("setup.parts")} className="flex flex-wrap gap-2">
-        {PARTS.map((p) => (
+        {parts.map((p) => (
           <Link
             key={p} to={`?part=${p}`} aria-current={p === part ? "page" : undefined}
             className="flex min-h-11 items-center rounded-lg border px-4 font-semibold aria-[current=page]:border-black aria-[current=page]:bg-black aria-[current=page]:text-white"
@@ -35,14 +40,14 @@ export function SetupPage() {
           </Link>
         ))}
       </nav>
-      {part === "classes" ? <Classes /> : part === "subjects" ? <Subjects /> : <YearPart />}
+      {part === "classes" ? <Classes /> : part === "subjects" ? <Subjects /> : part === "year" ? <YearPart /> : <LookPart />}
     </>
   );
 }
 
 function Classes() {
   const { t } = useTranslation();
-  const admin = can(useMe(), "SCHOOL_ADMIN");
+  const changes = may(useMe(), "CHANGE_CLASSES");
   const reload = useReload();
   const [open, setOpen] = useState<number | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -84,7 +89,7 @@ function Classes() {
 
   return (
     <>
-      {admin && <Button className="h-11 justify-self-start" onClick={addClass}><Plus aria-hidden /> {t("setup.addClass")}</Button>}
+      {changes && <Button className="h-11 justify-self-start" onClick={addClass}><Plus aria-hidden /> {t("setup.addClass")}</Button>}
       <Load q={q}>
         {(classes) => classes.length ? (
           <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -102,7 +107,7 @@ function Classes() {
                     </button>
                   ))}
                 </div>
-                {admin && (
+                {changes && (
                   <div className="flex flex-wrap gap-2">
                     <Button variant="outline" className="h-11" onClick={() => addSection(c)}><Plus aria-hidden /> {t("setup.addSection")}</Button>
                     <Button variant="outline" className="h-11" onClick={() => renameClass(c)}><Pencil aria-hidden /> {t("setup.renameClass")}</Button>
@@ -122,7 +127,7 @@ function Classes() {
                 <DialogTitle>{t("people.class")} {shown.c.name}-{shown.s.name}</DialogTitle>
                 <DialogDescription>{t("setup.studentsN", { n: number(shown.s.students) })}</DialogDescription>
               </DialogHeader>
-              <Section key={shown.s.id} section={shown.s} admin={admin} onClose={() => setOpen(null)} />
+              <Section key={shown.s.id} section={shown.s} changes={changes} onClose={() => setOpen(null)} />
             </>
           )}
         </DialogContent>
@@ -142,15 +147,15 @@ async function allTeachers() {
   }
 }
 
-function Section({ section, admin, onClose }: { section: Schema["SectionRow"]; admin: boolean; onClose: () => void }) {
+function Section({ section, changes, onClose }: { section: Schema["SectionRow"]; changes: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const reload = useReload();
   const [ask, setAsk] = useState<Ask | null>(null);
   const path = { id: section.id };
   // Never from memory: saving would write old names back
   const q = useQuery({ queryKey: ["admin", "section-teachers", section.id], gcTime: 0, queryFn: () => get(school.GET("/api/v1/sections/{id}/teachers", { params: { path } })) });
-  const teachers = useQuery({ queryKey: ["admin", "teachers"], queryFn: allTeachers, enabled: admin });
-  const subjects = useQuery({ queryKey: ["admin", "subjects"], queryFn: () => get(school.GET("/api/v1/subjects")), enabled: admin });
+  const teachers = useQuery({ queryKey: ["admin", "teachers"], queryFn: allTeachers, enabled: changes });
+  const subjects = useQuery({ queryKey: ["admin", "subjects"], queryFn: () => get(school.GET("/api/v1/subjects")), enabled: changes });
 
   const rename = () => setAsk({
     title: t("setup.renameSection"),
@@ -168,7 +173,7 @@ function Section({ section, admin, onClose }: { section: Schema["SectionRow"]; a
   return (
     <>
       <Load q={q}>
-        {(d) => !admin ? (
+        {(d) => !changes ? (
           <dl className="grid gap-2">
             <div><dt className="text-sm text-muted-foreground">{t("setup.classTeacher")}</dt><dd className="font-semibold">{d.class_teacher?.name ?? t("setup.nobody")}</dd></div>
             {d.subjects.map((s) => <div key={`${s.subject_id}-${s.user_id}`}><dt className="text-sm text-muted-foreground">{s.subject}</dt><dd className="font-semibold">{s.teacher}</dd></div>)}
@@ -179,7 +184,7 @@ function Section({ section, admin, onClose }: { section: Schema["SectionRow"]; a
           </Load>
         )}
       </Load>
-      {admin && (
+      {changes && (
         <div className="flex flex-wrap gap-2 border-t pt-4">
           <Button variant="outline" className="h-11" onClick={rename}><Pencil aria-hidden /> {t("setup.renameSection")}</Button>
           <Button variant="outline" className="h-11" onClick={remove}><Trash2 aria-hidden /> {t("setup.deleteSection")}</Button>
@@ -200,14 +205,31 @@ function Teachers({ sectionId, now, teachers, subjects, onDone }: {
   const { t } = useTranslation();
   const reload = useReload();
   const [head, setHead] = useState(String(now.class_teacher?.user_id ?? ""));
+  const [left, setLeft] = useState(0);
+  const me = useMe();
   const [rows, setRows] = useState(() => now.subjects.map((s, key) => ({ key, subject: String(s.subject_id), user: String(s.user_id) })));
   const m = useMutation({
     mutationFn: () => get(school.PUT("/api/v1/sections/{id}/teachers", {
       params: { path: { id: sectionId } },
       body: { class_teacher: Number(head) || null, subjects: rows.map((r) => ({ subject_id: Number(r.subject), user_id: Number(r.user) })) },
     })),
-    onSuccess: () => { toast.success(t("app.saved")); void reload(); onDone(); },
+    onSuccess: ({ lessons_to_new_teacher: given, lessons_without_teacher: without }) => {
+      const tell = uses(me, "TIMETABLE");
+      toast.success(t("app.saved"), { description: tell && given ? t("setup.lessonsMoved", { n: number(given) }) : undefined });
+      void reload();
+      if (tell && without) setLeft(without);
+      else onDone();
+    },
   });
+  if (left) return (
+    <div className="grid gap-4">
+      <p role="alert" className="rounded-xl bg-black p-5 text-white">{t("setup.lessonsLeft", { n: number(left) })}</p>
+      <div className="flex flex-wrap gap-2">
+        {may(me, "SEE_TIMETABLE") && <Link to={`/admin/timetable?section=${sectionId}`} state="opened" className={cn(buttonVariants(), "h-11")}>{t("setup.toTimetable")}</Link>}
+        <Button type="button" variant="outline" className="h-11" onClick={onDone}>{t("app.close")}</Button>
+      </div>
+    </div>
+  );
   // A teacher who is here now but blocked stays visible, so that saving cannot drop them unseen
   const people = new Map(teachers.map((x) => [x.user_id, x.name]));
   for (const x of now.subjects) if (!people.has(x.user_id)) people.set(x.user_id, x.teacher);
@@ -259,7 +281,7 @@ type Subject = Schema["SubjectRow"];
 
 function Subjects() {
   const { t } = useTranslation();
-  const admin = can(useMe(), "SCHOOL_ADMIN");
+  const changes = may(useMe(), "CHANGE_CLASSES");
   const reload = useReload();
   const [ask, setAsk] = useState<Ask | null>(null);
   const q = useQuery({ queryKey: ["admin", "subjects"], queryFn: () => get(school.GET("/api/v1/subjects")) });
@@ -289,7 +311,7 @@ function Subjects() {
     { id: "name", header: t("setup.subjectName"), cell: ({ row }) => <b>{row.original.name}</b> },
     { id: "name_hi", header: t("people.nameHi"), cell: ({ row }) => row.original.name_hi },
     { id: "code", header: t("setup.code"), cell: ({ row }) => row.original.code },
-    ...(admin ? [{
+    ...(changes ? [{
       id: "do", header: "",
       cell: ({ row: { original: s } }) => (
         <div className="flex justify-end gap-2">
@@ -301,7 +323,7 @@ function Subjects() {
   ];
   return (
     <>
-      {admin && <Button className="h-11 justify-self-start" onClick={() => save()}><Plus aria-hidden /> {t("setup.addSubject")}</Button>}
+      {changes && <Button className="h-11 justify-self-start" onClick={() => save()}><Plus aria-hidden /> {t("setup.addSubject")}</Button>}
       <Load q={q}>
         {(rows) => rows.length
           ? <DataTable columns={columns} rows={rows} id={(s) => s.id} />

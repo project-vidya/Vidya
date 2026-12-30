@@ -1,37 +1,50 @@
-import icon from "@school/icon.png";
 import { localName, number } from "@vidya/shared";
 import { useQuery } from "@tanstack/react-query";
 import { router, usePathname, type Href } from "expo-router";
 import type { LucideIcon } from "lucide-react-native";
+import Banknote from "lucide-react-native/icons/banknote";
 import Bell from "lucide-react-native/icons/bell";
+import BookOpen from "lucide-react-native/icons/book-open";
 import Bus from "lucide-react-native/icons/bus";
+import CalendarCheck from "lucide-react-native/icons/calendar-check";
+import CalendarClock from "lucide-react-native/icons/calendar-clock";
+import CalendarDays from "lucide-react-native/icons/calendar-days";
+import CalendarOff from "lucide-react-native/icons/calendar-off";
 import ChevronLeft from "lucide-react-native/icons/chevron-left";
 import House from "lucide-react-native/icons/house";
 import KeyRound from "lucide-react-native/icons/key-round";
 import MenuIcon from "lucide-react-native/icons/menu";
 import Send from "lucide-react-native/icons/send";
 import UserRound from "lucide-react-native/icons/user-round";
+import UserRoundCheck from "lucide-react-native/icons/user-round-check";
 import X from "lucide-react-native/icons/x";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Image, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
-import Animated, { SlideInLeft } from "react-native-reanimated";
+import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { loadInbox } from "./alerts";
 import type { Me } from "./api";
 import { c } from "./colors";
-import { useMe } from "./session";
-import { IconButton, T, black } from "./ui";
+import { SchoolIcon } from "./SchoolIcon";
+import { hasPassword, may, seesAttendance, seesBus, seesHomework, seesMyDays, seesMyLeave, seesPayslips, seesTimetable, useMe, uses } from "./session";
+import { Comes, IconButton, T, black } from "./ui";
 
-/** All pages of the side menu. A new part of the app gets its line here when it is built. No roles: for everyone. */
-const pages = [
+/** All pages of the side menu. A new part of the app gets its line here when it is built. Without `who` it is for everyone. */
+const pages: [to: Href, LucideIcon, text: string, who?: (me: Me) => boolean][] = [
   ["/", House, "home.tab"],
   ["/notifications", Bell, "nav.notifications"],
-  ["/bus", Bus, "home.bus", "DRIVER", "PARENT", "STUDENT"],
-  ["/send", Send, "notify.write", "SCHOOL_ADMIN"],
+  ["/attendance", CalendarCheck, "home.attendance", seesAttendance],
+  ["/homework", BookOpen, "home.homework", seesHomework],
+  ["/timetable", CalendarClock, "home.timetable", seesTimetable],
+  ["/calendar", CalendarDays, "home.calendar", (me) => uses(me, "CALENDAR")],
+  ["/my-days", UserRoundCheck, "home.myDays", seesMyDays],
+  ["/my-leave", CalendarOff, "home.myLeave", seesMyLeave],
+  ["/payslips", Banknote, "home.payslips", seesPayslips],
+  ["/bus", Bus, "home.bus", seesBus],
+  ["/send", Send, "notify.write", (me) => may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES")],
   ["/account", UserRound, "nav.account"],
-  ["/password", KeyRound, "account.password"],
-] satisfies [Href, LucideIcon, string, ...Me["roles"]][];
+  ["/password", KeyRound, "account.password", hasPassword],
+];
 
 /** The top line of every page: back and the menu on the left, messages and the own account on the right. */
 export function TopBar({ look }: { look?: "black" }) {
@@ -61,20 +74,20 @@ export function TopBar({ look }: { look?: "black" }) {
       <Modal visible={open} transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={close}>
         <View style={s.shade}>
           <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel={t("app.close")} onPress={close} />
-          <Animated.View entering={SlideInLeft.duration(280)} style={s.menu} accessibilityViewIsModal>
+          <Comes how="right" ms={280} style={s.menu} accessibilityViewIsModal>
             <View style={[s.head, { paddingTop: insets.top + 16 }]}>
               <View style={s.line}>
-                <Image source={icon} style={s.icon} accessibilityIgnoresInvertColors />
+                <SchoolIcon school={me.school} size={72} />
                 <IconButton icon={X} label={t("app.close")} onPress={close} />
               </View>
               <T kind="heading" color={c.white} accessibilityRole="header">{localName(me.school)}</T>
             </View>
             <ScrollView contentContainerStyle={[s.list, { paddingBottom: insets.bottom + 20 }]}>
-              {pages.filter(([, , , ...roles]) => !roles.length || roles.some((r) => me.roles.includes(r))).map(([to, Icon, text]) => {
+              {pages.filter(([, , , who]) => !who || who(me)).map(([to, Icon, text]) => {
                 const on = to === path;
                 const color = on ? c.white : c.ink;
                 return (
-                  <Pressable key={to} accessibilityRole="menuitem" accessibilityState={{ selected: on }} onPress={() => go(to)} style={[s.item, on && black]}>
+                  <Pressable key={text} accessibilityRole="menuitem" accessibilityState={{ selected: on }} onPress={() => go(to)} style={[s.item, on && black]}>
                     <Icon size={22} color={color} />
                     <T kind="strong" color={color} style={s.fill}>{t(text)}</T>
                     {to === "/notifications" && !!inbox?.unseen && <T kind="strong" color={color}>{number(inbox.unseen)}</T>}
@@ -82,7 +95,7 @@ export function TopBar({ look }: { look?: "black" }) {
                 );
               })}
             </ScrollView>
-          </Animated.View>
+          </Comes>
         </View>
       </Modal>
     </>
@@ -95,7 +108,6 @@ const s = StyleSheet.create({
   menu: { width: "84%", maxWidth: 340, height: "100%", overflow: "hidden", backgroundColor: c.page, borderTopRightRadius: 38, borderBottomRightRadius: 38, borderCurve: "continuous" },
   head: { gap: 14, paddingHorizontal: 20, paddingBottom: 20, backgroundColor: c.ink },
   line: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between" },
-  icon: { width: 72, height: 72, borderRadius: 20 },
   list: { gap: 6, padding: 12, paddingTop: 16 },
   item: { borderWidth: 1, borderColor: "transparent", minHeight: 58, borderRadius: 29, borderCurve: "continuous", paddingHorizontal: 18, paddingVertical: 10, flexDirection: "row", alignItems: "center", gap: 16 },
 });

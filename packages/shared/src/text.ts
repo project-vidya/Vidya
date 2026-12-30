@@ -1,4 +1,5 @@
 import i18n from "i18next";
+import { dayText } from "./attendance";
 import { Failure, type Schema } from "./client";
 import en from "./en.json";
 import hi from "./hi.json";
@@ -10,13 +11,18 @@ export const textSettings = {
 };
 
 export function errorText(e: unknown): string {
-  const code = e instanceof Failure ? e.code : "unknown";
-  return i18n.exists(`error.${code}`) ? i18n.t(`error.${code}`) : i18n.t("error.unknown");
+  const { code, days } = e instanceof Failure ? e : { code: "unknown", days: [] };
+  const text = i18n.exists(`error.${code}`) ? i18n.t(`error.${code}`) : i18n.t("error.unknown");
+  // The first ones are enough to find them: a long leave can have a hundred
+  return days.length ? `${text} (${days.slice(0, 5).map(dayText).join(", ")}${days.length > 5 ? ", …" : ""})` : text;
 }
 
 /** The Hindi name when Hindi is chosen and there is one. */
 export const localName = (s: { name: string; name_hi?: string | null }) =>
   (i18n.language === "hi" && s.name_hi) || s.name;
+
+/** The same for something in the calendar. A weekly day off has no title. */
+export const localTitle = (x: { title?: string | null; title_hi?: string | null }) => (i18n.language === "hi" && x.title_hi) || x.title || "";
 
 const numberFormat = new Intl.NumberFormat("en-IN");
 /** 1,20,000 */
@@ -35,10 +41,11 @@ export const when = (iso: string) => whenFormat.format(new Date(iso));
 export const splitIds = (text: string) => [...new Set(text.split(/[\s,;]+/).filter(Boolean))];
 
 /** Who a notification can go to. */
-export const audiences = ["SCHOOL", "STUDENT", "PARENT", "TEACHER", "PEOPLE"] as const;
+export const audiences = ["SCHOOL", "STUDENT", "PARENT", "TEACHER", "SECTION", "PEOPLE"] as const;
 export type To = (typeof audiences)[number];
-export const audience = (to: To, ids: string): Schema["Audience"] =>
-  to === "SCHOOL" ? { to } : to === "PEOPLE" ? { to, login_ids: splitIds(ids) } : { to: "ROLE", role: to };
+/** `section`: only for a message to one class. 0 is none, which the server refuses. */
+export const audience = (to: To, ids: string, section = 0): Schema["Audience"] =>
+  to === "SCHOOL" ? { to } : to === "SECTION" ? { to, section_id: section } : to === "PEOPLE" ? { to, login_ids: splitIds(ids) } : { to: "ROLE", role: to };
 
 const clockFormat = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" });
 /** Only the time of day, for something that happened today */

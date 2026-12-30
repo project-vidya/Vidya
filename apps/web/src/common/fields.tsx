@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { setLanguage } from "@/i18n";
+import { cn } from "@/lib/utils";
 
 type FieldProps = ComponentProps<"input"> & { label: string; help?: string };
 
@@ -33,6 +34,32 @@ export function Field({ label, help, error, ...input }: FieldProps & { error?: s
   );
 }
 
+/** For more than one line of text */
+export function AreaField({ label, help, error, className, ...area }: ComponentProps<"textarea"> & { label: string; help?: string; error?: string }) {
+  const id = useId();
+  return (
+    <div className="grid min-w-0 content-start gap-1.5">
+      <Label htmlFor={id} className="text-[15px] font-semibold">
+        {label}
+      </Label>
+      <textarea
+        id={id}
+        rows={3}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={[help && `${id}-help`, error && `${id}-error`].filter(Boolean).join(" ") || undefined}
+        className={cn("w-full rounded-lg border border-input bg-background px-3 py-2 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive", className)}
+        {...area}
+      />
+      {help && (
+        <p id={`${id}-help`} className="text-sm text-muted-foreground">
+          {help}
+        </p>
+      )}
+      {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
+    </div>
+  );
+}
+
 export function FieldError({ id, children }: { id: string; children: string }) {
   return <p id={id} className="text-sm font-medium text-destructive">{children}</p>;
 }
@@ -47,6 +74,16 @@ export function SelectField({ label, error, ...select }: Omit<ComponentProps<"se
       <NativeSelect id={id} className="w-full" aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} {...select} />
       {error && <FieldError id={`${id}-error`}>{error}</FieldError>}
     </div>
+  );
+}
+
+/** One of several answers. A plain radio button, so the arrow keys work, with as much text as it needs. */
+export function Choice({ children, ...input }: Omit<ComponentProps<"input">, "type">) {
+  return (
+    <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border border-input p-3 has-checked:border-black has-checked:ring-1 has-checked:ring-black has-disabled:cursor-not-allowed has-disabled:border-border has-disabled:text-muted-foreground">
+      <input type="radio" className="mt-0.5 size-5 shrink-0 cursor-[inherit] accent-primary" {...input} />
+      <span className="min-w-0 flex-1 break-words">{children}</span>
+    </label>
   );
 }
 

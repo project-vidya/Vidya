@@ -1,7 +1,13 @@
 //! Tables the code uses so far, matching `migrations/`. A table is added here in the phase that
 //! needs it. Columns that MySQL works out itself are left out.
 
-use crate::db::{Platform, SchoolId, Table};
+use crate::{
+    db::{Platform, SchoolId, Table},
+    modules::Module,
+    pay::{Esi, ExtraKind, PartKind},
+    rights::{Permission, Reach},
+};
+use rust_decimal::Decimal;
 use sea_orm::{entity::prelude::*, sea_query::Condition};
 
 #[derive(
@@ -29,6 +35,8 @@ pub enum Role {
     Accountant,
     Teacher,
     Driver,
+    /// Works here in another way, such as a helper, a guard or a clerk
+    OtherStaff,
     Parent,
     Student,
 }
@@ -38,7 +46,298 @@ pub const STAFF: &[Role] = &[
     Role::Accountant,
     Role::Teacher,
     Role::Driver,
+    Role::OtherStaff,
 ];
+
+/// How a child, or somebody who works here, was on one day
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Mark {
+    Present,
+    Absent,
+    Late,
+    HalfDay,
+    /// The school knows why
+    Leave,
+}
+
+/// What a save has made of a register
+#[derive(Clone, Copy, Debug, PartialEq, Eq, EnumIter, DeriveActiveEnum)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+pub enum SyncKind {
+    Marked,
+    /// By the office, with a reason
+    Corrected,
+    TakenBack,
+}
+
+/// What an entry of the school calendar says about its days
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum EntryKind {
+    Holiday,
+    /// School on a day that would be off
+    SchoolDay,
+    /// Changes nothing about the day
+    Event,
+}
+
+/// What the teacher found about the homework of a child. The table also knows SUBMITTED, for handing
+/// work in through the app. Nothing writes that yet, and whoever reads leaves such a row out
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum HomeworkCheck {
+    /// Done
+    Checked,
+    /// To be done once more
+    Redo,
+    NotDone,
+}
+
+/// Which half of the day. The middle of it is worked out in `substitutes.rs`
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Half {
+    First,
+    Second,
+}
+
+/// What became of a leave somebody has asked for
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum LeaveStatus {
+    /// Nobody has decided yet
+    Pending,
+    Approved,
+    Refused,
+    /// By the person or by the office, also after it was approved
+    Cancelled,
+}
+
+/// What a row of the payroll rules is about
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RuleKind {
+    /// What of a salary counts as wages
+    Wage,
+    /// Provident fund
+    Pf,
+    /// State insurance
+    Esi,
+    /// Income tax, the new regime
+    Tax,
+    Gratuity,
+    /// How much may be cut from a salary
+    Cuts,
+}
+
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RunKind {
+    /// Everybody in a month
+    Month,
+    /// The final settlement of one person who leaves
+    Final,
+}
+
+/// How far a pay run is. An open one has no row, so it is never stored as OPEN
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RunStatus {
+    Open,
+    /// By the accountant
+    Checked,
+    /// By the admin: nothing in it changes any more
+    Approved,
+}
+
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PaidHow {
+    Bank,
+    Cash,
+    Cheque,
+}
+
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TaxBy {
+    /// Worked out from the salary
+    Auto,
+    /// The same amount every month
+    Fixed,
+}
 
 macro_rules! table {
     ($scope:ident $name:ident $sql:literal { $($(#[$a:meta])* $f:ident: $t:ty),* $(,)? }) => {
@@ -90,7 +389,39 @@ table!(platform super_refresh_tokens "super_refresh_tokens" {
 table!(platform super_audit_logs "super_audit_logs" {
     #[sea_orm(primary_key)] id: u64,
     super_admin_id: Option<u64>, about_school_id: Option<u64>, action: String, entity: String,
-    entity_id: Option<u64>, after_data: Option<Json>, ip: Option<String>, created_at: DateTimeUtc,
+    entity_id: Option<u64>, before_data: Option<Json>, after_data: Option<Json>, ip: Option<String>,
+    created_at: DateTimeUtc,
+});
+// What a school has bought. Tables of the platform: a `SchoolDb` cannot write them, it does not
+// compile. `SchoolDb::bought` reads those of its own school.
+table!(platform plans "plans" {
+    #[sea_orm(primary_key)] id: u64,
+    name: String, max_students: Option<u32>, is_active: bool, includes_all: bool,
+});
+table!(platform plan_features "plan_features" {
+    #[sea_orm(primary_key, auto_increment = false)] plan_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] feature: Module,
+});
+table!(platform subscriptions "subscriptions" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    plan_id: u64, status: String, period_start: Date,
+});
+table!(platform school_features "school_features" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] feature: Module,
+    is_enabled: bool, ends_on: Option<Date>, reason: Option<String>, set_by: Option<u64>,
+    set_at: DateTimeUtc,
+});
+table!(school school_hidden_features "school_hidden_features" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] feature: Module,
+    hidden_by: u64, hidden_at: DateTimeUtc,
+});
+// The rates of the law. A `SchoolDb` reads them with `payroll_rules`, and cannot write them
+table!(platform payroll_rules "payroll_rules" {
+    #[sea_orm(primary_key)] id: u64,
+    kind: RuleKind, from_month: Date, value: Json, source: String, checked_on: Date,
+    created_by: Option<u64>, created_at: DateTimeUtc,
 });
 table!(platform login_attempts "login_attempts" {
     #[sea_orm(primary_key)] id: u64,
@@ -99,24 +430,65 @@ table!(platform login_attempts "login_attempts" {
 table!(school school_branding "school_branding" {
     #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
     app_name: String, primary_color: String, secondary_color: String,
+    /// The fingerprint of its picture in `school_logos`
+    logo_key: Option<String>,
     phone: Option<String>, email: Option<String>,
+});
+table!(school school_logos "school_logos" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    png: Vec<u8>,
 });
 table!(school users "users" {
     #[sea_orm(primary_key)] id: u64,
-    school_id: u64, name: String, login_id: String, password_hash: String,
+    /// What the school calls this person in its lists
+    school_id: u64, name: String, login_id: String,
+    /// What this person logs in with, see `numbers.rs`. Empty for students, who log in with a code
+    login_number: Option<String>,
+    /// Empty for students too
+    password_hash: Option<String>,
     must_change_password: bool, session_epoch: u32, phone: Option<String>, email: Option<String>,
     totp_secret_enc: Option<Vec<u8>>, totp_enabled: bool, totp_last_step: Option<u64>,
-    is_active: bool, last_login_at: Option<DateTimeUtc>,
+    is_active: bool,
+    /// By `set_active`, which alone opens it again. Otherwise the last child left
+    blocked_by_hand: bool, last_login_at: Option<DateTimeUtc>,
 });
 table!(school user_roles "user_roles" {
     #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
     #[sea_orm(primary_key, auto_increment = false)] user_id: u64,
     #[sea_orm(primary_key, auto_increment = false)] role: Role,
 });
+table!(school access_roles "access_roles" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, role: Option<Role>, name: Option<String>,
+});
+table!(school access_role_permissions "access_role_permissions" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] access_role_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] permission: Permission,
+    reach: Reach,
+});
+table!(school user_permissions "user_permissions" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] user_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] permission: Permission,
+    reach: Reach, ends_on: Option<Date>, given_by: u64, given_at: DateTimeUtc,
+});
 table!(school refresh_tokens "refresh_tokens" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, user_id: u64, family: String, token_hash: String, device: Option<String>,
     expires_at: DateTimeUtc, used_at: Option<DateTimeUtc>, revoked_at: Option<DateTimeUtc>,
+    created_at: DateTimeUtc,
+});
+table!(school student_codes "student_codes" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, student_id: u64, code_hash: String, code_enc: Option<Vec<u8>>,
+    created_at: DateTimeUtc, created_by: Option<u64>, replaced_at: Option<DateTimeUtc>,
+});
+table!(school student_code_phones "student_code_phones" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] code_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] phone_hash: String,
+    name: String, first_used_at: DateTimeUtc,
 });
 table!(school password_requests "password_requests" {
     #[sea_orm(primary_key)] id: u64,
@@ -126,11 +498,25 @@ table!(school password_requests "password_requests" {
 table!(school audit_logs "audit_logs" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, user_id: Option<u64>, action: String, entity: String, entity_id: Option<u64>,
-    before_data: Option<Json>, after_data: Option<Json>, ip: Option<String>, created_at: DateTimeUtc,
+    before_data: Option<Json>, after_data: Option<Json>, reason: Option<String>, ip: Option<String>,
+    created_at: DateTimeUtc,
 });
 table!(school academic_years "academic_years" {
     #[sea_orm(primary_key)] id: u64,
-    school_id: u64, name: String, starts_on: Date, ends_on: Date, is_current: bool,
+    school_id: u64, name: String, starts_on: Date, ends_on: Date,
+    /// One sign for each weekday from Monday, see `calendar.rs`
+    days_off: String, is_current: bool,
+});
+table!(school calendar_entries "calendar_entries" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, kind: EntryKind, title: String, title_hi: Option<String>, from_date: Date,
+    to_date: Date, created_by: Option<u64>, created_at: DateTimeUtc,
+});
+// No row for an entry: it is for the whole school
+table!(school calendar_entry_classes "calendar_entry_classes" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] entry_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] class_id: u64,
 });
 table!(school classes "classes" {
     #[sea_orm(primary_key)] id: u64,
@@ -170,17 +556,51 @@ table!(school student_guardians "student_guardians" {
 table!(school teachers "teachers" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, user_id: u64, employee_no: String, qualification: Option<String>,
-    joined_on: Option<Date>,
+});
+// Everybody with a staff role, made together with the first one. It stays when they leave
+table!(school staff_members "staff_members" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] user_id: u64,
+    job_title: Option<String>, joined_on: Option<Date>,
+    /// The last working day. After it the staff roles do not count, see `staff.rs`
+    left_on: Option<Date>,
 });
 table!(school teacher_assignments "teacher_assignments" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, academic_year_id: u64, teacher_id: u64, section_id: u64,
     subject_id: Option<u64>,
 });
+table!(school timetable_periods "timetable_periods" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, name: String, starts_at: Time, ends_at: Time, is_break: bool,
+});
+table!(school timetable_entries "timetable_entries" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, academic_year_id: u64, section_id: u64,
+    /// 1 for Monday
+    weekday: u8,
+    period_id: u64, subject_id: u64,
+    /// Always named for this subject, section and year in `teacher_assignments`. Empty: nobody yet
+    teacher_id: Option<u64>,
+    room: Option<String>,
+});
+table!(school homework "homework" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, academic_year_id: u64, section_id: u64, subject_id: u64, created_by: u64,
+    title: String, body: Option<String>, due_on: Date, created_at: DateTimeUtc,
+    /// Taken back: gone for everybody
+    deleted_at: Option<DateTimeUtc>,
+});
+table!(school homework_submissions "homework_submissions" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, homework_id: u64, student_id: u64, status: HomeworkCheck,
+    remarks: Option<String>, checked_by: Option<u64>, checked_at: Option<DateTimeUtc>,
+});
 table!(school notifications "notifications" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, kind: String, title: String, body: String, audience: String,
-    role: Option<Role>, status: String, created_by: Option<u64>, created_at: DateTimeUtc,
+    section_id: Option<u64>, role: Option<Role>, about_student_id: Option<u64>, status: String,
+    created_by: Option<u64>, created_at: DateTimeUtc,
 });
 table!(school notification_deliveries "notification_deliveries" {
     #[sea_orm(primary_key)] id: u64,
@@ -206,4 +626,126 @@ table!(school bus_runs "bus_runs" {
     school_id: u64, trip_id: u64, on_date: Date, driver_user_id: u64, started_at: DateTimeUtc,
     ended_at: Option<DateTimeUtc>, last_lat: Option<f64>, last_lng: Option<f64>,
     last_at: Option<DateTimeUtc>,
+});
+table!(school attendance_syncs "attendance_syncs" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, client_id: String, section_id: u64, on_date: Date, kind: SyncKind,
+    marked_by: u64, marked_at: DateTimeUtc,
+});
+table!(school attendance "attendance" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, enrollment_id: u64, section_id: u64, on_date: Date, status: Mark,
+    marked_by: u64,
+    /// The parents were told that the child is absent, and nothing else since
+    alerted_at: Option<DateTimeUtc>,
+});
+table!(school staff_breaks "staff_breaks" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, user_id: u64, from_date: Date, to_date: Date,
+});
+// The newest row of a day is the version of its register
+table!(school staff_attendance_saves "staff_attendance_saves" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, on_date: Date, marked_by: u64, marked_at: DateTimeUtc,
+    /// A day that was saved before, changed later with a reason
+    corrected: bool,
+});
+table!(school staff_attendance "staff_attendance" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, user_id: u64, on_date: Date, status: Mark, marked_by: u64,
+});
+table!(school leave_types "leave_types" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, name: String, name_hi: Option<String>, is_paid: bool,
+    /// Empty: no limit
+    days_per_year: Option<Decimal>,
+    /// Every day of the calendar counts
+    counts_days_off: bool, is_active: bool,
+});
+// Only where one person has another number of days than the type says
+table!(school leave_entitlements "leave_entitlements" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] user_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] leave_type_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] academic_year_id: u64,
+    days: Decimal,
+});
+// How many days it has is worked out in `staff_leave.rs`
+table!(school staff_leaves "staff_leaves" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, user_id: u64, leave_type_id: u64, from_date: Date, to_date: Date,
+    /// Empty: whole days
+    half: Option<Half>,
+    reason: String, status: LeaveStatus, requested_by: u64, created_at: DateTimeUtc,
+    /// Who approved, refused or cancelled it, the last one
+    decided_by: Option<u64>, decided_at: Option<DateTimeUtc>, decision_note: Option<String>,
+});
+table!(school lesson_substitutes "lesson_substitutes" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, on_date: Date, academic_year_id: u64, section_id: u64, period_id: u64,
+    absent_teacher_id: u64, teacher_id: u64, created_by: u64,
+});
+table!(school payroll_settings "payroll_settings" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    pf: bool, esi: bool, pt: Json, welfare: Option<Json>,
+});
+table!(school salaries "salaries" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, user_id: u64, from_month: Date, created_by: u64, created_at: DateTimeUtc,
+});
+table!(school salary_parts "salary_parts" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] salary_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] position: u8,
+    name: String, kind: PartKind, monthly: Decimal,
+});
+table!(school pay_details "pay_details" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] user_id: u64,
+    paid_here: bool, pf_member: bool, pf_full_wage: bool, pf_pension: bool, esi: Esi,
+    esi_kept_until: Option<Date>, tax: TaxBy, tax_fixed: Option<Decimal>,
+    uan_enc: Option<Vec<u8>>, esi_no_enc: Option<Vec<u8>>, before_year: Option<Date>,
+    before_taxable: Option<Decimal>, before_tax: Option<Decimal>,
+});
+table!(school pay_by_hand "pay_by_hand" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] user_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] month: Date,
+    days: u8, note: String, created_by: u64,
+});
+table!(school pay_extras "pay_extras" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, user_id: u64, month: Date, kind: ExtraKind, name: String, amount: Decimal,
+    created_by: u64,
+    /// The approved payslip that has it
+    payslip_id: Option<u64>,
+});
+table!(school advances "advances" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, user_id: u64, given_on: Date, amount: Decimal, monthly: Decimal,
+    first_month: Date, note: Option<String>, created_by: u64,
+});
+table!(school advance_returns "advance_returns" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, advance_id: u64, on_date: Date, amount: Decimal, note: Option<String>,
+    created_by: u64,
+});
+// Only of approved runs
+table!(school advance_cuts "advance_cuts" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] payslip_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] advance_id: u64,
+    amount: Decimal,
+});
+table!(school payroll_runs "payroll_runs" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, kind: RunKind, month: Date, user_id: Option<u64>, status: RunStatus,
+    version: String, rules: Json, checked_by: u64, checked_at: DateTimeUtc,
+    approved_by: Option<u64>, approved_at: Option<DateTimeUtc>,
+});
+table!(school payslips "payslips" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, run_id: u64, user_id: u64, month: Date, about: Json, slip: Json,
+    gross: Decimal, taxable: Decimal, tax: Decimal, net: Decimal, has_esi: bool,
+    paid_on: Option<Date>, paid_how: Option<PaidHow>,
 });

@@ -7,9 +7,12 @@ import fees from "./fees.webp";
 import homework from "./homework.webp";
 import leave from "./leave.webp";
 import meetings from "./meetings.webp";
+import myDays from "./myDays.webp";
+import myLeave from "./myLeave.webp";
 import notices from "./notices.webp";
 import parents from "./parents.webp";
 import password from "./password.webp";
+import payslips from "./payslips.webp";
 import results from "./results.webp";
 import send from "./send.webp";
 import staff from "./staff.webp";
@@ -28,9 +31,12 @@ export const icons = {
   homework,
   leave,
   meetings,
+  myDays,
+  myLeave,
   notices,
   parents,
   password,
+  payslips,
   results,
   send,
   staff,

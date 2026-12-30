@@ -25,7 +25,7 @@ export function RequestsPage() {
   };
   const columns: Columns<Schema["RequestRow"]> = [
     { id: "name", header: t("people.name"), cell: ({ row }) => <b>{row.original.name}</b> },
-    { id: "id", header: t("people.loginId"), cell: ({ row }) => row.original.login_id },
+    { id: "id", header: t("people.loginId"), cell: ({ row }) => <span className="tabular-nums">{row.original.login_number}</span> },
     { id: "phone", header: t("people.phone"), cell: ({ row }) => <span className="tabular-nums">{row.original.phone}</span> },
     { id: "asked", header: t("requests.asked"), cell: ({ row }) => when(row.original.created_at) },
     {

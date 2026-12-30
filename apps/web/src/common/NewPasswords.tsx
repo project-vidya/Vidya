@@ -6,9 +6,20 @@ import { toast } from "sonner";
 import type { Schema } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { CodeSigns } from "./CodeSigns";
 import { FormError } from "./states";
 
 type NewPassword = Schema["NewPassword"];
+/** `children`: the names of those whom the login shows, where two parents can have the same name */
+export type ShownPassword = NewPassword & { children?: string };
+type Shown = {
+  list: ShownPassword[];
+  /** The code of a new student */
+  student?: Schema["StudentCode"] | null;
+  /** What can be done next. Not on paper */
+  note?: string;
+  onClose: () => void;
+};
 
 /** Asks first, then shows the new passwords once. */
 export function NewPasswords({ count, give, onDone, children }: {
@@ -55,35 +66,51 @@ export function NewPasswords({ count, give, onDone, children }: {
   );
 }
 
-/** New passwords with Copy and Print. The DialogContent around it needs `data-print`. */
-export function Passwords({ list, onClose }: { list: NewPassword[]; onClose: () => void }) {
+/** New passwords with Copy and Print, and the code of a new student. The DialogContent around it needs `data-print`. */
+export function Passwords({ list, student, ...rest }: Shown) {
   const { t } = useTranslation();
   const copy = async () => {
-    await navigator.clipboard.writeText(list.map((p) => `${p.name}\t${p.login_id}\t${p.password}`).join("\n"));
+    const lines = list.map((p) => [p.name, p.login_number, p.password, ...(p.children ? [p.children] : [])].join("\t"));
+    if (student?.code) lines.unshift(`${student.student.name}\t${student.student.student_id}\t${student.code}`);
+    await navigator.clipboard.writeText(lines.join("\n"));
     toast.success(t("app.copied"));
   };
-  return <PasswordList list={list} onCopy={copy} onClose={onClose} />;
+  return <PasswordList list={list} student={student} onCopy={copy} {...rest} />;
 }
 
-export function PasswordList({ list, onCopy, onClose }: { list: NewPassword[]; onCopy: () => void; onClose: () => void }) {
+export function PasswordList({ list, student, note, onCopy, onClose }: Shown & { onCopy: () => void }) {
   const { t } = useTranslation();
+  const row = "flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border bg-secondary px-4 py-3";
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{t("people.newTitle")}</DialogTitle>
-        <DialogDescription>{t("people.newText")}</DialogDescription>
+        <DialogTitle>{student ? t("codes.savedTitle", { name: student.student.name }) : t("people.newTitle")}</DialogTitle>
+        {/* The code can be looked up later, the password cannot */}
+        <DialogDescription>{t(!student ? "people.newText" : list.length ? "codes.savedText" : "codes.savedKnown")}</DialogDescription>
       </DialogHeader>
       <ul className="grid max-h-[50dvh] gap-2 overflow-y-auto print:max-h-none">
-        {list.map((p) => (
-          <li key={p.user_id} className="flex flex-wrap items-center justify-between gap-x-4 rounded-lg border bg-secondary px-4 py-3">
+        {student && (
+          <li className={row}>
             <span>
+              <b className="block">{student.student.name}</b>
+              <span className="text-muted-foreground">{t("codes.ofStudent")}</span>
+            </span>
+            {student.code ? <CodeSigns code={student.code} /> : t("codes.none")}
+          </li>
+        )}
+        {list.map((p) => (
+          <li key={p.user_id} className={row}>
+            <span className="min-w-0 break-words">
               <b className="block">{p.name}</b>
-              <span className="text-muted-foreground">{p.login_id}</span>
+              {student && <span className="block text-muted-foreground">{t("codes.ofParent")}</span>}
+              <span className="text-muted-foreground">{t("people.loginId")}: <b className="text-foreground tabular-nums">{p.login_number}</b></span>
+              {p.children && <span className="block">{t("parents.of", { children: p.children })}</span>}
             </span>
             <code className="text-xl font-bold tracking-wider">{p.password}</code>
           </li>
         ))}
       </ul>
+      {note && <p data-noprint>{note}</p>}
       <DialogFooter data-noprint>
         <Button variant="outline" onClick={onCopy}><Copy aria-hidden /> {t("app.copy")}</Button>
         <Button variant="outline" onClick={() => window.print()}><Printer aria-hidden /> {t("app.print")}</Button>

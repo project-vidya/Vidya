@@ -10,10 +10,10 @@ import type { LucideIcon } from "lucide-react-native";
 import { useState, type ComponentRef, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  ActivityIndicator, Image, KeyboardAvoidingView, Modal, Pressable, StyleSheet, Text, TextInput, View,
-  type ImageSourcePropType, type ImageStyle, type PressableProps, type ScrollViewProps, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewStyle,
+  ActivityIndicator, Image, KeyboardAvoidingView, Modal, Pressable, RefreshControl, StyleSheet, Text, TextInput, View,
+  type ImageSourcePropType, type ImageStyle, type PressableProps, type ScrollViewProps, type StyleProp, type TextInputProps, type TextProps, type TextStyle, type ViewProps, type ViewStyle,
 } from "react-native";
-import Animated, { FadeInDown, SlideInDown, useAnimatedRef, useAnimatedStyle, useDerivedValue, useReducedMotion, useScrollOffset, type SharedValue } from "react-native-reanimated";
+import Animated, { css, useAnimatedRef, useAnimatedStyle, useDerivedValue, useReducedMotion, useScrollOffset, type SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { c } from "./colors";
 import { setLanguage } from "./i18n";
@@ -50,15 +50,17 @@ const TOP = 26;
  * The living sky on top, a white page with round corners below. A page opens right under the line of buttons, `row`, and has its
  * `title` inside. Only the home page has `hello`: a greeting and a name in the sky. When somebody scrolls, the page slides up
  * over all of it and pushes the buttons away; scrolling back brings them again.
+ * `bar` always stays in sight at the bottom, above the page.
  * `first` begins the page and learns how much of it is already past the top: a canvas is not cut off there by itself.
  */
-export function Screen({ row, title, hello, first, children, ...p }: ScrollViewProps & {
-  row?: ReactNode; title?: string; hello?: readonly [greeting: string, name: string]; first?: (gone: SharedValue<number>) => ReactNode;
+export function Screen({ row, title, hello, first, bar, children, ...p }: ScrollViewProps & {
+  row?: ReactNode; title?: string; bar?: ReactNode; hello?: readonly [greeting: string, name: string]; first?: (gone: SharedValue<number>) => ReactNode;
 }) {
   const insets = useSafeAreaInsets();
   const [fixed, setFixed] = useState(row ? 70 : 20);
   const [covered, setCovered] = useState(hello ? 114 : 0);
   const [room, setRoom] = useState(0);
+  const [barHeight, setBarHeight] = useState(0);
   const height = fixed + covered;
   const page = useAnimatedRef<Animated.ScrollView>();
   const offset = useScrollOffset(page);
@@ -77,29 +79,60 @@ export function Screen({ row, title, hello, first, children, ...p }: ScrollViewP
             <T kind="title" color={c.white} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5} style={s.onSky}>{hello[1]}</T>
           </View>
         )}
-        <Animated.View entering={hello ? undefined : SlideInDown.duration(420)} style={s.body} onLayout={(e) => setRoom(e.nativeEvent.layout.height)}>
+        <Comes how="up" ms={hello ? 0 : 420} style={s.body} onLayout={(e) => setRoom(e.nativeEvent.layout.height)}>
           <Animated.ScrollView
             ref={page} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} {...p}
             // So high that a short page can slide up too
             contentContainerStyle={{ minHeight: room + height }}
           >
             <View style={{ height }} />
-            <View style={[s.page, { paddingBottom: insets.bottom + 28 }]}>
+            <View style={[s.page, { paddingBottom: (bar ? barHeight : insets.bottom) + 28 }]}>
               {title && <T kind="title" accessibilityRole="header">{title}</T>}
               {first?.(gone)}
               {children}
             </View>
           </Animated.ScrollView>
-        </Animated.View>
+          {bar && <View style={[s.bar, { paddingBottom: insets.bottom + 10 }]} pointerEvents="box-none" onLayout={(e) => setBarHeight(e.nativeEvent.layout.height)}>{bar}</View>}
+        </Comes>
         {row && <Animated.View style={[s.topRow, pushed]} pointerEvents="box-none" onLayout={(e) => setFixed(e.nativeEvent.layout.height)}>{row}</Animated.View>}
       </KeyboardAvoidingView>
     </View>
   );
 }
 
+/** Pulling a page down loads it again. The sign turns only for that, not when the page loads by itself. */
+export function usePull(load: () => Promise<unknown>) {
+  const [pulled, setPulled] = useState(false);
+  const refresh = async () => {
+    setPulled(true);
+    await load();
+    setPulled(false);
+  };
+  return <RefreshControl refreshing={pulled} onRefresh={() => void refresh()} colors={[c.white]} progressBackgroundColor={c.ink} tintColor={c.white} />;
+}
+
+const comes = {
+  rise: css.keyframes({ from: { opacity: 0, transform: [{ translateY: 25 }] }, to: { opacity: 1, transform: [{ translateY: 0 }] } }),
+  up: css.keyframes({ from: { transform: [{ translateY: "110%" }] }, to: { transform: [{ translateY: "0%" }] } }),
+  right: css.keyframes({ from: { transform: [{ translateX: "-100%" }] }, to: { transform: [{ translateX: "0%" }] } }),
+};
+/**
+ * A part that moves to its place when it appears.
+ * Not with `entering` of Reanimated: on a phone with animations switched off such a part sometimes stays invisible.
+ */
+export function Comes({ how, ms, after = 0, style, ...p }: ViewProps & { how: keyof typeof comes; ms: number; after?: number }) {
+  const still = useReducedMotion() || !ms;
+  return (
+    <Animated.View
+      {...p}
+      style={[style, !still && { animationName: comes[how], animationDuration: ms, animationDelay: after, animationFillMode: "backwards", animationTimingFunction: "ease-out" }]}
+    />
+  );
+}
+
 /** Parts of a screen float in one after the other: `at` is the place in the row. */
 export function Rise({ at = 0, children, style }: { at?: number; children: ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <Animated.View entering={FadeInDown.delay(at * 70).duration(500)} style={style}>{children}</Animated.View>;
+  return <Comes how="rise" ms={500} after={at * 70} style={style}>{children}</Comes>;
 }
 
 /** A white card. */
@@ -108,7 +141,7 @@ export function Box({ children, style }: { children: ReactNode; style?: StylePro
 }
 
 /** Everything that can be pressed gives way a little under the finger. */
-function Press({ style, box, ...p }: Omit<PressableProps, "style"> & { style?: StyleProp<ViewStyle>; box?: ViewStyle }) {
+export function Press({ style, box, ...p }: Omit<PressableProps, "style"> & { style?: StyleProp<ViewStyle>; box?: ViewStyle }) {
   const [down, setDown] = useState(false);
   return (
     <Animated.View style={[box, { transform: [{ scale: down ? 0.96 : 1 }], transitionProperty: "transform", transitionDuration: 160 }]}>
@@ -227,10 +260,10 @@ export function Tile({ icon, text, small, big, onPress }: { icon: ImageSourcePro
   return <View style={big ? s.half : s.third}>{onPress ? <Press onPress={onPress} box={s.grow} style={look}>{inside}</Press> : <View style={look} accessible>{inside}</View>}</View>;
 }
 
-/** One of several, of which one is chosen. */
-export function Choice({ text, on, onPress }: { text: string; on: boolean; onPress: () => void }) {
+/** One of several, of which one is chosen. `many`: more than one can be. */
+export function Choice({ text, on, many, onPress }: { text: string; on: boolean; many?: boolean; onPress: () => void }) {
   return (
-    <Press accessibilityRole="radio" accessibilityState={{ checked: on }} onPress={onPress}>
+    <Press accessibilityRole={many ? "checkbox" : "radio"} accessibilityState={{ checked: on }} onPress={onPress}>
       {/* A new key: Android keeps square corners when a view only gets its gradient later */}
       <View key={String(on)} style={[s.choice, on ? black : s.quiet]}><T kind="strong" color={on ? c.white : c.ink} style={s.choiceText}>{text}</T></View>
     </Press>
@@ -322,11 +355,11 @@ export function Popup({ open, title, onClose, children }: { open: boolean; title
     <Modal visible={open} transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={onClose}>
       <KeyboardAvoidingView behavior="padding" style={s.shade}>
         <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel={t("app.close")} onPress={onClose} />
-        <Animated.View entering={SlideInDown.duration(380)} style={[s.sheet, { marginBottom: bottom + 12 }]} accessibilityViewIsModal>
+        <Comes how="up" ms={380} style={[s.sheet, { marginBottom: bottom + 12 }]} accessibilityViewIsModal>
           <View style={s.grip} />
           <Heading>{title}</Heading>
           {children}
-        </Animated.View>
+        </Comes>
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -366,6 +399,7 @@ const s = StyleSheet.create({
   onSky: { textShadowColor: "rgba(0,16,56,0.45)", textShadowRadius: 12, textShadowOffset: { width: 0, height: 2 } },
   // Keeps the corners round while the page runs under the line of buttons
   body: { flex: 1, overflow: "hidden", borderTopLeftRadius: 38, borderTopRightRadius: 38, borderCurve: "continuous" },
+  bar: { position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 12 },
   page: { flexGrow: 1, gap: 26, padding: 20, paddingTop: TOP, borderTopLeftRadius: 38, borderTopRightRadius: 38, borderCurve: "continuous", backgroundColor: c.page },
   heading: { flexDirection: "row", alignItems: "center", gap: 10 },
   line: { flex: 1, height: 1.5, minWidth: 20, backgroundImage: `linear-gradient(90deg, ${c.field}, ${c.page})` },

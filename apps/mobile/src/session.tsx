@@ -1,28 +1,107 @@
-import { get } from "@vidya/shared";
+import { Failure, get } from "@vidya/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, use, useEffect, type ReactNode } from "react";
 import { forgetAlerts } from "./alerts";
 import { api, login, stored, type Me } from "./api";
+import { begin, forgetClass, isAway, keptMe } from "./attendance";
 import { endTrip, stopSending } from "./trip";
 import { Loading, Problem } from "./ui";
 
 /** `null`: nobody is logged in. */
-const Session = createContext<Me | null>(null);
-export const useSession = () => use(Session);
+const SessionContext = createContext<Me | null>(null);
+export const useSession = () => use(SessionContext);
 export function useMe(): Me {
   const me = useSession();
   if (!me) throw new Error("useMe outside of a login");
   return me;
 }
 
+/** Whether this person has the right, for the whole school or only for the own classes. */
+export const may = (me: Me, permission: Me["rights"][number]["permission"]) => me.rights.some((r) => r.permission === permission);
+
+/** Whether the school has this part of the app now. */
+export const uses = (me: Me, module: Me["modules"][number]) => me.modules.includes(module);
+
+/** A student logs in with a code from the school and has no password to change. */
+export const hasPassword = (me: Me) => me.roles.some((r) => r !== "STUDENT");
+
+/** One of the roles is work here. The server leaves them out when somebody has left. */
+export const worksHere = (me: Me) => me.roles.some((r) => r !== "PARENT" && r !== "STUDENT");
+
+/** Everybody who works here sees the own attendance, and no other. */
+export const seesMyDays = (me: Me) => uses(me, "STAFF_ATTENDANCE") && worksHere(me);
+
+/** Everybody who works here asks for leave. */
+export const seesMyLeave = (me: Me) => uses(me, "STAFF_LEAVE") && worksHere(me);
+
+/** The requests of all the others. Who answers them, the server says for each one. */
+export const seesStaffLeave = (me: Me) => seesMyLeave(me) && may(me, "SEE_STAFF_LEAVE");
+/** Everybody who works here sees the own payslips. The page also opens from a message while the part is off, then with those from before. */
+export const seesPayslips = (me: Me) => uses(me, "PAYROLL") && worksHere(me);
+
+/** For those who drive a bus and for parents. The server shows students no bus. */
+export const seesBus = (me: Me) => uses(me, "BUSES") && me.roles.some((r) => r === "DRIVER" || r === "PARENT");
+
+/** For those who mark classes the phone keeps what they need without internet. */
+export const marksClasses = (me: Me) => may(me, "MARK_ATTENDANCE") && uses(me, "ATTENDANCE");
+
+/** Whoever sees classes, and families. */
+export const seesAttendance = (me: Me) => uses(me, "ATTENDANCE") && (may(me, "SEE_ATTENDANCE") || me.roles.some((r) => r === "PARENT" || r === "STUDENT"));
+
+/** Families see the week of the class, teachers their own lessons. */
+export const seesTimetable = (me: Me) => uses(me, "TIMETABLE") && me.roles.some((r) => r === "PARENT" || r === "STUDENT" || r === "TEACHER");
+
+/** The week of any class, opened from the class. */
+export const seesAnyWeek = (me: Me) => uses(me, "TIMETABLE") && may(me, "SEE_TIMETABLE");
+
+/** Families see the assignments of the class, teachers those of the own sections. */
+export const seesHomework = (me: Me) => uses(me, "ASSIGNMENTS") && (may(me, "SEE_HOMEWORK") || me.roles.some((r) => r === "PARENT" || r === "STUDENT"));
+
+/** Opened from what the phone kept, because there was no internet. It asks again until the server has answered. */
+type Session = Me & { kept?: true };
+
+async function load(): Promise<Session | null> {
+  if (!(await login.ready())) {
+    // The school may have ended this login while the app was closed, and `onEnd` did not hear of it
+    await forgetAlerts().catch(() => undefined);
+    await forgetClass().catch(() => undefined);
+    return null;
+  }
+  const { ended } = login;
+  const me = await get(api.GET("/api/v1/me"));
+  // Logged out while the answer was on its way. If somebody else is in by now, this was not about them
+  if (ended !== login.ended && login.token) throw new Failure("signed_out");
+  if (!login.token) return null;
+  // Without a store the app works, only not without internet
+  await begin(me, marksClasses(me)).catch(() => undefined);
+  return me;
+}
+
+/** Whoever marks classes can open the app without internet, as long as the login was not ended. */
+async function loadKept(): Promise<Session | null> {
+  const me = (await stored.load()) ? await keptMe().catch(() => null) : null;
+  if (me) await begin(me, true).catch(() => undefined);
+  return me && { ...me, kept: true };
+}
+
+/** `open`: somebody is on the screen already, and stays there without internet. */
+export async function startSession(open: boolean): Promise<Session | null> {
+  try {
+    return await load();
+  } catch (e) {
+    const kept = isAway(e) && !open ? await loadKept() : null;
+    if (kept) return kept;
+    throw e;
+  }
+}
+
 export function SessionProvider({ children }: { children: ReactNode }) {
   const client = useQueryClient();
   const q = useQuery({
     queryKey: ["me"],
-    queryFn: async () => {
-      if (!login.token && !(await login.refresh())) return null;
-      return get(api.GET("/api/v1/me"));
-    },
+    queryFn: () => startSession(!!client.getQueryData(["me"])),
+    staleTime: (q) => (q.state.data?.kept ? 0 : 30_000),
+    refetchInterval: (q) => (q.state.data?.kept ? 30_000 : false),
   });
   useEffect(() => {
     login.onEnd = () => {
@@ -30,10 +109,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       client.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
       client.setQueryData(["me"], null);
       void forgetAlerts();
+      void forgetClass().catch(() => undefined);
       void stopSending();
     };
   }, [client]);
-  if (q.data !== undefined) return <Session value={q.data}>{children}</Session>;
+  if (q.data !== undefined) return <SessionContext value={q.data}>{children}</SessionContext>;
   return q.isError ? <Problem error={q.error} retry={() => void q.refetch()} /> : <Loading />;
 }
 

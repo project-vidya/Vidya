@@ -2,11 +2,18 @@
 
 use crate::{
     App,
-    auth::{Auth, MyStudent, roles_of, sign_out_everywhere},
+    auth::{Auth, MyStudent, WRONG_CODE, an_hour_ago, roles_of, sign_out_everywhere},
+    codes::CodeSections,
     crypto,
     db::{Page, SchoolDb},
     error::*,
     models::*,
+    modules::active_students,
+    rights::{Permission, Sections, locked_admins, not_the_last_admin},
+    staff::{is_staff, roles_now},
+    staff_leave::held_staff,
+    substitutes,
+    superadmin::today_in_india,
 };
 use axum::{
     Json,
@@ -20,12 +27,22 @@ use sea_orm::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Duration};
 use utoipa::{IntoParams, ToSchema};
 
 pub async fn current_year(db: &SchoolDb) -> Res<academic_years::Model> {
     let q = academic_years::Entity::find().filter(academic_years::Column::IsCurrent.eq(true));
     db.one(q).await?.ok_or(bad("no_current_year"))
+}
+
+/// The school year a day lies in, also an earlier one or the next. Compared here and not in MySQL,
+/// which does not take every day that somebody can type.
+pub(crate) async fn year_on(
+    db: &SchoolDb,
+    day: chrono::NaiveDate,
+) -> Res<Option<academic_years::Model>> {
+    let mut all = db.all(academic_years::Entity::find()).await?.into_iter();
+    Ok(all.find(|y| (y.starts_on..=y.ends_on).contains(&day)))
 }
 
 /// Adds this year's class, section and roll number. Every join carries `school_id`.
@@ -82,12 +99,12 @@ pub fn active_enrolled(year: u64) -> Select<student_enrollments::Entity> {
 }
 
 /// IDs and phones are in English letters, and MySQL fails when they are compared with Hindi.
-fn also(column: impl ColumnTrait, text: &str) -> Option<sea_query::SimpleExpr> {
+pub(crate) fn also(column: impl ColumnTrait, text: &str) -> Option<sea_query::SimpleExpr> {
     text.is_ascii().then(|| column.like(contains(text)))
 }
 
 /// `%` and `_` typed by a person are ordinary characters.
-fn contains(text: &str) -> sea_query::LikeExpr {
+pub(crate) fn contains(text: &str) -> sea_query::LikeExpr {
     let safe = text
         .replace('!', "!!")
         .replace('%', "!%")
@@ -95,7 +112,7 @@ fn contains(text: &str) -> sea_query::LikeExpr {
     sea_query::LikeExpr::new(format!("%{safe}%")).escape('!')
 }
 
-fn search_text(s: Option<String>) -> Option<String> {
+pub(crate) fn search_text(s: Option<String>) -> Option<String> {
     s.map(|s| s.trim().chars().take(60).collect::<String>())
         .filter(|s| !s.is_empty())
 }
@@ -124,23 +141,28 @@ pub struct StudentRow {
     pub student: MyStudent,
     pub user_id: Option<u64>,
     pub is_active: bool,
-    /// False until the first password has been replaced.
+    /// False until the code has been used, or the password from before there were codes
     pub has_logged_in: bool,
+    /// First contact first
     pub parents: Vec<ParentRow>,
 }
 
 #[derive(Clone, Serialize, ToSchema)]
 pub struct ParentRow {
     pub name: String,
+    /// Empty also for those who may not see it
     pub phone: Option<String>,
     pub relation: String,
+    pub first_contact: bool,
     pub user_id: Option<u64>,
     pub login_id: Option<String>,
+    /// What this parent logs in with
+    pub login_number: Option<String>,
     pub is_active: bool,
     pub has_logged_in: bool,
 }
 
-/// Students, with class and parents
+/// Students, with class and parents. A teacher sees those of the own sections.
 #[utoipa::path(get, path = "/students", tag = "people", params(StudentQuery),
     responses((status = 200, body = Page<StudentRow>)))]
 pub async fn list_students(a: Auth, Query(q): Query<StudentQuery>) -> Res<Json<Page<StudentRow>>> {
@@ -163,6 +185,10 @@ pub async fn list_students(a: Auth, Query(q): Query<StudentQuery>) -> Res<Json<P
     if let Some(id) = q.section_id {
         s = s.filter(student_enrollments::Column::SectionId.eq(id));
     }
+    let year = current_year(&a.db).await?.id;
+    if let Sections::Only(ids) = a.sections(Permission::SeeStudents, year).await? {
+        s = s.filter(student_enrollments::Column::SectionId.is_in(ids));
+    }
     let s = with_class(&a.db, s).await?;
     let page: Page<MyStudent> =
         a.db.page(s, q.page.unwrap_or(1), q.size.unwrap_or(25))
@@ -170,11 +196,22 @@ pub async fn list_students(a: Auth, Query(q): Query<StudentQuery>) -> Res<Json<P
 
     let ids: Vec<u64> = page.rows.iter().map(|r| r.id).collect();
     let links = student_guardians::Entity::find()
-        .filter(student_guardians::Column::StudentId.is_in(ids.clone()));
+        .filter(student_guardians::Column::StudentId.is_in(ids.clone()))
+        .order_by_desc(student_guardians::Column::IsPrimary)
+        .order_by_asc(student_guardians::Column::GuardianId);
     let links = a.db.all(links).await?;
     let people = guardians::Entity::find()
         .filter(guardians::Column::Id.is_in(links.iter().map(|l| l.guardian_id)));
     let people = by_id(a.db.all(people).await?, |g| g.id);
+    let phones = a.sections(Permission::SeeParentPhones, year).await?;
+    let mut section_of = HashMap::new();
+    if phones != Sections::All {
+        let q = student_enrollments::Entity::find()
+            .filter(student_enrollments::Column::AcademicYearId.eq(year))
+            .filter(student_enrollments::Column::StudentId.is_in(ids.clone()));
+        let rows = a.db.all(q).await?.into_iter();
+        section_of = rows.map(|e| (e.student_id, e.section_id)).collect();
+    }
     let own = students::Entity::find().filter(students::Column::Id.is_in(ids));
     let own = by_id(a.db.all(own).await?, |s| s.id);
     let logins = own
@@ -186,6 +223,7 @@ pub async fn list_students(a: Auth, Query(q): Query<StudentQuery>) -> Res<Json<P
 
     let rows = page.rows.into_iter().map(|student| {
         let user = own.get(&student.id).and_then(|s| logins.get(&s.user_id?));
+        let with_phone = phones.has(section_of.get(&student.id).copied());
         let parents = links
             .iter()
             .filter(|l| l.student_id == student.id)
@@ -194,10 +232,12 @@ pub async fn list_students(a: Auth, Query(q): Query<StudentQuery>) -> Res<Json<P
                 let u = g.user_id.and_then(|id| logins.get(&id));
                 Some(ParentRow {
                     name: g.name.clone(),
-                    phone: g.phone.clone(),
+                    phone: g.phone.clone().filter(|_| with_phone),
                     relation: l.relation.clone(),
+                    first_contact: l.is_primary,
                     user_id: g.user_id,
                     login_id: u.map(|u| u.login_id.clone()),
+                    login_number: u.and_then(|u| u.login_number.clone()),
                     is_active: u.is_some_and(|u| u.is_active),
                     has_logged_in: u.is_some_and(|u| !u.must_change_password),
                 })
@@ -206,7 +246,7 @@ pub async fn list_students(a: Auth, Query(q): Query<StudentQuery>) -> Res<Json<P
         StudentRow {
             user_id: user.map(|u| u.id),
             is_active: user.is_some_and(|u| u.is_active),
-            has_logged_in: user.is_some_and(|u| !u.must_change_password),
+            has_logged_in: user.is_some_and(|u| u.last_login_at.is_some()),
             student,
             parents,
         }
@@ -232,13 +272,21 @@ pub struct StaffQuery {
     search: Option<String>,
     #[param(inline)]
     role: Option<Role>,
+    /// true: those whose last working day is over, instead of those who work here
+    left: Option<bool>,
 }
 
 #[derive(Serialize, ToSchema)]
 pub struct StaffRow {
     pub user_id: u64,
+    /// What the school calls this person
     pub login_id: String,
+    /// What this person logs in with
+    pub login_number: Option<String>,
     pub name: String,
+    pub job_title: Option<String>,
+    /// The last working day, also one ahead
+    pub left_on: Option<chrono::NaiveDate>,
     pub phone: Option<String>,
     pub email: Option<String>,
     pub roles: Vec<Role>,
@@ -251,7 +299,10 @@ pub struct StaffRow {
 struct StaffPart {
     id: u64,
     login_id: String,
+    login_number: Option<String>,
     name: String,
+    job_title: Option<String>,
+    left_on: Option<chrono::NaiveDate>,
     phone: Option<String>,
     email: Option<String>,
     is_active: bool,
@@ -259,11 +310,11 @@ struct StaffPart {
     last_login_at: Option<chrono::DateTime<Utc>>,
 }
 
-/// Teachers, office staff and drivers
+/// Everybody who works here, or who has left
 #[utoipa::path(get, path = "/staff", tag = "people", params(StaffQuery),
     responses((status = 200, body = Page<StaffRow>)))]
 pub async fn list_staff(a: Auth, Query(q): Query<StaffQuery>) -> Res<Json<Page<StaffRow>>> {
-    use users::Column as U;
+    use {staff_members::Column as M, users::Column as U};
     let wanted = match q.role {
         Some(r) => vec![r],
         None => STAFF.to_vec(),
@@ -276,12 +327,27 @@ pub async fn list_staff(a: Auth, Query(q): Query<StaffQuery>) -> Res<Json<Page<S
         .filter(user_roles::Column::SchoolId.eq(a.db.school_id()))
         .select_only()
         .column(user_roles::Column::UserId);
-    let mut s = users::Entity::find().filter(U::Id.in_subquery(holders.into_query()));
+    let work: RelationDef = users::Entity::belongs_to(staff_members::Entity)
+        .from((U::SchoolId, U::Id))
+        .to((M::SchoolId, M::UserId))
+        .into();
+    let today = today_in_india();
+    let mut s = users::Entity::find()
+        .filter(U::Id.in_subquery(holders.into_query()))
+        .join(JoinType::LeftJoin, work)
+        .columns([M::JobTitle, M::LeftOn])
+        .filter(match q.left {
+            Some(true) => Condition::all().add(M::LeftOn.lt(today)),
+            _ => Condition::any()
+                .add(M::LeftOn.is_null())
+                .add(M::LeftOn.gte(today)),
+        });
     if let Some(text) = search_text(q.search) {
         s = s.filter(
             Condition::any()
                 .add(U::Name.like(contains(&text)))
                 .add_option(also(U::LoginId, &text))
+                .add_option(also(U::LoginNumber, &text))
                 .add_option(also(U::Phone, &text)),
         );
     }
@@ -300,7 +366,10 @@ pub async fn list_staff(a: Auth, Query(q): Query<StaffQuery>) -> Res<Json<Page<S
             .collect(),
         user_id: u.id,
         login_id: u.login_id,
+        login_number: u.login_number,
         name: u.name,
+        job_title: u.job_title,
+        left_on: u.left_on,
         phone: u.phone,
         email: u.email,
         is_active: u.is_active,
@@ -336,15 +405,22 @@ pub async fn set_roles(
     if user_id == a.user.id && !new.contains(&Role::SchoolAdmin) {
         return Err(bad("not_yourself"));
     }
+    // First, so that what is read below is what the one before has left
+    let admins = locked_admins(&a.db).await?;
+    held_staff(&a.db, &[user_id]).await?;
     let user =
         a.db.one(users::Entity::find_by_id(user_id))
             .await?
             .ok_or(NOT_FOUND)?;
     let old = roles_of(&a.db, user_id).await?;
     // Only between staff roles: a parent or student does not become staff from here
-    if !old.iter().any(|r| STAFF.contains(r)) {
+    if !is_staff(&old) {
         return Err(NOT_FOUND);
     }
+    if !new.contains(&Role::SchoolAdmin) {
+        not_the_last_admin(&a.db, &admins, user_id).await?;
+    }
+    substitutes::hold_covering(&a, user_id).await?;
     let staff_only = user_roles::Entity::delete_many()
         .filter(user_roles::Column::UserId.eq(user_id))
         .filter(user_roles::Column::Role.is_in(STAFF.iter().copied()));
@@ -355,6 +431,12 @@ pub async fn set_roles(
         ..Default::default()
     });
     a.db.insert_many(rows.collect()).await?;
+    // An admin has everything, and what was set for this person before would come back unseen
+    if new.contains(&Role::SchoolAdmin) && !old.contains(&Role::SchoolAdmin) {
+        let q = user_permissions::Entity::delete_many()
+            .filter(user_permissions::Column::UserId.eq(user_id));
+        a.db.delete(q).await?;
+    }
     let is_teacher = teachers::Entity::find().filter(teachers::Column::UserId.eq(user_id));
     if new.contains(&Role::Teacher) && a.db.one(is_teacher).await?.is_none() {
         a.db.insert(teachers::ActiveModel {
@@ -364,6 +446,8 @@ pub async fn set_roles(
         })
         .await?;
     }
+    // Who is no teacher any more takes no lesson for others
+    substitutes::tidy(&a, substitutes::from_today(), Some(user_id)).await?;
     let (before, after) = (json!({ "roles": old }), json!({ "roles": new }));
     a.db.audit(
         &a.actor,
@@ -388,7 +472,7 @@ pub struct SetActive {
 
 /// Block or allow a login
 #[utoipa::path(put, path = "/users/{user_id}/active", tag = "people", params(("user_id" = u64, Path)),
-    responses((status = 204), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
+    responses((status = 204), (status = 403, body = ApiError), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn set_active(
     a: Auth,
     Path(user_id): Path<u64>,
@@ -397,20 +481,31 @@ pub async fn set_active(
     if user_id == a.user.id {
         return Err(bad("not_yourself"));
     }
+    let admins = locked_admins(&a.db).await?;
+    held_staff(&a.db, &[user_id]).await?;
     let user =
         a.db.one(users::Entity::find_by_id(user_id))
             .await?
             .ok_or(NOT_FOUND)?;
+    a.must_cover(&[user_id]).await?;
+    if !b.is_active {
+        not_the_last_admin(&a.db, &admins, user_id).await?;
+    }
+    substitutes::hold_covering(&a, user_id).await?;
     a.db.update(
         users::Entity::update_many()
             .col_expr(users::Column::IsActive, Expr::value(b.is_active))
+            // Also when it is blocked already: then no child that comes opens it any more
+            .col_expr(users::Column::BlockedByHand, Expr::value(!b.is_active))
             .filter(users::Column::Id.eq(user_id)),
     )
     .await?;
     sign_out_everywhere(&a.db, &[user_id]).await?;
+    // Nobody can tell a blocked login that it has a lesson to take
+    substitutes::tidy(&a, substitutes::from_today(), Some(user_id)).await?;
     let (before, after) = (
-        json!({ "is_active": user.is_active }),
-        json!({ "is_active": b.is_active }),
+        json!({ "is_active": user.is_active, "blocked_by_hand": user.blocked_by_hand }),
+        json!({ "is_active": b.is_active, "blocked_by_hand": !b.is_active }),
     );
     a.db.audit(
         &a.actor,
@@ -437,6 +532,8 @@ pub struct NewPassword {
     pub user_id: u64,
     pub name: String,
     pub login_id: String,
+    /// What this person logs in with
+    pub login_number: String,
     /// Shown this once. The server keeps only a hash.
     pub password: String,
 }
@@ -450,6 +547,10 @@ pub async fn new_passwords(db: &SchoolDb, ids: &[u64]) -> Res<Vec<NewPassword>> 
     distinct.dedup();
     if found.is_empty() || found.len() != distinct.len() {
         return Err(NOT_FOUND);
+    }
+    // A password would be a second way in, one that tells the parents nothing
+    if found.iter().any(|u| u.password_hash.is_none()) {
+        return Err(bad("students_have_codes"));
     }
     let passwords: Vec<_> = found
         .iter()
@@ -474,14 +575,15 @@ pub async fn new_passwords(db: &SchoolDb, ids: &[u64]) -> Res<Vec<NewPassword>> 
             user_id: u.id,
             name: u.name,
             login_id: u.login_id,
+            login_number: u.login_number.unwrap_or_default(),
             password: password.text,
         })
         .collect())
 }
 
-/// Give new first passwords
+/// Give new first passwords. Not to students, who have a code
 #[utoipa::path(post, path = "/users/reset-passwords", tag = "people",
-    responses((status = 200, body = Vec<NewPassword>), (status = 404, body = ApiError)))]
+    responses((status = 200, body = Vec<NewPassword>), (status = 403, body = ApiError), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn reset_passwords(
     a: Auth,
     Json(b): Json<ResetPasswords>,
@@ -492,6 +594,7 @@ pub async fn reset_passwords(
     if b.user_ids.contains(&a.user.id) {
         return Err(bad("not_yourself"));
     }
+    a.must_cover(&b.user_ids).await?;
     let new = new_passwords(&a.db, &b.user_ids).await?;
     let ids = b.user_ids.iter().copied();
     a.db.update(
@@ -531,6 +634,7 @@ pub struct RequestRow {
     pub user_id: u64,
     pub name: String,
     pub login_id: String,
+    pub login_number: Option<String>,
     pub phone: Option<String>,
     pub created_at: chrono::DateTime<Utc>,
 }
@@ -549,7 +653,7 @@ pub async fn list_requests(a: Auth, Query(q): Query<PageQuery>) -> Res<Json<Page
         .join(JoinType::InnerJoin, user)
         .select_only()
         .columns([P::Id, P::UserId, P::CreatedAt])
-        .columns([U::Name, U::LoginId, U::Phone])
+        .columns([U::Name, U::LoginId, U::LoginNumber, U::Phone])
         .order_by_asc(P::Id);
     Ok(Json(
         a.db.page(s, q.page.unwrap_or(1), q.size.unwrap_or(25))
@@ -570,16 +674,20 @@ pub struct SectionRow {
     pub id: u64,
     pub name: String,
     pub students: u64,
+    /// This person may see and renew the codes of its students
+    pub codes: bool,
 }
 
-async fn classes_of(db: &SchoolDb) -> Res<Vec<ClassRow>> {
+/// With `Sections::Only`, a class shows only those, and only when it has one.
+async fn classes_of(a: &Auth, year: u64, only: &Sections) -> Res<Vec<ClassRow>> {
+    let db = &a.db;
+    let codes = CodeSections::of(a, year).await?;
     #[derive(FromQueryResult)]
     struct Count {
         section_id: u64,
         n: i64,
     }
     use student_enrollments::Column as En;
-    let year = current_year(db).await?.id;
     let counts = active_enrolled(year)
         .select_only()
         .column(En::SectionId)
@@ -604,64 +712,92 @@ async fn classes_of(db: &SchoolDb) -> Res<Vec<ClassRow>> {
         .map(|c| ClassRow {
             sections: sections
                 .iter()
-                .filter(|s| s.class_id == c.id)
+                .filter(|s| s.class_id == c.id && only.has(Some(s.id)))
                 .map(|s| SectionRow {
                     id: s.id,
                     name: s.name.clone(),
                     students: counts.get(&s.id).copied().unwrap_or(0),
+                    codes: codes.has(Some(s.id)),
                 })
                 .collect(),
             id: c.id,
             name: c.name,
         })
+        .filter(|c: &ClassRow| *only == Sections::All || !c.sections.is_empty())
         .collect())
 }
 
-/// Classes and sections, with the number of students this year
+/// Classes and sections, with the number of students this year. A teacher sees the own ones.
 #[utoipa::path(get, path = "/classes", tag = "people", responses((status = 200, body = Vec<ClassRow>)))]
 pub async fn list_classes(a: Auth) -> Res<Json<Vec<ClassRow>>> {
-    Ok(Json(classes_of(&a.db).await?))
+    let year = current_year(&a.db).await?.id;
+    let sections = match a.rights.has(Permission::SeeSchool) {
+        true => Sections::All,
+        false => a.sections(Permission::SeeStudents, year).await?,
+    };
+    Ok(Json(classes_of(&a, year, &sections).await?))
 }
 
 #[derive(Serialize, ToSchema)]
 pub struct Dashboard {
     pub year: String,
     pub students: u64,
+    /// How many the plan of the school is for. Empty: no limit. Nobody is refused above it
+    pub student_limit: Option<u32>,
     pub teachers: u64,
     pub staff: u64,
     pub parents: u64,
-    /// Logins still on their first password.
+    /// Logins still on their first password, and students who never used their code.
     pub never_logged_in: u64,
     pub password_requests: u64,
+    /// So many wrong student codes in the last hour that somebody is guessing. Until they stop,
+    /// students need their ID too
+    pub code_guessing: bool,
     pub classes: Vec<ClassRow>,
 }
 
 /// Numbers for the first page
 #[utoipa::path(get, path = "/dashboard", tag = "people", responses((status = 200, body = Dashboard)))]
-pub async fn dashboard(a: Auth) -> Res<Json<Dashboard>> {
+pub async fn dashboard(State(app): State<App>, a: Auth) -> Res<Json<Dashboard>> {
     let db = &a.db;
-    let role = |r: Role| user_roles::Entity::find().filter(user_roles::Column::Role.eq(r));
+    let role = |r: Role| roles_now(db).filter(user_roles::Column::Role.eq(r));
     let office = STAFF.iter().copied().filter(|r| *r != Role::Teacher);
-    let office = user_roles::Entity::find()
+    let office = roles_now(db)
         .filter(user_roles::Column::Role.is_in(office))
         .select_only()
         .column(user_roles::Column::UserId)
         .distinct();
-    let active = students::Entity::find().filter(students::Column::Status.eq("ACTIVE"));
+    let with_role = roles_now(db)
+        .select_only()
+        .column(user_roles::Column::UserId);
+    let never_with_code = Condition::all()
+        .add(users::Column::PasswordHash.is_null())
+        .add(users::Column::LastLoginAt.is_null());
     let fresh = users::Entity::find()
-        .filter(users::Column::MustChangePassword.eq(true))
+        .filter(
+            Condition::any()
+                .add(users::Column::MustChangePassword.eq(true))
+                .add(never_with_code),
+        )
+        // Not staff who have left
+        .filter(users::Column::Id.in_subquery(with_role.into_query()))
         .filter(users::Column::IsActive.eq(true));
     let waiting =
         password_requests::Entity::find().filter(password_requests::Column::DoneAt.is_null());
+    let year = current_year(db).await?;
+    let plan = db.bought().await?;
+    let wrong_codes = db.wrong_tries(WRONG_CODE, an_hour_ago()).await?;
     Ok(Json(Dashboard {
-        year: current_year(db).await?.name,
-        students: db.count(active).await?,
+        code_guessing: wrong_codes >= app.wrong_codes_all,
+        students: active_students(db).await?,
+        student_limit: plan.and_then(|p| p.student_limit),
         teachers: db.count(role(Role::Teacher)).await?,
         staff: db.count(office).await?,
         parents: db.count(role(Role::Parent)).await?,
         never_logged_in: db.count(fresh).await?,
         password_requests: db.count(waiting).await?,
-        classes: classes_of(db).await?,
+        classes: classes_of(&a, year.id, &Sections::All).await?,
+        year: year.name,
     }))
 }
 
@@ -687,6 +823,8 @@ pub struct AuditRow {
     pub before_data: Option<Json_>,
     #[schema(value_type = Option<Object>)]
     pub after_data: Option<Json_>,
+    /// As typed by the person, for what needs one
+    pub reason: Option<String>,
     pub ip: Option<String>,
     pub created_at: chrono::DateTime<Utc>,
 }
@@ -713,11 +851,17 @@ pub async fn list_audit(a: Auth, Query(q): Query<AuditQuery>) -> Res<Json<Vec<Au
     Ok(Json(a.db.rows(s).await?))
 }
 
-/// Is the server up
-#[utoipa::path(get, path = "/health", tag = "login", security(()), responses((status = 200), (status = 503)))]
-pub async fn health(State(app): State<App>) -> StatusCode {
-    match app.db.healthy().await {
-        true => StatusCode::OK,
-        false => StatusCode::SERVICE_UNAVAILABLE,
+/// Is the server up. Does not ask the database: a slow one must not get the server restarted.
+#[utoipa::path(get, path = "/health", tag = "login", security(()), responses((status = 200)))]
+pub async fn health() -> StatusCode {
+    StatusCode::OK
+}
+
+/// Can the server answer: it reaches its database
+#[utoipa::path(get, path = "/ready", tag = "login", security(()), responses((status = 200), (status = 503)))]
+pub async fn ready(State(app): State<App>) -> StatusCode {
+    match tokio::time::timeout(Duration::from_secs(2), app.db.healthy()).await {
+        Ok(true) => StatusCode::OK,
+        _ => StatusCode::SERVICE_UNAVAILABLE,
     }
 }

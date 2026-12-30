@@ -4,6 +4,201 @@
  */
 
 export interface paths {
+    "/api/v1/access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All permissions, and what each role may do in this school */
+        get: operations["get_access"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access/people/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What one staff member may do, and why */
+        get: operations["get_person"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access/people/{user_id}/{permission}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Give one staff member more or less than the role */
+        put: operations["set_person_right"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access/permissions/{permission}/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who has this right now, by name. Without blocked logins and those who have left. */
+        get: operations["list_holders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access/roles/{role}/{permission}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change what a role may do in this school */
+        put: operations["set_role_right"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/advances/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change how an advance is paid back from now on */
+        put: operations["change_advance"];
+        post?: never;
+        /** Remove an advance of which nothing has come back yet */
+        delete: operations["delete_advance"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/advances/{id}/returns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A part of an advance was given back in cash */
+        post: operations["add_return"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/advances/{id}/returns/{return_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a cash return that was entered by mistake
+         * @description 422 `month_is_paid`: this person has left and is settled, so nothing would collect it any more.
+         */
+        delete: operations["delete_return"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attendance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One day: which sections are marked. A teacher sees the own ones */
+        get: operations["day"];
+        put?: never;
+        /**
+         * Mark a section, or correct it with a reason
+         * @description 409 `attendance_changed`: somebody else has saved it in the meantime. Load it again.
+         */
+        post: operations["save"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attendance/sections/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One section on one day, with its children */
+        get: operations["register"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attendance/take-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Take back a whole day that was marked by mistake, such as a holiday */
+        post: operations["take_back"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit-logs": {
         parameters: {
             query?: never;
@@ -49,7 +244,8 @@ export interface paths {
         put?: never;
         /**
          * Ask the school office for a new password
-         * @description Free: no SMS. The answer is the same whether or not the ID exists.
+         * @description Free: no SMS. The answer is the same whether or not the number exists. Students have a code
+         *     instead.
          */
         post: operations["forgot"];
         delete?: never;
@@ -67,7 +263,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Log in to a school */
+        /**
+         * Log in as a parent or staff
+         * @description The number says which school it is. A parent may type the mobile number instead.
+         */
         post: operations["login"];
         delete?: never;
         options?: never;
@@ -109,6 +308,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/phone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A name for this phone, before the first student logs in on it
+         * @description Its own call, so that a login whose answer was lost can be tried again as the same phone.
+         */
+        post: operations["new_phone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/refresh": {
         parameters: {
             query?: never;
@@ -120,6 +339,27 @@ export interface paths {
         put?: never;
         /** Get a new access token. The refresh token changes too. */
         post: operations["refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/student-login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Log in as a student, with the code from the school
+         * @description For the app only. `student_id_needed`: many wrong codes came in, send the student ID too.
+         *     `too_many_phones`: the code is right, but was used on many new phones today.
+         */
+        post: operations["student_login"];
         delete?: never;
         options?: never;
         head?: never;
@@ -161,6 +401,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The calendar of a school year. A family sees what is for the whole school or for the own classes */
+        get: operations["get_calendar"];
+        put?: never;
+        /**
+         * Add a holiday, an extra school day or an event
+         * @description 409 `calendar_entry_exists`: the same one is there already, and nobody gets a second message.
+         */
+        post: operations["add_entry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calendar/days-off": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Say which weekdays are off in a school year */
+        put: operations["set_days_off"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/calendar/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change an entry */
+        put: operations["change_entry"];
+        post?: never;
+        /** Remove an entry */
+        delete: operations["delete_entry"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/classes": {
         parameters: {
             query?: never;
@@ -168,7 +464,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Classes and sections, with the number of students this year */
+        /** Classes and sections, with the number of students this year. A teacher sees the own ones. */
         get: operations["list_classes"];
         put?: never;
         /** Add a class with its sections */
@@ -238,9 +534,88 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Is the server up */
+        /** Is the server up. Does not ask the database: a slow one must not get the server restarted. */
         get: operations["health"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homework": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The assignments of this school year, newest first. A teacher sees those of the own sections */
+        get: operations["list"];
+        put?: never;
+        /**
+         * Set an assignment for one or more sections
+         * @description 409 `homework_exists`: the same one was set there already. Then nothing is saved for any section,
+         *     and nobody gets a second message.
+         */
+        post: operations["set"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homework/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where I may set assignments, and in which subjects */
+        get: operations["places"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homework/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One assignment, and who has done it */
+        get: operations["one"];
+        /** Change an assignment, also one that somebody else has set */
+        put: operations["change"];
+        post?: never;
+        /** Take an assignment back. Nobody sees it any more */
+        delete: operations["take_back_homework"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homework/{id}/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Note who has done an assignment. Needs the right to see the students of the section too
+         * @description 404 also when one of the students is not in the section and was not checked there. Then nothing
+         *     is saved.
+         */
+        put: operations["check"];
         post?: never;
         delete?: never;
         options?: never;
@@ -291,7 +666,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Check or save an Excel file of teachers, office staff and drivers */
+        /** Check or save an Excel file of the people who work here */
         post: operations["import_staff"];
         delete?: never;
         options?: never;
@@ -325,7 +700,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Check or save an Excel file of students and parents */
+        /**
+         * Check or save an Excel file of students and parents
+         * @description The same name and phone at more than one child, or of somebody who is here, is asked about in
+         *     `matches`. The answers come with the file, and until each one is there nothing is saved.
+         */
         post: operations["import_students"];
         delete?: never;
         options?: never;
@@ -350,6 +729,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/leave-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The kinds of leave of this school, by name. Empty until the office has entered them */
+        get: operations["list_leave_types"];
+        put?: never;
+        /** Add a kind of leave */
+        post: operations["add_leave_type"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leave-types/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a kind of leave, or switch it off. It is never removed
+         * @description 409 `leave_type_used`: whether it is paid and which days count cannot change once somebody has
+         *     asked for it.
+         */
+        put: operations["change_leave_type"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -359,6 +777,23 @@ export interface paths {
         };
         /** Who am I */
         get: operations["me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/attendance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One month of a child of mine, or of myself as a student */
+        get: operations["my_month"];
         put?: never;
         post?: never;
         delete?: never;
@@ -435,6 +870,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/classes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The classes I can open, each with its lessons and its attendance of today. A teacher gets the own
+         *     ones, the office all of them, and a driver none
+         */
+        get: operations["my_classes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/homework": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The assignments of a child of mine, or of myself as a student */
+        get: operations["my_homework"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/leaves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My own leave, and how much I have */
+        get: operations["my_leaves"];
+        put?: never;
+        /**
+         * Ask for leave
+         * @description Those who decide get a message, without the kind of leave and the reason.
+         */
+        post: operations["ask_for_leave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/leaves/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Take back my own leave, as long as it is not decided or has not begun */
+        put: operations["cancel_my_leave"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/notifications": {
         parameters: {
             query?: never;
@@ -462,6 +972,74 @@ export interface paths {
         get?: never;
         /** Mark my notifications as seen */
         put: operations["seen"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/payslips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My payslips, the newest first */
+        get: operations["my_payslips"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/payslips/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One payslip of mine */
+        get: operations["my_payslip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/staff-attendance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One month of my own attendance, as somebody who works here */
+        get: operations["my_days"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/timetable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The week of a child of mine, of myself as a student, or of myself as a teacher */
+        get: operations["my_timetable"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -521,6 +1099,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/parents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Find a parent or somebody who works here, to link a child. The first 20 */
+        get: operations["find_parents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/parents/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** One person has two logins: all children go to one of them, the other is closed */
+        post: operations["join_parents"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/parents/separate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Two families were joined by mistake: some children go to a login of their own parent
+         * @description Both families know the password of the old login, so that one gets a new one too, unless it
+         *     belongs to somebody who works here.
+         */
+        post: operations["separate_parents"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/password-requests": {
         parameters: {
             query?: never;
@@ -538,15 +1171,298 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/schools/{code}/branding": {
+    "/api/v1/payroll": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Name and colours of a school, before login */
-        get: operations["branding"];
+        /** The months of the last two years, and who still waits for a final settlement */
+        get: operations["payroll_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payroll/extras/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take a bonus or a cut away again */
+        delete: operations["delete_extra"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payroll/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** PF, ESI, professional tax and welfare fund of the school */
+        get: operations["get_payroll_settings"];
+        /** Change them. Months that are approved stay as they are */
+        put: operations["set_payroll_settings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payroll/{month}/extras": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The same bonus or cut for many */
+        post: operations["add_extras"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payroll/{run}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A month with everybody, such as 2026-12, or the final settlement of one person, such as F17-2026-12 */
+        get: operations["get_run"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payroll/{run}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Approve what was checked. From now on it cannot change, and everybody in it sees the payslip
+         * @description 409 `payroll_changed`: something changed since it was checked. Nothing was approved.
+         */
+        put: operations["approve_run"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payroll/{run}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * The office has checked a run: it is stored as it is now
+         * @description 409 `payroll_changed`: something changed since this version. Load it again.
+         */
+        put: operations["check_run"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payroll/{run}/paid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Note who was paid, or take that back. The school pays by itself */
+        put: operations["mark_paid"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payroll/{run}/people/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The whole payslip of one person in a run */
+        get: operations["get_run_person"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payroll/{run}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Take an approval back. The payslips go, and the run is open again */
+        put: operations["reopen_run"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payroll/{run}/uncheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Take a check back, to change something */
+        put: operations["uncheck_run"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The plan of the school and its modules */
+        get: operations["get_plan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plan/modules/{module}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Hide a part or a whole group the school does not want, or show it again. 404 for one it does not have */
+        put: operations["hide_module"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Can the server answer: it reaches its database */
+        get: operations["ready"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/school/color": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the school's colour */
+        put: operations["set_color"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/school/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the school's logo
+         * @description A PNG of 64 to 1024 pixels, at most 400 KB.
+         */
+        put: operations["set_logo"];
+        post?: never;
+        /** Take the school's logo away */
+        delete: operations["remove_logo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/schools/{code}/logo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The school's logo, before login */
+        get: operations["logo"];
         put?: never;
         post?: never;
         delete?: never;
@@ -568,6 +1484,26 @@ export interface paths {
         post?: never;
         /** Remove a section that nobody was ever in and nobody teaches */
         delete: operations["delete_section"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sections/{id}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What happened in a class this year, the newest first: assignments, attendance, messages to the
+         *     class and its entries in the calendar. Only what this person may see, and nothing about one child
+         */
+        get: operations["activity"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -600,7 +1536,11 @@ export interface paths {
         };
         /** Who teaches a section this year */
         get: operations["section_teachers"];
-        /** Say who teaches a section this year. Replaces what was there. */
+        /**
+         * Say who teaches a section this year. Replaces what was there. Lessons whose teacher does not teach
+         *     the subject here any more get the new one, or nobody when that one is busy or there are several.
+         *     So do lessons without a teacher, of a subject that nobody taught here until now
+         */
         put: operations["set_section_teachers"];
         post?: never;
         delete?: never;
@@ -616,11 +1556,131 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Teachers, office staff and drivers */
+        /** Everybody who works here, or who has left */
         get: operations["list_staff"];
         put?: never;
-        /** Add one teacher, office worker or driver */
+        /** Add somebody who works here */
         post: operations["add_staff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff-attendance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The staff attendance of one day */
+        get: operations["staff_day"];
+        put?: never;
+        /**
+         * Mark the staff on one day, or correct it with a reason
+         * @description 409 `attendance_changed`: somebody else has saved it in the meantime. Load it again.
+         */
+        post: operations["save_staff_day"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff-attendance/month": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The staff attendance of one month, counted for each person */
+        get: operations["month"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff-leaves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Leave of the staff, the newest request first, or by day for a calendar of who is away
+         * @description Without requests nobody has answered of people who have left before the first day.
+         */
+        get: operations["list_leaves"];
+        put?: never;
+        /**
+         * Enter leave for somebody, such as for a person without a phone. It is approved at once
+         * @description 422 `leave_day_worked`: marked as here on whole days of it, which stand in `days`.
+         */
+        post: operations["enter_leave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff-leaves/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One leave, what the person has left, and who else is away then */
+        get: operations["one_leave"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff-leaves/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Cancel the leave of somebody, also one that has begun, or end it early. The person gets a message
+         * @description 422 `leave_end_wrong`: `from` is no day of it, or it is not approved. 422 `leave_end_empty`: no day
+         *     that counts would stay.
+         */
+        put: operations["cancel_leave"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff-leaves/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Approve or refuse a leave. The person gets a message
+         * @description 422 `leave_day_worked`: marked as here on whole days of it, which stand in `days`.
+         */
+        put: operations["decide_leave"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -645,6 +1705,154 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/staff/{user_id}/advances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** An advance or a loan from the school, cut from the pay in monthly parts */
+        post: operations["add_advance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff/{user_id}/by-hand": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Note that the office has settled days that no run pays
+         * @description This pays nothing. What goes through payroll is entered as arrears before.
+         *     409 `payroll_changed`: it is about other days by now. Load it again.
+         */
+        post: operations["add_by_hand"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff/{user_id}/by-hand/{month}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Take that back. The days are open again */
+        delete: operations["delete_by_hand"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff/{user_id}/extras": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A bonus, a cut or something else for one month */
+        post: operations["add_extra"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff/{user_id}/leave-days": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What one person has in a school year */
+        get: operations["leave_days_of_person"];
+        /**
+         * Give one person another number of days than the type says, such as for days left from last year
+         * @description 422 `leave_days_used`: more than that is approved already.
+         */
+        put: operations["set_leave_days_of_person"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff/{user_id}/leaving": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * A staff member leaves, or comes back
+         * @description The login works on the last day, and from the next one on only for the own children, if there are
+         *     any. Lessons and subjects stay until the office changes them: `still_named` says how many.
+         */
+        put: operations["set_leaving"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff/{user_id}/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The salary of one person and all that belongs to it */
+        get: operations["get_pay"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff/{user_id}/pay-details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change how somebody is paid. Send every field back, also those that stay */
+        put: operations["set_pay_details"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/staff/{user_id}/roles": {
         parameters: {
             query?: never;
@@ -662,6 +1870,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/staff/{user_id}/salaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The salary from a month on. One that begins in the same month is replaced */
+        post: operations["add_salary"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff/{user_id}/salaries/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a salary that no approved month has used */
+        delete: operations["delete_salary"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/student-codes/new": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give new codes. The old ones stop working and every phone of these students is logged out */
+        post: operations["renew"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/student-codes/show": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look up the codes of a section or of some students, by roll number
+         * @description Whoever has a code can log in as that child, so every look stands in the activity log.
+         */
+        post: operations["show"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/students": {
         parameters: {
             query?: never;
@@ -669,7 +1948,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Students, with class and parents */
+        /** Students, with class and parents. A teacher sees those of the own sections. */
         get: operations["list_students"];
         put?: never;
         /** Add one student, with the parent */
@@ -692,6 +1971,61 @@ export interface paths {
         /** Change a student. The student ID is the login and never changes. */
         put: operations["change_student"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/students/{id}/parents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The parents of a student, and which other children each of them sees */
+        get: operations["list_parents"];
+        put?: never;
+        /** Link one more parent to a student: a new one, or somebody who is here */
+        post: operations["add_parent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/students/{id}/parents/{guardian_id}/first": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make this parent the first contact of the student. Nobody sees another child, but P + the student
+         *     ID can open another login
+         */
+        post: operations["first_contact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/students/{id}/parents/{guardian_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End the link between a parent and a student. The parent is logged out everywhere */
+        post: operations["remove_parent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -751,6 +2085,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/substitutes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The lessons of a day whose teacher is away, who takes them, and who could */
+        get: operations["lessons_to_cover"];
+        /**
+         * Choose who takes one lesson of a teacher who is away. They get a message, and who took it before
+         * @description 422 `teacher_not_free`: away, teaching or taking another lesson at that time.
+         */
+        put: operations["set_substitute"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/super/audit-logs": {
         parameters: {
             query?: never;
@@ -759,7 +2114,7 @@ export interface paths {
             cookie?: never;
         };
         /** What the platform owner did, newest first, 50 at a time */
-        get: operations["list_audit"];
+        get: operations["list_super_audit"];
         put?: never;
         post?: never;
         delete?: never;
@@ -819,6 +2174,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/super/payroll-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The rates of the law for payroll, of every time: by kind, the newest first */
+        get: operations["list_payroll_rules"];
+        put?: never;
+        /** Add a new version of a rate. Payslips that are approved stay as they are */
+        post: operations["add_payroll_rule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/super/payroll-rules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a wrong rate, as long as no school has checked a month with it */
+        delete: operations["delete_payroll_rule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/super/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** All plans, and the modules they can have */
+        get: operations["list_plans"];
+        put?: never;
+        /** Add a plan */
+        post: operations["add_plan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/super/plans/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a plan that no school uses. For the others make a new one and move the schools */
+        put: operations["change_plan"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/super/plans/{id}/active": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Retire a plan, or offer it again. Schools that are on it stay on it */
+        put: operations["retire_plan"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/super/schools": {
         parameters: {
             query?: never;
@@ -871,6 +2313,113 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/super/schools/{id}/modules/{module}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Give one school a part or a whole group outside its plan, or take one away. What is set for a
+         *     part goes before what is set for its group
+         */
+        put: operations["switch_module"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/super/schools/{id}/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The plan of a school, and what each module is there and why */
+        get: operations["school_plan"];
+        /** Put a school on another plan. What was switched for this school alone stays */
+        put: operations["move_school"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/timetable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The periods, and how many lessons each section and each teacher has this year */
+        get: operations["overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/timetable/periods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the periods of the day. One that is left out is removed. The answer is the new list */
+        put: operations["save_periods"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/timetable/sections/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The week of a section this year, and what can be chosen for it */
+        get: operations["of_section"];
+        /** Set the week of a section in the current year. Replaces what was there */
+        put: operations["save_section"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/timetable/teachers/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The week of a teacher this year. 404 for anybody who is not in the list of `/timetable` */
+        get: operations["of_teacher"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users/reset-passwords": {
         parameters: {
             query?: never;
@@ -880,7 +2429,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Give new first passwords */
+        /** Give new first passwords. Not to students, who have a code */
         post: operations["reset_passwords"];
         delete?: never;
         options?: never;
@@ -944,16 +2493,127 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        Access: {
+            permissions: components["schemas"]["PermissionInfo"][];
+            roles: components["schemas"]["RoleRights"][];
+        };
+        Activity: {
+            /** @description There are older ones */
+            more: boolean;
+            /** @description The newest first */
+            rows: components["schemas"]["ActivityRow"][];
+        };
+        ActivityRow: {
+            /** Format: date-time */
+            at: string;
+            /** @description To ask for what was before it */
+            key: string;
+            what: components["schemas"]["Happened"];
+        };
+        AddParent: {
+            /** @description In place of the one who is it now */
+            first_contact: boolean;
+            /** @description Up to 300 letters */
+            reason: string;
+            /** @description As in the Excel file: Mother, Father or Guardian */
+            relation?: string | null;
+            /** @description Of the one who is here. Empty for a new one */
+            seen: components["schemas"]["SeenChildren"][];
+            /** @description A new parent, although somebody with this name and phone is here */
+            sure?: boolean;
+            who: components["schemas"]["Who"];
+        };
         AdminRow: {
             is_active: boolean;
             login_id: string;
+            /** @description What this admin logs in with */
+            login_number?: string | null;
             name: string;
             /** Format: int64 */
             user_id: number;
         };
+        AdvanceChange: {
+            /** @description Such as 2026-12. Later, to leave out some months */
+            first_month: string;
+            /** Format: double */
+            monthly: number;
+            /** @description Up to 200 letters */
+            note?: string | null;
+        };
+        AdvanceCut: {
+            /** Format: double */
+            amount: number;
+            /** @description Such as 2026-12 */
+            month: string;
+        };
+        AdvanceReturn: {
+            /** Format: double */
+            amount: number;
+            /** Format: int64 */
+            id: number;
+            note?: string | null;
+            /** Format: date */
+            on: string;
+        };
+        AdvanceRow: {
+            /** Format: double */
+            amount: number;
+            /** @description From the pay of approved months */
+            cuts: components["schemas"]["AdvanceCut"][];
+            /** @description Such as 2026-12 */
+            first_month: string;
+            /** Format: date */
+            given_on: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: double */
+            left: number;
+            /** Format: double */
+            monthly: number;
+            note?: string | null;
+            /** @description In cash */
+            returns: components["schemas"]["AdvanceReturn"][];
+        };
         /** @description The app and the web panel turn `code` into Hindi or English text. */
         ApiError: {
             code: string;
+            /** @description The days it is about, where the code speaks of days */
+            days?: string[];
+        };
+        AskLeave: {
+            /** Format: date */
+            from_date: string;
+            half?: components["schemas"]["Half"] | null;
+            /** @description Up to 500 letters */
+            reason: string;
+            /**
+             * Format: date
+             * @description The same day for one day only. Both in one school year, also an earlier one or the next
+             */
+            to_date: string;
+            /** Format: int64 */
+            type_id: number;
+        };
+        AttendanceDay: {
+            /**
+             * Format: date-time
+             * @description The clock of the server. A phone learns from it how wrong its own is
+             */
+            now: string;
+            /** Format: date */
+            on: string;
+            /** @description Those this person may see, in the order of the classes. Without the ones that are empty */
+            sections: components["schemas"]["DaySection"][];
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+            /**
+             * Format: date
+             * @description The first day of the school year. There is nothing before it
+             */
+            year_starts_on: string;
         };
         Audience: {
             /** @enum {string} */
@@ -962,6 +2622,11 @@ export interface components {
             role: components["schemas"]["Role"];
             /** @enum {string} */
             to: "ROLE";
+        } | {
+            /** Format: int64 */
+            section_id: number;
+            /** @enum {string} */
+            to: "SECTION";
         } | {
             login_ids: string[];
             /** @enum {string} */
@@ -979,11 +2644,24 @@ export interface components {
             /** Format: int64 */
             id: number;
             ip?: string | null;
+            /** @description As typed by the person, for what needs one */
+            reason?: string | null;
             who?: string | null;
             who_login?: string | null;
         };
+        AwayPerson: {
+            name: string;
+            /** Format: int64 */
+            user_id: number;
+        };
+        Because: {
+            /** @description Up to 300 letters */
+            reason: string;
+        };
         Brand: {
             code: string;
+            /** @description Where its picture is, on this server. A new logo has a new address. */
+            logo?: string | null;
             name: string;
             name_hi?: string | null;
             phone?: string | null;
@@ -1014,11 +2692,151 @@ export interface components {
              */
             weekdays: number;
         };
+        /** @description A teacher has a lesson in another section */
+        Busy: {
+            class_name: string;
+            /** Format: int64 */
+            period_id: number;
+            section_name: string;
+            /** Format: int64 */
+            user_id: number;
+            /** Format: int32 */
+            weekday: number;
+        };
+        ByHand: {
+            /** Format: int32 */
+            days: number;
+            /** @description Such as 2026-11 */
+            month: string;
+            note: string;
+        };
+        CalendarEntry: {
+            /** @description In their order. Empty: the whole school */
+            classes: components["schemas"]["EntryClass"][];
+            /** Format: date */
+            from_date: string;
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["EntryKind"];
+            title: string;
+            title_hi?: string | null;
+            /** Format: date */
+            to_date: string;
+        };
+        CalendarYear: {
+            /** Format: date */
+            ends_on: string;
+            /** Format: int64 */
+            id: number;
+            is_current: boolean;
+            name: string;
+            /** Format: date */
+            starts_on: string;
+        };
+        CancelLeave: {
+            /**
+             * Format: date
+             * @description Only for an approved leave of several days: the first day that is no leave any more, such as
+             *     when the person is back earlier. Empty, or its first day: the whole leave
+             */
+            from?: string | null;
+            /** @description Up to 300 letters, for the person */
+            reason: string;
+        };
+        ChangeHomework: {
+            /** @description Up to 2000 letters. It can hold links */
+            body?: string | null;
+            /**
+             * Format: date
+             * @description From today to the end of the school year. The day that stands there now may be over
+             */
+            due_on: string;
+            /** @description Up to 150 letters */
+            title: string;
+            /** @description Of what was changed. 409 `homework_changed` when it is not the newest */
+            version: string;
+        };
         ChangePassword: {
-            /** @description At least 8 letters or digits, and not the login ID. */
+            /** @description At least 8 letters or digits, and neither the number of the login nor a mobile number. */
             new_password: string;
             old_password: string;
         };
+        CheckHomework: {
+            /** @description Up to 200. Children who are not named keep what they have */
+            students: components["schemas"]["OneCheck"][];
+        };
+        /** @description A subject, and who may be chosen for it in this section */
+        Choice: {
+            subject: string;
+            subject_hi?: string | null;
+            /** Format: int64 */
+            subject_id: number;
+            /** @description Those named for it in the school set-up, by name */
+            teachers: components["schemas"]["ChoiceTeacher"][];
+        };
+        ChoiceTeacher: {
+            /** @description The login is open, and this teacher has not left. Nobody else is chosen without being asked for */
+            is_active: boolean;
+            name: string;
+            /** Format: int64 */
+            user_id: number;
+        };
+        /** @description The teacher already has a lesson in another section at this time */
+        Clash: {
+            /** @description The other section */
+            class_name: string;
+            /** Format: int64 */
+            period_id: number;
+            section_name: string;
+            teacher: string;
+            /** Format: int64 */
+            user_id: number;
+            /** Format: int32 */
+            weekday: number;
+        };
+        /** @description The attendance of today */
+        ClassAttendance: {
+            counts: components["schemas"]["Counts"];
+            may: components["schemas"]["MayMark"];
+            saved?: components["schemas"]["LastSave"] | null;
+            /**
+             * Format: int32
+             * @description Children without a mark
+             */
+            without: number;
+        };
+        ClassCard: {
+            attendance?: components["schemas"]["ClassAttendance"] | null;
+            /** Format: int64 */
+            class_id: number;
+            class_name: string;
+            /** @description Empty also for those who see neither the set-up of the school nor teach here */
+            class_teacher?: string | null;
+            /** @description I am class teacher */
+            class_teacher_is_me: boolean;
+            closed?: components["schemas"]["Closed"] | null;
+            /** @description By time. Empty also on a day without school, and for those who may not see the timetable */
+            lessons: components["schemas"]["TodayLesson"][];
+            /** @description I teach here or am class teacher */
+            mine: boolean;
+            /** @description What this person can open here. A part that the school does not have now is not in it */
+            parts: components["schemas"]["ClassPart"][];
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            /**
+             * Format: int64
+             * @description Empty for those who may not see them
+             */
+            students?: number | null;
+            /** @description What I teach here, by name */
+            subjects: components["schemas"]["HomeworkSubject"][];
+        };
+        /**
+         * @description A part of a class that this person can open
+         * @enum {string}
+         */
+        ClassPart: "STUDENTS" | "ATTENDANCE" | "ASSIGNMENTS" | "NEW_ASSIGNMENT" | "TIMETABLE";
         ClassRow: {
             /** Format: int64 */
             id: number;
@@ -1030,16 +2848,106 @@ export interface components {
             /** Format: int64 */
             user_id: number;
         };
+        /** @description Why there is no school. Both titles are empty for a weekly day off */
+        Closed: {
+            /** @description The name of the holiday */
+            title?: string | null;
+            title_hi?: string | null;
+        };
+        ClosedDay: {
+            /**
+             * Format: int64
+             * @description The holiday. Empty for a weekly day off
+             */
+            entry_id?: number | null;
+            /** Format: date */
+            on: string;
+        };
         CodeSetup: {
             /** @description PNG picture, base64. */
             qr_png: string;
             secret: string;
         };
+        CodesOf: {
+            /** @enum {string} */
+            of: "SECTION";
+            /** Format: int64 */
+            section_id: number;
+        } | {
+            /** @enum {string} */
+            of: "STUDENTS";
+            student_ids: number[];
+        };
+        /** @description How often there is each mark */
+        Counts: {
+            /** Format: int32 */
+            absent: number;
+            /** Format: int32 */
+            half_day: number;
+            /** Format: int32 */
+            late: number;
+            /** Format: int32 */
+            leave: number;
+            /** Format: int32 */
+            present: number;
+        };
+        /** @description A lesson I take for somebody else on one day */
+        Covering: {
+            class_name: string;
+            /** Format: date */
+            on: string;
+            /** Format: int64 */
+            period_id: number;
+            room?: string | null;
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            subject: string;
+            subject_hi?: string | null;
+            /** Format: int64 */
+            subject_id: number;
+            /** @description Who is away */
+            teacher: string;
+        };
+        /** @enum {string} */
+        CutKind: "PF" | "ESI" | "PROFESSIONAL_TAX" | "WELFARE" | "INCOME_TAX" | "OTHER_CUT" | "NOTICE_CUT" | "ADVANCE";
+        CutLine: {
+            /**
+             * Format: int64
+             * @description Which advance was paid back
+             */
+            advance_id?: number | null;
+            /**
+             * Format: double
+             * @description What was really cut
+             */
+            amount: number;
+            kind: components["schemas"]["CutKind"];
+            /** @description Only a typed cut has one. */
+            name?: string | null;
+        };
+        CutRules: {
+            /**
+             * Format: double
+             * @description Of the wages, for all cuts together
+             */
+            max: number;
+        };
+        CutSum: {
+            /** Format: double */
+            amount: number;
+            kind: components["schemas"]["CutKind"];
+        };
         Dashboard: {
             classes: components["schemas"]["ClassRow"][];
             /**
+             * @description So many wrong student codes in the last hour that somebody is guessing. Until they stop,
+             *     students need their ID too
+             */
+            code_guessing: boolean;
+            /**
              * Format: int64
-             * @description Logins still on their first password.
+             * @description Logins still on their first password, and students who never used their code.
              */
             never_logged_in: number;
             /** Format: int64 */
@@ -1048,14 +2956,155 @@ export interface components {
             password_requests: number;
             /** Format: int64 */
             staff: number;
+            /**
+             * Format: int32
+             * @description How many the plan of the school is for. Empty: no limit. Nobody is refused above it
+             */
+            student_limit?: number | null;
             /** Format: int64 */
             students: number;
             /** Format: int64 */
             teachers: number;
             year: string;
         };
+        DayLeave: {
+            /** @description Only for those who may see staff leave. Two halves can be two leaves */
+            about: components["schemas"]["LeaveAbout"][];
+            half?: components["schemas"]["Half"] | null;
+        };
+        DaySection: {
+            class_name: string;
+            closed?: components["schemas"]["Closed"] | null;
+            counts: components["schemas"]["Counts"];
+            may: components["schemas"]["MayMark"];
+            saved?: components["schemas"]["LastSave"] | null;
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            /**
+             * Format: int32
+             * @description Children of the section who have no mark on this day
+             */
+            without: number;
+        };
+        /**
+         * @description How often a weekday is off
+         * @enum {string}
+         */
+        DaysOff: "NEVER" | "EVERY" | "SECOND" | "SECOND_AND_FOURTH" | "FIRST_AND_THIRD";
+        DecideLeave: {
+            approve: boolean;
+            /** @description Up to 300 letters, for the person. Needed for a no */
+            note?: string | null;
+            /** @description `version` of what was looked at. 409 `leave_changed` when it is not the newest */
+            seen: string;
+        };
         /** @enum {string} */
         Direction: "PICKUP" | "DROP";
+        /** @description What was earned and cut in this tax year before Vidya, or at another employer */
+        EarnedBefore: {
+            /**
+             * Format: double
+             * @description Income tax that was cut
+             */
+            tax: number;
+            /** Format: double */
+            taxable: number;
+            /**
+             * Format: date
+             * @description The 1st of April of the tax year
+             */
+            year: string;
+        };
+        EarnedKind: components["schemas"]["PartKind"] | components["schemas"]["ExtraKind"];
+        EarnedLine: {
+            /**
+             * Format: double
+             * @description For the paid days
+             */
+            amount: number;
+            /**
+             * Format: double
+             * @description For a whole month
+             */
+            full: number;
+            kind: components["schemas"]["EarnedKind"];
+            name: string;
+        };
+        /** @description What the school pays on top */
+        EmployerShare: {
+            /**
+             * Format: double
+             * @description Before the minimum of the school, see `pf_admin`
+             */
+            admin: number;
+            /** Format: double */
+            esi: number;
+            /** Format: double */
+            insurance: number;
+            /** Format: double */
+            pension: number;
+            /**
+             * Format: double
+             * @description Without the pension part
+             */
+            pf: number;
+            /** Format: double */
+            welfare: number;
+        };
+        EnterLeave: {
+            /** Format: date */
+            from_date: string;
+            half?: components["schemas"]["Half"] | null;
+            /** @description Up to 500 letters */
+            reason: string;
+            /**
+             * Format: date
+             * @description The same day for one day only. Both in one school year, also an earlier one or the next
+             */
+            to_date: string;
+            /** Format: int64 */
+            type_id: number;
+            /** Format: int64 */
+            user_id: number;
+        };
+        EntryClass: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
+        /**
+         * @description What an entry of the school calendar says about its days
+         * @enum {string}
+         */
+        EntryKind: "HOLIDAY" | "SCHOOL_DAY" | "EVENT";
+        /** @enum {string} */
+        Esi: "AUTO" | "NEVER";
+        EsiRules: {
+            /** Format: double */
+            ceiling: number;
+            /** Format: double */
+            employee: number;
+            /** Format: double */
+            employer: number;
+            /**
+             * Format: double
+             * @description Who earns no more than this in a day pays no own share.
+             */
+            free_up_to_daily: number;
+        };
+        /** @enum {string} */
+        ExtraKind: "BONUS" | "OVERTIME" | "ENCASHMENT" | "OTHER_ADD" | "ARREARS" | "GRATUITY" | "NOTICE_ADD" | "OTHER_CUT" | "NOTICE_CUT";
+        ExtraRow: {
+            /** Format: double */
+            amount: number;
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["ExtraKind"];
+            /** @description Such as 2026-12 */
+            month: string;
+            name: string;
+        };
         FieldError: {
             code: string;
             /** @description The key of the import column, such as `roll` */
@@ -1066,17 +3115,257 @@ export interface components {
              */
             parent?: number | null;
         };
-        Forgot: {
+        /** @description Help for a final settlement. Nothing of it is paid by itself: it has to be entered */
+        FinalHelp: {
+            /**
+             * Format: double
+             * @description 0 when the years are not enough. Empty: the joining date is missing
+             */
+            gratuity?: number | null;
+            /**
+             * Format: date
+             * @description From this day on the years count. Later than the joining date when the person had left in
+             *     between, or when a gratuity was paid for the time before
+             */
+            gratuity_from?: string | null;
+            /**
+             * Format: date
+             * @description Two working days after the last day
+             */
+            wages_due_on: string;
+        };
+        FinalLine: {
+            /**
+             * Format: date
+             * @description The last working day
+             */
+            left_on: string;
             login_id: string;
-            school_code: string;
+            name: string;
+            /** @description For the address of its page, such as F17-2026-12 */
+            run: string;
+            /** @description APPROVED: only the payment is missing */
+            status: components["schemas"]["RunStatus"];
+            /** Format: int64 */
+            user_id: number;
+        };
+        /** @description What became of the lessons whose teacher did not fit any more, and of those that waited for one. */
+        Fitted: {
+            /** @description Got the new teacher of the subject */
+            lessons_to_new_teacher: number;
+            /** @description Nobody teaches them now: the new teacher is busy then, or there are several, or none */
+            lessons_without_teacher: number;
+        };
+        Forgot: {
+            /** @description The six digits that the school gave, or the mobile number of a parent */
+            number: string;
+            /** @description Sent by a school's own app */
+            school_code?: string | null;
+        };
+        /** @description Somebody who can take a lesson: here on this day, without a lesson then, and not taking another */
+        FreeTeacher: {
+            /**
+             * Format: int64
+             * @description Lessons on this day, with those taken for others
+             */
+            lessons: number;
+            name: string;
+            /** @description Teaches in this section, or is its class teacher */
+            teaches_section: boolean;
+            /** @description Named for this subject in some section this year */
+            teaches_subject: boolean;
+            /** Format: int64 */
+            user_id: number;
+        };
+        GratuityRules: {
+            /**
+             * Format: double
+             * @description Wages of so many days for each year ...
+             */
+            days: number;
+            /** Format: double */
+            max: number;
+            /**
+             * Format: double
+             * @description ... where a month has so many days
+             */
+            month_days: number;
+            /**
+             * Format: int32
+             * @description Below so many years there is none.
+             */
+            years: number;
         };
         GuardianRow: {
+            first_contact: boolean;
             /** Format: int64 */
             guardian_id: number;
             name: string;
+            /** @description Empty also for those who may not see it */
             phone?: string | null;
             /** @description MOTHER, FATHER or GUARDIAN */
             relation: string;
+        };
+        /**
+         * @description Which half of the day. The middle of it is worked out in `substitutes.rs`
+         * @enum {string}
+         */
+        Half: "FIRST" | "SECOND";
+        Happened: {
+            by: string;
+            /** Format: date */
+            due_on: string;
+            /** Format: int64 */
+            id: number;
+            /** @enum {string} */
+            kind: "ASSIGNMENT";
+            subject: string;
+            subject_hi?: string | null;
+            title: string;
+        } | {
+            by: string;
+            /** @description By the office */
+            corrected: boolean;
+            counts: components["schemas"]["Counts"];
+            /** @enum {string} */
+            kind: "ATTENDANCE";
+            /** Format: date */
+            on: string;
+        } | {
+            body: string;
+            /** @enum {string} */
+            kind: "MESSAGE";
+            title: string;
+        } | {
+            entry: components["schemas"]["EntryKind"];
+            /** Format: date */
+            from_date: string;
+            /** @enum {string} */
+            kind: "CALENDAR";
+            title: string;
+            title_hi?: string | null;
+            /** Format: date */
+            to_date: string;
+        };
+        HideModule: {
+            hidden: boolean;
+        };
+        Holder: {
+            /** Format: date */
+            ends_on?: string | null;
+            login_id: string;
+            name: string;
+            /** @description Set for this person, not by the role */
+            own: boolean;
+            reach: components["schemas"]["Reach"];
+            roles: components["schemas"]["Role"][];
+            /** Format: int64 */
+            user_id: number;
+        };
+        /**
+         * @description What the teacher found about the homework of a child. The table also knows SUBMITTED, for handing
+         *     work in through the app. Nothing writes that yet, and whoever reads leaves such a row out
+         * @enum {string}
+         */
+        HomeworkCheck: "CHECKED" | "REDO" | "NOT_DONE";
+        HomeworkDetail: components["schemas"]["HomeworkRow"] & {
+            /**
+             * @description By roll number: who is in the section now, and who is not any more but was checked. Empty for
+             *     somebody who may not see the students of the section
+             */
+            students: components["schemas"]["HomeworkStudent"][];
+        };
+        HomeworkPlaces: {
+            /** @description In the order of the classes, only those where I may set work */
+            sections: components["schemas"]["HomeworkSection"][];
+            /** @description By name, only those I may set work in somewhere */
+            subjects: components["schemas"]["HomeworkSubject"][];
+            /**
+             * Format: date
+             * @description In India. The first day that can be the last day of an assignment
+             */
+            today: string;
+            /**
+             * Format: date
+             * @description The latest one
+             */
+            year_ends_on: string;
+        };
+        HomeworkRow: {
+            body?: string | null;
+            /** @description Who set it */
+            by: string;
+            /**
+             * Format: int64
+             * @description How many children have done it, also those who are not in the section any more
+             */
+            checked: number;
+            class_name: string;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: date
+             * @description The last day
+             */
+            due_on: string;
+            /** Format: int64 */
+            id: number;
+            /** @description The person asking may change, check and take it back */
+            may_change: boolean;
+            /** Format: int64 */
+            not_done: number;
+            /** Format: int64 */
+            redo: number;
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            subject: string;
+            subject_hi?: string | null;
+            /** Format: int64 */
+            subject_id: number;
+            title: string;
+            /** @description Of title, text and last day. To send back with a change */
+            version: string;
+            /**
+             * Format: int64
+             * @description Children who are in the section now and about whom nothing was noted
+             */
+            without: number;
+        };
+        HomeworkSection: {
+            class_name: string;
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            /** @description Those of `subjects` I may set work in here */
+            subject_ids: number[];
+        };
+        HomeworkSet: {
+            /** @description One for each section, in the order in which they were named */
+            ids: number[];
+            /**
+             * Format: int64
+             * @description How many people got a message
+             */
+            told: number;
+        };
+        HomeworkStudent: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            name_hi?: string | null;
+            /** @description The family of the child sees it too */
+            remarks?: string | null;
+            /** Format: int32 */
+            roll_no?: number | null;
+            status?: components["schemas"]["HomeworkCheck"] | null;
+            student_id: string;
+        };
+        HomeworkSubject: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            name_hi?: string | null;
         };
         ImportForm: {
             /** Format: binary */
@@ -1086,15 +3375,23 @@ export interface components {
             error_count: number;
             /** @description The first 200. Nothing is saved while there is one. */
             errors: components["schemas"]["RowError"][];
-            /** @description Excel file with IDs and first passwords, base64. Only when saved, and only this once. */
+            /** @description Excel file with IDs, student codes and first passwords, base64. Only when saved, and only this once. */
             logins_xlsx?: string | null;
+            /**
+             * @description Parents at more than one child of the file, and those who are here already. Nothing is saved
+             *     before the office has said for each what is right
+             */
+            matches: components["schemas"]["Match"][];
             /** @description Classes that are in the file but not in the school yet. Saving adds them. */
             new_classes: string[];
+            /** @description Parents who get a new login. Those of a match without an answer are not counted */
             new_parents: number;
             rows: number;
             /** @description First rows as the server understood them. */
             sample: string[][];
             saved: boolean;
+            /** @description So many of them have no answer that fits */
+            unanswered: number;
         };
         Inbox: {
             rows: components["schemas"]["InboxRow"][];
@@ -1107,9 +3404,262 @@ export interface components {
             created_at: string;
             /** Format: int64 */
             id: number;
+            /**
+             * @description What it is about, so that the app can lead there: `leave_request` and `leave_taken_back` for
+             *     those who decide, `leave_answer`, `substitute`. Others lead nowhere, such as `manual`
+             */
+            kind: string;
             /** Format: date-time */
             read_at?: string | null;
             title: string;
+        };
+        JoinParents: {
+            /**
+             * Format: int64
+             * @description The user ID of the login that is closed for good
+             */
+            close: number;
+            /**
+             * Format: int64
+             * @description The user ID of the login that stays and gets all children
+             */
+            keep: number;
+            /** @description Up to 300 letters */
+            reason: string;
+            /** @description Of both */
+            seen: components["schemas"]["SeenChildren"][];
+        };
+        /** @description Who saved a register last */
+        LastSave: {
+            /**
+             * Format: date-time
+             * @description On the phone, when its clock can be right, otherwise when it reached the server
+             */
+            at: string;
+            by: string;
+            /** @description The office has corrected it. Then a teacher cannot change it any more */
+            corrected: boolean;
+        };
+        LeaveAbout: {
+            /** Format: int64 */
+            leave_id: number;
+            reason: string;
+            type_name: string;
+            type_name_hi?: string | null;
+        };
+        /** @description One kind of leave in a school year, and what one person has of it */
+        LeaveBalance: {
+            /** @description Every day of the calendar counts, also a holiday */
+            counts_days_off: boolean;
+            /**
+             * Format: double
+             * @description Days in this year. Empty: no limit
+             */
+            has?: number | null;
+            /** @description False: nobody can ask for it any more */
+            is_active: boolean;
+            is_paid: boolean;
+            /**
+             * Format: double
+             * @description What can still be asked for. Below 0 when the school lowered it later
+             */
+            left?: number | null;
+            name: string;
+            name_hi?: string | null;
+            /** @description The office has set `has` for this person */
+            own: boolean;
+            /** Format: int64 */
+            type_id: number;
+            /**
+             * Format: double
+             * @description Approved
+             */
+            used: number;
+            /**
+             * Format: double
+             * @description Asked for, and nobody has decided yet
+             */
+            waiting: number;
+        };
+        LeaveShown: {
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: double
+             * @description How many it takes, as the calendar is now
+             */
+            days: number;
+            /**
+             * Format: date-time
+             * @description When it was approved, refused or cancelled
+             */
+            decided_at?: string | null;
+            /** Format: date */
+            from_date: string;
+            half?: components["schemas"]["Half"] | null;
+            /** Format: int64 */
+            id: number;
+            is_paid: boolean;
+            /** @description What the office wrote with the answer */
+            note?: string | null;
+            reason: string;
+            status: components["schemas"]["LeaveStatus"];
+            /** Format: date */
+            to_date: string;
+            /** Format: int64 */
+            type_id: number;
+            type_name: string;
+            type_name_hi?: string | null;
+        };
+        /**
+         * @description What became of a leave somebody has asked for
+         * @enum {string}
+         */
+        LeaveStatus: "PENDING" | "APPROVED" | "REFUSED" | "CANCELLED";
+        LeaveType: {
+            /** @description Every day of the calendar counts, also a holiday, such as for maternity leave */
+            counts_days_off: boolean;
+            /**
+             * Format: double
+             * @description For each person. Empty: no limit
+             */
+            days_per_year?: number | null;
+            /** Format: int64 */
+            id: number;
+            /** @description False: nobody can ask for it any more */
+            is_active: boolean;
+            is_paid: boolean;
+            name: string;
+            name_hi?: string | null;
+            /** @description Somebody has asked for it before. Then `is_paid` and `counts_days_off` stay as they are */
+            used: boolean;
+        };
+        LeaveYear: {
+            /** @description What I have in it, by name */
+            balance: components["schemas"]["LeaveBalance"][];
+            /** Format: date */
+            ends_on: string;
+            /** Format: date */
+            starts_on: string;
+        };
+        Leaving: {
+            /**
+             * Format: date
+             * @description Needed when `last_day` is empty and the old one is over: the first working day after it, not
+             *     ahead. The day right after it: the person was never away
+             */
+            back_on?: string | null;
+            /**
+             * Format: date
+             * @description The last working day, over already or at most a year ahead. Empty: does not leave, or came
+             *     back
+             */
+            last_day?: string | null;
+            /** @description Up to 300 letters */
+            reason: string;
+        };
+        /**
+         * @description Somebody who worked here in a month that is paid, and has no pay for these days. The joining date
+         *     or the last day changed after the approval, or the person came back in the month of the settlement
+         */
+        LeftOut: {
+            /**
+             * Format: int32
+             * @description Without those that the office has settled by hand
+             */
+            days: number;
+            /** @description Such as 2026-12 */
+            month: string;
+            name: string;
+            /** Format: int64 */
+            user_id: number;
+        };
+        Lesson: {
+            class_name: string;
+            /** @description Only in the own timetable of who works here: in the next 7 days this person takes it instead */
+            covered_by?: string | null;
+            /** Format: int64 */
+            period_id: number;
+            room?: string | null;
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            subject: string;
+            subject_hi?: string | null;
+            /** Format: int64 */
+            subject_id: number;
+            /** @description Empty: nobody teaches it yet */
+            teacher?: string | null;
+            /**
+             * Format: int64
+             * @description The teacher. Families get only the name
+             */
+            user_id?: number | null;
+            /**
+             * Format: int32
+             * @description 1 for Monday, 7 for Sunday
+             */
+            weekday: number;
+        };
+        LessonTeacher: {
+            name: string;
+            /** Format: int64 */
+            user_id: number;
+        };
+        LessonToCover: {
+            /** @description Who is away */
+            absent: components["schemas"]["LessonTeacher"];
+            class_name: string;
+            covered_by?: components["schemas"]["LessonTeacher"] | null;
+            /**
+             * @description The best first: teaches the subject, then the section, then has the fewest lessons. Empty when
+             *     `may_change` is false
+             */
+            free: components["schemas"]["FreeTeacher"][];
+            /** Format: int64 */
+            period_id: number;
+            room?: string | null;
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            subject: string;
+            subject_hi?: string | null;
+            /** Format: int64 */
+            subject_id: number;
+        };
+        /** @description A child of a parent, or one who has left */
+        LinkedChild: components["schemas"]["MyStudent"] & {
+            /**
+             * @description False: has left or passed out. A login that shows no child but such is blocked, unless the
+             *     person works here
+             */
+            at_school: boolean;
+        };
+        LinkedParent: {
+            /** @description As in `Person`, as is `not_by_you` */
+            blocked_by_hand: boolean;
+            /** @description Every child linked to this login, this one too */
+            children: components["schemas"]["LinkedChild"][];
+            /** @description P + student ID means this one, unless another login has just that ID */
+            first_contact: boolean;
+            /** Format: int64 */
+            guardian_id: number;
+            has_logged_in: boolean;
+            is_active: boolean;
+            login_id?: string | null;
+            /** @description What this parent logs in with */
+            login_number?: string | null;
+            name: string;
+            not_by_you: boolean;
+            phone?: string | null;
+            /** @description MOTHER, FATHER or GUARDIAN */
+            relation: string;
+            /**
+             * Format: int64
+             * @description Empty when this parent has no login
+             */
+            user_id?: number | null;
+            works_here: boolean;
         };
         /** @description Where a bus is now */
         Live: {
@@ -1129,13 +3679,17 @@ export interface components {
             /** @description Six digits, only when the user has switched on two-step login. */
             code?: string | null;
             /**
-             * @description Student ID, P + student ID, or staff ID.
-             * @example P1001
+             * @description The six digits that the school gave, or the mobile number of a parent. Spaces and hyphens are
+             *     fine. Students log in with a code.
+             * @example 482915
              */
-            login_id: string;
+            number: string;
             password: string;
-            /** @example ABC01 */
-            school_code: string;
+            /**
+             * @description Sent by a school's own app, which opens nothing of another school.
+             * @example ABC01
+             */
+            school_code?: string | null;
         };
         LoginResult: (components["schemas"]["Session"] & {
             /** @enum {string} */
@@ -1143,6 +3697,10 @@ export interface components {
         }) | {
             /** @enum {string} */
             status: "code_needed";
+        } | {
+            logins: components["schemas"]["OneLogin"][];
+            /** @enum {string} */
+            status: "choose";
         } | (components["schemas"]["CodeSetup"] & {
             /** @enum {string} */
             status: "set_up_code";
@@ -1151,17 +3709,126 @@ export interface components {
             /** Format: int64 */
             id: number;
         };
+        ManyExtras: {
+            /**
+             * Format: double
+             * @description The same for everybody. Either this or `percent`
+             */
+            amount?: number | null;
+            kind: components["schemas"]["ExtraKind"];
+            /** @description As it stands on the payslip, up to 60 letters */
+            name: string;
+            /**
+             * Format: double
+             * @description Of the wages of a whole month, to whole rupees
+             */
+            percent?: number | null;
+            /** @description Up to 1000 */
+            user_ids: number[];
+        };
+        /**
+         * @description How a child, or somebody who works here, was on one day
+         * @enum {string}
+         */
+        Mark: "PRESENT" | "ABSENT" | "LATE" | "HALF_DAY" | "LEAVE";
+        MarkPaid: {
+            how?: components["schemas"]["PaidHow"] | null;
+            /**
+             * Format: date
+             * @description Not ahead. Empty only with `undo`
+             */
+            paid_on?: string | null;
+            /** @description Up to 300 letters */
+            reason?: string | null;
+            /** @description They were not paid after all. Needs a reason */
+            undo?: boolean;
+            user_ids: number[];
+        };
+        /** @description The same name and phone at more than one child, or of somebody who is here already */
+        Match: {
+            /**
+             * @description Goes back with the answer. Another one as soon as anything here is different, so that an answer
+             *     never counts for something the office has not seen
+             */
+            key: string;
+            /** @description Who is here already, with their children. Can be more than one */
+            known: components["schemas"]["Person"][];
+            name: string;
+            phone?: string | null;
+            /** @description Those in the file */
+            students: components["schemas"]["MatchStudent"][];
+        };
+        MatchStudent: {
+            /** @description Class and section, such as `5-A` */
+            class: string;
+            name: string;
+            /** @description Row number as Excel shows it. */
+            row: number;
+        };
+        /**
+         * @description What the person asking may do with a register now
+         * @enum {string}
+         */
+        MayMark: "SAVE" | "WITH_REASON" | "NO";
+        /** @description What this person may do with it as it is now */
+        MayRun: {
+            approve: boolean;
+            /** @description Salaries, bonuses and advances */
+            change: boolean;
+            check: boolean;
+            mark_paid: boolean;
+            reopen: boolean;
+            uncheck: boolean;
+        };
         Me: {
             /** Format: int64 */
             id: number;
+            /** @description What the school calls this person in its lists */
             login_id: string;
+            /** @description What this person logs in with. Empty for a student, who has a code */
+            login_number?: string | null;
+            /** @description The parts of the app that this school has now */
+            modules: components["schemas"]["Module"][];
             must_change_password: boolean;
             name: string;
+            /** @description What this person may do now. Rights that are not there are not listed. */
+            rights: components["schemas"]["Right"][];
             roles: components["schemas"]["Role"][];
             school: components["schemas"]["Brand"];
+            /** @description The school will have these as soon as they are built */
+            soon: components["schemas"]["Module"][];
             /** @description A parent's children, or the student themself. */
             students: components["schemas"]["MyStudent"][];
             two_step: boolean;
+        };
+        /**
+         * @description Groups, and behind each its parts, in the order of the pages. Only a part has routes. Plans, the
+         *     switches of a school and what it hides can name both.
+         * @enum {string}
+         */
+        Module: "EVERYDAY" | "ATTENDANCE" | "NOTICES" | "CALENDAR" | "LMS" | "TIMETABLE" | "ASSIGNMENTS" | "EXAMS" | "STUDY" | "TRANSPORT" | "BUSES" | "BUS_STOPS" | "FEES" | "FEE_RECORDS" | "FEE_RECEIPTS" | "ONLINE_PAYMENT" | "ADMISSIONS" | "ENQUIRIES" | "ADMISSION_FORMS" | "ENROLMENT" | "STAFF" | "STAFF_ATTENDANCE" | "STAFF_LEAVE" | "PAYROLL";
+        ModuleInfo: {
+            /** @description A plan can already name one that is not built, but no school has it yet */
+            built: boolean;
+            group?: components["schemas"]["Module"] | null;
+            module: components["schemas"]["Module"];
+        };
+        MonthLine: {
+            /** @description Such as 2026-12 */
+            month: string;
+            /** Format: double */
+            net?: number | null;
+            /**
+             * Format: int32
+             * @description People who are marked as paid
+             */
+            paid?: number | null;
+            /**
+             * Format: int32
+             * @description Empty while it is open, as the next two
+             */
+            people?: number | null;
+            status: components["schemas"]["RunStatus"];
         };
         Move: {
             /**
@@ -1175,6 +3842,10 @@ export interface components {
              * @description Where to, for PROMOTED and REPEATED only
              */
             section_id?: number | null;
+        };
+        MoveSchool: {
+            /** Format: int64 */
+            plan_id: number;
         };
         MoveUp: {
             /** @description Up to 200 */
@@ -1199,6 +3870,182 @@ export interface components {
             /** Format: int64 */
             to_section_id?: number | null;
         };
+        MyClasses: {
+            /** @description In the order of the classes */
+            classes: components["schemas"]["ClassCard"][];
+            /** @description By time. Empty without a timetable */
+            periods: components["schemas"]["Period"][];
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+        };
+        /** @description A day without school */
+        MyClosedDay: {
+            /** Format: date */
+            on: string;
+            /** @description The name of the holiday. Empty for a weekly day off */
+            title?: string | null;
+            title_hi?: string | null;
+        };
+        MyDay: {
+            mark: components["schemas"]["Mark"];
+            /** Format: date */
+            on: string;
+        };
+        MyHomework: {
+            /** @description Of the section the child is in now, the latest last day first */
+            rows: components["schemas"]["Page_MyHomeworkRow"];
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+        };
+        MyLeave: components["schemas"]["LeaveShown"] & {
+            /** @description I can take it back myself */
+            may_cancel: boolean;
+        };
+        MyLeaveDay: {
+            half?: components["schemas"]["Half"] | null;
+            /** Format: date */
+            on: string;
+        };
+        MyLeaves: {
+            /** @description What I have in the school year of today, by name. Between two years: in the current one */
+            balance: components["schemas"]["LeaveBalance"][];
+            /**
+             * Format: date
+             * @description The first day a new one can begin
+             */
+            first_day: string;
+            /** @description Newest first, 100 at most */
+            leaves: components["schemas"]["MyLeave"][];
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+            /** @description The school years in which a new one can lie, oldest first. It lies in one of them */
+            years: components["schemas"]["LeaveYear"][];
+        };
+        MyModule: {
+            /**
+             * Format: date
+             * @description The last day the school has it, when it was given for some time
+             */
+            ends_on?: string | null;
+            group?: components["schemas"]["Module"] | null;
+            /** @description The school has it now, hidden or not. Of a group: at least one part */
+            has: boolean;
+            /** @description The school has it and does not want to see it. A part can be off because its group is hidden */
+            hidden: boolean;
+            module: components["schemas"]["Module"];
+            /** @description There is something to look at, also while it is off */
+            old_data: boolean;
+            on: boolean;
+        };
+        MyMonth: {
+            /**
+             * @description Days of the whole month, also ahead, on which the class of the child has no school. Without
+             *     those that were marked, oldest first
+             */
+            closed: components["schemas"]["MyClosedDay"][];
+            counts: components["schemas"]["Counts"];
+            /** @description Only the days that were marked, oldest first */
+            days: components["schemas"]["MyDay"][];
+            /** @description Such as 2026-12 */
+            month: string;
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+            /**
+             * Format: date
+             * @description The first day of the school year. There is nothing to show before its month
+             */
+            year_starts_on: string;
+        };
+        MyPayslip: {
+            cuts: components["schemas"]["CutLine"][];
+            /** Format: double */
+            cuts_total: number;
+            days: components["schemas"]["SlipDays"];
+            earned: components["schemas"]["EarnedLine"][];
+            /** @description What the school pays on top */
+            employer: components["schemas"]["EmployerShare"];
+            /** @description Number at the ESI office */
+            esi_no?: string | null;
+            /** Format: double */
+            gross: number;
+            /** Format: int64 */
+            id: number;
+            job_title?: string | null;
+            /** Format: date */
+            joined_on?: string | null;
+            /** @description FINAL: the settlement of somebody who left */
+            kind: components["schemas"]["RunKind"];
+            /** Format: date */
+            left_on?: string | null;
+            login_id: string;
+            /** @description Such as 2026-12 */
+            month: string;
+            /** @description As it was then, like the next ones */
+            name: string;
+            /** Format: double */
+            net: number;
+            paid_how?: components["schemas"]["PaidHow"] | null;
+            /**
+             * Format: date
+             * @description Empty: not marked as paid
+             */
+            paid_on?: string | null;
+            /** @description Number at the PF office */
+            uan?: string | null;
+        };
+        MyPlan: {
+            /** @description What the school has, and what it had and can still look at. Each group with its parts */
+            modules: components["schemas"]["MyModule"][];
+            /** @description Empty when the school is on no plan */
+            plan?: string | null;
+            /**
+             * Format: int32
+             * @description Empty: no limit. Nobody is refused above it
+             */
+            student_limit?: number | null;
+            /**
+             * Format: int64
+             * @description Without those who have left
+             */
+            students: number;
+        };
+        MyStaffMonth: {
+            /**
+             * @description Days of the whole month, also ahead, on which the whole school has no school. Without those
+             *     that were marked or on which I am on leave, oldest first
+             */
+            closed: components["schemas"]["MyClosedDay"][];
+            /** @description Of the days up to today */
+            counts: components["schemas"]["StaffCounts"];
+            /** @description Only the days that were marked, oldest first */
+            days: components["schemas"]["MyDay"][];
+            /**
+             * Format: date
+             * @description There is nothing to show before it. Empty: the school has not entered it
+             */
+            joined_on?: string | null;
+            /** @description Approved leave in the whole month, also ahead, oldest first */
+            leave: components["schemas"]["MyLeaveDay"][];
+            /** @description Such as 2026-12 */
+            month: string;
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+        };
         MyStudent: {
             class_name?: string | null;
             /** Format: int64 */
@@ -1210,12 +4057,77 @@ export interface components {
             section_name?: string | null;
             student_id: string;
         };
+        MyTimetable: {
+            closed_today?: components["schemas"]["Closed"] | null;
+            /**
+             * @description Without `student` and `section`: what I take for others who are away, in the next 7 days, by
+             *     time. The lesson shows here only
+             */
+            covering: components["schemas"]["Covering"][];
+            /** @description Weekdays with school, and any other with a lesson. 1 for Monday */
+            days: number[];
+            /** @description By weekday, then the time of the period */
+            lessons: components["schemas"]["Lesson"][];
+            /** @description By time */
+            periods: components["schemas"]["Period"][];
+            /**
+             * @description With `student`: the section of the child, or none. Otherwise those where I teach a subject or
+             *     am class teacher, which can be asked for, and the one that was asked for
+             */
+            sections: components["schemas"]["SectionName"][];
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+        };
         Named: {
             name: string;
+        };
+        NewAdvance: {
+            /** Format: double */
+            amount: number;
+            /** @description The first month in which something is cut, such as 2026-12 */
+            first_month: string;
+            /**
+             * Format: date
+             * @description Not ahead
+             */
+            given_on: string;
+            /**
+             * Format: double
+             * @description So much is cut each month, or less where the law allows no more
+             */
+            monthly: number;
+            /** @description Up to 200 letters. Whoever may see salaries can read it */
+            note?: string | null;
+        };
+        NewByHand: {
+            /**
+             * Format: int32
+             * @description `days` of the line that was looked at
+             */
+            days: number;
+            /** @description Such as 2026-11 */
+            month: string;
+            /** @description How it was settled, up to 200 letters. Whoever may see salaries can read it */
+            note: string;
         };
         NewClass: {
             name: string;
             sections: string[];
+        };
+        NewExtra: {
+            /**
+             * Format: double
+             * @description Above zero, also for a cut
+             */
+            amount: number;
+            kind: components["schemas"]["ExtraKind"];
+            /** @description Such as 2026-12 */
+            month: string;
+            /** @description As it stands on the payslip, up to 60 letters */
+            name: string;
         };
         NewNotification: {
             audience: components["schemas"]["Audience"];
@@ -1226,11 +4138,50 @@ export interface components {
         };
         NewPassword: {
             login_id: string;
+            /** @description What this person logs in with */
+            login_number: string;
             name: string;
             /** @description Shown this once. The server keeps only a hash. */
             password: string;
             /** Format: int64 */
             user_id: number;
+        };
+        NewPhone: {
+            /** @description Keep it on the phone, also after logging out, and send it with every student login. */
+            phone: string;
+        };
+        NewReturn: {
+            /**
+             * Format: double
+             * @description No more than is left
+             */
+            amount: number;
+            /** @description Up to 200 letters */
+            note?: string | null;
+            /**
+             * Format: date
+             * @description Not ahead, and not before the advance was given
+             */
+            on: string;
+        };
+        NewRule: {
+            /**
+             * Format: date
+             * @description When somebody last compared it with the source
+             */
+            checked_on: string;
+            /** @description Such as 2027-04. This month or later, and after the newest one of its kind */
+            from_month: string;
+            kind: components["schemas"]["RuleKind"];
+            /** @description Where it is written, up to 300 letters */
+            source: string;
+            value: components["schemas"]["RuleValue"];
+        };
+        NewSalary: {
+            /** @description Such as 2026-12. It holds until the next one begins */
+            from_month: string;
+            /** @description 1 to 15 */
+            parts: components["schemas"]["SalaryPart"][];
         };
         NewSchool: {
             /** @example ADMIN1 */
@@ -1244,16 +4195,143 @@ export interface components {
             name: string;
             name_hi?: string | null;
             /**
+             * Format: int64
+             * @description Leave out for the plan that includes everything
+             */
+            plan_id?: number | null;
+            /**
              * @description Small letters, digits and hyphens. Names the folder of the school's app.
              * @example abc-school
              */
             slug: string;
+        };
+        OneCheck: {
+            /**
+             * Format: int64
+             * @description The student, by `id`
+             */
+            id: number;
+            /** @description In place of those that stand there now. Up to 300 letters. The family sees them */
+            remarks?: string | null;
+            status?: components["schemas"]["HomeworkCheck"] | null;
+        };
+        /** @description One of several logins with the same mobile number and the same password. */
+        OneLogin: {
+            name: string;
+            /**
+             * @description Send this in place of the mobile number
+             * @example 482915
+             */
+            number: string;
+            school: string;
+            school_hi?: string | null;
+        };
+        OneMark: {
+            /**
+             * Format: int64
+             * @description The student, by `id`
+             */
+            id: number;
+            mark?: components["schemas"]["Mark"] | null;
         };
         /**
          * @description What becomes of a student at the end of the year
          * @enum {string}
          */
         Outcome: "STUDYING" | "PROMOTED" | "REPEATED" | "LEFT" | "PASSED_OUT";
+        /** @description Set for one person, in place of what the roles say */
+        OwnRight: {
+            /**
+             * Format: date
+             * @description The last day it holds
+             */
+            ends_on?: string | null;
+            reach: components["schemas"]["Reach"];
+        };
+        Page_Holder: {
+            rows: {
+                /** Format: date */
+                ends_on?: string | null;
+                login_id: string;
+                name: string;
+                /** @description Set for this person, not by the role */
+                own: boolean;
+                reach: components["schemas"]["Reach"];
+                roles: components["schemas"]["Role"][];
+                /** Format: int64 */
+                user_id: number;
+            }[];
+            /** Format: int64 */
+            total: number;
+        };
+        Page_HomeworkRow: {
+            rows: {
+                body?: string | null;
+                /** @description Who set it */
+                by: string;
+                /**
+                 * Format: int64
+                 * @description How many children have done it, also those who are not in the section any more
+                 */
+                checked: number;
+                class_name: string;
+                /** Format: date-time */
+                created_at: string;
+                /**
+                 * Format: date
+                 * @description The last day
+                 */
+                due_on: string;
+                /** Format: int64 */
+                id: number;
+                /** @description The person asking may change, check and take it back */
+                may_change: boolean;
+                /** Format: int64 */
+                not_done: number;
+                /** Format: int64 */
+                redo: number;
+                /** Format: int64 */
+                section_id: number;
+                section_name: string;
+                subject: string;
+                subject_hi?: string | null;
+                /** Format: int64 */
+                subject_id: number;
+                title: string;
+                /** @description Of title, text and last day. To send back with a change */
+                version: string;
+                /**
+                 * Format: int64
+                 * @description Children who are in the section now and about whom nothing was noted
+                 */
+                without: number;
+            }[];
+            /** Format: int64 */
+            total: number;
+        };
+        Page_MyHomeworkRow: {
+            rows: {
+                body?: string | null;
+                /** @description The name of the teacher who set it */
+                by: string;
+                /** Format: date-time */
+                created_at: string;
+                /**
+                 * Format: date
+                 * @description The last day
+                 */
+                due_on: string;
+                /** Format: int64 */
+                id: number;
+                remarks?: string | null;
+                status?: components["schemas"]["HomeworkCheck"] | null;
+                subject: string;
+                subject_hi?: string | null;
+                title: string;
+            }[];
+            /** Format: int64 */
+            total: number;
+        };
         Page_RequestRow: {
             rows: {
                 /** Format: date-time */
@@ -1261,6 +4339,7 @@ export interface components {
                 /** Format: int64 */
                 id: number;
                 login_id: string;
+                login_number?: string | null;
                 name: string;
                 phone?: string | null;
                 /** Format: int64 */
@@ -1277,15 +4356,27 @@ export interface components {
                 /** Format: int64 */
                 id: number;
                 name: string;
+                /** @description Empty when the school is on no plan */
+                plan?: string | null;
                 slug: string;
                 status: string;
+                /**
+                 * Format: int32
+                 * @description Empty: no limit
+                 */
+                student_limit?: number | null;
+                /**
+                 * Format: int64
+                 * @description Without those who have left
+                 */
+                students: number;
             }[];
             /** Format: int64 */
             total: number;
         };
         Page_SentRow: {
             rows: {
-                /** @description SCHOOL, ROLE or PEOPLE */
+                /** @description SCHOOL, ROLE, SECTION or PEOPLE */
                 audience: string;
                 body: string;
                 /** Format: date-time */
@@ -1295,10 +4386,29 @@ export interface components {
                 /** Format: int64 */
                 people: number;
                 role?: components["schemas"]["Role"] | null;
+                /** @description With SECTION, such as 5-A */
+                section?: string | null;
                 /** Format: int64 */
                 seen: number;
                 title: string;
             }[];
+            /** Format: int64 */
+            total: number;
+        };
+        Page_StaffLeaveRow: {
+            rows: (components["schemas"]["LeaveShown"] & {
+                /** @description The office has entered it, not the person */
+                by_office: boolean;
+                /** @description Who approved, refused or cancelled it */
+                decided_by?: string | null;
+                job_title?: string | null;
+                login_id: string;
+                name: string;
+                /** Format: int64 */
+                user_id: number;
+                /** @description To send back with the answer */
+                version: string;
+            })[];
             /** Format: int64 */
             total: number;
         };
@@ -1307,9 +4417,18 @@ export interface components {
                 email?: string | null;
                 has_logged_in: boolean;
                 is_active: boolean;
+                job_title?: string | null;
                 /** Format: date-time */
                 last_login_at?: string | null;
+                /**
+                 * Format: date
+                 * @description The last working day, also one ahead
+                 */
+                left_on?: string | null;
+                /** @description What the school calls this person */
                 login_id: string;
+                /** @description What this person logs in with */
+                login_number?: string | null;
                 name: string;
                 phone?: string | null;
                 roles: components["schemas"]["Role"][];
@@ -1321,9 +4440,10 @@ export interface components {
         };
         Page_StudentRow: {
             rows: (components["schemas"]["MyStudent"] & {
-                /** @description False until the first password has been replaced. */
+                /** @description False until the code has been used, or the password from before there were codes */
                 has_logged_in: boolean;
                 is_active: boolean;
+                /** @description First contact first */
                 parents: components["schemas"]["ParentRow"][];
                 /** Format: int64 */
                 user_id?: number | null;
@@ -1331,6 +4451,8 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        /** @enum {string} */
+        PaidHow: "BANK" | "CASH" | "CHEQUE";
         ParentChange: {
             /**
              * Format: int64
@@ -1341,15 +4463,247 @@ export interface components {
             phone?: string | null;
             relation?: string | null;
         };
+        /**
+         * @description A first password, with the children the login shows: two parents who were separated often have the
+         *     same name
+         */
+        ParentLogin: components["schemas"]["NewPassword"] & {
+            children: components["schemas"]["LinkedChild"][];
+        };
         ParentRow: {
+            first_contact: boolean;
             has_logged_in: boolean;
             is_active: boolean;
             login_id?: string | null;
+            /** @description What this parent logs in with */
+            login_number?: string | null;
             name: string;
+            /** @description Empty also for those who may not see it */
             phone?: string | null;
             relation: string;
             /** Format: int64 */
             user_id?: number | null;
+        };
+        /** @description Nothing is saved while `errors` or `same` has something */
+        ParentsChanged: {
+            /** @description The fields are `parent` for the name, `phone` and `relation` */
+            errors: components["schemas"]["FieldError"][];
+            /** @description First passwords, shown this once */
+            logins: components["schemas"]["ParentLogin"][];
+            /** @description Here already with this name and phone: choose one of them, or send it again with `sure` */
+            same: components["schemas"]["Person"][];
+        };
+        /** @enum {string} */
+        PartKind: "BASIC" | "DA" | "HRA" | "CONVEYANCE" | "OTHER";
+        /** @description How somebody is paid */
+        PayDetails: {
+            before?: components["schemas"]["EarnedBefore"] | null;
+            esi: components["schemas"]["Esi"];
+            /**
+             * Format: date
+             * @description Had ESI before Vidya, and keeps it up to this day although the salary is above the limit
+             */
+            esi_kept_until?: string | null;
+            /** @description Number at the ESI office, 10 digits */
+            esi_no?: string | null;
+            /** @description False: is not paid through Vidya, and stands in no month */
+            paid_here: boolean;
+            /** @description Also on wages above the ceiling */
+            pf_full_wage: boolean;
+            pf_member: boolean;
+            pf_pension: boolean;
+            tax: components["schemas"]["TaxBy"];
+            /**
+             * Format: double
+             * @description Every month. Only with FIXED
+             */
+            tax_fixed?: number | null;
+            /** @description Number at the PF office, 12 digits */
+            uan?: string | null;
+        };
+        /**
+         * @description Why it is good to look at this person twice
+         * @enum {string}
+         */
+        PayNote: "NEW" | "SALARY_CHANGED" | "EXTRAS" | "EARNED_BEFORE";
+        PayWarning: {
+            /** @enum {string} */
+            kind: "CUTS_ABOVE_LIMIT";
+        } | {
+            /** @enum {string} */
+            kind: "NET_ZERO";
+        } | {
+            /** Format: double */
+            amount: number;
+            /** @enum {string} */
+            kind: "CUT_LEFT";
+        } | {
+            /** Format: double */
+            amount: number;
+            /** @enum {string} */
+            kind: "ADVANCE_LEFT";
+        };
+        PayrollOverview: {
+            /** @description Final settlements that are not finished: not approved, or not marked as paid */
+            finals: components["schemas"]["FinalLine"][];
+            /** @description Days of approved months that nothing pays by itself */
+            left_out: components["schemas"]["LeftOut"][];
+            /** @description The newest first */
+            months: components["schemas"]["MonthLine"][];
+        };
+        PayrollRule: {
+            /** @description No school has checked a month with it, and it is not the first one of its kind */
+            can_delete: boolean;
+            /** Format: date */
+            checked_on: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Such as 2026-12. It holds until the next one of its kind */
+            from_month: string;
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["RuleKind"];
+            /** @description Where it is written */
+            source: string;
+            value: components["schemas"]["RuleValue"];
+        };
+        PayrollSettings: {
+            /** @description State insurance */
+            esi: boolean;
+            /** @description Provident fund */
+            pf: boolean;
+            /** @description Professional tax of the state, from low to high, up to 20 rows. Empty: the state has none */
+            pt: components["schemas"]["PtRow"][];
+            welfare?: components["schemas"]["Welfare"] | null;
+        };
+        Period: {
+            ends_at: string;
+            /** Format: int64 */
+            id: number;
+            /** @description Nobody has a lesson then */
+            is_break: boolean;
+            name: string;
+            /** @description Such as 08:30 */
+            starts_at: string;
+        };
+        /** @enum {string} */
+        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
+        PermissionInfo: {
+            /** @description Cannot be given to anybody but a school admin */
+            admin_only: boolean;
+            /** @description Can also be given for the own class (CLASS) or for all sections taught (TAUGHT) */
+            by_section: boolean;
+            module?: components["schemas"]["Module"] | null;
+            /** @description Does nothing without these, each for the whole school */
+            needs: components["schemas"]["Permission"][];
+            permission: components["schemas"]["Permission"];
+        };
+        /** @description A parent, or somebody who works here and can be one */
+        Person: {
+            /**
+             * @description By the office, so that no child who comes opens it. Otherwise it opens with one who is at the
+             *     school
+             */
+            blocked_by_hand: boolean;
+            /** @description Every child linked to this login */
+            children: components["schemas"]["LinkedChild"][];
+            /** @description False: this login is blocked */
+            is_active: boolean;
+            login_id: string;
+            /** @description What this person logs in with */
+            login_number: string;
+            name: string;
+            /** @description You cannot link this person: it is you, or somebody with more rights than you */
+            not_by_you: boolean;
+            phone?: string | null;
+            /** Format: int64 */
+            user_id: number;
+            /**
+             * @description Also of somebody who has left: the login stays one of the staff, and is neither closed nor
+             *     renamed for a child, so that they can come back
+             */
+            works_here: boolean;
+        };
+        PersonAccess: {
+            login_id: string;
+            /** @description What this person logs in with */
+            login_number?: string | null;
+            name: string;
+            rights: components["schemas"]["PersonRight"][];
+            roles: components["schemas"]["Role"][];
+            /** Format: int64 */
+            user_id: number;
+        };
+        PersonPay: {
+            /** @description The oldest first */
+            advances: components["schemas"]["AdvanceRow"][];
+            /** @description Those of them that the office has settled, the newest first */
+            by_hand: components["schemas"]["ByHand"][];
+            details: components["schemas"]["PayDetails"];
+            /** @description Bonuses and cuts that stand on no approved payslip yet */
+            extras: components["schemas"]["ExtraRow"][];
+            job_title?: string | null;
+            /** Format: date */
+            joined_on?: string | null;
+            /**
+             * Format: date
+             * @description The last working day, also one ahead
+             */
+            left_on?: string | null;
+            /** @description Days of approved months that nothing pays by itself */
+            left_out: components["schemas"]["LeftOut"][];
+            login_id: string;
+            /** @description This person may change it */
+            may_change: boolean;
+            name: string;
+            /**
+             * @description The first month for which a bonus or a cut can be typed in, such as 2026-12. Empty: none is
+             *     left, because this person has left and is settled
+             */
+            open_from?: string | null;
+            /** @description The last approved month, such as 2026-12. A salary can only change from the next one on */
+            paid_until?: string | null;
+            /** @description Approved ones, the newest first */
+            payslips: components["schemas"]["SlipRow"][];
+            /** @description The newest first */
+            salaries: components["schemas"]["SalaryRow"][];
+            /**
+             * Format: date
+             * @description The 1st of April of the tax year for which `details.before` is needed: the one of the next month
+             *     that is worked out
+             */
+            tax_year: string;
+            /** Format: int64 */
+            user_id: number;
+        };
+        PersonRight: {
+            by_role: components["schemas"]["Reach"];
+            /** @description What holds now. NONE also when a needed right is missing */
+            now: components["schemas"]["Reach"];
+            own?: components["schemas"]["OwnRight"] | null;
+            permission: components["schemas"]["Permission"];
+        };
+        PfRules: {
+            /** Format: double */
+            admin: number;
+            /**
+             * Format: double
+             * @description For the whole school in a month, see `pf_admin`
+             */
+            admin_min: number;
+            /** Format: double */
+            ceiling: number;
+            /** Format: double */
+            employee: number;
+            /**
+             * Format: double
+             * @description With the pension part in it
+             */
+            employer: number;
+            /** Format: double */
+            insurance: number;
+            /** Format: double */
+            pension: number;
         };
         Place: {
             /** Format: double */
@@ -1357,6 +4711,50 @@ export interface components {
             /** Format: double */
             lng: number;
         };
+        PlanRow: {
+            /** Format: int64 */
+            id: number;
+            /** @description Every group, also those of later versions. Cannot be changed or retired */
+            includes_all: boolean;
+            /** @description A retired plan stays with its schools and is not given to others */
+            is_active: boolean;
+            /**
+             * Format: int32
+             * @description Empty: no limit
+             */
+            max_students?: number | null;
+            /** @description Whole groups, also with parts added later, and single parts of other groups */
+            modules: components["schemas"]["Module"][];
+            name: string;
+            /**
+             * Format: int64
+             * @description How many schools are on it
+             */
+            schools: number;
+        };
+        Plans: {
+            modules: components["schemas"]["ModuleInfo"][];
+            plans: components["schemas"]["PlanRow"][];
+        };
+        PtRow: {
+            /**
+             * Format: double
+             * @description When February is different
+             */
+            february?: number | null;
+            /**
+             * Format: double
+             * @description For a gross from this amount on, up to the next row
+             */
+            from: number;
+            /** Format: double */
+            monthly: number;
+        };
+        /**
+         * @description How far a right goes. Ordered: a later one includes the earlier ones.
+         * @enum {string}
+         */
+        Reach: "NONE" | "CLASS" | "TAUGHT" | "SCHOOL";
         Recipient: {
             login_id: string;
             /** @description As the school knows this person, so that the sender can compare. */
@@ -1372,12 +4770,64 @@ export interface components {
             /** @description Leave out in a browser, where it is a cookie. */
             refresh_token?: string | null;
         };
+        Register: {
+            class_name: string;
+            closed?: components["schemas"]["Closed"] | null;
+            may: components["schemas"]["MayMark"];
+            /**
+             * Format: date-time
+             * @description The clock of the server
+             */
+            now: string;
+            /** Format: date */
+            on: string;
+            saved?: components["schemas"]["LastSave"] | null;
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            /**
+             * @description By roll number: who was marked here on this day, and who is in the section now and has no
+             *     mark on it anywhere
+             */
+            students: components["schemas"]["RegisterRow"][];
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+            /**
+             * Format: int64
+             * @description Goes up with every save. Send it back as `based_on`
+             */
+            version?: number | null;
+        };
+        RegisterRow: {
+            /** Format: int64 */
+            id: number;
+            mark?: components["schemas"]["Mark"] | null;
+            name: string;
+            name_hi?: string | null;
+            /** Format: int32 */
+            roll_no?: number | null;
+            student_id: string;
+        };
+        RemoveParent: {
+            /** @description Up to 300 letters */
+            reason: string;
+            /** @description Of this parent. Empty for one without a login */
+            seen: components["schemas"]["SeenChildren"][];
+        };
+        Reopen: {
+            /** @description Up to 300 letters */
+            reason: string;
+        };
         RequestRow: {
             /** Format: date-time */
             created_at: string;
             /** Format: int64 */
             id: number;
             login_id: string;
+            login_number?: string | null;
             name: string;
             phone?: string | null;
             /** Format: int64 */
@@ -1387,13 +4837,25 @@ export interface components {
             /** @description Up to 200 at a time. */
             user_ids: number[];
         };
+        RetirePlan: {
+            is_active: boolean;
+        };
         Rider: {
             name: string;
             name_hi?: string | null;
             student_id: string;
         };
+        Right: {
+            permission: components["schemas"]["Permission"];
+            reach: components["schemas"]["Reach"];
+        };
         /** @enum {string} */
-        Role: "SCHOOL_ADMIN" | "PRINCIPAL" | "ACCOUNTANT" | "TEACHER" | "DRIVER" | "PARENT" | "STUDENT";
+        Role: "SCHOOL_ADMIN" | "PRINCIPAL" | "ACCOUNTANT" | "TEACHER" | "DRIVER" | "OTHER_STAFF" | "PARENT" | "STUDENT";
+        RoleRights: {
+            /** @description As set, also those that do nothing because a needed one is missing */
+            rights: components["schemas"]["Right"][];
+            role: components["schemas"]["Role"];
+        };
         RowError: {
             code: string;
             column: string;
@@ -1401,11 +4863,303 @@ export interface components {
             row: number;
             value: string;
         };
+        /**
+         * @description What a row of the payroll rules is about
+         * @enum {string}
+         */
+        RuleKind: "WAGE" | "PF" | "ESI" | "TAX" | "GRATUITY" | "CUTS";
+        /** @description Money in rupees, rates in percent. Each kind has its own fields */
+        RuleValue: components["schemas"]["WageRules"] | components["schemas"]["PfRules"] | components["schemas"]["EsiRules"] | components["schemas"]["TaxRules"] | components["schemas"]["GratuityRules"] | components["schemas"]["CutRules"];
+        /** @enum {string} */
+        RunKind: "MONTH" | "FINAL";
+        /** @enum {string} */
+        RunNote: "TAX_RATES_NOT_RENEWED";
+        RunPerson: {
+            /** @description What was typed in for this month, while it can still be taken away */
+            extras: components["schemas"]["ExtraRow"][];
+            job_title?: string | null;
+            login_id: string;
+            name: string;
+            notes: components["schemas"]["PayNote"][];
+            paid_how?: components["schemas"]["PaidHow"] | null;
+            /** Format: date */
+            paid_on?: string | null;
+            slip: components["schemas"]["Slip"];
+            status: components["schemas"]["RunStatus"];
+            /**
+             * Format: int32
+             * @description Working days up to today without a mark. They are paid
+             */
+            unmarked: number;
+            /** Format: int64 */
+            user_id: number;
+        };
+        RunRow: {
+            /**
+             * Format: double
+             * @description Unpaid days of the last approved month that came after its approval: they were paid, and
+             *     nothing is cut by itself. Below 0: unpaid leave was cut, and cancelled since
+             */
+            after_last: number;
+            /** Format: double */
+            cuts: number;
+            days: components["schemas"]["SlipDays"];
+            /** Format: double */
+            gross: number;
+            job_title?: string | null;
+            /** Format: date */
+            joined_on?: string | null;
+            /**
+             * Format: double
+             * @description Of the payslip before this one
+             */
+            last_net?: number | null;
+            /** Format: date */
+            left_on?: string | null;
+            login_id: string;
+            name: string;
+            /** Format: double */
+            net: number;
+            notes: components["schemas"]["PayNote"][];
+            paid_how?: components["schemas"]["PaidHow"] | null;
+            /**
+             * Format: date
+             * @description Empty: not marked as paid
+             */
+            paid_on?: string | null;
+            /**
+             * Format: int32
+             * @description Working days up to today without a mark. They are paid
+             */
+            unmarked: number;
+            /** Format: int64 */
+            user_id: number;
+            warnings: components["schemas"]["PayWarning"][];
+        };
+        /**
+         * @description How far a pay run is. An open one has no row, so it is never stored as OPEN
+         * @enum {string}
+         */
+        RunStatus: "OPEN" | "CHECKED" | "APPROVED";
+        RunTotals: {
+            /**
+             * Format: double
+             * @description Gross and all that the school pays on top
+             */
+            cost: number;
+            /** @description One for each kind of cut that there is */
+            cuts: components["schemas"]["CutSum"][];
+            /** Format: double */
+            cuts_total: number;
+            /** @description What the school pays on top. In a month the admin charge of the PF office has its minimum */
+            employer: components["schemas"]["EmployerShare"];
+            /** Format: double */
+            gross: number;
+            /** Format: double */
+            net: number;
+            /**
+             * Format: int32
+             * @description People who are marked as paid
+             */
+            paid: number;
+            /** Format: int32 */
+            people: number;
+        };
+        RunVersion: {
+            /** @description `version` of the run that was looked at */
+            version: string;
+        };
+        RunView: {
+            /** Format: date-time */
+            approved_at?: string | null;
+            approved_by?: string | null;
+            /** @description It was checked, and something is different now. It has to be checked again */
+            changed: boolean;
+            /** Format: date-time */
+            checked_at?: string | null;
+            checked_by?: string | null;
+            help?: components["schemas"]["FinalHelp"] | null;
+            kind: components["schemas"]["RunKind"];
+            /**
+             * @description Days of approved months that nothing pays by itself. Of a settlement only those of this person,
+             *     and of an approved month only its own
+             */
+            left_out: components["schemas"]["LeftOut"][];
+            may: components["schemas"]["MayRun"];
+            /** @description Such as 2026-12 */
+            month: string;
+            /** @description The code of the error that `check` or `approve` would answer now. Empty: nothing is in the way */
+            not_yet?: string | null;
+            notes: components["schemas"]["RunNote"][];
+            /** @description By name */
+            rows: components["schemas"]["RunRow"][];
+            rules: components["schemas"]["UsedRule"][];
+            /** @description Such as 2026-12, or F17-2026-12 */
+            run: string;
+            status: components["schemas"]["RunStatus"];
+            totals: components["schemas"]["RunTotals"];
+            /** @description Stands for everything in it. Send it back to check or to approve */
+            version: string;
+            /**
+             * Format: int32
+             * @description Requests for leave that touch this month and that nobody has decided. Of a final settlement
+             *     only those of this person. 0 without the part Staff leave
+             */
+            waiting_leaves: number;
+            /** @description Nobody can check it while somebody is in this list */
+            without_salary: components["schemas"]["WithoutSalary"][];
+        };
+        SalaryPart: {
+            kind: components["schemas"]["PartKind"];
+            /** Format: double */
+            monthly: number;
+            /** @description Up to 40 letters */
+            name: string;
+        };
+        SalaryRow: {
+            /** @description Such as 2026-12 */
+            from_month: string;
+            /** Format: int64 */
+            id: number;
+            parts: components["schemas"]["SalaryPart"][];
+            /**
+             * Format: double
+             * @description Of a whole month
+             */
+            total: number;
+            /** @description An approved month has used it, so it stays */
+            used: boolean;
+        };
+        SaveEntry: {
+            /** @description By `id`. Empty: the whole school */
+            classes: number[];
+            /** Format: date */
+            from_date: string;
+            kind: components["schemas"]["EntryKind"];
+            /**
+             * @description Also send a message to everybody it concerns. Needs the right to send notifications and the
+             *     module Notices
+             */
+            tell: boolean;
+            /** @description Up to 100 letters */
+            title: string;
+            title_hi?: string | null;
+            /**
+             * Format: date
+             * @description The same day for one day only
+             */
+            to_date: string;
+        };
+        SaveLeaveType: {
+            counts_days_off: boolean;
+            /**
+             * Format: double
+             * @description In whole or half days, up to 366. Empty: no limit
+             */
+            days_per_year?: number | null;
+            is_active: boolean;
+            is_paid: boolean;
+            /** @description Up to 40 letters. No two with the same one */
+            name: string;
+            name_hi?: string | null;
+        };
+        SaveLesson: {
+            /** Format: int64 */
+            period_id: number;
+            /** @description Up to 20 letters */
+            room?: string | null;
+            /** Format: int64 */
+            subject_id: number;
+            /**
+             * Format: int64
+             * @description Named for this subject in this section in the school set-up. Empty: nobody teaches it yet
+             */
+            user_id?: number | null;
+            /**
+             * Format: int32
+             * @description 1 for Monday, 7 for Sunday
+             */
+            weekday: number;
+        };
+        SavePeriod: {
+            /** @description The next one may begin at this time */
+            ends_at: string;
+            /**
+             * Format: int64
+             * @description Empty for a new one
+             */
+            id?: number | null;
+            is_break: boolean;
+            /** @description Up to 30 letters */
+            name: string;
+            /** @description Such as 08:30 */
+            starts_at: string;
+        };
+        SavePeriods: {
+            /** @description The whole day, up to 20 */
+            periods: components["schemas"]["SavePeriod"][];
+            /** @description `periods_version` of what was changed. 409 `timetable_changed` when it is not the newest */
+            version: string;
+        };
+        SavePlan: {
+            /**
+             * Format: int32
+             * @description At least 1. Empty: no limit
+             */
+            max_students?: number | null;
+            modules: components["schemas"]["Module"][];
+            /** @description Up to 80 letters */
+            name: string;
+        };
+        SaveRegister: {
+            /**
+             * Format: int64
+             * @description `version` of the register this was made from. Empty: it had none
+             */
+            based_on?: number | null;
+            /** @description A UUID the phone made for this save. The same one again changes nothing */
+            client_id: string;
+            /**
+             * Format: date-time
+             * @description When the person pressed save, on the clock of the phone
+             */
+            marked_at: string;
+            /** @description Up to 200. Children who are not named keep what they have */
+            marks: components["schemas"]["OneMark"][];
+            /** Format: date */
+            on: string;
+            /** @description For a correction. Up to 300 letters */
+            reason?: string | null;
+            /** Format: int64 */
+            section_id: number;
+        };
+        SaveStaffDay: {
+            /**
+             * Format: int64
+             * @description `version` of the day this was made from. Empty: it had none
+             */
+            based_on?: number | null;
+            /** @description Up to 1000. People who are not named keep what they have */
+            marks: components["schemas"]["StaffMark"][];
+            /**
+             * Format: date
+             * @description Not ahead, and at most 60 days ago
+             */
+            on: string;
+            /** @description Needed when `may` is WITH_REASON. Up to 300 letters */
+            reason?: string | null;
+        };
         SaveSubject: {
             /** @description Up to 20 characters */
             code?: string | null;
             name: string;
             name_hi?: string | null;
+        };
+        SaveTimetable: {
+            /** @description The whole week, up to 140 */
+            lessons: components["schemas"]["SaveLesson"][];
+            /** @description That of the week that was changed. 409 `timetable_changed` when it is not the newest */
+            version: string;
         };
         SaveTrip: {
             /** @description Such as Bus 4 */
@@ -1427,15 +5181,113 @@ export interface components {
             weekdays: number;
         };
         Saved: {
+            code?: components["schemas"]["StudentCode"] | null;
             /** @description Nothing is saved while there is one */
             errors: components["schemas"]["FieldError"][];
-            /** @description First passwords of new logins, shown this once */
+            /** @description First passwords of new logins, shown this once. Students have none */
             logins: components["schemas"]["NewPassword"][];
+            /**
+             * @description Of a new student: the parent is here already, and `parent_is` does not say what to do. Nothing
+             *     is saved then either
+             */
+            same: components["schemas"]["Person"][];
+        };
+        SavedEntry: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description For a holiday: registers of these days that are marked already. They stay and count
+             */
+            marked: number;
+            /**
+             * Format: date
+             * @description The first day of these registers
+             */
+            marked_from?: string | null;
+            /**
+             * Format: int64
+             * @description How many people got the message
+             */
+            told: number;
+        };
+        SavedPeriods: {
+            /** @description By time */
+            periods: components["schemas"]["Period"][];
+            periods_version: string;
+        };
+        SavedRegister: {
+            /**
+             * @description Students whose mark was not taken: they are not in this section any more, or were marked in
+             *     another one on that day
+             */
+            left_out: number[];
+            /** Format: int64 */
+            version: number;
+        };
+        SavedStaffDay: {
+            /** Format: int64 */
+            version: number;
+        };
+        SavedTimetable: {
+            /** @description Empty: it is saved. Otherwise nothing was saved */
+            clashes: components["schemas"]["Clash"][];
+            /** @description Of the week as it is now */
+            version: string;
+        };
+        SchoolCalendar: {
+            /** @description Every day without school, oldest first: for the class of the student, or for all classes */
+            closed: components["schemas"]["ClosedDay"][];
+            /** @description From Monday to Sunday */
+            days_off: components["schemas"]["DaysOff"][];
+            /** @description By the first day */
+            entries: components["schemas"]["CalendarEntry"][];
+            /** @description Without a student: days on which some classes have school and others not */
+            partly: string[];
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+            year: components["schemas"]["CalendarYear"];
+            /** @description Those that can be asked for, oldest first */
+            years: components["schemas"]["CalendarYear"][];
         };
         SchoolCreated: {
             admin: components["schemas"]["NewPassword"];
             /** Format: int64 */
             id: number;
+        };
+        SchoolModule: {
+            built: boolean;
+            /** @description The plan names it or its group. Of a group: all of it, also parts added later */
+            by_plan: boolean;
+            group?: components["schemas"]["Module"] | null;
+            /** @description The school does not want to see it, or not its group */
+            hidden: boolean;
+            module: components["schemas"]["Module"];
+            /** @description What holds now. Of a group: at least one part is on */
+            on: boolean;
+            switch?: components["schemas"]["Switch"] | null;
+        };
+        SchoolPlan: {
+            modules: components["schemas"]["SchoolModule"][];
+            plan?: string | null;
+            /**
+             * Format: int64
+             * @description Empty when the school is on no plan. Then it has no module either
+             */
+            plan_id?: number | null;
+            /**
+             * Format: int32
+             * @description Empty: no limit
+             */
+            student_limit?: number | null;
+            /**
+             * Format: int64
+             * @description Without those who have left
+             */
+            students: number;
         };
         SchoolRow: {
             board: string;
@@ -1444,10 +5296,46 @@ export interface components {
             /** Format: int64 */
             id: number;
             name: string;
+            /** @description Empty when the school is on no plan */
+            plan?: string | null;
             slug: string;
             status: string;
+            /**
+             * Format: int32
+             * @description Empty: no limit
+             */
+            student_limit?: number | null;
+            /**
+             * Format: int64
+             * @description Without those who have left
+             */
+            students: number;
+        };
+        SectionLessons: {
+            class_name: string;
+            /**
+             * Format: int64
+             * @description In a week
+             */
+            lessons: number;
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            /**
+             * Format: int64
+             * @description Of these, those that nobody teaches yet
+             */
+            without_teacher: number;
+        };
+        SectionName: {
+            class_name: string;
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
         };
         SectionRow: {
+            /** @description This person may see and renew the codes of its students */
+            codes: boolean;
             /** Format: int64 */
             id: number;
             name: string;
@@ -1458,12 +5346,37 @@ export interface components {
             class_teacher?: components["schemas"]["ClassTeacher"] | null;
             subjects: components["schemas"]["Teaching"][];
         };
+        SectionTimetable: {
+            /** @description Where the teachers of `choices` teach in other sections */
+            busy: components["schemas"]["Busy"][];
+            /** @description Every subject of the school, those with a teacher first */
+            choices: components["schemas"]["Choice"][];
+            class_name: string;
+            /** @description Weekdays with school, and any other with a lesson. 1 for Monday */
+            days: number[];
+            /** @description By weekday, then the time of the period */
+            lessons: components["schemas"]["Lesson"][];
+            /** @description By time */
+            periods: components["schemas"]["Period"][];
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            /** @description To send back with the changed week */
+            version: string;
+        };
         Seen: {
             /**
              * Format: int64
              * @description The newest one on the screen. Everything of mine up to it counts as seen.
              */
             up_to_id: number;
+        };
+        /** @description The children of a login as they stood on the screen when the office said yes */
+        SeenChildren: {
+            /** @description By their `id`, not the student ID */
+            student_ids: number[];
+            /** Format: int64 */
+            user_id: number;
         };
         SendResult: {
             /**
@@ -1475,7 +5388,7 @@ export interface components {
             unknown: string[];
         };
         SentRow: {
-            /** @description SCHOOL, ROLE or PEOPLE */
+            /** @description SCHOOL, ROLE, SECTION or PEOPLE */
             audience: string;
             body: string;
             /** Format: date-time */
@@ -1485,9 +5398,28 @@ export interface components {
             /** Format: int64 */
             people: number;
             role?: components["schemas"]["Role"] | null;
+            /** @description With SECTION, such as 5-A */
+            section?: string | null;
             /** Format: int64 */
             seen: number;
             title: string;
+        };
+        SeparateParents: {
+            /** @description Up to 300 letters */
+            reason: string;
+            /** @description Of the login, and of the other parent when that one is here */
+            seen: components["schemas"]["SeenChildren"][];
+            /** @description By their `id`, not the student ID: those who are not this parent's. At least one stays */
+            student_ids: number[];
+            /** @description A new parent, although somebody with this name and phone is here */
+            sure?: boolean;
+            /**
+             * Format: int64
+             * @description The login that shows children of two families
+             */
+            user_id: number;
+            /** @description Whose they are */
+            who: components["schemas"]["Who"];
         };
         Session: {
             access_token: string;
@@ -1497,6 +5429,56 @@ export interface components {
         };
         SetActive: {
             is_active: boolean;
+        };
+        SetColor: {
+            /** @description Such as #7A1F2B, dark enough for white letters */
+            color: string;
+        };
+        SetDaysOff: {
+            /** @description From Monday to Sunday */
+            days_off: components["schemas"]["DaysOff"][];
+            /**
+             * Format: int64
+             * @description The current school year or a later one
+             */
+            year: number;
+        };
+        SetHomework: {
+            /** @description Up to 2000 letters. It can hold links */
+            body?: string | null;
+            /**
+             * Format: date
+             * @description The last day, from today to the end of the school year
+             */
+            due_on: string;
+            /** @description By `id`, 1 to 20. Each gets an assignment of its own */
+            sections: number[];
+            /** Format: int64 */
+            subject_id: number;
+            /** @description Also send a message to the students of the sections and their parents. It needs no other right */
+            tell: boolean;
+            /** @description Up to 150 letters */
+            title: string;
+        };
+        SetLeaveDays: {
+            /**
+             * Format: double
+             * @description For the current school year, in whole or half days, up to 366. Empty: as the type says
+             */
+            days?: number | null;
+            /** Format: int64 */
+            type_id: number;
+        };
+        SetPersonRight: {
+            /**
+             * Format: date
+             * @description The last day it holds. Empty: without an end
+             */
+            ends_on?: string | null;
+            reach?: components["schemas"]["Reach"] | null;
+        };
+        SetRoleRight: {
+            reach: components["schemas"]["Reach"];
         };
         SetRoles: {
             roles: components["schemas"]["Role"][];
@@ -1509,30 +5491,191 @@ export interface components {
             section_id?: number | null;
             status: components["schemas"]["StudentStatus"];
         };
+        SetSubstitute: {
+            /**
+             * Format: date
+             * @description From today on, at most 60 days ahead
+             */
+            on: string;
+            /** Format: int64 */
+            period_id: number;
+            /** Format: int64 */
+            section_id: number;
+            /**
+             * Format: int64
+             * @description One of `free` for this lesson. Empty: nobody any more
+             */
+            user_id?: number | null;
+        };
+        SetSwitch: {
+            /**
+             * Format: date
+             * @description The last day it holds. Empty: without an end
+             */
+            ends_on?: string | null;
+            /** @description Empty: as the plan says again */
+            on?: boolean | null;
+            /** @description Up to 300 letters. The school can read it in its log */
+            reason?: string | null;
+        };
         SetTeachers: {
             /** Format: int64 */
             class_teacher?: number | null;
             /** @description Up to 60 */
             subjects: components["schemas"]["SubjectTeacher"][];
         };
+        Slab: {
+            /** Format: double */
+            percent: number;
+            /**
+             * Format: double
+             * @description The last one has no end.
+             */
+            up_to?: number | null;
+        };
+        /** @description One payslip, stored as it is. The net is the gross without the cuts. */
+        Slip: {
+            cuts: components["schemas"]["CutLine"][];
+            /** Format: double */
+            cuts_total: number;
+            days: components["schemas"]["SlipDays"];
+            earned: components["schemas"]["EarnedLine"][];
+            employer: components["schemas"]["EmployerShare"];
+            /** Format: double */
+            gross: number;
+            /** Format: double */
+            net: number;
+            /**
+             * Format: double
+             * @description What of the gross counts for the income tax
+             */
+            taxable: number;
+            /**
+             * Format: double
+             * @description For PF, ESI and the limit of the cuts
+             */
+            wages: number;
+            warnings: components["schemas"]["PayWarning"][];
+        };
+        SlipDays: {
+            /** Format: int32 */
+            employed: number;
+            /** Format: int32 */
+            in_month: number;
+            /** Format: double */
+            paid: number;
+            /** Format: double */
+            unpaid: number;
+        };
+        SlipRow: {
+            /** Format: double */
+            gross: number;
+            /** Format: int64 */
+            id: number;
+            /** @description FINAL: the settlement of somebody who left */
+            kind: components["schemas"]["RunKind"];
+            /** @description Such as 2026-12 */
+            month: string;
+            /** Format: double */
+            net: number;
+            paid_how?: components["schemas"]["PaidHow"] | null;
+            /**
+             * Format: date
+             * @description Empty: not marked as paid
+             */
+            paid_on?: string | null;
+        };
         /** @description The staff form without the ID, the roles and the password */
         StaffChange: {
             email?: string | null;
+            job?: string | null;
             joined?: string | null;
             name?: string | null;
             phone?: string | null;
             qualification?: string | null;
         };
+        /** @description How many days there are with each mark, and of leave. Beside half a day of leave a mark counts 0.5 */
+        StaffCounts: {
+            /** Format: double */
+            absent: number;
+            /**
+             * Format: int32
+             * @description Marked with half a day
+             */
+            half_day: number;
+            /** Format: double */
+            late: number;
+            /**
+             * Format: double
+             * @description Approved leave and days marked as leave. Half a day counts 0.5
+             */
+            leave: number;
+            /** Format: double */
+            present: number;
+        };
+        StaffDay: {
+            closed?: components["schemas"]["Closed"] | null;
+            counts: components["schemas"]["StaffCounts"];
+            /**
+             * @description The school has the module Staff leave: LEAVE is no mark here any more, it is asked for there.
+             *     Switched off, approved leave still shows
+             */
+            has_leave: boolean;
+            may: components["schemas"]["MayMark"];
+            /**
+             * Format: date-time
+             * @description The clock of the server
+             */
+            now: string;
+            /** Format: date */
+            on: string;
+            /** @description By name: who worked here on this day, and whoever has a mark on it */
+            people: components["schemas"]["StaffDayRow"][];
+            saved?: components["schemas"]["LastSave"] | null;
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+            /**
+             * Format: int64
+             * @description Goes up with every save. Send it back as `based_on`
+             */
+            version?: number | null;
+        };
+        StaffDayRow: {
+            /** @description False: the login is blocked */
+            is_active: boolean;
+            job_title?: string | null;
+            leave?: components["schemas"]["DayLeave"] | null;
+            login_id: string;
+            mark?: components["schemas"]["Mark"] | null;
+            name: string;
+            /** @description Without PARENT */
+            roles: components["schemas"]["Role"][];
+            /** Format: int64 */
+            user_id: number;
+        };
         StaffDetail: {
             email?: string | null;
+            job_title?: string | null;
             /** Format: date */
             joined_on?: string | null;
+            /**
+             * Format: date
+             * @description The last working day, also one ahead. After it the login shows only the own children
+             */
+            left_on?: string | null;
             login_id: string;
+            /** @description What this person logs in with */
+            login_number?: string | null;
             name: string;
             phone?: string | null;
-            /** @description Kept for teachers only, as is the joining date */
+            /** @description Kept for teachers only */
             qualification?: string | null;
             roles: components["schemas"]["Role"][];
+            /** @description The lessons and subjects of this year that name this person */
+            still_named: components["schemas"]["StillNamed"];
             /** Format: int64 */
             user_id: number;
         };
@@ -1540,6 +5683,8 @@ export interface components {
         StaffForm: {
             email?: string | null;
             id?: string | null;
+            /** @description What this person does, such as Maths teacher. Up to 60 letters */
+            job?: string | null;
             joined?: string | null;
             name?: string | null;
             password?: string | null;
@@ -1548,20 +5693,117 @@ export interface components {
             /** @description Such as Teacher, or "Teacher, Driver" */
             role?: string | null;
         };
+        StaffLeaveDetail: components["schemas"]["StaffLeaveRow"] & {
+            /** @description Others with approved leave on one of its days, by name */
+            away: components["schemas"]["AwayPerson"][];
+            /** @description What the person has in the school year of this leave, by name */
+            balance: components["schemas"]["LeaveBalance"][];
+            /**
+             * Format: int64
+             * @description Lessons of the person on its days. Empty: the school has no timetable here
+             */
+            lessons?: number | null;
+            /** @description The person asking may cancel it now, or end it early */
+            may_cancel: boolean;
+            /** @description The person asking may answer it now */
+            may_decide: boolean;
+        };
+        StaffLeaveRow: components["schemas"]["LeaveShown"] & {
+            /** @description The office has entered it, not the person */
+            by_office: boolean;
+            /** @description Who approved, refused or cancelled it */
+            decided_by?: string | null;
+            job_title?: string | null;
+            login_id: string;
+            name: string;
+            /** Format: int64 */
+            user_id: number;
+            /** @description To send back with the answer */
+            version: string;
+        };
+        StaffMark: {
+            mark?: components["schemas"]["Mark"] | null;
+            /** Format: int64 */
+            user_id: number;
+        };
+        StaffMonth: {
+            /** @description Such as 2026-12 */
+            month: string;
+            /** @description By name: who worked here in this month, and whoever has a mark in it */
+            people: components["schemas"]["StaffMonthRow"][];
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+        };
+        StaffMonthRow: {
+            /** @description Days with each mark, and days of leave up to today */
+            counts: components["schemas"]["StaffCounts"];
+            /** @description False: the login is blocked */
+            is_active: boolean;
+            job_title?: string | null;
+            /** Format: date */
+            joined_on?: string | null;
+            /**
+             * Format: date
+             * @description The last working day
+             */
+            left_on?: string | null;
+            login_id: string;
+            name: string;
+            /**
+             * Format: int32
+             * @description Days up to today without a mark, on which the school was not closed and this person worked here
+             *     and was not on leave the whole day
+             */
+            open: number;
+            /** @description Without PARENT */
+            roles: components["schemas"]["Role"][];
+            /** Format: int64 */
+            user_id: number;
+        };
         StaffRow: {
             email?: string | null;
             has_logged_in: boolean;
             is_active: boolean;
+            job_title?: string | null;
             /** Format: date-time */
             last_login_at?: string | null;
+            /**
+             * Format: date
+             * @description The last working day, also one ahead
+             */
+            left_on?: string | null;
+            /** @description What the school calls this person */
             login_id: string;
+            /** @description What this person logs in with */
+            login_number?: string | null;
             name: string;
             phone?: string | null;
             roles: components["schemas"]["Role"][];
             /** Format: int64 */
             user_id: number;
         };
-        /** @description The student form without the ID and the passwords */
+        /** @description Where somebody is still named this year. The office changes that when it has found somebody else */
+        StillNamed: {
+            /**
+             * Format: int64
+             * @description Sections with this class teacher
+             */
+            classes: number;
+            /**
+             * Format: int64
+             * @description In a week
+             */
+            lessons: number;
+            /**
+             * Format: int64
+             * @description A subject in two sections counts twice
+             */
+            subjects: number;
+        };
+        /** @description The student form without the ID and the password */
         StudentChange: {
             address?: string | null;
             apaar?: string | null;
@@ -1578,11 +5820,21 @@ export interface components {
             section?: string | null;
             srn?: string | null;
         };
+        StudentCode: {
+            /** @description Empty when the student has none, or when it cannot be opened any more: make a new one */
+            code?: string | null;
+            /** Format: date-time */
+            made_at?: string | null;
+            student: components["schemas"]["MyStudent"];
+            /** @description Somebody has logged in with it */
+            used: boolean;
+        };
         StudentDetail: {
             address?: string | null;
             /** Format: date */
             admitted_on?: string | null;
             apaar?: string | null;
+            /** @description Empty also for those who may not see it, as are the address and the numbers below */
             blood?: string | null;
             /**
              * Format: int64
@@ -1599,6 +5851,7 @@ export interface components {
             left_on?: string | null;
             name: string;
             name_hi?: string | null;
+            /** @description First contact first */
             parents: components["schemas"]["GuardianRow"][];
             pen?: string | null;
             ppp?: string | null;
@@ -1625,8 +5878,12 @@ export interface components {
             name?: string | null;
             name_hi?: string | null;
             parent?: string | null;
+            /**
+             * @description Only after an answer with `same`: `apart` for a new parent with a login of their own, or
+             *     `known:` and the user ID of one of those named there
+             */
+            parent_is?: string | null;
             parent_password?: string | null;
-            password?: string | null;
             pen?: string | null;
             phone?: string | null;
             ppp?: string | null;
@@ -1635,10 +5892,50 @@ export interface components {
             section?: string | null;
             srn?: string | null;
         };
+        StudentImportForm: {
+            /**
+             * @description JSON, by the `key` of each match: `apart`, every child gets a parent login of its own;
+             *     `together`, one new login for these children; or `known:` and the user ID of one of `known`
+             * @example {"0123456789abcdef":"apart"}
+             */
+            answers?: string | null;
+            /** Format: binary */
+            file: string;
+        };
+        StudentLogin: {
+            /**
+             * @description Small letters, spaces and hyphens are fine.
+             * @example K7M4XPA2
+             */
+            code: string;
+            /**
+             * @description What `/auth/phone` gave this phone, for whichever student logs in on it. Without it the phone
+             *     counts as a new one each time.
+             */
+            phone?: string | null;
+            /**
+             * @description Which kind of phone, for the message to the parents.
+             * @example Redmi Note 12
+             */
+            phone_name?: string | null;
+            /**
+             * @description Sent by a school's own app, which opens nothing of another school.
+             * @example ABC01
+             */
+            school_code?: string | null;
+            /** @description Only after the answer `student_id_needed`. */
+            student_id?: string | null;
+        };
+        StudentParents: {
+            /** @description First contact first */
+            parents: components["schemas"]["LinkedParent"][];
+            student: components["schemas"]["LinkedChild"];
+        };
         StudentRow: components["schemas"]["MyStudent"] & {
-            /** @description False until the first password has been replaced. */
+            /** @description False until the code has been used, or the password from before there were codes */
             has_logged_in: boolean;
             is_active: boolean;
+            /** @description First contact first */
             parents: components["schemas"]["ParentRow"][];
             /** Format: int64 */
             user_id?: number | null;
@@ -1658,11 +5955,33 @@ export interface components {
             /** Format: int64 */
             user_id: number;
         };
+        SubstituteDay: {
+            closed?: components["schemas"]["Closed"] | null;
+            /**
+             * Format: date
+             * @description The last day for which somebody can be chosen, or today when that is over
+             */
+            last_day: string;
+            /** @description Lessons of teachers who are away, by the time of the period */
+            lessons: components["schemas"]["LessonToCover"][];
+            /** @description The person asking may choose for this day */
+            may_change: boolean;
+            /** Format: date */
+            on: string;
+            /** @description By time */
+            periods: components["schemas"]["Period"][];
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+        };
         SuperAuditRow: {
             /** Format: int64 */
             about_school_id?: number | null;
             action: string;
             after_data?: Record<string, never> | null;
+            before_data?: Record<string, never> | null;
             /** Format: date-time */
             created_at: string;
             entity: string;
@@ -1677,6 +5996,78 @@ export interface components {
             email: string;
             password: string;
         };
+        Surcharge: {
+            /**
+             * Format: double
+             * @description For an income above this
+             */
+            above: number;
+            /**
+             * Format: double
+             * @description Of the tax
+             */
+            percent: number;
+        };
+        /** @description Set for one school, in place of what its plan says */
+        Switch: {
+            /**
+             * Format: date
+             * @description The last day it holds
+             */
+            ends_on?: string | null;
+            on: boolean;
+            reason?: string | null;
+        };
+        TakeBack: {
+            /** Format: int64 */
+            based_on: number;
+            /** @description A UUID made for this step. The same one again changes nothing */
+            client_id: string;
+            /** Format: date */
+            on: string;
+            /** @description Up to 300 letters */
+            reason: string;
+            /** Format: int64 */
+            section_id: number;
+        };
+        /** @enum {string} */
+        TaxBy: "AUTO" | "FIXED";
+        /** @description The new regime */
+        TaxRules: {
+            /** Format: double */
+            cess: number;
+            /** Format: double */
+            rebate_max: number;
+            /** Format: double */
+            rebate_up_to: number;
+            /** @description From low to high */
+            slabs: components["schemas"]["Slab"][];
+            /** Format: double */
+            standard: number;
+            /** @description From low to high */
+            surcharge: components["schemas"]["Surcharge"][];
+        };
+        TeacherLessons: {
+            /**
+             * Format: int64
+             * @description In a week
+             */
+            lessons: number;
+            name: string;
+            /** Format: int64 */
+            user_id: number;
+        };
+        TeacherTimetable: {
+            /** @description Weekdays with school, and any other with a lesson. 1 for Monday */
+            days: number[];
+            /** @description In every section, by weekday, then the time of the period */
+            lessons: components["schemas"]["Lesson"][];
+            name: string;
+            /** @description By time */
+            periods: components["schemas"]["Period"][];
+            /** Format: int64 */
+            user_id: number;
+        };
         Teaching: {
             subject: string;
             /** Format: int64 */
@@ -1684,6 +6075,30 @@ export interface components {
             teacher: string;
             /** Format: int64 */
             user_id: number;
+        };
+        TimetableOverview: {
+            /** @description Weekdays with school, and any other with a lesson. 1 for Monday */
+            days: number[];
+            /** @description By time */
+            periods: components["schemas"]["Period"][];
+            /** @description To send back with changed periods */
+            periods_version: string;
+            /** @description In the order of the classes */
+            sections: components["schemas"]["SectionLessons"][];
+            /** @description Who teaches here now and has an open login, and whoever still has lessons, by name */
+            teachers: components["schemas"]["TeacherLessons"][];
+        };
+        /** @description A lesson of today */
+        TodayLesson: {
+            /** @description Who takes it today instead */
+            covered_by?: string | null;
+            /** Format: int64 */
+            period_id: number;
+            room?: string | null;
+            subject: string;
+            subject_hi?: string | null;
+            /** @description Empty: nobody teaches it yet */
+            teacher?: string | null;
         };
         TripSaved: {
             /**
@@ -1698,6 +6113,54 @@ export interface components {
             /** @description The six digits now shown in the authenticator app, to switch on as well as off. */
             code: string;
             enabled: boolean;
+        };
+        UsedRule: {
+            /** @description Such as 2026-10 */
+            from_month: string;
+            kind: components["schemas"]["RuleKind"];
+            source: string;
+            value: components["schemas"]["RuleValue"];
+        };
+        WageRules: {
+            /**
+             * Format: double
+             * @description So much of the salary may be house rent and conveyance. What is above counts as wages.
+             */
+            max_excluded: number;
+        };
+        /** @description Labour welfare fund of the state */
+        Welfare: {
+            /**
+             * Format: double
+             * @description The employer pays the amount of the employee so many times.
+             */
+            employer_times: number;
+            /** Format: double */
+            max: number;
+            /** Format: double */
+            percent: number;
+        };
+        /** @description Who the parent is */
+        Who: {
+            /** @enum {string} */
+            is: "NEW";
+            name?: string | null;
+            phone?: string | null;
+        } | {
+            /** @enum {string} */
+            is: "KNOWN";
+            /** Format: int64 */
+            user_id: number;
+        };
+        /** @description Somebody who should be paid, but nobody has entered what */
+        WithoutSalary: {
+            job_title?: string | null;
+            /** Format: date */
+            left_on?: string | null;
+            login_id: string;
+            name: string;
+            /** Format: int64 */
+            user_id: number;
         };
         YearRow: {
             /** Format: date */
@@ -1728,6 +6191,477 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    get_access: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Access"];
+                };
+            };
+        };
+    };
+    get_person: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonAccess"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_person_right: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+                permission: components["schemas"]["Permission"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPersonRight"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_holders: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                permission: components["schemas"]["Permission"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_Holder"];
+                };
+            };
+        };
+    };
+    set_role_right: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role: components["schemas"]["Role"];
+                permission: components["schemas"]["Permission"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetRoleRight"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    change_advance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdvanceChange"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_advance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    add_return: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewReturn"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_return: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                return_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    day: {
+        parameters: {
+            query?: {
+                /** @description Empty: today, in India */
+                on?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttendanceDay"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    save: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveRegister"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedRegister"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    register: {
+        parameters: {
+            query?: {
+                /** @description Empty: today, in India */
+                on?: string;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Register"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    take_back: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TakeBack"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     list_audit: {
         parameters: {
             query?: {
@@ -1890,6 +6824,25 @@ export interface operations {
             };
         };
     };
+    new_phone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewPhone"];
+                };
+            };
+        };
+    };
     refresh: {
         parameters: {
             query?: never;
@@ -1912,6 +6865,45 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    student_login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudentLogin"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1993,6 +6985,222 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TripSaved"];
                 };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_calendar: {
+        parameters: {
+            query?: {
+                /** @description The school year. Empty: the current one */
+                year?: number;
+                /** @description A child of mine, or myself as a student, by `id`: only what is for that class */
+                student?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchoolCalendar"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    add_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveEntry"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedEntry"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_days_off: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetDaysOff"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    change_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveEntry"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedEntry"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
@@ -2219,11 +7427,245 @@ export interface operations {
                 };
                 content?: never;
             };
-            503: {
+        };
+    };
+    list: {
+        parameters: {
+            query?: {
+                section?: number;
+                subject?: number;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_HomeworkRow"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetHomework"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeworkSet"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    places: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeworkPlaces"];
+                };
+            };
+        };
+    };
+    one: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeworkDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeHomework"];
+            };
+        };
+        responses: {
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    take_back_homework: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckHomework"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
             };
         };
     };
@@ -2342,7 +7784,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "multipart/form-data": components["schemas"]["ImportForm"];
+                "multipart/form-data": components["schemas"]["StudentImportForm"];
             };
         };
         responses: {
@@ -2383,6 +7825,111 @@ export interface operations {
             };
         };
     };
+    list_leave_types: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveType"][];
+                };
+            };
+        };
+    };
+    add_leave_type: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveLeaveType"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    change_leave_type: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveLeaveType"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     me: {
         parameters: {
             query?: never;
@@ -2398,6 +7945,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+        };
+    };
+    my_month: {
+        parameters: {
+            query: {
+                /** @description The student, by `id` */
+                student: number;
+                /** @description Such as 2026-12. Empty: this month, in India */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyMonth"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -2514,6 +8101,158 @@ export interface operations {
             };
         };
     };
+    my_classes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyClasses"];
+                };
+            };
+        };
+    };
+    my_homework: {
+        parameters: {
+            query: {
+                /** @description The student, by `id` */
+                student: number;
+                /** @description 50 at a time */
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyHomework"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    my_leaves: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyLeaves"];
+                };
+            };
+        };
+    };
+    ask_for_leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AskLeave"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    cancel_my_leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     inbox: {
         parameters: {
             query?: {
@@ -2554,6 +8293,130 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    my_payslips: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SlipRow"][];
+                };
+            };
+        };
+    };
+    my_payslip: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPayslip"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    my_days: {
+        parameters: {
+            query?: {
+                /** @description Such as 2026-12. Empty: this month, in India */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyStaffMonth"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    my_timetable: {
+        parameters: {
+            query?: {
+                /**
+                 * @description A child of mine, or myself as a student, by `id`: the week of the section. Empty: my own
+                 *     lessons as a teacher
+                 */
+                student?: number;
+                /**
+                 * @description The whole week of a section where I teach, or of any with SEE_TIMETABLE. Not together with
+                 *     `student`
+                 */
+                section?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyTimetable"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
             };
         };
     };
@@ -2648,6 +8511,157 @@ export interface operations {
                     "application/json": components["schemas"]["SendResult"];
                 };
             };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    find_parents: {
+        parameters: {
+            query: {
+                /**
+                 * @description Part of a name, of a login ID, of a phone number, or of the student ID of a child. At least 2
+                 *     letters or digits.
+                 */
+                search: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Person"][];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    join_parents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JoinParents"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParentsChanged"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    separate_parents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeparateParents"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParentsChanged"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2680,9 +8694,584 @@ export interface operations {
             };
         };
     };
-    branding: {
+    payroll_overview: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollOverview"];
+                };
+            };
+        };
+    };
+    delete_extra: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_payroll_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollSettings"];
+                };
+            };
+        };
+    };
+    set_payroll_settings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollSettings"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    add_extras: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Such as 2026-12 */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManyExtras"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunView"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    approve_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunVersion"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    check_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunVersion"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    mark_paid: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkPaid"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_run_person: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run: string;
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunPerson"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    reopen_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Reopen"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    uncheck_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPlan"];
+                };
+            };
+        };
+    };
+    hide_module: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                module: components["schemas"]["Module"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HideModule"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ready: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    set_color: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetColor"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_logo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["ImportForm"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    remove_logo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    logo: {
+        parameters: {
+            query?: {
+                /** @description As it stands in `Brand.logo` */
+                v?: string;
+            };
             header?: never;
             path: {
                 code: string;
@@ -2696,7 +9285,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Brand"];
+                    "image/png": number[];
                 };
             };
             404: {
@@ -2774,6 +9363,46 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    activity: {
+        parameters: {
+            query?: {
+                /** @description Only what was before the row with this `key` */
+                before?: string;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Activity"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2895,11 +9524,13 @@ export interface operations {
             };
         };
         responses: {
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Fitted"];
+                };
             };
             404: {
                 headers: {
@@ -2933,7 +9564,9 @@ export interface operations {
                 page?: number;
                 size?: number;
                 search?: string;
-                role?: "SCHOOL_ADMIN" | "PRINCIPAL" | "ACCOUNTANT" | "TEACHER" | "DRIVER" | "PARENT" | "STUDENT";
+                role?: "SCHOOL_ADMIN" | "PRINCIPAL" | "ACCOUNTANT" | "TEACHER" | "DRIVER" | "OTHER_STAFF" | "PARENT" | "STUDENT";
+                /** @description true: those whose last working day is over, instead of those who work here */
+                left?: boolean;
             };
             header?: never;
             path?: never;
@@ -2970,6 +9603,303 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Saved"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    staff_day: {
+        parameters: {
+            query?: {
+                /** @description Empty: today, in India */
+                on?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffDay"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    save_staff_day: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveStaffDay"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedStaffDay"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    month: {
+        parameters: {
+            query?: {
+                /** @description Such as 2026-12. Empty: this month, in India */
+                month?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffMonth"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_leaves: {
+        parameters: {
+            query?: {
+                /** @description Empty: all of them */
+                status?: components["schemas"]["LeaveStatus"];
+                /** @description Only those that touch the days from here */
+                from?: string;
+                /** @description to here, by their first day. Both or none */
+                to?: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_StaffLeaveRow"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    enter_leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnterLeave"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    one_leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffLeaveDetail"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    cancel_leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelLeave"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    decide_leave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecideLeave"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             409: {
@@ -3042,6 +9972,364 @@ export interface operations {
                     "application/json": components["schemas"]["Saved"];
                 };
             };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    add_advance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAdvance"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    add_by_hand: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewByHand"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_by_hand: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+                /** @description Such as 2026-11 */
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    add_extra: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewExtra"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    leave_days_of_person: {
+        parameters: {
+            query?: {
+                /** @description In the school year of this day. Empty, or a day of no year: in the current one */
+                on?: string;
+            };
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveBalance"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_leave_days_of_person: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetLeaveDays"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_leaving: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Leaving"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_pay: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonPay"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_pay_details: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayDetails"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3080,6 +10368,161 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    add_salary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSalary"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_salary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    renew: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodesOf"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentCode"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CodesOf"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentCode"][];
+                };
             };
             404: {
                 headers: {
@@ -3218,6 +10661,200 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Saved"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_parents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentParents"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    add_parent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddParent"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParentsChanged"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    first_contact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                guardian_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Because"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParentsChanged"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    remove_parent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                guardian_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RemoveParent"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParentsChanged"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             404: {
@@ -3417,7 +11054,82 @@ export interface operations {
             };
         };
     };
-    list_audit: {
+    lessons_to_cover: {
+        parameters: {
+            query?: {
+                /** @description At most 60 days ahead. A day of no school year has no lessons. Empty: today, in India */
+                on?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubstituteDay"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_substitute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetSubstitute"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_super_audit: {
         parameters: {
             query?: {
                 before_id?: number;
@@ -3517,6 +11229,243 @@ export interface operations {
             };
         };
     };
+    list_payroll_rules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollRule"][];
+                };
+            };
+        };
+    };
+    add_payroll_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewRule"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_payroll_rule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_plans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plans"];
+                };
+            };
+        };
+    };
+    add_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavePlan"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    change_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavePlan"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    retire_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetirePlan"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     list_schools: {
         parameters: {
             query?: {
@@ -3560,6 +11509,14 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SchoolCreated"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
             409: {
@@ -3631,6 +11588,287 @@ export interface operations {
             };
         };
     };
+    switch_module: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                module: components["schemas"]["Module"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetSwitch"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    school_plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchoolPlan"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    move_school: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveSchool"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    overview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimetableOverview"];
+                };
+            };
+        };
+    };
+    save_periods: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavePeriods"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedPeriods"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    of_section: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionTimetable"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    save_section: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveTimetable"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedTimetable"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    of_teacher: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeacherTimetable"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     reset_passwords: {
         parameters: {
             query?: never;
@@ -3652,7 +11890,23 @@ export interface operations {
                     "application/json": components["schemas"]["NewPassword"][];
                 };
             };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3682,6 +11936,14 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
             };
             404: {
                 headers: {

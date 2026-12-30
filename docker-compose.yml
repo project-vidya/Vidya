@@ -1,9 +1,11 @@
-# For local use only. `npm run dev` does not need it: see USE_DATABASE_URL in .env.example.
-# MinIO is added in the phase that stores the first file.
+# Vidya on your own computer, for development only: docker compose up, or on Windows vidya.cmd.
+# Nothing else has to be installed. The first start downloads and builds everything, later ones are quick.
+name: vidya
 services:
   mysql:
     image: mysql:8.4
-    command: --character-set-server=utf8mb4
+    # Without its own statistics it needs half the memory
+    command: --character-set-server=utf8mb4 --performance-schema=OFF
     environment:
       MYSQL_DATABASE: vidya
       MYSQL_USER: vidya
@@ -12,8 +14,56 @@ services:
     ports: ["127.0.0.1:3312:3306"]
     volumes: ["mysql:/var/lib/mysql"]
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-uvidya", "-pvidya-local"]
-      interval: 5s
-      retries: 20
+      # 127.0.0.1 and not localhost: during its first start MySQL answers there for a moment and then stops again
+      test: ["CMD", "mysqladmin", "ping", "-h127.0.0.1", "-uvidya", "-pvidya-local"]
+      interval: 3s
+      retries: 100
+    attach: false
+
+  api:
+    image: rust:1.100-bookworm
+    command: bash /code/docker/api.sh
+    init: true
+    depends_on: { mysql: { condition: service_healthy } }
+    environment:
+      APP_ENV: development
+      BIND: 0.0.0.0:8900
+      DATABASE_URL: mysql://vidya:vidya-local@mysql:3306/vidya
+      PHONE_ADDRESS: ${PHONE_ADDRESS:-}
+    # Open to the Wi-Fi, so that the app on your phone reaches it
+    ports: ["8900:8900"]
+    volumes: [".:/code:ro", "api:/data", "cargo:/usr/local/cargo/registry"]
+    restart: on-failure
+
+  web:
+    image: node:22-bookworm-slim
+    command: node /code/docker/node.mjs web
+    init: true
+    environment:
+      API_URL: http://api:8900
+    ports: ["127.0.0.1:5173:5173"]
+    volumes: [".:/code:ro", "web:/vidya"]
+    restart: on-failure
+
+  # The test app on your phone gets its code from here, so a change shows within seconds
+  app:
+    image: node:22-bookworm-slim
+    command: node /code/docker/node.mjs app
+    init: true
+    environment:
+      API_URL: http://api:8900
+      PHONE_ADDRESS: ${PHONE_ADDRESS:-}
+      TEST_APP: "1"
+      EXPO_NO_TELEMETRY: "1"
+      # Expo would otherwise ask its own servers for newer versions at each start
+      EXPO_OFFLINE: "1"
+    ports: ["8081:8081", "8082:8082"]
+    volumes: [".:/code:ro", "app:/vidya"]
+    restart: on-failure
+
 volumes:
   mysql:
+  api:
+  cargo:
+  web:
+  app:

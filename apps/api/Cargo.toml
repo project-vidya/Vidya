@@ -10,15 +10,17 @@ axum = { version = "0.8", features = ["multipart"] }
 base64 = "0.22"
 calamine = { version = "0.41.0", features = ["dates"] }
 chrono = "0.4"
+hmac = "0.13"
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
 rand = "0.9"
+rust_decimal = { version = "1.43.0", default-features = false, features = ["std", "serde-float"] }
 rust_xlsxwriter = "0.107.0"
-sea-orm = { version = "2", default-features = false, features = ["macros", "sqlx-mysql", "runtime-tokio-rustls", "with-chrono", "with-json"] }
+sea-orm = { version = "2", default-features = false, features = ["macros", "sqlx-mysql", "runtime-tokio-rustls", "with-chrono", "with-json", "with-rust_decimal"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 sqlx = { version = "0.9", default-features = false, features = ["mysql", "migrate", "macros", "runtime-tokio"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 totp-rs = { version = "6.0.0", features = ["qr", "gen_secret"] }
 tower-http = { version = "0.6", features = ["set-header", "trace", "limit"] }
 tracing = "0.1.45"
@@ -27,8 +29,10 @@ utoipa = { version = "6.0.0", features = ["axum_extras", "chrono"] }
 utoipa-axum = "0.3.0"
 utoipa-swagger-ui = { version = "10.0.2", features = ["axum"] }
 uuid = { version = "1", features = ["v4"] }
+zip = { version = "9.1", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
 tower = { version = "0.5", features = ["util"] }
 
 # Password hashing and Excel are unusably slow without this

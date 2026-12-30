@@ -6,7 +6,7 @@ Looked up in December 2026. Prices change: check the page behind each link befor
 
 | Need | Choice | Cost | When |
 | --- | --- | --- | --- |
-| Login | ID and password, own system | Free | Now |
+| Login | ID and password, own system. Students: a code instead | Free | Now |
 | Forgot password | School office gives a new one in the panel | Free | Now |
 | Two-step login | Any authenticator app | Free | Now |
 | Push notifications at once | Firebase Cloud Messaging | Free | When you create the account. Until then the phone looks for new messages itself, about every 15 minutes |
@@ -35,17 +35,26 @@ Looked up in December 2026. Prices change: check the page behind each link befor
 
 | Part | How | State |
 | --- | --- | --- |
-| **Accounts from Excel** | Download the file, fill it in, upload. Every mistake is shown with its row. Nothing is saved until all is right. IDs and first passwords come back as an Excel file | **Done** |
-| **Login** | Student ID; P + student ID for the parent, with another password; staff ID. The first password must be changed | **Done** |
-| **Staff roles, blocking, activity log** | One person can be teacher and parent. A block works at once | **Done** |
+| **Accounts from Excel** | Download the file, fill it in, upload. Every mistake is shown with its row. Nothing is saved until all is right. IDs, student codes and first passwords come back as an Excel file | **Done** |
+| **Login** | Students: a code only, in the app. Parents and staff: a number of 6 digits and a password. The first password must be changed. See [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) | **Done** |
+| **Parent links** | Father and mother with a login each, join two logins, separate families, remove a parent, a yes or no to each match in the Excel file | **Done** |
+| **Staff roles, blocking, activity log** | One person can be teacher and parent. Helpers, guards and peons are "Other staff". A block works at once, and a login closes by itself after the last working day | **Done** |
+| **Permissions, modules by plan, open as another user** | See [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) | Phase 1, redesign |
 | **App for each school** | One code base. The school's name, icon and colours are put in when the app is built | **Done for Android** |
-| **Attendance** | Teacher marks the class once; works without internet and is sent later; parents of absent children get a push | Phase 4 |
-| **Homework, notices, timetable, calendar, leave** | Photos and PDFs, read receipts | Phase 4 |
+| **Attendance** | Teacher marks the class once; works without internet and is sent later; parents of absent children get a message in the app, and at once when Firebase is built. See [ATTENDANCE.md](ATTENDANCE.md) | **First version done** |
+| **School calendar and holidays** | Weekly days off, holidays, extra school days, events, for the school or for some classes. Attendance knows them. See [CALENDAR.md](CALENDAR.md) | **First version done** |
+| **Timetable** | Times of the periods, the week of each section and teacher, to print, and in the app. Nobody is in two rooms. See [TIMETABLE.md](TIMETABLE.md) | **First version done** |
+| **Assignments (homework)** | A teacher sets work with a last day and notes who has done it, families see it in the app. Files come later. See [ASSIGNMENTS.md](ASSIGNMENTS.md) | **First version done** |
+| **Staff attendance** | The office marks on the panel who is not there, staff see their own days in the app. See [STAFF_ATTENDANCE.md](STAFF_ATTENDANCE.md) | **First version done**, pages not yet seen on a screen |
+| **Staff leave, substitute teachers** | Staff ask in the app, the office answers, the days left are counted. The office chooses who takes the lessons of a teacher who is away. No numbers of days are filled in, see [STAFF_LEAVE.md](STAFF_LEAVE.md) | **First version done**, pages not yet seen on a screen |
+| **Files with assignments, notices, leave of a student** | Photos and PDFs, read receipts | Phase 4 |
 | **Bus** | See 4 | Phase 5 |
 | **Fees** | See 5 | Phase 6 |
-| **Exams** | Marks, grades, report card as PDF in Hindi or English. Parents see nothing before the school publishes | Phase 7 |
+| **Exams** | A gradebook for each class, a report card for each student in Hindi or English, first to print, later as PDF. Parents see nothing before the school publishes | Phase 1, redesign |
+| **Study content** | Your own notes, question banks and tests, as an extra with its own price. Books only with permission, see [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md) | Phase 2 |
 | **Complaints, meetings, chat with limits** | | Phase 7 |
-| **Admission form, transfer certificate, payroll, library, hostel, UDISE+ export** | Usual parts of Indian [school software](https://www.extramarks.com/blogs/schools/school-erp-software-for-indian-schools-complete-guide-2026/). Not in your first brief | Phase 8, you choose |
+| **Payroll** | Works out the pay of each month from salary, attendance and leave, with PF, ESI, income tax and advances. The office checks, the admin approves, staff see the payslip in the app. Moves no money and files nothing. The rates come from the law and cost nothing, but somebody has to look them up: the income tax each April, the others when they change. See [PAYROLL.md](PAYROLL.md) | **First version done**, pages not yet seen on a screen, an accountant must check it |
+| **Admission form, transfer certificate, library, hostel, UDISE+ export** | Usual parts of Indian [school software](https://www.extramarks.com/blogs/schools/school-erp-software-for-indian-schools-complete-guide-2026/). Not in your first brief | Phase 8, you choose |
 
 ## 4. Bus tracking with the driver's phone
 

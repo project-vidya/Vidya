@@ -1,4 +1,4 @@
-import { get, when } from "@vidya/shared";
+import { aboutOf, get, when, type Schema } from "@vidya/shared";
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { dismissAllNotificationsAsync } from "expo-notifications";
 import { router } from "expo-router";
@@ -9,7 +9,8 @@ import { useTranslation } from "react-i18next";
 import { RefreshControl, StyleSheet, View } from "react-native";
 import { api } from "@/api";
 import { c } from "@/colors";
-import { useMe } from "@/session";
+import { pageOf } from "@/messages";
+import { may, useMe, uses } from "@/session";
 import { TopBar } from "@/TopBar";
 import { Box, Button, ErrorLine, Halo, Loading, Problem, Rise, Screen, T } from "@/ui";
 
@@ -17,7 +18,8 @@ const load = (before_id?: number) => get(api.GET("/api/v1/me/notifications", { p
 
 export default function NotificationsScreen() {
   const { t } = useTranslation();
-  const admin = useMe().roles.includes("SCHOOL_ADMIN");
+  const me = useMe();
+  const sends = may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES");
   const client = useQueryClient();
   const q = useInfiniteQuery({
     queryKey: ["notifications"],
@@ -41,7 +43,7 @@ export default function NotificationsScreen() {
       title={t("nav.notifications")}
       refreshControl={<RefreshControl refreshing={q.isRefetching && !q.isFetchingNextPage} onRefresh={() => void q.refetch()} colors={[c.white]} progressBackgroundColor={c.ink} tintColor={c.white} />}
     >
-      {admin && <Button icon={Send} text={t("notify.write")} onPress={() => router.push("/send")} />}
+      {sends && <Button icon={Send} text={t("notify.write")} onPress={() => router.push("/send")} />}
       {q.isPending ? <Loading /> : !q.data ? <Problem error={q.error} retry={() => void q.refetch()} /> : rows.length === 0 ? (
         <View style={s.empty}>
           <Halo icon={BellRing} size={64} />
@@ -50,23 +52,28 @@ export default function NotificationsScreen() {
         </View>
       ) : (
         <View style={s.list}>
-          {rows.map((r, i) => (
-            <Rise key={r.id} at={Math.min(i, 6)}>
-              <Box style={s.message}>
-                <View style={s.top}>
-                  <T kind="strong" style={s.fill}>{r.title}</T>
-                  {!r.read_at && <View style={s.new}><T kind="small" color={c.white} style={s.newText}>{t("notify.new")}</T></View>}
-                </View>
-                <T>{r.body}</T>
-                <T kind="small" color={c.muted}>{when(r.created_at)}</T>
-              </Box>
-            </Rise>
-          ))}
+          {rows.map((r, i) => <Rise key={r.id} at={Math.min(i, 6)}><Message r={r} /></Rise>)}
           <ErrorLine error={q.error} />
           {q.hasNextPage && <Button kind="quiet" text={t("notify.older")} busy={q.isFetchingNextPage} onPress={() => void q.fetchNextPage()} />}
         </View>
       )}
     </Screen>
+  );
+}
+
+function Message({ r }: { r: Schema["InboxRow"] }) {
+  const { t } = useTranslation();
+  const page = pageOf(useMe(), aboutOf(r));
+  return (
+    <Box style={s.message}>
+      <View style={s.top}>
+        <T kind="strong" style={s.fill}>{r.title}</T>
+        {!r.read_at && <View style={s.new}><T kind="small" color={c.white} style={s.newText}>{t("notify.new")}</T></View>}
+      </View>
+      <T>{r.body}</T>
+      <T kind="small" color={c.muted}>{when(r.created_at)}</T>
+      {page && <Button kind="quiet" text={t("notify.open")} onPress={() => router.push(page)} />}
+    </Box>
   );
 }
 

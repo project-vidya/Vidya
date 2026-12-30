@@ -2,10 +2,11 @@
 //! A place is taken and shown only between the driver's Start and Stop, and only in the hours the school set.
 
 use crate::{
-    auth::{Auth, find_login, my_students},
+    auth::{Auth, find_login, my_children},
     db::SchoolDb,
     error::*,
     models::*,
+    staff::roles_today,
 };
 use axum::{Json, extract::Path, http::StatusCode};
 use bus_runs::Column as R;
@@ -22,7 +23,7 @@ use utoipa::ToSchema;
 
 const STUDENTS_MAX: usize = 200;
 
-fn now_in_india() -> NaiveDateTime {
+pub(crate) fn now_in_india() -> NaiveDateTime {
     (Utc::now() + TimeDelta::minutes(330)).naive_utc()
 }
 
@@ -156,22 +157,28 @@ async fn load(db: &SchoolDb, which: Condition, only: Option<&[u64]>) -> Res<Vec<
 /// All bus trips of the school, and where the buses are now
 #[utoipa::path(get, path = "/bus-trips", tag = "bus", responses((status = 200, body = [BusTrip])))]
 pub async fn list_trips(a: Auth) -> Res<Json<Vec<BusTrip>>> {
-    Ok(Json(load(&a.db, Condition::all(), None).await?))
+    let mut trips = load(&a.db, Condition::all(), None).await?;
+    if a.looking_back {
+        for trip in &mut trips {
+            (trip.open_now, trip.live) = (false, None);
+        }
+    }
+    Ok(Json(trips))
 }
 
 /// A driver's own trips, or the buses of my children
 #[utoipa::path(get, path = "/me/bus-trips", tag = "bus", responses((status = 200, body = [BusTrip])))]
 pub async fn my_trips(a: Auth) -> Res<Json<Vec<BusTrip>>> {
     let active = |c: Condition| Condition::all().add(T::IsActive.eq(true)).add(c);
-    let mut mine = load(
-        &a.db,
-        active(Condition::all().add(T::DriverUserId.eq(a.user.id))),
-        None,
-    )
-    .await?;
+    let mut mine = vec![];
+    // Trips stay named after somebody who is no driver any more, or has left
+    if a.roles.contains(&Role::Driver) {
+        let own = Condition::all().add(T::DriverUserId.eq(a.user.id));
+        mine = load(&a.db, active(own), None).await?;
+    }
     // A child who has left is on no bus
     let children = students::Entity::find()
-        .filter(my_students(&a).await?)
+        .filter(my_children(&a).await?)
         .filter(students::Column::Status.eq("ACTIVE"));
     let children: Vec<u64> =
         a.db.all(children)
@@ -250,10 +257,8 @@ async fn save(a: Auth, id: Option<u64>, b: SaveTrip) -> Res<Json<TripSaved>> {
         .await?
         .filter(|u| u.is_active)
         .ok_or(bad("not_a_driver"))?;
-    let role = user_roles::Entity::find()
-        .filter(user_roles::Column::UserId.eq(driver.id))
-        .filter(user_roles::Column::Role.eq(Role::Driver));
-    if a.db.count(role).await? == 0 {
+    let roles = roles_today(&a.db, driver.id).await?;
+    if !roles.is_some_and(|r| r.contains(&Role::Driver)) {
         return Err(bad("not_a_driver"));
     }
 

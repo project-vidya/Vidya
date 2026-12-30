@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -19,11 +19,11 @@ export type Ask = {
   done?: () => void;
 };
 
-/** A question or a small form in a box. Open while `ask` is there. */
-export function AskDialog({ ask, onClose }: { ask: Ask | null; onClose: () => void }) {
+/** A question or a small form in a box. Open while `ask` is there. `finalFocus`: where the keyboard goes when the button that opened it may be gone. */
+export function AskDialog({ ask, onClose, finalFocus }: { ask: Ask | null; onClose: () => void } & Pick<ComponentProps<typeof DialogContent>, "finalFocus">) {
   return (
     <Dialog open={!!ask} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>{ask && <AskForm ask={ask} onClose={onClose} />}</DialogContent>
+      <DialogContent finalFocus={finalFocus}>{ask && <AskForm ask={ask} onClose={onClose} />}</DialogContent>
     </Dialog>
   );
 }

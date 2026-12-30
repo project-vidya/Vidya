@@ -1,49 +1,39 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { School } from "lucide-react";
+import { useMutation } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Failure, get, logins, school } from "@/api";
+import { Failure, get, logins, school, type Schema } from "@/api";
 import { CodeField, Field, PasswordField } from "@/common/fields";
 import { Front } from "@/common/Shell";
 import { FormError } from "@/common/states";
-import { localName } from "@/i18n";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-
-const KEY = "school_code";
+import { localName } from "@/i18n";
 
 export function LoginPage({ onLogin }: { onLogin: () => void }) {
   const { t } = useTranslation();
-  const [code, setCode] = useState(localStorage.getItem(KEY) ?? "");
-  const [checked, setChecked] = useState(code);
-  const [id, setId] = useState("");
+  const [number, setNumber] = useState("");
   const [password, setPassword] = useState("");
   const [step, setStep] = useState<"password" | "code">("password");
   const [digits, setDigits] = useState("");
   const [forgot, setForgot] = useState(false);
+  const [several, setSeveral] = useState<Schema["OneLogin"][]>();
 
-  const brand = useQuery({
-    queryKey: ["brand", checked],
-    enabled: checked.length > 1,
-    retry: false,
-    queryFn: () => get(school.GET("/api/v1/schools/{code}/branding", { params: { path: { code: checked } } })),
-  });
   const m = useMutation({
-    mutationFn: async () => {
-      const body = { school_code: code, login_id: id, password, code: digits || undefined };
+    /** `chosen`: the number of one login, when the mobile number has several. */
+    mutationFn: async (chosen: string | void) => {
+      const body = { number: chosen || number, password, code: digits || undefined };
       const r = await get(school.POST("/api/v1/auth/login", { body }));
       if (r.status === "ok") {
         await logins.admin.start(r);
-        localStorage.setItem(KEY, code.trim().toUpperCase());
         onLogin();
-      } else setStep("code");
+      } else if (r.status === "choose") setSeveral(r.logins);
+      else setStep("code");
     },
   });
   const submit = (e: FormEvent) => {
     e.preventDefault();
     m.mutate();
   };
-  const name = brand.data && localName(brand.data);
 
   return (
     <Front headline={t("login.headline")} sub={t("login.sub")}>
@@ -51,37 +41,17 @@ export function LoginPage({ onLogin }: { onLogin: () => void }) {
       <form onSubmit={submit} className="grid gap-5">
         {step === "password" ? (
           <>
-            <div className="grid gap-2">
-              <Field
-                label={t("login.schoolCode")}
-                name="school"
-                value={code}
-                onChange={(e) => setCode(e.target.value.toUpperCase())}
-                onBlur={() => setChecked(code.trim())}
-                autoCapitalize="characters"
-                autoComplete="organization"
-                maxLength={20}
-                required
-                autoFocus={!code}
-              />
-              {name && (
-                <p className="flex items-center gap-2 font-semibold">
-                  <School className="size-5 text-primary" aria-hidden /> {name}
-                </p>
-              )}
-            </div>
             <Field
               label={t("login.id")}
-              help={t("login.idHelp")}
+              help={t("codes.loginHelp")}
               name="username"
-              value={id}
-              onChange={(e) => setId(e.target.value)}
-              autoCapitalize="characters"
+              value={number}
+              onChange={(e) => setNumber(e.target.value)}
+              inputMode="numeric"
               autoComplete="username"
-              spellCheck={false}
-              maxLength={40}
+              maxLength={20}
               required
-              autoFocus={!!code}
+              autoFocus
             />
             <PasswordField
               label={t("login.password")}
@@ -108,26 +78,38 @@ export function LoginPage({ onLogin }: { onLogin: () => void }) {
           <Button variant="link" onClick={() => setForgot(true)}>{t("login.forgot")}</Button>
         )}
       </form>
+      <Dialog open={!!several} onOpenChange={() => setSeveral(undefined)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("login.choose")}</DialogTitle>
+            <DialogDescription>{t("login.chooseText")}</DialogDescription>
+          </DialogHeader>
+          {several?.map((l) => (
+            <Button key={l.number} variant="outline" size="lg" className="h-auto whitespace-normal py-3" onClick={() => { setSeveral(undefined); setNumber(l.number); m.mutate(l.number); }}>
+              {l.name}, {localName({ name: l.school, name_hi: l.school_hi })}
+            </Button>
+          ))}
+        </DialogContent>
+      </Dialog>
       <Dialog open={forgot} onOpenChange={setForgot}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("login.forgotTitle")}</DialogTitle>
-            <DialogDescription>{t("login.forgotText")}</DialogDescription>
+            <DialogDescription>{t("login.forgotText")} {t("codes.forgotHelp")}</DialogDescription>
           </DialogHeader>
-          <Forgot code={code} id={id} onClose={() => setForgot(false)} />
+          <Forgot number={number} onClose={() => setForgot(false)} />
         </DialogContent>
       </Dialog>
     </Front>
   );
 }
 
-function Forgot({ code, id, onClose }: { code: string; id: string; onClose: () => void }) {
+function Forgot({ number, onClose }: { number: string; onClose: () => void }) {
   const { t } = useTranslation();
   const m = useMutation({
     mutationFn: async (f: FormData) => {
-      const body = { school_code: String(f.get("school")), login_id: String(f.get("id")) };
-      const { response } = await school.POST("/api/v1/auth/forgot", { body });
-      if (!response.ok) throw new Failure(response.status === 429 ? "too_many_tries" : "unknown");
+      const { response } = await school.POST("/api/v1/auth/forgot", { body: { number: String(f.get("number")) } });
+      if (!response.ok) throw new Failure(response.status === 429 ? "too_many_tries" : response.status === 422 ? "number_needed" : "unknown");
     },
   });
   if (m.isSuccess) {
@@ -140,8 +122,7 @@ function Forgot({ code, id, onClose }: { code: string; id: string; onClose: () =
   }
   return (
     <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); m.mutate(new FormData(e.currentTarget)); }}>
-      <Field label={t("login.schoolCode")} name="school" defaultValue={code} maxLength={20} required />
-      <Field label={t("login.id")} help={t("login.idHelp")} name="id" defaultValue={id} maxLength={40} required />
+      <Field label={t("login.id")} help={t("login.idHelp")} name="number" defaultValue={number} inputMode="numeric" maxLength={20} required />
       <FormError error={m.error} />
       <Button type="submit" size="lg" disabled={m.isPending}>{t("login.forgotButton")}</Button>
     </form>

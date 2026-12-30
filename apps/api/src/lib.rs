@@ -1,42 +1,71 @@
+pub mod attendance;
 pub mod auth;
 pub mod bus;
 pub mod byhand;
+pub mod calendar;
+pub mod class_page;
+pub mod codes;
 pub mod crypto;
 pub mod db;
 pub mod error;
+pub mod homework;
 pub mod import;
+mod limits;
+pub mod look;
 pub mod models;
+pub mod modules;
 pub mod notify;
+pub mod numbers;
+pub mod parents;
+pub mod pay;
+pub mod payroll;
+mod payroll_month;
+pub mod payroll_rules;
 pub mod people;
+pub mod rights;
+pub mod salaries;
 pub mod seed;
 pub mod setup;
+pub mod staff;
+pub mod staff_attendance;
+pub mod staff_leave;
+pub mod substitutes;
 pub mod superadmin;
+pub mod timetable;
 
-use auth::{Allowed, BeforePasswordChange};
+use auth::{Allowed, BeforePasswordChange, Need};
 use axum::{
     Extension, Router,
     extract::DefaultBodyLimit,
     http::{HeaderName, HeaderValue, header},
+    middleware::from_fn,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
-use models::Role::{self, *};
+use models::Role;
+use modules::{InModule, Module};
+use rights::Permission::{self, *};
 use std::sync::Arc;
 use tower_http::set_header::SetResponseHeaderLayer;
 use utoipa::openapi::security::{Http, HttpAuthScheme, SecurityRequirement, SecurityScheme};
 use utoipa_axum::{
-    router::{OpenApiRouter, UtoipaMethodRouterExt as _},
+    router::{OpenApiRouter, UtoipaMethodRouter, UtoipaMethodRouterExt as _},
     routes,
 };
 
 pub struct Settings {
     pub db: db::Db,
     pub jwt_secret: String,
-    /// Opens the columns ending in `_enc`. Losing it means setting two-step login up again.
+    /// Opens the columns ending in `_enc` and finds the students' codes. Losing it means setting
+    /// two-step login up again and giving every student a new code.
     pub data_key: [u8; 32],
     pub production: bool,
     pub trust_proxy: bool,
+    /// See `auth::WRONG_CODES_ALL`. Another number only in tests
+    pub wrong_codes_all: u64,
 }
 pub type App = Arc<Settings>;
+
+const CONNECTIONS: u32 = 20;
 
 impl Settings {
     /// Refuses to start on a missing or weak setting instead of running unsafely.
@@ -57,7 +86,7 @@ impl Settings {
             .ok()
             .and_then(|k| k.try_into().ok())
             .ok_or("DATA_KEY must be 32 bytes in base64: openssl rand -base64 32")?;
-        let db = db::Db::connect(&get("DATABASE_URL")?)
+        let db = db::Db::connect(&get("DATABASE_URL")?, CONNECTIONS)
             .await
             .map_err(|e| format!("database: {e}"))?;
         Ok(Self {
@@ -66,94 +95,431 @@ impl Settings {
             data_key,
             production,
             trust_proxy: std::env::var("TRUST_PROXY").is_ok_and(|v| v == "1"),
+            wrong_codes_all: auth::WRONG_CODES_ALL,
         })
     }
 }
 
-const EVERYONE: &[Role] = &[
-    SchoolAdmin,
-    Principal,
-    Accountant,
-    Teacher,
-    Driver,
-    Parent,
-    Student,
-];
-const ADMIN: &[Role] = &[SchoolAdmin];
-const HEADS: &[Role] = &[SchoolAdmin, Principal];
-const OFFICE: &[Role] = &[SchoolAdmin, Principal, Accountant];
+/// These routes, for those who have one of these permissions.
+fn with(any: &'static [Permission], routes: OpenApiRouter<App>) -> OpenApiRouter<App> {
+    routes.layer(Extension(Allowed(Need::OneOf(any))))
+}
 
-/// Every route and who may use it. A school route without `Allowed` answers 500, never data.
+/// These routes belong to a module: `module_off` while the school does not have it.
+fn part_of(module: Module, routes: OpenApiRouter<App>) -> OpenApiRouter<App> {
+    in_module(module, None, false, routes)
+}
+
+/// The same for routes that need two parts. They answer only while the school has both.
+fn part_of_both(module: Module, also: Module, routes: OpenApiRouter<App>) -> OpenApiRouter<App> {
+    in_module(module, Some(also), false, routes)
+}
+
+/// The same for routes that only show: they also answer when the module went off and left
+/// something behind. The handler sees that in `Auth::looking_back`.
+fn past_of(module: Module, routes: OpenApiRouter<App>) -> OpenApiRouter<App> {
+    in_module(module, None, true, routes)
+}
+
+fn in_module(
+    module: Module,
+    also: Option<Module>,
+    look_back: bool,
+    routes: OpenApiRouter<App>,
+) -> OpenApiRouter<App> {
+    // With a group a route would stay open when its own part is off
+    assert!(!module.is_group(), "a route belongs to a part");
+    routes.layer(Extension(InModule {
+        module,
+        also,
+        look_back,
+    }))
+}
+
+/// A route that takes a file. It has its own limits, which look at `Allowed` too.
+fn file(any: &'static [Permission], route: UtoipaMethodRouter<App>) -> OpenApiRouter<App> {
+    let route = route.layer(DefaultBodyLimit::max(import::MAX_FILE));
+    with(
+        any,
+        OpenApiRouter::new()
+            .routes(route)
+            .layer(from_fn(limits::files)),
+    )
+}
+
+/// Every route, who may use it, and its module when it has one. A school route without `Allowed` answers 500, never data.
 fn api() -> OpenApiRouter<App> {
-    let first = OpenApiRouter::new()
+    let new = OpenApiRouter::new;
+    let first = new()
         .routes(routes!(auth::me))
-        .routes(routes!(auth::change_password))
         .routes(routes!(auth::logout_all))
-        .layer(Extension(Allowed(EVERYONE)))
+        .layer(Extension(Allowed(Need::Anyone)))
         .layer(Extension(BeforePasswordChange));
-    let everyone = OpenApiRouter::new()
-        .routes(routes!(auth::two_step_setup))
-        .routes(routes!(auth::two_step))
+    let own_password = new()
+        .routes(routes!(auth::change_password))
+        .layer(Extension(Allowed(Need::NotAStudent)))
+        .layer(Extension(BeforePasswordChange));
+    let everyone = new()
         .routes(routes!(notify::inbox))
         .routes(routes!(notify::seen))
-        .routes(routes!(bus::my_trips))
-        .layer(Extension(Allowed(EVERYONE)));
-    let office = OpenApiRouter::new()
-        .routes(routes!(people::dashboard))
-        .routes(routes!(people::list_classes))
-        .routes(routes!(people::list_students))
-        .routes(routes!(people::list_staff))
-        .routes(routes!(bus::list_trips))
-        .routes(routes!(setup::list_years))
-        .routes(routes!(setup::list_subjects))
-        .routes(routes!(setup::section_teachers))
-        .routes(routes!(setup::move_up_plan))
-        .routes(routes!(byhand::get_student))
-        .routes(routes!(byhand::get_staff))
-        .layer(Extension(Allowed(OFFICE)));
-    let heads = OpenApiRouter::new()
-        .routes(routes!(people::list_audit))
-        .layer(Extension(Allowed(HEADS)));
-    let admin = OpenApiRouter::new()
-        .routes(routes!(people::set_roles))
-        .routes(routes!(people::set_active))
-        .routes(routes!(people::reset_passwords))
-        .routes(routes!(people::list_requests))
-        .routes(routes!(notify::list_sent, notify::send))
-        .routes(routes!(bus::add_trip))
-        .routes(routes!(bus::change_trip))
-        .routes(routes!(setup::add_year))
-        .routes(routes!(setup::start_year))
-        .routes(routes!(setup::add_class))
-        .routes(routes!(setup::rename_class, setup::delete_class))
-        .routes(routes!(setup::add_section))
-        .routes(routes!(setup::rename_section, setup::delete_section))
-        .routes(routes!(setup::add_subject))
-        .routes(routes!(setup::change_subject, setup::delete_subject))
-        .routes(routes!(setup::set_section_teachers))
-        .routes(routes!(setup::move_up))
-        .routes(routes!(byhand::add_student))
-        .routes(routes!(byhand::change_student))
-        .routes(routes!(byhand::set_status))
-        .routes(routes!(byhand::add_staff))
-        .routes(routes!(byhand::change_staff))
-        .routes(routes!(import::student_template))
-        .routes(routes!(import::staff_template))
-        .routes(routes!(import::list_template))
-        .routes(routes!(import::check_recipients).layer(DefaultBodyLimit::max(import::MAX_FILE)))
-        .routes(routes!(import::import_students).layer(DefaultBodyLimit::max(import::MAX_FILE)))
-        .routes(routes!(import::import_staff).layer(DefaultBodyLimit::max(import::MAX_FILE)))
-        .layer(Extension(Allowed(ADMIN)));
-    let driver = OpenApiRouter::new()
-        .routes(routes!(bus::start))
+        .merge(part_of(
+            Module::Attendance,
+            new().routes(routes!(attendance::my_month)),
+        ))
+        .merge(part_of(
+            Module::Calendar,
+            new().routes(routes!(calendar::get_calendar)),
+        ))
+        .merge(part_of(
+            Module::Timetable,
+            new().routes(routes!(timetable::my_timetable)),
+        ))
+        .merge(part_of(
+            Module::Assignments,
+            new().routes(routes!(homework::my_homework)),
+        ))
+        .layer(Extension(Allowed(Need::Anyone)));
+    // A student has no password, and shows no bus: a code can be read by others
+    let not_students = new()
+        .routes(routes!(auth::two_step_setup))
+        .routes(routes!(auth::two_step))
+        .merge(part_of(Module::Buses, new().routes(routes!(bus::my_trips))))
+        .layer(Extension(Allowed(Need::NotAStudent)));
+    let driver = new()
+        // Of no module: it only forgets the place, and a driver on the road must be able to end it
         .routes(routes!(bus::stop))
-        .routes(routes!(bus::place))
-        .layer(Extension(Allowed(&[Driver])));
+        .merge(part_of(
+            Module::Buses,
+            new()
+                .routes(routes!(bus::start))
+                .routes(routes!(bus::place)),
+        ))
+        .layer(Extension(Allowed(Need::Role(Role::Driver))));
+    let staff = part_of(
+        Module::StaffAttendance,
+        new().routes(routes!(staff_attendance::my_days)),
+    )
+    .merge(part_of(
+        Module::StaffLeave,
+        new()
+            .routes(routes!(staff_leave::my_leaves, staff_leave::ask))
+            .routes(routes!(staff_leave::cancel_mine))
+            .routes(routes!(staff_leave::list_types)),
+    ))
+    .merge(past_of(
+        Module::Payroll,
+        new()
+            .routes(routes!(payroll::my_payslips))
+            .routes(routes!(payroll::my_payslip)),
+    ))
+    // Of no module: each part of a class asks for its own
+    .merge(
+        new()
+            .routes(routes!(class_page::my_classes))
+            .routes(routes!(class_page::activity)),
+    )
+    .layer(Extension(Allowed(Need::Staff)));
+    let groups = [
+        with(
+            &[SeeStudents],
+            new()
+                .routes(routes!(people::list_students))
+                .routes(routes!(byhand::get_student)),
+        ),
+        with(
+            &[SeeStudents, SeeSchool],
+            new().routes(routes!(people::list_classes)),
+        ),
+        with(
+            &[ChangeStudents],
+            new()
+                .routes(routes!(byhand::add_student))
+                .routes(routes!(byhand::change_student))
+                .routes(routes!(byhand::set_status))
+                .routes(routes!(import::student_template)),
+        ),
+        with(
+            &[SeeStaff],
+            new()
+                .routes(routes!(people::list_staff))
+                .routes(routes!(byhand::get_staff)),
+        ),
+        with(
+            &[ChangeStaff],
+            new()
+                .routes(routes!(byhand::add_staff))
+                .routes(routes!(byhand::change_staff))
+                .routes(routes!(staff::set_leaving))
+                .routes(routes!(import::staff_template)),
+        ),
+        with(
+            &[ManageLogins],
+            new()
+                .routes(routes!(people::set_active))
+                .routes(routes!(people::reset_passwords))
+                .routes(routes!(people::list_requests)),
+        ),
+        with(
+            &[LinkParents],
+            new()
+                .routes(routes!(parents::list_parents, parents::add_parent))
+                .routes(routes!(parents::remove_parent))
+                .routes(routes!(parents::first_contact))
+                .routes(routes!(parents::find_parents))
+                .routes(routes!(parents::join_parents))
+                .routes(routes!(parents::separate_parents)),
+        ),
+        with(
+            &[StudentCodes],
+            new()
+                .routes(routes!(codes::show))
+                .routes(routes!(codes::renew)),
+        ),
+        with(
+            &[SeeAttendance],
+            past_of(
+                Module::Attendance,
+                new()
+                    .routes(routes!(attendance::day))
+                    .routes(routes!(attendance::register)),
+            ),
+        ),
+        with(
+            &[MarkAttendance],
+            part_of(Module::Attendance, new().routes(routes!(attendance::save))),
+        ),
+        with(
+            &[CorrectAttendance],
+            part_of(
+                Module::Attendance,
+                new().routes(routes!(attendance::take_back)),
+            ),
+        ),
+        with(
+            &[SeeStaffAttendance],
+            past_of(
+                Module::StaffAttendance,
+                new()
+                    .routes(routes!(staff_attendance::day))
+                    .routes(routes!(staff_attendance::month)),
+            ),
+        ),
+        with(
+            &[MarkStaffAttendance],
+            part_of(
+                Module::StaffAttendance,
+                new().routes(routes!(staff_attendance::save)),
+            ),
+        ),
+        with(
+            &[SeeStaffLeave],
+            past_of(
+                Module::StaffLeave,
+                new()
+                    .routes(routes!(staff_leave::list_leaves))
+                    .routes(routes!(staff_leave::one_leave))
+                    .routes(routes!(staff_leave::days_of_person)),
+            ),
+        ),
+        with(
+            &[DecideStaffLeave],
+            part_of(
+                Module::StaffLeave,
+                new()
+                    .routes(routes!(staff_leave::enter))
+                    .routes(routes!(staff_leave::decide))
+                    .routes(routes!(staff_leave::cancel))
+                    .routes(routes!(staff_leave::add_type))
+                    .routes(routes!(staff_leave::change_type))
+                    .routes(routes!(staff_leave::set_days_of_person)),
+            ),
+        ),
+        with(
+            &[SeeTimetable],
+            part_of_both(
+                Module::StaffLeave,
+                Module::Timetable,
+                new().routes(routes!(substitutes::lessons_to_cover)),
+            ),
+        ),
+        with(
+            &[ChangeTimetable],
+            part_of_both(
+                Module::StaffLeave,
+                Module::Timetable,
+                new().routes(routes!(substitutes::set_substitute)),
+            ),
+        ),
+        with(
+            &[SeeSalaries],
+            past_of(
+                Module::Payroll,
+                new()
+                    .routes(routes!(payroll::payroll_overview))
+                    .routes(routes!(payroll::get_run))
+                    .routes(routes!(payroll::get_run_person))
+                    .routes(routes!(salaries::get_payroll_settings))
+                    .routes(routes!(salaries::get_pay)),
+            ),
+        ),
+        with(
+            &[PreparePayroll],
+            part_of(
+                Module::Payroll,
+                new()
+                    .routes(routes!(payroll::check_run))
+                    .routes(routes!(payroll::uncheck_run))
+                    .routes(routes!(payroll::mark_paid))
+                    .routes(routes!(salaries::set_pay_details))
+                    .routes(routes!(salaries::add_salary))
+                    .routes(routes!(salaries::delete_salary))
+                    .routes(routes!(salaries::add_extra))
+                    .routes(routes!(salaries::add_extras))
+                    .routes(routes!(salaries::delete_extra))
+                    .routes(routes!(salaries::add_advance))
+                    .routes(routes!(salaries::change_advance, salaries::delete_advance))
+                    .routes(routes!(salaries::add_return))
+                    .routes(routes!(salaries::delete_return))
+                    .routes(routes!(salaries::add_by_hand))
+                    .routes(routes!(salaries::delete_by_hand)),
+            ),
+        ),
+        with(
+            &[ApprovePayroll],
+            part_of(
+                Module::Payroll,
+                new()
+                    .routes(routes!(payroll::approve_run))
+                    .routes(routes!(payroll::reopen_run))
+                    .routes(routes!(salaries::set_payroll_settings)),
+            ),
+        ),
+        with(
+            &[SeeHomework],
+            past_of(
+                Module::Assignments,
+                new()
+                    .routes(routes!(homework::list))
+                    .routes(routes!(homework::one)),
+            ),
+        ),
+        with(
+            &[SetHomework],
+            part_of(
+                Module::Assignments,
+                new()
+                    .routes(routes!(homework::places))
+                    .routes(routes!(homework::set))
+                    .routes(routes!(homework::change, homework::take_back))
+                    .routes(routes!(homework::check)),
+            ),
+        ),
+        with(
+            &[ChangeCalendar],
+            part_of(
+                Module::Calendar,
+                new()
+                    .routes(routes!(calendar::add_entry))
+                    .routes(routes!(calendar::change_entry, calendar::delete_entry))
+                    .routes(routes!(calendar::set_days_off)),
+            ),
+        ),
+        with(
+            &[SeeTimetable],
+            past_of(
+                Module::Timetable,
+                new()
+                    .routes(routes!(timetable::overview))
+                    .routes(routes!(timetable::of_section))
+                    .routes(routes!(timetable::of_teacher)),
+            ),
+        ),
+        with(
+            &[ChangeTimetable],
+            part_of(
+                Module::Timetable,
+                new()
+                    .routes(routes!(timetable::save_periods))
+                    .routes(routes!(timetable::save_section)),
+            ),
+        ),
+        with(
+            &[SeeSchool],
+            new()
+                .routes(routes!(people::dashboard))
+                .routes(routes!(setup::list_years))
+                .routes(routes!(setup::list_subjects))
+                .routes(routes!(setup::section_teachers))
+                .routes(routes!(setup::move_up_plan)),
+        ),
+        with(
+            &[ChangeClasses],
+            new()
+                .routes(routes!(setup::add_class))
+                .routes(routes!(setup::rename_class, setup::delete_class))
+                .routes(routes!(setup::add_section))
+                .routes(routes!(setup::rename_section, setup::delete_section))
+                .routes(routes!(setup::add_subject))
+                .routes(routes!(setup::change_subject, setup::delete_subject))
+                .routes(routes!(setup::set_section_teachers)),
+        ),
+        with(
+            &[ManageYear],
+            new()
+                .routes(routes!(setup::add_year))
+                .routes(routes!(setup::start_year))
+                .routes(routes!(setup::move_up)),
+        ),
+        with(
+            &[SendNotifications],
+            part_of(
+                Module::Notices,
+                new()
+                    .routes(routes!(notify::send))
+                    .routes(routes!(import::list_template)),
+            ),
+        ),
+        with(
+            &[SendNotifications],
+            past_of(Module::Notices, new().routes(routes!(notify::list_sent))),
+        ),
+        with(
+            &[SeeBuses],
+            past_of(Module::Buses, new().routes(routes!(bus::list_trips))),
+        ),
+        with(
+            &[ChangeBuses],
+            part_of(
+                Module::Buses,
+                new()
+                    .routes(routes!(bus::add_trip))
+                    .routes(routes!(bus::change_trip)),
+            ),
+        ),
+        with(&[SeeLog], new().routes(routes!(people::list_audit))),
+        with(
+            &[ChangePermissions],
+            new()
+                .routes(routes!(people::set_roles))
+                .routes(routes!(rights::get_access))
+                .routes(routes!(rights::set_role_right))
+                .routes(routes!(rights::get_person))
+                .routes(routes!(rights::set_person_right))
+                .routes(routes!(rights::list_holders))
+                .routes(routes!(modules::get_plan))
+                .routes(routes!(modules::hide_module))
+                .routes(routes!(look::remove_logo))
+                .routes(routes!(look::set_color)),
+        ),
+    ];
     // Before login
     let open = OpenApiRouter::new()
         .routes(routes!(people::health))
-        .routes(routes!(auth::branding))
+        .routes(routes!(people::ready))
+        .routes(routes!(look::logo))
         .routes(routes!(auth::login))
+        .routes(routes!(auth::new_phone))
+        .routes(routes!(auth::student_login))
         .routes(routes!(auth::refresh))
         .routes(routes!(auth::logout))
         .routes(routes!(auth::forgot))
@@ -165,15 +531,35 @@ fn api() -> OpenApiRouter<App> {
         .routes(routes!(superadmin::list_schools, superadmin::create_school))
         .routes(routes!(superadmin::list_admins))
         .routes(routes!(superadmin::reset_admin))
+        .routes(routes!(superadmin::list_plans, superadmin::add_plan))
+        .routes(routes!(superadmin::change_plan))
+        .routes(routes!(superadmin::retire_plan))
+        .routes(routes!(superadmin::school_plan, superadmin::move_school))
+        .routes(routes!(superadmin::switch_module))
+        .routes(routes!(
+            payroll_rules::list_payroll_rules,
+            payroll_rules::add_payroll_rule
+        ))
+        .routes(routes!(payroll_rules::delete_payroll_rule))
         .routes(routes!(superadmin::list_audit));
-    let v1 = first
+    let v1 = groups
+        .into_iter()
+        .fold(first, OpenApiRouter::merge)
+        .merge(own_password)
         .merge(everyone)
-        .merge(office)
-        .merge(heads)
-        .merge(admin)
+        .merge(not_students)
         .merge(driver)
+        .merge(staff)
         .merge(open)
-        .merge(owner);
+        .merge(owner)
+        .layer(from_fn(limits::small))
+        .merge(part_of(
+            Module::Notices,
+            file(&[SendNotifications], routes!(import::check_recipients)),
+        ))
+        .merge(file(&[ChangeStudents], routes!(import::import_students)))
+        .merge(file(&[ChangeStaff], routes!(import::import_staff)))
+        .merge(file(&[ChangePermissions], routes!(look::set_logo)));
     OpenApiRouter::new().nest("/api/v1", v1)
 }
 
@@ -207,6 +593,12 @@ pub fn router(app: App) -> Router {
         .layer(set(header::X_CONTENT_TYPE_OPTIONS, "nosniff"))
         .layer(set(header::X_FRAME_OPTIONS, "DENY"))
         .layer(set(header::REFERRER_POLICY, "no-referrer"))
-        .layer(set(header::CACHE_CONTROL, "no-store"))
+        // Only a logo says something else
+        .layer(SetResponseHeaderLayer::if_not_present(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-store"),
+        ))
+        // For `limits::files`, which has no other way to the settings
+        .layer(Extension(app.clone()))
         .with_state(app)
 }

@@ -8,9 +8,11 @@ use argon2::{
     password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use hmac::{Hmac, Mac};
 use rand::Rng;
 use sha2::{Digest, Sha256};
 use std::sync::LazyLock;
+use tokio::sync::{Semaphore, SemaphorePermit};
 use totp_rs::{Builder, Secret, Totp};
 
 /// Checked when the ID does not exist, so that a wrong ID takes as long as a wrong password.
@@ -65,13 +67,33 @@ impl FirstPassword {
 }
 const LIGHT_KIB: u32 = 4096;
 
+/// How many passwords are hashed at once.
+pub fn turns() -> usize {
+    let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+    (cores * 2).clamp(4, 16)
+}
+
+/// The right to hash or check one password.
+pub type Turn = SemaphorePermit<'static>;
+
+/// A full hash takes 19 MiB and a core for a moment, so a burst of logins waits here in line.
+pub async fn turn() -> Res<Turn> {
+    static TURNS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(turns()));
+    TURNS.acquire().await.map_err(internal)
+}
+
 pub async fn hash(password: String) -> Res<String> {
-    tokio::task::spawn_blocking(move || hash_now(&password))
-        .await
-        .map_err(internal)
+    let turn = turn().await?;
+    tokio::task::spawn_blocking(move || {
+        let _turn = turn;
+        hash_now(&password)
+    })
+    .await
+    .map_err(internal)
 }
 
 /// One password per entry, on every core: a whole school is a few thousand of them.
+/// Takes no turn: the cores bound it, and it runs inside the transaction of an import.
 pub async fn hash_all(passwords: Vec<FirstPassword>) -> Res<Vec<String>> {
     tokio::task::spawn_blocking(move || {
         let threads = std::thread::available_parallelism().map_or(2, |n| n.get());
@@ -90,7 +112,9 @@ pub async fn hash_all(passwords: Vec<FirstPassword>) -> Res<Vec<String>> {
     .map_err(internal)
 }
 
-pub async fn verify(password: String, hash: Option<String>) -> Res<bool> {
+/// The turn goes into the thread and comes back out: a caller who hangs up does not stop the
+/// hashing, so the place stays taken until it ends.
+pub async fn verify(turn: Turn, password: String, hash: Option<String>) -> Res<(bool, Turn)> {
     tokio::task::spawn_blocking(move || {
         let known = hash.is_some();
         let hash = hash.as_deref().unwrap_or(&NOBODY);
@@ -104,7 +128,7 @@ pub async fn verify(password: String, hash: Option<String>) -> Res<bool> {
         if hash.contains(&format!("$m={LIGHT_KIB},")) {
             is(&NOBODY); // as slow as every other login, so the time tells nothing
         }
-        is(hash) && known
+        (is(hash) && known, turn)
     })
     .await
     .map_err(internal)
@@ -114,11 +138,19 @@ pub fn random_token() -> String {
     URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>())
 }
 
-pub fn sha256(s: &str) -> String {
-    Sha256::digest(s)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub fn sha256(s: impl AsRef<[u8]>) -> String {
+    hex(&Sha256::digest(s))
+}
+
+/// Like `sha256`, but nobody can work it out without the key. `text` begins with what it is for.
+pub fn keyed_hash(key: &[u8; 32], text: &str) -> String {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("any key length is fine");
+    mac.update(text.as_bytes());
+    hex(&mac.finalize().into_bytes())
 }
 
 pub fn encrypt(key: &[u8; 32], plain: &[u8]) -> Vec<u8> {
@@ -177,11 +209,26 @@ mod tests {
         ];
         let hashes = hash_all(two.clone()).await.ok().unwrap();
         assert!(hashes[0].contains("$m=4096,") && hashes[1].contains("$m=19456,t=2,"));
+        let right = async |password: &str, hash: Option<String>| {
+            let turn = turn().await.ok().unwrap();
+            verify(turn, password.into(), hash).await.ok().unwrap().0
+        };
         for (p, h) in two.into_iter().zip(hashes) {
-            assert!(verify(p.text, Some(h.clone())).await.ok().unwrap());
-            assert!(!verify("nobody".into(), Some(h)).await.ok().unwrap());
+            assert!(right(&p.text, Some(h.clone())).await);
+            assert!(!right("nobody", Some(h)).await);
         }
-        assert!(!verify("nobody".into(), None).await.ok().unwrap());
+        assert!(!right("nobody", None).await);
+    }
+
+    #[test]
+    fn the_keyed_hash_is_hmac_sha256() {
+        // Worked out with OpenSSL
+        let hash = keyed_hash(&[0x0b; 32], "Hi There");
+        assert_eq!(
+            hash,
+            "198a607eb44bfbc69903a0f1cf2bbdc5ba0aa3f3d9ae3c1c7a3b1696a0b68cf7"
+        );
+        assert_ne!(hash, keyed_hash(&[0x0c; 32], "Hi There"));
     }
 
     #[test]

@@ -4,11 +4,21 @@
 //! every read, change, insert and delete through it is limited to that school here, not in the
 //! handler. Without a school there is no `SchoolDb`, so forgetting it does not compile.
 
-use crate::{error::Res, models::*};
-use sea_orm::{sea_query::Condition, *};
+use crate::{error::Res, models::*, modules::Module};
+use chrono::{DateTime, Utc};
+use sea_orm::{
+    sea_query::{
+        Condition,
+        extension::mysql::{IndexHintScope, MySqlSelectStatementExt},
+    },
+    *,
+};
 use serde::Serialize;
 use serde_json::Value as Json;
-use std::time::Duration;
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
 
 /// A school the server itself has established. It cannot be read from a request.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -45,9 +55,9 @@ pub type SchoolDb = Scoped<SchoolId>;
 pub type PlatformDb = Scoped<Platform>;
 
 impl Db {
-    pub async fn connect(url: &str) -> Result<Self, DbErr> {
+    pub async fn connect(url: &str, connections: u32) -> Result<Self, DbErr> {
         let mut o = ConnectOptions::new(url);
-        o.max_connections(20)
+        o.max_connections(connections)
             .acquire_timeout(Duration::from_secs(5))
             .sqlx_logging(false);
         Ok(Self(Database::connect(o).await?))
@@ -61,9 +71,15 @@ impl Db {
 
     /// Read committed: MySQL's default also locks the gaps between rows, and then a hundred people
     /// logging in at eight in the morning block each other.
+    ///
+    /// On a task of its own, which goes on when the caller hangs up: stopped halfway, the open
+    /// transaction would stay in the pool and break that connection for everybody after.
     async fn begin(&self) -> Result<DatabaseTransaction, DbErr> {
+        let db = self.0.clone();
         let level = Some(IsolationLevel::ReadCommitted);
-        self.0.begin_with_config(level, None).await
+        tokio::spawn(async move { db.begin_with_config(level, None).await })
+            .await
+            .map_err(|e| DbErr::Custom(e.to_string()))?
     }
 
     pub async fn healthy(&self) -> bool {
@@ -84,7 +100,84 @@ impl Db {
         })
     }
 
-    /// The step before login: the app knows only its school code.
+    /// For work the program does by itself in every school, never for a request.
+    pub async fn every_school(&self) -> Result<Vec<SchoolId>, DbErr> {
+        let all = schools::Entity::find().order_by_asc(schools::Column::Id);
+        let all = all.all(&self.0).await?.into_iter();
+        Ok(all.map(|s| SchoolId(s.id)).collect())
+    }
+
+    /// The step before login: whose number is this? Only of a school that is open.
+    pub async fn school_of_number(&self, number: &str) -> Result<Option<schools::Model>, DbErr> {
+        let user = users::Entity::find().filter(users::Column::LoginNumber.eq(number));
+        match user.one(&self.0).await? {
+            Some(u) => self.open_school(u.school_id).await,
+            None => Ok(None),
+        }
+    }
+
+    /// The parents with this mobile number who have a login, at every open school. Two parents may share
+    /// a phone, and one may have children at two schools.
+    pub async fn parents_with_phone(
+        &self,
+        phone: &str,
+    ) -> Result<Vec<(schools::Model, u64)>, DbErr> {
+        use guardians::Column as G;
+        let q = guardians::Entity::find()
+            .filter(G::Phone.eq(phone))
+            .filter(G::UserId.is_not_null())
+            .order_by_asc(G::Id)
+            .limit(20);
+        let found = q.all(&self.0).await?;
+        let ids = found.iter().map(|g| g.school_id);
+        let q = schools::Entity::find()
+            .filter(schools::Column::Id.is_in(ids))
+            .filter(schools::Column::Status.eq("ACTIVE"));
+        let schools: HashMap<u64, schools::Model> =
+            (q.all(&self.0).await?.into_iter().map(|s| (s.id, s))).collect();
+        let at = |g: guardians::Model| Some((schools.get(&g.school_id)?.clone(), g.user_id?));
+        Ok(found.into_iter().filter_map(at).collect())
+    }
+
+    /// The same for the code of a student, by its hash. `only`: when it is the code of somebody with
+    /// this student ID. Part of the search, so that the time it takes does not tell whether somebody
+    /// else has the code.
+    pub async fn school_of_code(
+        &self,
+        hash: &str,
+        only: Option<&str>,
+    ) -> Result<Option<schools::Model>, DbErr> {
+        use {student_codes::Column as C, students::Column as S};
+        let mut q = student_codes::Entity::find()
+            .filter(C::CodeHash.eq(hash))
+            .filter(C::ReplacedAt.is_null());
+        if let Some(id) = only {
+            // MySQL fails when this column is compared with Hindi text
+            if !id.is_ascii() {
+                return Ok(None);
+            }
+            let student: RelationDef = student_codes::Entity::belongs_to(students::Entity)
+                .from((C::SchoolId, C::StudentId))
+                .to((S::SchoolId, S::Id))
+                .into();
+            q = q
+                .join(JoinType::InnerJoin, student)
+                .filter(S::AdmissionNo.eq(id));
+        }
+        match q.one(&self.0).await? {
+            Some(c) => self.open_school(c.school_id).await,
+            None => Ok(None),
+        }
+    }
+
+    async fn open_school(&self, id: u64) -> Result<Option<schools::Model>, DbErr> {
+        schools::Entity::find_by_id(id)
+            .filter(schools::Column::Status.eq("ACTIVE"))
+            .one(&self.0)
+            .await
+    }
+
+    /// For what everybody may see of a school.
     pub async fn school_by_code(&self, code: &str) -> Result<Option<schools::Model>, DbErr> {
         // The column has English letters only, and MySQL fails when it is compared with Hindi
         if !code.is_ascii() {
@@ -96,6 +189,15 @@ impl Db {
             .one(&self.0)
             .await
     }
+}
+
+/// For a query that holds several rows by `id`: they are read, and so held, in this order, the same in
+/// every transaction. ORDER BY alone does not say that. Where the IDs are a good part of a school, as in
+/// a small one, MySQL reads them by another index, holds them in the order of that one and sorts them
+/// only then, and two who hold the same rows wait for each other in a circle.
+pub(crate) fn held_in_order<E: EntityTrait>(mut q: Select<E>) -> Select<E> {
+    QueryTrait::query(&mut q).force_index("PRIMARY", IndexHintScope::All);
+    q
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -209,9 +311,150 @@ pub struct Actor {
     pub ip: String,
 }
 
+/// The plan of a school and what the platform owner set for that school alone. `Modules` in
+/// `modules.rs` works out what the school has.
+pub struct Bought {
+    pub plan_id: u64,
+    pub plan: String,
+    pub student_limit: Option<u32>,
+    pub includes_all: bool,
+    pub of_plan: Vec<Module>,
+    /// As stored, also those that have ended
+    pub switches: Vec<school_features::Model>,
+}
+
 impl SchoolDb {
     pub fn school_id(&self) -> u64 {
         self.scope.0
+    }
+
+    /// The school's own row, through this transaction: a request never takes a second connection.
+    pub async fn school(&self) -> Result<Option<schools::Model>, DbErr> {
+        schools::Entity::find_by_id(self.scope.0)
+            .one(&self.tx)
+            .await
+    }
+
+    /// What this school has bought. The only way from a school to these tables, and it only reads.
+    /// Two queries, because a bus asks every 10 seconds. Nothing without a subscription.
+    pub async fn bought(&self) -> Result<Option<Bought>, DbErr> {
+        use {plan_features::Column as F, plans::Column as P, subscriptions::Column as S};
+        #[derive(FromQueryResult)]
+        struct Row {
+            id: u64,
+            name: String,
+            max_students: Option<u32>,
+            includes_all: bool,
+            feature: Option<String>,
+        }
+        let plan: RelationDef = subscriptions::Entity::belongs_to(plans::Entity)
+            .from(S::PlanId)
+            .to(P::Id)
+            .into();
+        let features: RelationDef = plans::Entity::belongs_to(plan_features::Entity)
+            .from(P::Id)
+            .to(F::PlanId)
+            .into();
+        let rows = subscriptions::Entity::find_by_id(self.scope.0)
+            .join(JoinType::InnerJoin, plan)
+            .join(JoinType::LeftJoin, features)
+            .select_only()
+            .columns([P::Id, P::Name, P::MaxStudents, P::IncludesAll])
+            .column(F::Feature)
+            .into_model::<Row>()
+            .all(&self.tx)
+            .await?;
+        // A name this version does not know is left out
+        let known = rows.iter().filter_map(|r| r.feature.as_ref());
+        let of_plan = known.filter_map(|f| Module::try_from_value(f).ok());
+        let of_plan = of_plan.collect();
+        let Some(plan) = rows.into_iter().next() else {
+            return Ok(None);
+        };
+        let switches = school_features::Entity::find()
+            .filter(school_features::Column::SchoolId.eq(self.scope.0))
+            .filter(school_features::Column::Feature.is_in(Module::iter()))
+            .all(&self.tx)
+            .await?;
+        Ok(Some(Bought {
+            plan_id: plan.id,
+            plan: plan.name,
+            student_limit: plan.max_students,
+            includes_all: plan.includes_all,
+            of_plan,
+            switches,
+        }))
+    }
+
+    /// The rates of the law for payroll, of every time, oldest first. The only way from a school to
+    /// this table, and it only reads.
+    pub async fn payroll_rules(&self) -> Result<Vec<payroll_rules::Model>, DbErr> {
+        payroll_rules::Entity::find()
+            .order_by_asc(payroll_rules::Column::FromMonth)
+            .order_by_asc(payroll_rules::Column::Id)
+            .all(&self.tx)
+            .await
+    }
+
+    /// Holds these rates to the end of the transaction, so that a run can name them: the platform
+    /// owner removes only what no run has used. False when one of them is gone.
+    pub async fn hold_payroll_rules(&self, used: &[payroll_rules::Model]) -> Result<bool, DbErr> {
+        let q = payroll_rules::Entity::find()
+            .filter(payroll_rules::Column::Id.is_in(used.iter().map(|r| r.id)))
+            .order_by_asc(payroll_rules::Column::Id)
+            .lock_shared();
+        Ok(held_in_order(q).all(&self.tx).await?.len() == used.len())
+    }
+
+    /// Which of these numbers somebody has, at whichever school. Says nothing about who.
+    pub async fn numbers_taken(&self, numbers: &[String]) -> Result<HashSet<String>, DbErr> {
+        use users::Column as U;
+        let mut taken = HashSet::new();
+        for part in numbers.chunks(1000) {
+            let q = users::Entity::find()
+                .filter(U::LoginNumber.is_in(part.iter()))
+                .select_only()
+                .column(U::LoginNumber)
+                .into_tuple::<String>();
+            taken.extend(q.all(&self.tx).await?);
+        }
+        Ok(taken)
+    }
+
+    /// The same for the hashes of student codes, also of replaced ones.
+    pub async fn codes_taken(&self, hashes: &[String]) -> Result<HashSet<String>, DbErr> {
+        use student_codes::Column as C;
+        let q = student_codes::Entity::find()
+            .filter(C::CodeHash.is_in(hashes.iter()))
+            .select_only()
+            .column(C::CodeHash)
+            .into_tuple::<String>();
+        Ok(q.all(&self.tx).await?.into_iter().collect())
+    }
+
+    /// How many wrong logins without a school were noted under this name. Only reads: the tries belong
+    /// to the platform, and a request never takes a second connection for them.
+    pub async fn wrong_tries(&self, name: &str, since: DateTime<Utc>) -> Result<u64, DbErr> {
+        use login_attempts::Column as T;
+        login_attempts::Entity::find()
+            .filter(T::SchoolId.is_null())
+            .filter(T::LoginId.eq(name))
+            .filter(T::CreatedAt.gt(since))
+            .count(&self.tx)
+            .await
+    }
+
+    /// Something the platform owner did to this school. The school sees neither who nor from where.
+    pub async fn audit_of_owner(&self, action: &str, entity: &str, change: Change) -> Res<()> {
+        self.insert(audit_logs::ActiveModel {
+            action: Set(action.into()),
+            entity: Set(entity.into()),
+            before_data: Set(change.before),
+            after_data: Set(change.after),
+            ..Default::default()
+        })
+        .await?;
+        Ok(())
     }
 
     /// Never pass a password, a token or a full ID number in `before` or `after`.
@@ -224,13 +467,40 @@ impl SchoolDb {
         before: Option<Json>,
         after: Option<Json>,
     ) -> Res<()> {
+        let change = Change { before, after };
+        self.log(by, action, entity, entity_id, change, None).await
+    }
+
+    /// The same with the reason that the person typed.
+    pub async fn audit_because(
+        &self,
+        by: &Actor,
+        action: &str,
+        (entity, entity_id): (&str, u64),
+        change: Change,
+        reason: String,
+    ) -> Res<()> {
+        let id = Some(entity_id);
+        self.log(by, action, entity, id, change, Some(reason)).await
+    }
+
+    async fn log(
+        &self,
+        by: &Actor,
+        action: &str,
+        entity: &str,
+        entity_id: Option<u64>,
+        change: Change,
+        reason: Option<String>,
+    ) -> Res<()> {
         self.insert(audit_logs::ActiveModel {
             user_id: Set(Some(by.id)),
             action: Set(action.into()),
             entity: Set(entity.into()),
             entity_id: Set(entity_id),
-            before_data: Set(before),
-            after_data: Set(after),
+            before_data: Set(change.before),
+            after_data: Set(change.after),
+            reason: Set(reason),
             ip: Set(Some(by.ip.clone())),
             ..Default::default()
         })
@@ -239,7 +509,48 @@ impl SchoolDb {
     }
 }
 
+/// For the log: what stood there and what stands there now.
+#[derive(Clone, Default)]
+pub struct Change {
+    pub before: Option<Json>,
+    pub after: Option<Json>,
+}
+
 impl PlatformDb {
+    /// How many active students each of these schools has. Numbers only: the platform owner sees
+    /// no student.
+    pub async fn students_by_school(&self, schools: Vec<u64>) -> Result<HashMap<u64, u64>, DbErr> {
+        use students::Column as S;
+        #[derive(FromQueryResult)]
+        struct Count {
+            school_id: u64,
+            students: i64,
+        }
+        let counts = students::Entity::find()
+            .filter(S::SchoolId.is_in(schools))
+            .filter(S::Status.eq("ACTIVE"))
+            .select_only()
+            .column(S::SchoolId)
+            .column_as(S::Id.count(), "students")
+            .group_by(S::SchoolId)
+            .into_model::<Count>()
+            .all(&self.tx)
+            .await?;
+        let counts = counts.into_iter();
+        Ok(counts.map(|c| (c.school_id, c.students as u64)).collect())
+    }
+
+    /// The rates of the law with which a stored pay run of any school was worked out. Only their IDs.
+    pub async fn used_payroll_rules(&self) -> Result<HashSet<u64>, DbErr> {
+        let q = payroll_runs::Entity::find()
+            .select_only()
+            .column(payroll_runs::Column::Rules)
+            .distinct();
+        let used: Vec<Json> = q.into_tuple().all(&self.tx).await?;
+        let ids = used.iter().filter_map(Json::as_array).flatten();
+        Ok(ids.filter_map(Json::as_u64).collect())
+    }
+
     /// Goes on in the same transaction, inside a school just created.
     pub fn into_school(self, id: SchoolId) -> SchoolDb {
         Scoped {
@@ -255,7 +566,7 @@ impl PlatformDb {
         entity: &str,
         entity_id: Option<u64>,
         about_school: Option<u64>,
-        after: Option<Json>,
+        change: Change,
     ) -> Res<()> {
         self.insert(super_audit_logs::ActiveModel {
             super_admin_id: Set(Some(by.id)),
@@ -263,7 +574,8 @@ impl PlatformDb {
             action: Set(action.into()),
             entity: Set(entity.into()),
             entity_id: Set(entity_id),
-            after_data: Set(after),
+            before_data: Set(change.before),
+            after_data: Set(change.after),
             ip: Set(Some(by.ip.clone())),
             ..Default::default()
         })

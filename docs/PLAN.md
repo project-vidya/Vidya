@@ -1,12 +1,14 @@
 # ProjectVidya: plan
 
-Status: **Phases 1 and 3 are done.** You asked for the mobile app before the school set-up. Phase 2 is next. The full schema is in [0001_init.sql](../apps/api/migrations/0001_init.sql). Services and costs: [RESOURCES.md](RESOURCES.md).
+Status: **Phases 1 and 3 are done**, and the first part of phase 2. You asked for the mobile app before the school set-up. On 27/12/2026 you asked for 7 changes to phase 1. They are planned in [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) and built one by one, each after your yes. **Built: step 1, permissions as switches, step 2, modules by plan, step 3, student codes, and step 4, parent links.** The other three are not built yet. On 28/12/2026 you put **attendance** before them, and its first version is built: [ATTENDANCE.md](ATTENDANCE.md). Then you asked for the calendar with holidays, the timetable and assignments, in this order. All three are built in a first version: [CALENDAR.md](CALENDAR.md), [TIMETABLE.md](TIMETABLE.md) and [ASSIGNMENTS.md](ASSIGNMENTS.md). **Staff attendance**, the first part of the group Staff, is built in a first version too, and so are **staff leave and substitute teachers**. The pages of both were not yet seen on a screen: [STAFF_ATTENDANCE.md](STAFF_ATTENDANCE.md) and [STAFF_LEAVE.md](STAFF_LEAVE.md). The full schema is in [0001_init.sql](../apps/api/migrations/0001_init.sql). Services and costs: [RESOURCES.md](RESOURCES.md).
+
+**Payroll**, the third part of the group Staff, is built in a first version, its pages not yet seen on a screen: [PAYROLL.md](PAYROLL.md). The accountant of a school has to check it before anybody is paid with it.
 
 ## 1. Architecture
 
 ```mermaid
 flowchart LR
-  M["School apps<br/>one per school + common app<br/>Expo, React Native"] --> A
+  M["One app for all schools<br/>+ own apps as a paid extra<br/>Expo, React Native"] --> A
   W["Web panels<br/>/admin and /super<br/>React, Vite"] --> A
   A["Rust API /api/v1<br/>Axum"] --> DB[("MySQL 8<br/>data + job queue")]
   A --> S["Private files<br/>S3 / MinIO"]
@@ -41,18 +43,20 @@ File paths start with `schools/<school_id>/` and jobs carry their school. Super 
 
 ### Login
 
-ID and password, no OTP, so no cost for each login. You chose this on 25/12/2026.
+Parents and staff: ID and password. Students: a random code only. No OTP, so no cost for each login. You chose this on 25/12/2026, and the code for students on 27/12/2026. How the codes work: [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md#1-students-log-in-with-a-code).
 
-| Who | ID |
+| Who | What they log in with |
 | --- | --- |
-| Student | Student ID |
-| Parent | P + student ID, with a different password. One login for all children in the school |
-| Teacher, driver, admin, principal, accountant | Staff ID. An authenticator code can be switched on |
+| Student | A code of 8 signs such as `K7M4XPA2`, only in the app. No ID and no password |
+| Parent | A number of 6 digits or the mobile number, with a password. One login for all children in the school |
+| Teacher, driver, admin, principal, accountant, other staff | The same: a number of 6 digits and a password. An authenticator code can be switched on |
 | Super Admin | Email, password, authenticator code always |
 
-The school's app knows its school. On the web the school code is typed once. Passwords come from the Excel file or are made at random, and must be changed at the first login. Forgotten: the person asks in the app, the office checks who it is and gives a new one. Five wrong tries from one place stop that ID there for 15 minutes.
+Nobody types a school, in the app or on the web: numbers and codes are random and there only once on the whole platform, so they say which school it is. Somebody who works at two schools has two numbers. There are 900,000 numbers with 6 digits; when they get full, new ones get 7 by themselves. The staff ID and P + student ID stay as names in the school's lists. Passwords come from the Excel file or are made at random, and must be changed at the first login. Forgotten: the person asks in the app, the office checks who it is and gives a new one. Five wrong tries from one place stop that number there for 15 minutes.
 
-Access token 15 minutes, refresh token 30 days and changed on every use. If an old refresh token is used again, that login is closed on the spot.
+Parents may type their mobile number instead, with the same password. It opens only a login that is a parent and nothing else: whoever also works at the school uses the number of 6 digits. Two parents may share a phone, and one may have children at two schools. Then the password decides, and when it fits several the person chooses. A mobile number is no password.
+
+Access token 15 minutes, refresh token 30 days, for parents 6 months, and changed on every use: who opens the app within that time stays logged in. A new password or a block ends it at once. If an old refresh token is used again, that login is closed on the spot.
 
 ### Look
 
@@ -69,6 +73,10 @@ erDiagram
   subscriptions }o--|| plans : on
   users ||--o{ user_roles : has
   users ||--o| teachers : "may be"
+  users ||--o| staff_members : "may be"
+  staff_members ||--o{ staff_attendance : ""
+  staff_members ||--o{ staff_leaves : ""
+  leave_types ||--o{ staff_leaves : ""
   users ||--o{ guardians : "may be"
   users ||--o| students : "may be"
   students ||--o{ student_guardians : ""
@@ -90,6 +98,9 @@ erDiagram
   student_enrollments ||--o{ marks : ""
   exams ||--o{ published_results : ""
   notifications ||--o{ notification_deliveries : ""
+  staff_members ||--o{ salaries : ""
+  payroll_runs ||--o{ payslips : ""
+  staff_members ||--o{ payslips : ""
 ```
 
 Tables added to your list, and why:
@@ -111,9 +122,13 @@ Tables added to your list, and why:
 | `fee_mandates`, `settlements` | Autopay, and what reached the school's bank |
 | `app_builds`, `jobs` | App details in Super Admin, and background work |
 
+The redesign adds tables, not counted in the 79. For permissions there are three: `access_roles`, `access_role_permissions` and `user_permissions`. For modules two: `plan_features` and `school_hidden_features`. For student codes two: `student_codes` and `student_code_phones`. Staff attendance adds four: `staff_members`, `staff_breaks`, `staff_attendance` and `staff_attendance_saves`. Staff leave adds four: `leave_types`, `leave_entitlements`, `staff_leaves` and `lesson_substitutes`. Those for gradebooks, report cards and "open as" come with their steps, see [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md).
+
+Payroll adds twelve: `payroll_rules`, which is one list for all schools, and for each school `payroll_settings`, `salaries`, `salary_parts`, `pay_details`, `pay_extras`, `advances`, `advance_returns`, `payroll_runs`, `payslips`, `advance_cuts` and `pay_by_hand`.
+
 Two rules to know:
 
-- **Results stay hidden by design.** Parents and students read only `published_results`, never `marks`.
+- **Results stay hidden by design.** Parents and students read only `published_results`, never `marks`. The redesign turns that table into `report_cards` and keeps the rule.
 - **A deletion request removes personal details, not payments.** Name, photo, phone and IDs are cleared. Payment rows stay, because you asked that payments are never deleted. How long to keep what goes into `LEGAL_TO_CONFIRM.md`.
 
 ## 3. Folders
@@ -124,7 +139,9 @@ apps/web/        React: src/admin, src/super, src/common, src/components/ui (sha
 apps/mobile/     Expo app: src/app (screens), src/ui.tsx, schools/ (one folder per school)
 packages/shared/ API types, login client, Hindi and English texts
 scripts/         dev.sh, test.sh, types.sh, mysql.sh
-docs/            PLAN, RESOURCES, LEGAL_TO_CONFIRM
+docs/            PLAN, PHASE_1_REDESIGN, RESOURCES, LEGAL_TO_CONFIRM, and one for each part: ATTENDANCE,
+                 CALENDAR, TIMETABLE, ASSIGNMENTS, STAFF_ATTENDANCE, STAFF_LEAVE,
+                 PAYROLL
 ```
 
 ## 4. Phases
@@ -134,14 +151,15 @@ I stop after each one and wait for your approval.
 | Phase | Content |
 | --- | --- |
 | **1. Base (done)** | Server, separate schools, login, roles, Excel upload, school panel, Super Admin panel, Hindi and English |
-| **2. School set-up (first part done)** | Done: school years, classes, sections, subjects, which teacher teaches what, adding and changing one student or staff member by hand, students who leave or come back, moving to the next class. Left: school logo, colours and photos (where should the files be stored?), plans (your prices) |
+| **1. Redesign (steps 1 to 4 of 7 done)** | Done: permissions as switches, teachers open only their own classes, modules by plan, student login with a code, parents linked to students. Next, in this order: a gradebook for each class with earlier years, a report card for each student, open as another user. See [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) |
+| **2. School set-up (first part done)** | Done: school years, classes, sections, subjects, which teacher teaches what, adding and changing one student or staff member by hand, students and staff who leave or come back, moving to the next class. Left: school logo, colours and photos (started on the branch `photos-in-s3`, not finished), subjects of each class and student (built before the gradebook of the redesign), study content as an extra with its own price, the prices of your plans |
 | **3. Mobile app (done, Android)** | React Native app with each school's name, icon and colour; login, first password, forgot password; home screens for parent, student, teacher, driver and office; Hindi and English |
 | **Notifications (done early, you asked for it)** | The admin sends to everyone, students, parents, teachers, or chosen IDs, typed or from Excel; bell and phone alert in the app; how many have seen it |
-| **4. Every day** | Attendance also without internet, homework, notices, timetable, calendar, leave, instant push with Firebase |
+| **4. Every day (attendance, calendar, timetable, assignments done)** | Done: attendance, also without internet, see [ATTENDANCE.md](ATTENDANCE.md), the calendar with holidays, see [CALENDAR.md](CALENDAR.md), the timetable, see [TIMETABLE.md](TIMETABLE.md), and assignments, which are the homework of this plan, see [ASSIGNMENTS.md](ASSIGNMENTS.md). Left: files with an assignment, notices, leave of a student, instant push with Firebase |
 | **5. Buses (live place done early, you asked for it)** | Done: driver starts and stops, set hours, map for the office, parents and students. Left: stops with times, "bus is near" alert, a reminder for the driver at the start time |
 | **6. Money** | Fees, online payment, autopay, settlement, receipts, your monthly fee from schools |
-| **7. Exams and support** | Marks, report cards, complaints, meetings |
-| **8. More, you choose** | Admission form, transfer certificate, payroll, library, UDISE+ export |
+| **7. Support** | Complaints, meetings. Marks and report cards moved to the redesign of phase 1 on 27/12/2026 |
+| **8. More, you choose (staff attendance, leave and payroll done)** | Done: staff attendance, see [STAFF_ATTENDANCE.md](STAFF_ATTENDANCE.md), leave of the staff with substitute teachers, see [STAFF_LEAVE.md](STAFF_LEAVE.md), and payroll, see [PAYROLL.md](PAYROLL.md). Left: admission form, transfer certificate, library, UDISE+ export |
 | **9. Launch** | Server, backups, security check, load test, store upload |
 
 ## 5. Decided
@@ -150,8 +168,19 @@ I stop after each one and wait for your approval.
 | --- | --- |
 | Server | Rust with Axum and SeaORM |
 | Redis | Left out. Can be added when several servers are needed |
-| Docker | File is written, `npm run dev` works without it |
+| Docker, 30/12/2026 | For development: `docker compose up` starts everything, so a Windows computer needs only Docker Desktop and Git. `npm run dev` still works without it. Production comes later |
 | Demo schools | ABC black, XYZ dark green |
-| Login | ID and password for everybody |
+| App, 30/12/2026 | One shared app for all schools. After login it shows the name, logo and colour of the school. A school's own app stays possible as a paid extra |
+| Testing the app, 30/12/2026 | A test app from GitHub, made only when somebody presses the button. It gets its code from the owner's computer over the Wi-Fi, after a scan of a QR code, and shows changes at once |
+| Login, 25/12/2026 | ID and password for everybody. Still so for parents and staff |
+| Login without a school, 30/12/2026 | Nobody types a school code. Parents and staff: a number of 6 digits and the password. Students: only their code, now with 8 signs, because it has to be the only one on the whole platform |
+| Parents, 30/12/2026 | Can also log in with their mobile number, and stay logged in for 6 months without opening the app |
+| Login of students, 27/12/2026 | A sign-in code only, about 6 letters and digits, random, which class teachers and the school office can look up. Replaces the line above for students. Built on 28/12/2026 |
+| Changes to phase 1, 27/12/2026 | The 7 in [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) |
+| Order of these changes, 28/12/2026 | Permissions first, "open as another user" last. Ready-made roles first, own roles of a school later |
+| Attendance, 28/12/2026 | Before the gradebook. The class teacher marks, also without internet; families see each day and the month; the office corrects with a reason; parents of an absent child get a message in the app the same day |
+| Calendar, timetable, assignments, 28/12/2026 | In this order, before the rest. All three built on 28/12/2026 |
+| Start from the classes, 30/12/2026 | Everybody who works at a school starts from its classes, in the app and on the panel. The page of a class has assignments, attendance, students, timetable and what happened there. The gradebook comes next and gets its place on that page |
+| Payroll | The office checks, the admin approves, the school pays from its own bank and notes it, staff see the payslip in the app. With advances, months in part and a final settlement. Without Excel reports. Built on 29/12/2026 |
 
 Still needed from you before the first store upload: the start of the app IDs, such as `in.yourbrand.abcschool`. It cannot be changed after the first upload to a store. Each app shows only its school's name.

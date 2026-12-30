@@ -3,20 +3,30 @@
 //! A typed person is one row through the checks of the Excel import, so every rule lives once.
 
 use crate::{
-    auth::{Auth, roles_of, sign_out_everywhere},
+    App,
+    auth::{Auth, lock_users, roles_of, sign_out_everywhere},
+    codes::{self, StudentCode},
     db::SchoolDb,
     error::*,
     import::{
-        Column, NewStaff, Row, RowError, STAFF_COLUMNS, STUDENT_COLUMNS, Sheet,
-        check_against_school, check_staff, check_staff_against_school, clean_phone, relation_of,
-        save_staff, save_students,
+        Column, NewStaff, Row, RowError, STAFF_COLUMNS, STUDENT_COLUMNS, SavedStudents, Sheet,
+        check_against_school, check_staff, check_staff_against_school, clean_phone, known_id,
+        relation_of, save_staff, save_students,
     },
     models::*,
+    parents::Person,
+    payroll_month::joining_is_paid,
     people::{NewPassword, current_year},
+    rights::Permission,
     setup::{locked_year, next_year},
+    staff::{StillNamed, is_staff, roles_now, still_named},
     superadmin::today_in_india,
 };
-use axum::{Json, extract::Path, http::StatusCode};
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
+};
 use chrono::NaiveDate;
 use sea_orm::{sea_query::Expr, *};
 use serde::{Deserialize, Serialize};
@@ -48,7 +58,7 @@ pub(crate) async fn lonely_parents(db: &SchoolDb, user_ids: &[u64]) -> Res<HashS
         for l in links.iter().filter(|l| present.contains(&l.student_id)) {
             lonely.remove(&user_of[&l.guardian_id]);
         }
-        let q = user_roles::Entity::find()
+        let q = roles_now(db)
             .filter(user_roles::Column::UserId.is_in(part.to_vec()))
             .filter(user_roles::Column::Role.is_in(STAFF.iter().copied()));
         for r in db.all(q).await? {
@@ -58,12 +68,16 @@ pub(crate) async fn lonely_parents(db: &SchoolDb, user_ids: &[u64]) -> Res<HashS
     Ok(lonely)
 }
 
-/// Blocks (and signs out) or allows many logins.
+/// Blocks (and signs out) or allows many logins, because children leave or come. One that the office
+/// has blocked by hand stays so.
 pub(crate) async fn set_logins(db: &SchoolDb, user_ids: &[u64], allowed: bool) -> Res<()> {
     for part in user_ids.chunks(1000) {
-        let q = users::Entity::update_many()
+        let mut q = users::Entity::update_many()
             .col_expr(users::Column::IsActive, Expr::value(allowed))
             .filter(users::Column::Id.is_in(part.to_vec()));
+        if allowed {
+            q = q.filter(users::Column::BlockedByHand.eq(false));
+        }
         db.update(q).await?;
         if !allowed {
             sign_out_everywhere(db, part).await?;
@@ -141,18 +155,25 @@ fn field_error(field: &'static str, code: &'static str) -> FieldError {
 pub struct Saved {
     /// Nothing is saved while there is one
     pub errors: Vec<FieldError>,
-    /// First passwords of new logins, shown this once
+    /// Of a new student: the parent is here already, and `parent_is` does not say what to do. Nothing
+    /// is saved then either
+    pub same: Vec<Person>,
+    /// First passwords of new logins, shown this once. Students have none
     pub logins: Vec<NewPassword>,
+    /// Of a new student
+    pub code: Option<StudentCode>,
 }
 
 fn refused(errors: Vec<FieldError>) -> Res<Json<Saved>> {
     Ok(Json(Saved {
         errors,
+        same: vec![],
         logins: vec![],
+        code: None,
     }))
 }
 
-fn by_field(known: &'static [Column], errors: &[RowError]) -> Vec<FieldError> {
+pub(crate) fn by_field(known: &'static [Column], errors: &[RowError]) -> Vec<FieldError> {
     errors
         .iter()
         .map(|e| {
@@ -164,13 +185,7 @@ fn by_field(known: &'static [Column], errors: &[RowError]) -> Vec<FieldError> {
 
 /// By hand, a class or section is never made by the way.
 fn unknown_class(checked: &crate::import::Students) -> Option<FieldError> {
-    let s = checked.new.first()?;
-    if s.class.is_empty() || checked.section_of(s).is_some() {
-        return None;
-    }
-    let (class, _) = checked.added.first()?;
-    let has_class = checked.has_class(class);
-    let field = if has_class { "section" } else { "class" };
+    let field = checked.unknown_class(checked.new.first()?)?;
     Some(field_error(field, "not_found"))
 }
 
@@ -219,42 +234,59 @@ pub struct StudentForm {
     ppp: Option<String>,
     pen: Option<String>,
     apaar: Option<String>,
-    password: Option<String>,
     parent_password: Option<String>,
+    /// Only after an answer with `same`: `apart` for a new parent with a login of their own, or
+    /// `known:` and the user ID of one of those named there
+    parent_is: Option<String>,
 }
 
 /// Add one student, with the parent
 #[utoipa::path(post, path = "/students", tag = "people",
     responses((status = 200, body = Saved), (status = 409, body = ApiError), (status = 422, body = ApiError)))]
-pub async fn add_student(a: Auth, Json(b): Json<StudentForm>) -> Res<Json<Saved>> {
+pub async fn add_student(
+    State(app): State<App>,
+    a: Auth,
+    Json(b): Json<StudentForm>,
+) -> Res<Json<Saved>> {
     let db = &a.db;
     let year = locked_year(db).await?.id;
+    let parent_is = b.parent_is.as_deref();
+    let known = parent_is.and_then(known_id);
+    lock_users(db, known.into_iter().collect()).await?;
     let sheet = one_row(STUDENT_COLUMNS, &b, &[])?;
-    let checked = check_against_school(db, year, &sheet, None).await?;
+    let checked = check_against_school(&a, year, &sheet, None).await?;
     let mut errors = by_field(STUDENT_COLUMNS, &checked.errors);
     errors.extend(unknown_class(&checked));
     let Some(s) = checked.new.first().filter(|_| errors.is_empty()) else {
         return refused(errors);
     };
-    let users = save_students(db, year, &checked).await?;
+    let mut matches = checked.matches();
+    let same = matches.next();
+    // Meant somebody who is not here under this name and phone now
+    if same.is_none() && known.is_some() {
+        return Err(NOT_FOUND);
+    }
+    let (parents, unanswered) = checked.parents(|_| parent_is);
+    if let Some(same) = same.filter(|_| unanswered > 0) {
+        return Ok(Json(Saved {
+            errors: vec![],
+            same: same.known.clone(),
+            logins: vec![],
+            code: None,
+        }));
+    }
+    let SavedStudents { parents, .. } =
+        save_students(&a, &app.data_key, year, &checked, parents).await?;
     let q = students::Entity::find().filter(students::Column::AdmissionNo.eq(s.id.clone()));
     let id = db.one(q).await?.ok_or(NOT_FOUND)?.id;
 
-    let login = |login_id: String, name: &str, password: &str| {
-        Some(NewPassword {
-            user_id: *users.get(&login_id)?,
-            name: name.into(),
-            password: password.into(),
-            login_id,
-        })
-    };
-    let logins = [
-        login(s.id.clone(), &s.name, &s.password.text),
-        // None when the parent was here already
-        login(format!("P{}", s.id), &s.parent, &s.parent_password.text),
-    ];
+    let who: Vec<&String> = parents.iter().map(|p| &p.login_id).collect();
+    let code = codes::list(db, &app.data_key, &[id]).await?.pop();
     let after = json!({ "student_id": s.id, "name": s.name, "class": s.class,
-        "section": s.section, "roll": s.roll });
+        "section": s.section, "roll": s.roll, "parents": who });
+    // None for a parent who was here already
+    let logins = parents.into_iter().filter_map(|p| p.new_password());
+    let logins = logins.collect();
     db.audit(
         &a.actor,
         "student_added",
@@ -267,7 +299,9 @@ pub async fn add_student(a: Auth, Json(b): Json<StudentForm>) -> Res<Json<Saved>
     a.db.commit().await?;
     Ok(Json(Saved {
         errors: vec![],
-        logins: logins.into_iter().flatten().collect(),
+        same: vec![],
+        logins,
+        code,
     }))
 }
 
@@ -275,9 +309,11 @@ pub async fn add_student(a: Auth, Json(b): Json<StudentForm>) -> Res<Json<Saved>
 pub struct GuardianRow {
     pub guardian_id: u64,
     pub name: String,
+    /// Empty also for those who may not see it
     pub phone: Option<String>,
     /// MOTHER, FATHER or GUARDIAN
     pub relation: String,
+    pub first_contact: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -288,6 +324,7 @@ pub struct StudentDetail {
     pub name_hi: Option<String>,
     pub dob: Option<NaiveDate>,
     pub gender: Option<String>,
+    /// Empty also for those who may not see it, as are the address and the numbers below
     pub blood: Option<String>,
     pub address: Option<String>,
     pub srn: Option<String>,
@@ -304,6 +341,7 @@ pub struct StudentDetail {
     pub class_name: Option<String>,
     pub section_name: Option<String>,
     pub roll_no: Option<u16>,
+    /// First contact first
     pub parents: Vec<GuardianRow>,
 }
 
@@ -341,6 +379,7 @@ async fn parents_of(db: &SchoolDb, student: u64) -> Res<Vec<GuardianRow>> {
             name: g.name.clone(),
             phone: g.phone.clone(),
             relation: l.relation,
+            first_contact: l.is_primary,
         })
     });
     Ok(rows.collect())
@@ -354,6 +393,17 @@ pub async fn get_student(a: Auth, Path(id): Path<u64>) -> Res<Json<StudentDetail
     let s = student(db, id).await?;
     let year = current_year(db).await?.id;
     let e = enrolment(db, year, id).await?;
+    let section_id = e.as_ref().map(|e| e.section_id);
+    let covers = async |p| Res::Ok(a.sections(p, year).await?.has(section_id));
+    if !covers(Permission::SeeStudents).await? {
+        return Err(NOT_FOUND);
+    }
+    let mut parents = parents_of(db, id).await?;
+    if !covers(Permission::SeeParentPhones).await? {
+        parents.iter_mut().for_each(|p| p.phone = None);
+    }
+    let private = covers(Permission::SeePrivateDetails).await?;
+    let shown = |detail: Option<String>| detail.filter(|_| private);
     let (mut class_name, mut section_name) = (None, None);
     if let Some(e) = &e {
         let q = classes::Entity::find_by_id(e.class_id);
@@ -362,9 +412,9 @@ pub async fn get_student(a: Auth, Path(id): Path<u64>) -> Res<Json<StudentDetail
         section_name = db.one(q).await?.map(|s| s.name);
     }
     Ok(Json(StudentDetail {
-        parents: parents_of(db, id).await?,
+        parents,
         class_id: e.as_ref().map(|e| e.class_id),
-        section_id: e.as_ref().map(|e| e.section_id),
+        section_id,
         roll_no: e.and_then(|e| e.roll_no),
         class_name,
         section_name,
@@ -374,12 +424,12 @@ pub async fn get_student(a: Auth, Path(id): Path<u64>) -> Res<Json<StudentDetail
         name_hi: s.name_hi,
         dob: s.date_of_birth,
         gender: s.gender,
-        blood: s.blood_group,
-        address: s.address,
-        srn: s.srn,
-        ppp: s.ppp_family_id,
-        pen: s.pen,
-        apaar: s.apaar_id,
+        blood: shown(s.blood_group),
+        address: shown(s.address),
+        srn: shown(s.srn),
+        ppp: shown(s.ppp_family_id),
+        pen: shown(s.pen),
+        apaar: shown(s.apaar_id),
         status: s.status,
         admitted_on: s.admitted_on,
         left_on: s.left_on,
@@ -396,7 +446,7 @@ pub struct ParentChange {
     relation: Option<String>,
 }
 
-/// The student form without the ID and the passwords
+/// The student form without the ID and the password
 #[derive(Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StudentChange {
@@ -417,9 +467,11 @@ pub struct StudentChange {
     parents: Vec<ParentChange>,
 }
 
-/// The parent's row of the form, by the rules of the Excel file.
-fn check_parent(
-    p: &ParentChange,
+/// A parent typed by hand, by the rules of the Excel file.
+pub(crate) fn check_parent(
+    name: &Option<String>,
+    phone: &Option<String>,
+    relation: &Option<String>,
     errors: &mut Vec<RowError>,
 ) -> Res<(String, Option<String>, &'static str)> {
     #[derive(Serialize)]
@@ -429,9 +481,9 @@ fn check_parent(
         relation: &'a Option<String>,
     }
     let typed = Cells {
-        parent: &p.name,
-        phone: &p.phone,
-        relation: &p.relation,
+        parent: name,
+        phone,
+        relation,
     };
     let sheet = one_row(STUDENT_COLUMNS, &typed, &[])?;
     let mut r = Row {
@@ -449,7 +501,7 @@ fn check_parent(
 
 /// Change a student. The student ID is the login and never changes.
 #[utoipa::path(put, path = "/students/{id}", tag = "people", params(("id" = u64, Path)),
-    responses((status = 200, body = Saved), (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError)))]
+    responses((status = 200, body = Saved), (status = 403, body = ApiError), (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn change_student(
     a: Auth,
     Path(id): Path<u64>,
@@ -462,7 +514,7 @@ pub async fn change_student(
     let enrolled = enrolment(db, year.id, id).await?;
     let linked = parents_of(db, id).await?;
     let sheet = one_row(STUDENT_COLUMNS, &b, &[("id", &old.admission_no)])?;
-    let checked = check_against_school(db, year.id, &sheet, Some(id)).await?;
+    let checked = check_against_school(&a, year.id, &sheet, Some(id)).await?;
 
     // Somebody who has gone and has no class this year needs none
     let no_class = enrolled.is_none() && old.status != "ACTIVE";
@@ -482,7 +534,8 @@ pub async fn change_student(
             .find(|g| g.guardian_id == p.guardian_id)
             .ok_or(NOT_FOUND)?;
         let mut wrong = vec![];
-        parents.push((now, check_parent(p, &mut wrong)?));
+        let checked = check_parent(&p.name, &p.phone, &p.relation, &mut wrong)?;
+        parents.push((now, checked));
         let wrong = by_field(STUDENT_COLUMNS, &wrong).into_iter();
         errors.extend(wrong.map(|e| FieldError {
             parent: Some(p.guardian_id),
@@ -506,6 +559,25 @@ pub async fn change_student(
         .col_expr(St::ApaarId, Expr::value(s.apaar.clone()))
         .filter(St::Id.eq(id));
     db.update(q).await?;
+
+    // The logins this writes to, taken before the first of them
+    let is_new = |now: &GuardianRow, name: &str, phone: &Option<String>| {
+        name != now.name || *phone != now.phone
+    };
+    let people = parents
+        .iter()
+        .filter(|(now, (name, phone, _))| is_new(now, name, phone));
+    let people = people.map(|(now, _)| now.guardian_id);
+    let q = guardians::Entity::find().filter(guardians::Column::Id.is_in(people));
+    let login_of: HashMap<u64, u64> = db
+        .all(q)
+        .await?
+        .into_iter()
+        .filter_map(|g| Some((g.id, g.user_id?)))
+        .collect();
+    let logins = login_of.values().copied().chain(old.user_id);
+    lock_users(db, logins.collect()).await?;
+
     if let Some(user) = old.user_id {
         let q = users::Entity::update_many()
             .col_expr(users::Column::Name, Expr::value(s.name.clone()))
@@ -546,7 +618,7 @@ pub async fn change_student(
 
     let mut parents_changed = false;
     for (now, (name, phone, relation)) in &parents {
-        let person = *name != now.name || *phone != now.phone;
+        let person = is_new(now, name, phone);
         if person {
             use guardians::Column as G;
             let q = guardians::Entity::update_many()
@@ -554,8 +626,9 @@ pub async fn change_student(
                 .col_expr(G::Phone, Expr::value(phone.clone()))
                 .filter(G::Id.eq(now.guardian_id));
             db.update(q).await?;
-            let q = guardians::Entity::find_by_id(now.guardian_id);
-            if let Some(user) = db.one(q).await?.and_then(|g| g.user_id) {
+            if let Some(user) = login_of.get(&now.guardian_id).copied() {
+                // A parent can work here too
+                a.must_cover(&[user]).await?;
                 let q = users::Entity::update_many()
                     .col_expr(users::Column::Name, Expr::value(name.clone()))
                     .col_expr(users::Column::Phone, Expr::value(phone.clone()))
@@ -717,6 +790,8 @@ pub struct StaffForm {
     name: Option<String>,
     /// Such as Teacher, or "Teacher, Driver"
     role: Option<String>,
+    /// What this person does, such as Maths teacher. Up to 60 letters
+    job: Option<String>,
     phone: Option<String>,
     email: Option<String>,
     qualification: Option<String>,
@@ -724,28 +799,21 @@ pub struct StaffForm {
     password: Option<String>,
 }
 
-/// Qualification and joining date are kept for teachers only, so they are refused for others.
-fn teachers_only(roles: &[Role], s: &NewStaff) -> Vec<FieldError> {
-    if roles.contains(&Role::Teacher) {
-        return vec![];
-    }
-    [
-        ("qualification", s.qualification.is_some()),
-        ("joined", s.joined.is_some()),
-    ]
-    .into_iter()
-    .filter(|(_, given)| *given)
-    .map(|(field, _)| field_error(field, "teachers_only"))
-    .collect()
+/// The qualification is kept for teachers only, so it is refused for others.
+fn teachers_only(roles: &[Role], s: &NewStaff) -> Option<FieldError> {
+    let refused = s.qualification.is_some() && !roles.contains(&Role::Teacher);
+    refused.then(|| field_error("qualification", "teachers_only"))
 }
 
-/// Add one teacher, office worker or driver
+/// Add somebody who works here
 #[utoipa::path(post, path = "/staff", tag = "people",
     responses((status = 200, body = Saved), (status = 409, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn add_staff(a: Auth, Json(b): Json<StaffForm>) -> Res<Json<Saved>> {
     let db = &a.db;
+    // An ID such as P1001 is only for a parent: no student gets the ID behind the P at this moment
+    locked_year(db).await?;
     let sheet = one_row(STAFF_COLUMNS, &b, &[])?;
-    let (new, errors) = check_staff_against_school(db, &sheet).await?;
+    let (new, errors) = check_staff_against_school(db, &sheet, &a.rights).await?;
     let mut errors = by_field(STAFF_COLUMNS, &errors);
     for s in new.iter().filter(|s| !s.login.roles.is_empty()) {
         errors.extend(teachers_only(&s.login.roles, s));
@@ -757,10 +825,11 @@ pub async fn add_staff(a: Auth, Json(b): Json<StaffForm>) -> Res<Json<Saved>> {
     let new: Vec<NewPassword> = logins
         .iter()
         .map(|l| NewPassword {
-            user_id: users[&l.login_id],
+            user_id: users[&l.login_id].user_id,
             name: l.name.clone(),
             login_id: l.login_id.clone(),
-            password: l.password.text.clone(),
+            login_number: users[&l.login_id].number.clone().unwrap_or_default(),
+            password: l.password_text(),
         })
         .collect();
     for l in &logins {
@@ -769,7 +838,7 @@ pub async fn add_staff(a: Auth, Json(b): Json<StaffForm>) -> Res<Json<Saved>> {
             &a.actor,
             "staff_added",
             "user",
-            Some(users[&l.login_id]),
+            Some(users[&l.login_id].user_id),
             None,
             Some(after),
         )
@@ -778,7 +847,9 @@ pub async fn add_staff(a: Auth, Json(b): Json<StaffForm>) -> Res<Json<Saved>> {
     a.db.commit().await?;
     Ok(Json(Saved {
         errors: vec![],
+        same: vec![],
         logins: new,
+        code: None,
     }))
 }
 
@@ -786,19 +857,26 @@ pub async fn add_staff(a: Auth, Json(b): Json<StaffForm>) -> Res<Json<Saved>> {
 pub struct StaffDetail {
     pub user_id: u64,
     pub login_id: String,
+    /// What this person logs in with
+    pub login_number: Option<String>,
     pub name: String,
     pub phone: Option<String>,
     pub email: Option<String>,
-    /// Kept for teachers only, as is the joining date
+    pub job_title: Option<String>,
+    /// Kept for teachers only
     pub qualification: Option<String>,
     pub joined_on: Option<NaiveDate>,
+    /// The last working day, also one ahead. After it the login shows only the own children
+    pub left_on: Option<NaiveDate>,
     pub roles: Vec<Role>,
+    /// The lessons and subjects of this year that name this person
+    pub still_named: StillNamed,
 }
 
-/// 404 for anybody who does not work here.
+/// 404 for anybody who neither works here nor has worked here.
 async fn staff(db: &SchoolDb, user_id: u64) -> Res<StaffDetail> {
     let roles = roles_of(db, user_id).await?;
-    if !roles.iter().any(|r| STAFF.contains(r)) {
+    if !is_staff(&roles) {
         return Err(NOT_FOUND);
     }
     let u = db
@@ -813,14 +891,20 @@ async fn staff(db: &SchoolDb, user_id: u64) -> Res<StaffDetail> {
         }
         false => None,
     };
+    let q = staff_members::Entity::find().filter(staff_members::Column::UserId.eq(user_id));
+    let work = db.one(q).await?.ok_or(NOT_FOUND)?;
     Ok(StaffDetail {
         user_id,
         login_id: u.login_id,
+        login_number: u.login_number,
         name: u.name,
         phone: u.phone,
         email: u.email,
-        qualification: t.as_ref().and_then(|t| t.qualification.clone()),
-        joined_on: t.and_then(|t| t.joined_on),
+        job_title: work.job_title,
+        qualification: t.and_then(|t| t.qualification),
+        joined_on: work.joined_on,
+        left_on: work.left_on,
+        still_named: still_named(db, user_id).await?,
         roles,
     })
 }
@@ -837,6 +921,7 @@ pub async fn get_staff(a: Auth, Path(user_id): Path<u64>) -> Res<Json<StaffDetai
 #[serde(deny_unknown_fields)]
 pub struct StaffChange {
     name: Option<String>,
+    job: Option<String>,
     phone: Option<String>,
     email: Option<String>,
     qualification: Option<String>,
@@ -845,25 +930,51 @@ pub struct StaffChange {
 
 /// Change a staff member
 #[utoipa::path(put, path = "/staff/{user_id}", tag = "people", params(("user_id" = u64, Path)),
-    responses((status = 200, body = Saved), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
+    responses((status = 200, body = Saved), (status = 403, body = ApiError), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn change_staff(
     a: Auth,
     Path(user_id): Path<u64>,
     Json(b): Json<StaffChange>,
 ) -> Res<Json<Saved>> {
+    use staff_members::Column as M;
     let db = &a.db;
+    // First, so that nobody leaves in between. And before the login: a save of the staff attendance
+    // holds these rows too, and names logins after them
+    let q = staff_members::Entity::find().filter(M::UserId.eq(user_id));
+    let work = db.one(q.lock_exclusive()).await?;
+    // The log names the own login: two people who change each other at the same moment would wait in a
+    // circle
+    lock_users(db, vec![a.user.id, user_id]).await?;
     let old = staff(db, user_id).await?;
+    a.must_cover(&[user_id]).await?;
     // The check wants an ID and a role. Neither changes here
     let fixed = [("id", old.login_id.as_str()), ("role", "teacher")];
     let (new, errors) = check_staff(&one_row(STAFF_COLUMNS, &b, &fixed)?);
     let mut errors = by_field(STAFF_COLUMNS, &errors);
     for s in &new {
         errors.extend(teachers_only(&old.roles, s));
+        if s.joined
+            .zip(old.left_on)
+            .is_some_and(|(joined, left)| joined > left)
+        {
+            errors.push(field_error("joined", "joined_after_leaving"));
+        }
+        // An upload and a new person need no such check: neither changes somebody who is here already
+        if let Some(work) = &work
+            && joining_is_paid(db, work, s.joined).await?
+        {
+            errors.push(field_error("joined", "month_is_paid"));
+        }
     }
     let Some(s) = new.into_iter().next().filter(|_| errors.is_empty()) else {
         return refused(errors);
     };
     let (name, phone, email) = (s.login.name, s.login.phone, s.login.email);
+    let q = staff_members::Entity::update_many()
+        .col_expr(M::JobTitle, Expr::value(s.job.clone()))
+        .col_expr(M::JoinedOn, Expr::value(s.joined))
+        .filter(M::UserId.eq(user_id));
+    db.update(q).await?;
     let q = users::Entity::update_many()
         .col_expr(users::Column::Name, Expr::value(name.clone()))
         .col_expr(users::Column::Phone, Expr::value(phone.clone()))
@@ -885,7 +996,6 @@ pub async fn change_staff(
         use teachers::Column as T;
         let q = teachers::Entity::update_many()
             .col_expr(T::Qualification, Expr::value(s.qualification.clone()))
-            .col_expr(T::JoinedOn, Expr::value(s.joined))
             .filter(T::UserId.eq(user_id));
         db.update(q).await?;
     } else if teaches {
@@ -893,15 +1003,14 @@ pub async fn change_staff(
             user_id: Set(user_id),
             employee_no: Set(old.login_id.clone()),
             qualification: Set(s.qualification.clone()),
-            joined_on: Set(s.joined),
             ..Default::default()
         })
         .await?;
     }
     let (before, after) = changes(
-        json!({ "name": old.name, "phone": old.phone, "email": old.email,
+        json!({ "name": old.name, "job": old.job_title, "phone": old.phone, "email": old.email,
             "qualification": old.qualification, "joined": old.joined_on }),
-        json!({ "name": name, "phone": phone, "email": email,
+        json!({ "name": name, "job": s.job, "phone": phone, "email": email,
             "qualification": s.qualification, "joined": s.joined }),
     );
     db.audit(

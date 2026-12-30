@@ -1,5 +1,5 @@
-import { retry } from "@vidya/shared";
-import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
+import { Failure, retry, startsFromClasses, type About } from "@vidya/shared";
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
 import { clearLastNotificationResponse, useLastNotificationResponse } from "expo-notifications";
 import { Stack, router } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
@@ -9,12 +9,20 @@ import { AppState } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import "@/i18n";
 import { startAlerts } from "@/alerts";
-import { SessionProvider, useSession } from "@/session";
+import { useSending } from "@/attendance";
+import { pageOf } from "@/messages";
+import { SessionProvider, hasPassword, may, seesAnyWeek, seesAttendance, seesBus, seesHomework, seesMyDays, seesMyLeave, seesTimetable, useSession, uses, worksHere } from "@/session";
 import { c } from "@/colors";
 
 void SplashScreen.preventAutoHideAsync();
 
-const client = new QueryClient({
+/** A part of the app went off while it was open: ask again what the school has. Its pages close by themselves. */
+const onError = (e: Error) => {
+  if (e instanceof Failure && e.code === "module_off") void client.invalidateQueries({ queryKey: ["me"] });
+};
+const client: QueryClient = new QueryClient({
+  queryCache: new QueryCache({ onError }),
+  mutationCache: new MutationCache({ onError }),
   defaultOptions: {
     queries: { staleTime: 30_000, retry, networkMode: "always" },
     mutations: { networkMode: "always" },
@@ -26,14 +34,19 @@ AppState.addEventListener("change", (state) => focusManager.setFocused(state ===
 function Screens() {
   const me = useSession();
   const ready = !!me && !me.must_change_password;
+  const works = !!me && worksHere(me);
   // The app works without alerts, so a problem here stops nothing
   useEffect(() => { if (ready) startAlerts().catch(() => undefined); }, [ready]);
+  useSending(ready);
   const pressed = useLastNotificationResponse();
   useEffect(() => {
     if (!ready || !pressed) return;
     clearLastNotificationResponse();
-    router.navigate("/notifications");
-  }, [ready, pressed]);
+    const about = pressed.notification.request.content.data?.about as About | undefined;
+    // The page can be open already, with what was there before the message
+    void client.invalidateQueries({ queryKey: [about === "SUBSTITUTE" ? "timetable" : about === "PAYSLIP" ? "payslips" : "leave"] });
+    router.navigate(pageOf(me, about ?? null) ?? "/notifications");
+  }, [me, ready, pressed]);
   return (
     <Stack screenOptions={{ headerShown: false, animation: "fade", contentStyle: { backgroundColor: c.ink } }}>
       <Stack.Protected guard={!me}>
@@ -45,11 +58,39 @@ function Screens() {
       <Stack.Protected guard={ready}>
         <Stack.Screen name="index" />
         <Stack.Screen name="account" />
-        <Stack.Screen name="password" />
         <Stack.Screen name="notifications" />
+      </Stack.Protected>
+      <Stack.Protected guard={ready && hasPassword(me)}>
+        <Stack.Screen name="password" />
+      </Stack.Protected>
+      <Stack.Protected guard={ready && startsFromClasses(me)}>
+        <Stack.Screen name="class" />
+      </Stack.Protected>
+      <Stack.Protected guard={ready && seesAttendance(me)}>
+        <Stack.Screen name="attendance" />
+      </Stack.Protected>
+      <Stack.Protected guard={ready && seesMyDays(me)}>
+        <Stack.Screen name="my-days" />
+      </Stack.Protected>
+      <Stack.Protected guard={ready && seesMyLeave(me)}>
+        <Stack.Screen name="my-leave" />
+      </Stack.Protected>
+      <Stack.Protected guard={ready && works}>
+        <Stack.Screen name="payslips" />
+      </Stack.Protected>
+      <Stack.Protected guard={ready && uses(me, "CALENDAR")}>
+        <Stack.Screen name="calendar" />
+      </Stack.Protected>
+      <Stack.Protected guard={ready && seesHomework(me)}>
+        <Stack.Screen name="homework" />
+      </Stack.Protected>
+      <Stack.Protected guard={ready && (seesTimetable(me) || seesAnyWeek(me))}>
+        <Stack.Screen name="timetable" />
+      </Stack.Protected>
+      <Stack.Protected guard={ready && seesBus(me)}>
         <Stack.Screen name="bus" />
       </Stack.Protected>
-      <Stack.Protected guard={ready && me.roles.includes("SCHOOL_ADMIN")}>
+      <Stack.Protected guard={ready && may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES")}>
         <Stack.Screen name="send" />
       </Stack.Protected>
     </Stack>

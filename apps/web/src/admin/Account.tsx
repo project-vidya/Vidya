@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { localName } from "@/i18n";
 import { PasswordForm } from "./ChangePassword";
-import { can, useMe } from "./session";
+import { useMe } from "./session";
 
 export function QrCode({ setup }: { setup: Schema["CodeSetup"] }) {
   const { t } = useTranslation();
@@ -24,7 +24,8 @@ export function QrCode({ setup }: { setup: Schema["CodeSetup"] }) {
   );
 }
 
-export function AccountPage() {
+/** `onlyPage`: this person has no other page here. */
+export function AccountPage({ onlyPage }: { onlyPage: boolean }) {
   const { t } = useTranslation();
   const me = useMe();
   const client = useQueryClient();
@@ -37,16 +38,16 @@ export function AccountPage() {
   return (
     <>
       <Heading title={me.name} text={me.roles.map((r) => t(`role.${r}`)).join(", ")} />
-      {!can(me, "SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT") && <p className="rounded-xl bg-black p-5 text-white">{t("account.appOnly")}</p>}
+      {onlyPage && <p className="rounded-xl bg-black p-5 text-white">{t("account.appOnly")}</p>}
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <div className="grid gap-5">
           <dl className={box}>
-            {[[t("account.loginId"), me.login_id], [t("account.school"), `${localName(me.school)} (${me.school.code})`]].map(([k, v]) => (
+            {[[t("account.loginId"), me.login_number ?? me.login_id], [t("account.school"), `${localName(me.school)} (${me.school.code})`]].map(([k, v]) => (
               <div key={k}><dt className="text-sm text-muted-foreground">{k}</dt><dd className="font-semibold">{v}</dd></div>
             ))}
             {me.students.length > 0 && (
               <div>
-                <dt className="text-sm text-muted-foreground">{can(me, "STUDENT") ? t("account.me") : t("account.children")}</dt>
+                <dt className="text-sm text-muted-foreground">{me.roles.includes("STUDENT") ? t("account.me") : t("account.children")}</dt>
                 {me.students.map((s) => (
                   <dd key={s.id} className="font-semibold">
                     {s.name} <span className="font-normal text-muted-foreground">{s.class_name}-{s.section_name}, {s.student_id}</span>

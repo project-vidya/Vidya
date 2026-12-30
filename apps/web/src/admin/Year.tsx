@@ -15,7 +15,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { number } from "@/i18n";
 import { today } from "./PersonForm";
-import { can, useMe, useReload } from "./session";
+import { may, useMe, useReload } from "./session";
 
 type Outcome = Schema["Outcome"];
 type Classes = Schema["ClassRow"][];
@@ -27,7 +27,7 @@ const day = (iso: string) => iso.split("-").reverse().join("/");
 
 export function YearPart() {
   const { t } = useTranslation();
-  const admin = can(useMe(), "SCHOOL_ADMIN");
+  const manages = may(useMe(), "MANAGE_YEAR");
   const reload = useReload();
   const [ask, setAsk] = useState<Ask | null>(null);
   const [params, setParams] = useSearchParams();
@@ -71,7 +71,7 @@ export function YearPart() {
                 ))}
               </ul>
               {next && <p className="font-semibold">{current.not_moved ? t("year.notMoved", { n: number(current.not_moved) }) : t("year.allMoved")}</p>}
-              {admin && (
+              {manages && (
                 <>
                   <Step title={t("year.step1")}>
                     {next

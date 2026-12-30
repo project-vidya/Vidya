@@ -8,7 +8,11 @@ use crate::{
     import::{bare_class, class_key, class_order},
     models::*,
     people::{active_enrolled, current_year},
+    rights::Permission,
+    staff::roles_now,
+    substitutes,
     superadmin::{today_in_india, year_of},
+    timetable,
 };
 use axum::{Json, extract::Path, http::StatusCode};
 use chrono::NaiveDate;
@@ -40,6 +44,20 @@ pub(crate) async fn locked_year(db: &SchoolDb) -> Res<academic_years::Model> {
         .await?
         .filter(|y| y.is_current)
         .ok_or(bad("year_order"))
+}
+
+/// The current year, held for what must not cross a new year, a child who moves or leaves, or a
+/// change of links, but may cross the others of its kind: at eight in the morning all teachers save
+/// at once. Whoever takes `locked_year` waits for these, and they for it.
+pub(crate) async fn shared_year(db: &SchoolDb) -> Res<academic_years::Model> {
+    loop {
+        let id = current_year(db).await?.id;
+        let q = academic_years::Entity::find_by_id(id).lock_shared();
+        // Otherwise the next year was started while we waited, and is the one that counts
+        if let Some(year) = db.one(q).await?.filter(|y| y.is_current) {
+            return Ok(year);
+        }
+    }
 }
 
 pub(crate) async fn next_year(
@@ -127,6 +145,7 @@ pub async fn add_year(a: Auth) -> Res<Json<Made>> {
             name: Set(name.clone()),
             starts_on: Set(starts_on),
             ends_on: Set(ends_on),
+            days_off: Set(current.days_off),
             is_current: Set(false),
             ..Default::default()
         })
@@ -209,9 +228,10 @@ pub async fn start_year(a: Auth, Path(id): Path<u64>) -> Res<StatusCode> {
         });
         db.insert_many(rows.collect()).await?;
     }
+    let fitted = timetable::take_over(db, old.id, new.id).await?;
     let (before, after) = (
         json!({ "year": old.name }),
-        json!({ "year": new.name, "students_gone": gone.len() }),
+        fitted.noted(json!({ "year": new.name, "students_gone": gone.len() })),
     );
     db.audit(
         &a.actor,
@@ -242,7 +262,7 @@ pub struct Named {
 }
 
 /// Trimmed, 1 to `max` characters.
-fn name_of(s: &str, max: usize) -> Res<String> {
+pub(crate) fn name_of(s: &str, max: usize) -> Res<String> {
     let s = s.trim();
     match (1..=max).contains(&s.chars().count()) {
         true => Ok(s.into()),
@@ -561,6 +581,11 @@ pub async fn change_subject(
 #[utoipa::path(delete, path = "/subjects/{id}", tag = "school set-up", params(("id" = u64, Path)),
     responses((status = 204), (status = 404, body = ApiError), (status = 409, body = ApiError)))]
 pub async fn delete_subject(a: Auth, Path(id): Path<u64>) -> Res<StatusCode> {
+    // In turn with whoever is naming teachers or saving lessons: MySQL would stop one of them half way.
+    // A school without a year has neither
+    if current_year(&a.db).await.is_ok() {
+        locked_year(&a.db).await?;
+    }
     let old = subject(&a.db, id).await?;
     // MySQL refuses while a teacher or anything else needs it: `in_use`
     a.db.delete(subjects::Entity::delete_many().filter(subjects::Column::Id.eq(id)))
@@ -581,9 +606,9 @@ pub async fn delete_subject(a: Auth, Path(id): Path<u64>) -> Res<StatusCode> {
 
 // ── Who teaches what ────────────────────────────────────────────────────────
 
-/// Those of these users who may teach: an active login with the TEACHER role. User ID to teacher ID.
+/// Those of these users who may teach: an active login with the TEACHER role, who has not left. User ID to teacher ID.
 async fn teaching(db: &SchoolDb, users: Vec<u64>) -> Res<HashMap<u64, u64>> {
-    let q = user_roles::Entity::find()
+    let q = roles_now(db)
         .filter(user_roles::Column::UserId.is_in(users))
         .filter(user_roles::Column::Role.eq(Role::Teacher));
     let have_role: Vec<u64> = db.all(q).await?.into_iter().map(|r| r.user_id).collect();
@@ -686,14 +711,16 @@ pub struct SetTeachers {
     subjects: Vec<SubjectTeacher>,
 }
 
-/// Say who teaches a section this year. Replaces what was there.
+/// Say who teaches a section this year. Replaces what was there. Lessons whose teacher does not teach
+/// the subject here any more get the new one, or nobody when that one is busy or there are several.
+/// So do lessons without a teacher, of a subject that nobody taught here until now
 #[utoipa::path(put, path = "/sections/{id}/teachers", tag = "school set-up", params(("id" = u64, Path)),
-    responses((status = 204), (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError)))]
+    responses((status = 200, body = timetable::Fitted), (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn set_section_teachers(
     a: Auth,
     Path(id): Path<u64>,
     Json(b): Json<SetTeachers>,
-) -> Res<StatusCode> {
+) -> Res<Json<timetable::Fitted>> {
     let db = &a.db;
     // Also makes two admins who save the same section take turns
     let year = locked_year(db).await?.id;
@@ -748,6 +775,11 @@ pub async fn set_section_teachers(
             ..Default::default()
         });
     db.insert_many(rows.collect()).await?;
+    let had: HashSet<u64> = old.iter().filter_map(|r| r.subject_id).collect();
+    let first = b.subjects.iter().map(|s| s.subject_id);
+    let first = first.filter(|s| !had.contains(s)).collect();
+    let fitted = timetable::fit_teachers(db, year, Some(id), &first).await?;
+    substitutes::tidy(&a, substitutes::from_today(), None).await?;
     let before: Vec<_> = old.iter().map(|r| (r.subject_id, r.teacher_id)).collect();
     let after: Vec<_> = db
         .all(of_section())
@@ -761,11 +793,11 @@ pub async fn set_section_teachers(
         "section",
         Some(id),
         Some(json!({ "subject_and_teacher": before })),
-        Some(json!({ "subject_and_teacher": after })),
+        Some(fitted.noted(json!({ "subject_and_teacher": after }))),
     )
     .await?;
     a.db.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Json(fitted))
 }
 
 // ── Moving up ───────────────────────────────────────────────────────────────
@@ -830,6 +862,10 @@ pub async fn move_up_plan(a: Auth, Path(id): Path<u64>) -> Res<Json<MoveUpPlan>>
     let db = &a.db;
     section(db, id).await?;
     let year = current_year(db).await?;
+    let may_see = a.sections(Permission::SeeStudents, year.id).await?;
+    if !may_see.has(Some(id)) {
+        return Err(NOT_FOUND);
+    }
     let next = next_year(db, &year).await?;
     let q = active_enrolled(year.id)
         .filter(En::SectionId.eq(id))
