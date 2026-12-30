@@ -35,6 +35,9 @@ jobs:
         run: npm run -s test -w packages/shared
   test:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix: { part: [0, 1, 2, 3] }
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -52,4 +55,10 @@ jobs:
           export APP_ENV=development JWT_SECRET=only-for-tests-only-for-tests-only DATA_KEY=$(openssl rand -base64 32)
           cargo run -q --manifest-path apps/api/Cargo.toml --locked -- migrate
           cargo run -q --manifest-path apps/api/Cargo.toml --locked -- seed
-          cargo test --manifest-path apps/api/Cargo.toml --locked --no-fail-fast -- --test-threads=1
+          cd apps/api
+          # The unit tests once, those of tests/api.rs in four parts, each with its own MySQL
+          if [ ${{ matrix.part }} = 0 ]; then cargo test --locked --lib --bins; fi
+          cargo test --locked --test api -- --list --format terse | sed -n 's/: test$//p' | sort > "$tmp/all"
+          awk 'NR % 4 == ${{ matrix.part }}' "$tmp/all" > "$tmp/mine"
+          echo "$(wc -l < "$tmp/mine") of $(wc -l < "$tmp/all") tests"; test -s "$tmp/mine"
+          xargs -a "$tmp/mine" cargo test --locked --test api -- --test-threads=1 --exact
