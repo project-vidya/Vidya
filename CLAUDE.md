@@ -5,7 +5,7 @@ White-label school platform. `apps/api` Rust (Axum, SeaORM, MySQL), `apps/web` R
 Payroll, the third part of the group Staff, is built in a first version: `docs/PAYROLL.md`. Its rates and rules wait for an accountant: do not change one because it looks wrong, ask the owner.
 
 ## Commands
-- `npm run dev`: MySQL 3310, API 8900, web 5173. `npm test`: every check. Run it before saying a phase is done.
+- `docker compose up`, on Windows `vidya.cmd`: everything, with only Docker installed. The owner works this way, so keep it working: scripts in `docker/`, no Linux commands for the owner. `npm run dev` is the same without Docker: MySQL 3310, API 8900, web 5173. `npm test`: every check. Run it before saying a phase is done.
 - After changing a route or a response type: `npm run types`.
 
 ## Agents
