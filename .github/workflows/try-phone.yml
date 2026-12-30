@@ -1,0 +1,34 @@
+# Only for trying: pictures of the new pages. This branch is never merged.
+name: Try the class pages on a phone
+on: { push: { branches: [try-classes-phone] } }
+permissions: { contents: read, actions: read }
+concurrency: { group: try-classes-phone, cancel-in-progress: true }
+jobs:
+  phone:
+    strategy: { fail-fast: false, matrix: { who: [teacher, admin, principal, accountant, driver, parent] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v5
+        with: { name: server, run-id: "52729523997", github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@v5
+        with: { name: apk, run-id: "52729523997", github-token: "${{ github.token }}" }
+      - run: bash .try/server.sh
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm; sleep 1
+          export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
+          (yes || true) | sdkmanager "emulator" "platform-tools" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1 || tail -5 sdk.log
+          export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p $ANDROID_AVD_HOME
+          echo no | avdmanager create avd -n t -k "system-images;android-34;google_apis;x86_64" -d pixel_6 > /dev/null
+          nohup emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > emu.log 2>&1 &
+          timeout 240 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 emu.log; exit 1; }
+          adb shell settings put global time_zone Asia/Kolkata; adb root >/dev/null; sleep 3; adb shell setprop persist.sys.timezone Asia/Kolkata
+          adb install app-release.apk
+          pip install -q --break-system-packages pillow 2>&1 | tail -1
+          python3 .try/ui.py ${{ matrix.who }}; adb logcat -d -t 400 *:E | grep -i -E "vidya|ReactNative|AndroidRuntime" | tail -20; true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "shots-${{ matrix.who }}", path: out }
