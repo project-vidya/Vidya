@@ -13,6 +13,7 @@ import { Empty, Load, Problem, Spinner } from "@/common/states";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { localName, number, when } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { OptionalSubjects } from "./ClassSubjects";
 import { may, useMe, uses } from "./session";
 
 type Classes = Schema["MyClasses"];
@@ -239,6 +240,7 @@ function One({ d, card }: { d: Classes; card: ClassCard }) {
           </Part>
         )}
       </div>
+      {opens(card, "STUDENTS") && <OptionalSubjects section={id} />}
     </>
   );
 }

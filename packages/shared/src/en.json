@@ -1408,7 +1408,17 @@
     "noSubjectsText": "Add the subjects that are taught in your school.",
     "addSubject": "Add subject",
     "subjectName": "Subject name",
-    "code": "Code"
+    "code": "Code",
+    "optional": "Optional",
+    "optionalFor": "{{name}}: optional",
+    "saveSubjects": "Save subjects",
+    "noClassSubjects": "This class has no subjects yet",
+    "noClassSubjectsText": "First say which subjects the class has. Then name their teachers.",
+    "openClassSubjects": "Choose the subjects of the class",
+    "optionalSubjects": "Optional subjects",
+    "noOptional": "No optional subjects in this school year",
+    "takes": "{{name}} takes {{subject}}",
+    "saveChoices": "Save choices"
   },
   "year": {
     "current": "Current year",

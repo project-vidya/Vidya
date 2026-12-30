@@ -599,11 +599,17 @@ pub async fn delete_subject(a: Auth, Path(id): Path<u64>) -> Res<StatusCode> {
         locked_year(&a.db).await?;
     }
     let old = subject(&a.db, id).await?;
+    // A class that has it keeps it, also one of a past year
+    use crate::models::class_subjects as its;
+    let listed = its::Entity::find().filter(its::Column::SubjectId.eq(id));
+    if a.db.count(listed).await? > 0 {
+        return Err(err(StatusCode::CONFLICT, "in_use"));
+    }
     // What a student once chose counts for nobody when no class has the subject
     let q =
         student_subjects::Entity::delete_many().filter(student_subjects::Column::SubjectId.eq(id));
     a.db.delete(q).await?;
-    // MySQL refuses while a class, a teacher or anything else needs it: `in_use`. Then nothing goes
+    // MySQL refuses while a teacher, a lesson or anything else needs it: `in_use`. Then nothing goes
     a.db.delete(subjects::Entity::delete_many().filter(subjects::Column::Id.eq(id)))
         .await?;
     let before = json!({ "name": old.name });

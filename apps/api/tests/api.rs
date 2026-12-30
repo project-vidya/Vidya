@@ -12397,14 +12397,15 @@ async fn the_office_sets_the_timetable_of_a_section() {
     for path in [format!("/subjects/{art}"), format!("/sections/{a}")] {
         refused(&app, "DELETE", &path, &admin, json!({}), "in_use").await;
     }
-    ok(
-        &app,
-        "DELETE",
-        &format!("/subjects/{hindi}"),
-        &admin,
-        json!({}),
-    )
-    .await;
+    // Hindi has no teacher and no lesson, but the class still has it
+    let of_hindi = format!("/subjects/{hindi}");
+    refused(&app, "DELETE", &of_hindi, &admin, json!({}), "in_use").await;
+    let class = get(&app, "/classes", &admin).await[0]["id"].clone();
+    let of_five = format!("/classes/{class}/subjects");
+    let year = year_now(&app, &admin).await;
+    let rest = of_class(year, &[(maths, false), (art, false)]);
+    ok(&app, "PUT", &of_five, &admin, rest).await;
+    ok(&app, "DELETE", &of_hindi, &admin, json!({})).await;
 }
 
 /// Two people have the same week open. Whoever saves second is refused and loses nothing unseen.
@@ -13965,6 +13966,7 @@ async fn the_message_about_work_reaches_the_families_of_the_section() {
     // Without anybody in the section there is nobody to tell
     let class = json!({ "name": "6", "sections": ["C"] });
     ok(&app, "POST", "/classes", &admin, class).await;
+    offer(&app, &admin, &[maths]).await;
     let list = get(&app, "/classes", &admin).await;
     let c = list[1]["sections"][0]["id"].as_u64().unwrap();
     let b = told(work(&[c], maths, "Nobody"));

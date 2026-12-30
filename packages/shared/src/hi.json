@@ -1408,7 +1408,17 @@
     "noSubjectsText": "स्कूल में पढ़ाए जाने वाले विषय जोड़ें।",
     "addSubject": "विषय जोड़ें",
     "subjectName": "विषय का नाम",
-    "code": "कोड"
+    "code": "कोड",
+    "optional": "वैकल्पिक",
+    "optionalFor": "{{name}}: वैकल्पिक",
+    "saveSubjects": "विषय सेव करें",
+    "noClassSubjects": "इस कक्षा में अभी कोई विषय नहीं है",
+    "noClassSubjectsText": "पहले बताएँ कि कक्षा में कौन-से विषय हैं। फिर उनके शिक्षक चुनें।",
+    "openClassSubjects": "कक्षा के विषय चुनें",
+    "optionalSubjects": "वैकल्पिक विषय",
+    "noOptional": "इस सत्र में कोई वैकल्पिक विषय नहीं है",
+    "takes": "{{name}}: {{subject}} विषय लिया है",
+    "saveChoices": "चुनाव सेव करें"
   },
   "year": {
     "current": "मौजूदा सत्र",
