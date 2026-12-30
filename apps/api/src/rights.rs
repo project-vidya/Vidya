@@ -279,11 +279,7 @@ fn start(role: Role, permission: Permission) -> Reach {
         (Role::Teacher, SeeStudents | SeeHomework | SetHomework) => Reach::Taught,
         (
             Role::Teacher,
-            SeeParentPhones
-            | StudentCodes
-            | SeeAttendance
-            | MarkAttendance
-            | SeeStudentLeave
+            SeeParentPhones | StudentCodes | SeeAttendance | MarkAttendance | SeeStudentLeave
             | DecideStudentLeave,
         ) => Reach::Class,
         _ => Reach::None,

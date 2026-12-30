@@ -420,12 +420,7 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("GET /me/attendance", "ARCTDOPS", "", "ATTENDANCE"),
     ("GET /me/student-leaves", "ARCTDOPS", "", "ATTENDANCE"),
     ("POST /me/student-leaves", "P", "", "ATTENDANCE"),
-    (
-        "PUT /me/student-leaves/{id}/cancel",
-        "P",
-        "",
-        "ATTENDANCE",
-    ),
+    ("PUT /me/student-leaves/{id}/cancel", "P", "", "ATTENDANCE"),
     (
         "GET /student-leaves",
         "ART",
@@ -20045,17 +20040,28 @@ async fn a_parent_asks_and_the_teacher_of_the_section_answers() {
     let (from, to) = (ahead(2), ahead(4));
     // Only the own child, and only a parent
     let b = off(s.two, from, to);
-    is(send(&app, "POST", ask, &s.geeta, Some(b)).await, 404, "not_found");
+    is(
+        send(&app, "POST", ask, &s.geeta, Some(b)).await,
+        404,
+        "not_found",
+    );
     let child = token_of(&try_code(&app, s.school, code_text(&s.code), json!({})).await);
     for token in [&child, &s.t1, &s.admin] {
         let b = off(s.one, from, to);
-        is(send(&app, "POST", ask, token, Some(b)).await, 403, "forbidden");
+        is(
+            send(&app, "POST", ask, token, Some(b)).await,
+            403,
+            "forbidden",
+        );
     }
     let id = request(&app, &s.geeta, off(s.one, from, to)).await;
     let (told, title, body) = newest_message(s.school).await;
     assert_eq!(told, ["T1"]);
     assert!(title.starts_with("Leave request: Child 1 / "), "{title}");
-    assert!(body.contains("School days: 3.") && !body.contains(ILL), "{body}");
+    assert!(
+        body.contains("School days: 3.") && !body.contains(ILL),
+        "{body}"
+    );
 
     let (_, principal) = person(&app, s.school, "PRIN1", Role::Principal).await;
     let (_, accountant) = person(&app, s.school, "ACC1", Role::Accountant).await;
@@ -20065,7 +20071,12 @@ async fn a_parent_asks_and_the_teacher_of_the_section_answers() {
         assert_eq!((&all["total"], &all["waiting"]), (&json!(1), &waiting));
         let row = &all["rows"][0];
         assert_eq!(
-            (&row["status"], &row["days"], &row["reason"], &row["may_decide"]),
+            (
+                &row["status"],
+                &row["days"],
+                &row["reason"],
+                &row["may_decide"]
+            ),
             (&json!("PENDING"), &json!(3), &json!(ILL), &json!(may))
         );
         assert_eq!(
@@ -20077,28 +20088,46 @@ async fn a_parent_asks_and_the_teacher_of_the_section_answers() {
     let other = get(&app, "/student-leaves", &s.t2).await;
     assert_eq!((&other["total"], &other["waiting"]), (&json!(0), &json!(0)));
     assert_eq!(status(&app, "/student-leaves", &accountant).await, 403);
-    assert_eq!(decide(&app, &s.admin, &principal, id, true).await.status, 403);
-    is(decide(&app, &s.admin, &s.t2, id, true).await, 404, "not_found");
+    assert_eq!(
+        decide(&app, &s.admin, &principal, id, true).await.status,
+        403
+    );
+    is(
+        decide(&app, &s.admin, &s.t2, id, true).await,
+        404,
+        "not_found",
+    );
 
     let path = format!("/student-leaves/{id}/decision");
     let seen = off_row(&app, &s.t1, id).await["version"].clone();
     let b = json!({ "approve": false, "note": " ", "version": seen });
     refused(&app, "PUT", &path, &s.t1, b, "leave_note_needed").await;
     let b = json!({ "approve": true, "version": "old" });
-    is(send(&app, "PUT", &path, &s.t1, Some(b)).await, 409, "leave_changed");
+    is(
+        send(&app, "PUT", &path, &s.t1, Some(b)).await,
+        409,
+        "leave_changed",
+    );
     yes(decide(&app, &s.admin, &s.t1, id, true).await);
     let (told, title, body) = newest_message(s.school).await;
     assert_eq!(told, [s.mother.clone()]);
     assert!(title.starts_with("Leave approved: Child 1 / "), "{title}");
     assert!(!body.contains(ILL), "{body}");
     // An answer is given once
-    is(decide(&app, &s.admin, &s.admin, id, false).await, 409, "leave_changed");
+    is(
+        decide(&app, &s.admin, &s.admin, id, false).await,
+        409,
+        "leave_changed",
+    );
 
     let mine = get(&app, ask, &s.geeta).await;
     assert_eq!(mine["children"].as_array().unwrap().len(), 1);
     let of_child = &mine["children"][0];
     let leave = &of_child["leaves"][0];
-    assert_eq!((&of_child["may_ask"], &leave["id"]), (&json!(true), &json!(id)));
+    assert_eq!(
+        (&of_child["may_ask"], &leave["id"]),
+        (&json!(true), &json!(id))
+    );
     assert_eq!(
         (&leave["status"], &leave["days"], &leave["reason"]),
         (&json!("APPROVED"), &json!(3), &json!(ILL))
@@ -20111,7 +20140,10 @@ async fn a_parent_asks_and_the_teacher_of_the_section_answers() {
     let own = get(&app, ask, &child).await;
     let of_child = &own["children"][0];
     let leave = &of_child["leaves"][0];
-    assert_eq!((&of_child["may_ask"], &leave["reason"]), (&json!(false), &json!("")));
+    assert_eq!(
+        (&of_child["may_ask"], &leave["reason"]),
+        (&json!(false), &json!(""))
+    );
     assert_eq!(
         (&leave["status"], &leave["may_take_back"]),
         (&json!("APPROVED"), &json!(false))
@@ -20138,15 +20170,35 @@ async fn a_day_has_one_request_also_when_it_is_sent_twice() {
     assert_eq!(get(&app, "/student-leaves", &s.admin).await["total"], 1);
     // The same ID for something else, or from somebody else
     let other = with(b.clone(), "to_date", json!(ahead(4)));
-    is(send(&app, "POST", ask, &s.geeta, Some(other)).await, 409, "already_exists");
+    is(
+        send(&app, "POST", ask, &s.geeta, Some(other)).await,
+        409,
+        "already_exists",
+    );
     let (_, father) = s.father(&app).await;
-    is(send(&app, "POST", ask, &father, Some(b)).await, 409, "already_exists");
+    is(
+        send(&app, "POST", ask, &father, Some(b)).await,
+        409,
+        "already_exists",
+    );
     let b = off(s.one, ahead(3), ahead(5));
     refused(&app, "POST", ask, &father, b, "leave_overlaps").await;
     // Father and mother at the same moment
     let (x, y) = tokio::join!(
-        send(&app, "POST", ask, &s.geeta, Some(off(s.one, ahead(6), ahead(6)))),
-        send(&app, "POST", ask, &father, Some(off(s.one, ahead(6), ahead(7)))),
+        send(
+            &app,
+            "POST",
+            ask,
+            &s.geeta,
+            Some(off(s.one, ahead(6), ahead(6)))
+        ),
+        send(
+            &app,
+            "POST",
+            ask,
+            &father,
+            Some(off(s.one, ahead(6), ahead(7)))
+        ),
     );
     let mut got = [x.status.as_u16(), y.status.as_u16()];
     got.sort_unstable();
@@ -20194,7 +20246,11 @@ async fn the_app_has_limits_that_the_office_has_not() {
     let b = off(s.two, days_ago(201), days_ago(200));
     refused(&app, "POST", office, &s.admin, b, "day_outside_year").await;
     let b = off(s.two, days_ago(100), days_ago(60));
-    is(send(&app, "POST", office, &s.t1, Some(b.clone())).await, 403, "forbidden");
+    is(
+        send(&app, "POST", office, &s.t1, Some(b.clone())).await,
+        403,
+        "forbidden",
+    );
     let id = ok(&app, "POST", office, &s.admin, b.clone()).await["id"].clone();
     assert_eq!(ok(&app, "POST", office, &s.admin, b).await["id"], id);
     let row = off_row(&app, &s.admin, id.as_u64().unwrap()).await;
@@ -20246,7 +20302,11 @@ async fn nobody_answers_the_leave_of_the_own_child() {
             (&all["waiting"], &all["rows"][0]["may_decide"]),
             (&json!(0), &json!(false))
         );
-        is(decide(&app, &s.admin, &t1, id, true).await, 422, "not_yourself");
+        is(
+            decide(&app, &s.admin, &t1, id, true).await,
+            422,
+            "not_yourself",
+        );
         yes(decide(&app, &s.admin, &s.admin, id, true).await);
     }
 }
@@ -20280,7 +20340,10 @@ async fn approved_leave_stands_in_the_register() {
     // Who comes anyway is there
     let a = mark(&app, &s.t1, s.a, today(), &[(one, "PRESENT")], None).await;
     assert_eq!(a.body["leave_instead"], json!([]), "{}", a.body);
-    are(&see(&app, &s.t1, s.a, today()).await, &[(one, "PRESENT"), (two, "PRESENT")]);
+    are(
+        &see(&app, &s.t1, s.a, today()).await,
+        &[(one, "PRESENT"), (two, "PRESENT")],
+    );
     // A reason from somebody who may not correct changes nothing
     let a = mark(&app, &s.t1, s.a, today(), &[(one, "ABSENT")], Some("x")).await;
     assert_eq!(a.body["leave_instead"], json!([one]), "{}", a.body);
@@ -20289,7 +20352,10 @@ async fn approved_leave_stands_in_the_register() {
     let why = Some("Did not come");
     let a = mark(&app, &s.admin, s.a, today(), &[(one, "ABSENT")], why).await;
     assert_eq!(a.body["leave_instead"], json!([]), "{}", a.body);
-    are(&see(&app, &s.admin, s.a, today()).await, &[(one, "ABSENT"), (two, "PRESENT")]);
+    are(
+        &see(&app, &s.admin, s.a, today()).await,
+        &[(one, "ABSENT"), (two, "PRESENT")],
+    );
     assert_eq!(got(s.school, &s.mother).await, before + 1);
 }
 
@@ -20318,7 +20384,11 @@ async fn a_later_approval_turns_absent_into_leave_and_nothing_else() {
     let now = see(&app, &s.t1, s.a, today()).await;
     are(&now, &[(one, "LEAVE"), (two, "ABSENT")]);
     // The parents are told once for each day
-    is(decide(&app, &s.admin, &s.admin, id, true).await, 409, "leave_changed");
+    is(
+        decide(&app, &s.admin, &s.admin, id, true).await,
+        409,
+        "leave_changed",
+    );
     let heard = absences(&app, &s.geeta).await;
     let corrected = heard.iter().filter(|(t, _)| t.starts_with("Attendance"));
     assert_eq!((heard.len(), corrected.count()), (4, 2));
@@ -20356,7 +20426,12 @@ async fn an_approval_and_a_save_at_the_same_moment_end_the_same() {
             send(&app, "POST", "/attendance", &s.t1, Some(r)),
             send(&app, "PUT", &path, &s.admin, Some(answer)),
         );
-        assert_eq!((x.status.as_u16(), y.status.as_u16()), (200, 204), "{}", x.body);
+        assert_eq!(
+            (x.status.as_u16(), y.status.as_u16()),
+            (200, 204),
+            "{}",
+            x.body
+        );
         let now = see(&app, &s.admin, s.a, on).await;
         are(&now, &[(one, "LEAVE"), (two, "PRESENT")]);
     }
@@ -20373,7 +20448,11 @@ async fn the_new_section_answers_for_a_child_who_moved() {
     let form =
         json!({ "name": "Child 1", "class": "5", "section": "B", "roll": "1", "parents": [] });
     ok(&app, "PUT", &format!("/students/{one}"), &s.admin, form).await;
-    is(decide(&app, &s.admin, &s.t1, id, true).await, 404, "not_found");
+    is(
+        decide(&app, &s.admin, &s.t1, id, true).await,
+        404,
+        "not_found",
+    );
     assert_eq!(get(&app, "/student-leaves", &s.t1).await["total"], 0);
     let row = off_row(&app, &s.t2, id).await;
     assert_eq!(
@@ -20441,8 +20520,16 @@ async fn a_parent_takes_leave_back_until_it_begins() {
     yes(decide(&app, &s.admin, &s.t1, id, true).await);
     is(take_back(&app, &s.geeta, id).await, 422, "leave_started");
     let why = "Sports day";
-    is(cancel(&app, &s.admin, &s.t1, id, why).await, 403, "forbidden");
-    is(cancel(&app, &s.admin, &s.admin, id, " ").await, 422, "leave_note_needed");
+    is(
+        cancel(&app, &s.admin, &s.t1, id, why).await,
+        403,
+        "forbidden",
+    );
+    is(
+        cancel(&app, &s.admin, &s.admin, id, " ").await,
+        422,
+        "leave_note_needed",
+    );
     yes(cancel(&app, &s.admin, &s.admin, id, why).await);
     let (told, title, body) = newest_message(s.school).await;
     let mut parents = [s.mother.clone(), father];
@@ -20450,7 +20537,11 @@ async fn a_parent_takes_leave_back_until_it_begins() {
     assert_eq!(told, parents);
     assert!(title.starts_with("Leave cancelled: Child 1 / "), "{title}");
     assert!(body.contains(why) && !body.contains(ILL), "{body}");
-    is(cancel(&app, &s.admin, &s.admin, id, why).await, 409, "leave_changed");
+    is(
+        cancel(&app, &s.admin, &s.admin, id, why).await,
+        409,
+        "leave_changed",
+    );
 
     let id = request(&app, &s.geeta, off(s.one, ahead(5), ahead(5))).await;
     yes(decide(&app, &s.admin, &s.t1, id, false).await);
@@ -20497,7 +20588,11 @@ async fn with_attendance_off_leave_is_only_looked_at() {
     assert_eq!(hide(&app, &s.admin, "ATTENDANCE", true).await, 204);
     let all = get(&app, "/student-leaves", &s.admin).await;
     assert_eq!(
-        (&all["total"], &all["waiting"], &all["rows"][0]["may_decide"]),
+        (
+            &all["total"],
+            &all["waiting"],
+            &all["rows"][0]["may_decide"]
+        ),
         (&json!(1), &json!(0), &json!(false))
     );
     assert_eq!(status(&app, "/me/student-leaves", &s.geeta).await, 403);
@@ -20542,7 +20637,10 @@ async fn the_reason_of_a_leave_reaches_no_log_message_or_student() {
     let q = vidya_api::models::notifications::Entity::find();
     let all = db.all(q).await.unwrap();
     assert!(!all.is_empty());
-    assert!(all.iter().all(|m| !m.body.contains(ILL) && !m.title.contains(ILL)));
+    assert!(
+        all.iter()
+            .all(|m| !m.body.contains(ILL) && !m.title.contains(ILL))
+    );
     drop(db);
     let child = token_of(&try_code(&app, s.school, code_text(&s.code), json!({})).await);
     let own = get(&app, "/me/student-leaves", &child).await.to_string();

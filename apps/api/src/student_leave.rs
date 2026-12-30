@@ -157,9 +157,9 @@ impl Deciders {
             .filter(users::Column::IsActive.eq(true));
         let open: HashSet<u64> = db.all(q).await?.into_iter().map(|u| u.id).collect();
         may.retain(|m| open.contains(&m.0));
-        let office = may.iter().filter(|(_, _, rights)| {
-            rights.reach(DecideStudentLeave) == Reach::School
-        });
+        let office = may
+            .iter()
+            .filter(|(_, _, rights)| rights.reach(DecideStudentLeave) == Reach::School);
         Ok(Self {
             office: office.map(|m| m.0).collect(),
             class_teachers: may
@@ -246,11 +246,7 @@ fn school_days(
 }
 
 /// The days of each of these leaves, in their order.
-async fn days_of(
-    db: &SchoolDb,
-    leaves: &[Leave],
-    children: &HashMap<u64, Child>,
-) -> Res<Vec<u32>> {
+async fn days_of(db: &SchoolDb, leaves: &[Leave], children: &HashMap<u64, Child>) -> Res<Vec<u32>> {
     let from = leaves.iter().map(|l| l.from_date).min();
     let to = leaves.iter().map(|l| l.to_date).max();
     let (Some(from), Some(to)) = (from, to) else {
@@ -261,8 +257,7 @@ async fn days_of(
         .filter(A::EnrollmentId.is_in(children.values().map(|c| c.enrolled.id)))
         .filter(A::OnDate.between(from, to));
     let marks = db.all(q).await?.into_iter();
-    let marked: HashSet<(u64, NaiveDate)> =
-        marks.map(|m| (m.enrollment_id, m.on_date)).collect();
+    let marked: HashSet<(u64, NaiveDate)> = marks.map(|m| (m.enrollment_id, m.on_date)).collect();
     let days = leaves.iter().map(|l| {
         // Without a class there is no calendar to ask
         children.get(&l.student_id).map_or(0, |c| {
@@ -371,10 +366,7 @@ fn request_text(
          Leave is asked for {name} {when}. School days: {days}. \
          Please answer it under “Student leave”."
     );
-    (
-        title(("Leave request", "छुट्टी की अर्ज़ी"), student),
-        body,
-    )
+    (title(("Leave request", "छुट्टी की अर्ज़ी"), student), body)
 }
 
 /// What the school has done with a leave.
@@ -628,7 +620,11 @@ pub async fn ask(a: Auth, Json(b): Json<AskStudentLeave>) -> Res<Json<Made>> {
     held_student(db, b.student_id).await?;
     share_users(db, to.iter().copied().chain([me])).await?;
     leave.id = db.insert(new_row(leave.clone())).await?;
-    let text = request_text(names(&child.student), (leave.from_date, leave.to_date), days);
+    let text = request_text(
+        names(&child.student),
+        (leave.from_date, leave.to_date),
+        days,
+    );
     say(&a, REQUEST, text, b.student_id, to).await?;
     log(&a, ASKED, child, None, &leave).await?;
     a.db.commit().await?;
@@ -979,7 +975,7 @@ pub async fn mine(a: Auth) -> Res<Json<MyStudentLeaves>> {
     let first = today - TimeDelta::days(DAYS_BACK);
     Ok(Json(MyStudentLeaves {
         today,
-        first_day: first.max(year.starts_on),
+        first_day: std::cmp::Ord::max(first, year.starts_on),
         last_day: year.ends_on,
         children: children.collect(),
     }))

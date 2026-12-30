@@ -175,27 +175,9 @@ student_leave() {
     UNION ALL SELECT school_id, user_id, reach, ends_on FROM user_permissions WHERE permission = '$1' ORDER BY 1, 2"
 }
 got=$(student_leave SEE_STUDENT_LEAVE)
-[ "$got" = 
-cargo run -q --manifest-path apps/api/Cargo.toml --locked -- migrate
-cargo run -q --manifest-path apps/api/Cargo.toml --locked -- seed
-if APP_ENV=production cargo run -q --manifest-path apps/api/Cargo.toml --locked -- seed 2>/dev/null; then
-  echo "Demo data was accepted in production"; exit 1
-fi
-# One at a time: they block, reset and import into the same two schools
-cargo test --manifest-path apps/api/Cargo.toml --locked -- --test-threads=1
-printf '\nAll checks passed.\n'
-1\t1\tSCHOOL\tNULL\n2\t2\tSCHOOL\tNULL\n2\t22\tSCHOOL\tNULL\n2\t23\tSCHOOL\t2027-02-28' ] || { echo "Migration 0021 is wrong about who sees student leave: $got"; exit 1; }
+[ "$got" = $'1\t1\tSCHOOL\tNULL\n2\t2\tSCHOOL\tNULL\n2\t22\tSCHOOL\tNULL\n2\t23\tSCHOOL\t2027-02-28' ] || { echo "Migration 0021 is wrong about who sees student leave: $got"; exit 1; }
 got=$(student_leave DECIDE_STUDENT_LEAVE)
-[ "$got" = 
-cargo run -q --manifest-path apps/api/Cargo.toml --locked -- migrate
-cargo run -q --manifest-path apps/api/Cargo.toml --locked -- seed
-if APP_ENV=production cargo run -q --manifest-path apps/api/Cargo.toml --locked -- seed 2>/dev/null; then
-  echo "Demo data was accepted in production"; exit 1
-fi
-# One at a time: they block, reset and import into the same two schools
-cargo test --manifest-path apps/api/Cargo.toml --locked -- --test-threads=1
-printf '\nAll checks passed.\n'
-1\t1\tSCHOOL\tNULL\n2\t23\tSCHOOL\t2027-02-28' ] || { echo "Migration 0021 is wrong about who decides about student leave: $got"; exit 1; }
+[ "$got" = $'1\t1\tSCHOOL\tNULL\n2\t23\tSCHOOL\t2027-02-28' ] || { echo "Migration 0021 is wrong about who decides about student leave: $got"; exit 1; }
 my vidya_test -e "DROP DATABASE vidya_test; CREATE DATABASE vidya_test CHARACTER SET utf8mb4"
 
 cargo run -q --manifest-path apps/api/Cargo.toml --locked -- migrate
