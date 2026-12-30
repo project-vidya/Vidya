@@ -6481,11 +6481,7 @@ async fn new_codes_at_the_same_time_take_turns() {
             tokio::time::sleep(Duration::from_millis((29 - round) * 2)).await;
             send(&app, "POST", path, &admin, Some(of_section(a))).await
         };
-        let (new, x, y) = tokio::join!(
-            renew,
-            late(one, round * 300),
-            late(two, round * 150),
-        );
+        let (new, x, y) = tokio::join!(renew, late(one, round * 300), late(two, round * 150),);
         assert_eq!(new.status, 200, "{}", new.body);
         for login in [x, y] {
             if login.status != 200 {
