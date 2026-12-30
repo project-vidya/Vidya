@@ -1,4 +1,4 @@
-import { dayText, get, localName, nextSchoolDay, number, type Schema, type SchoolCalendar } from "@vidya/shared";
+import { dayText, get, localName, nextSchoolDay, number, ownSubject, type Schema, type SchoolCalendar } from "@vidya/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import Check from "lucide-react-native/icons/check";
@@ -6,7 +6,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { api } from "./api";
-import { useCalendar } from "./classes";
+import { useCalendar, useClasses } from "./classes";
 import { c } from "./colors";
 import { DayField } from "./DayField";
 import { Body, LastDay, codeOf, oneKey, useAsk, useAssignment, useNotSaved, usePlaces } from "./homework";
@@ -34,10 +34,13 @@ function Form({ places, row, calendar, section }: { places: Schema["HomeworkPlac
   const { t } = useTranslation();
   const client = useQueryClient();
   const notSaved = useNotSaved();
-  // The class it was opened from, and the subject when there is only one to set there
+  const card = useClasses().data?.classes.find((x) => x.section_id === section);
+  // The class it was opened from, and the subject when there is only one to set there, or only one they teach there
   const [given] = useState(() => {
     const here = places.sections.find((x) => x.section_id === section);
-    return { subject: here?.subject_ids.length === 1 ? here.subject_ids[0] : undefined, sections: here ? [here.section_id] : [] };
+    const own = ownSubject(card);
+    const subject = here?.subject_ids.length === 1 ? here.subject_ids[0] : here?.subject_ids.find((x) => x === own);
+    return { subject, sections: here ? [here.section_id] : [] };
   });
   const [subjectId, setSubject] = useState(given.subject);
   const [chosen, setChosen] = useState(given.sections);

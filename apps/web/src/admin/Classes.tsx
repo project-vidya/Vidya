@@ -1,5 +1,5 @@
 import {
-  attendanceText, classLabel, comingLessons, dayText, dueText, indiaDay, indiaTime, isOn, lessonText, localTitle, opens, teacherText, timeText, weekdayText, whyClosed, hasOwnWeek, startsFromClasses, textParts,
+  attendanceText, classLabel, comingLessons, dayText, dueText, indiaDay, indiaTime, isOn, lessonText, localTitle, opens, ownSubject, teacherText, timeText, weekdayText, whyClosed, hasOwnWeek, startsFromClasses, textParts,
   type ActivityRow, type ClassCard, type Coming, type Schema,
 } from "@vidya/shared";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -201,7 +201,7 @@ function One({ d, card }: { d: Classes; card: ClassCard }) {
       <Heading title={t("attendance.of", { label: classLabel(card) })} text={facts.join(". ")}>
         <div className="flex flex-wrap gap-2">
           {may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES") && <Link to={`/admin/notifications?section=${id}`} className={cn(buttonVariants({ variant: "outline" }), "h-11")}><Send aria-hidden /> {t("classes.message")}</Link>}
-          {opens(card, "NEW_ASSIGNMENT") && <Link to={`/admin/homework?section=${id}&new=1`} className={buttonVariants({ className: "h-11" })}><Plus aria-hidden /> {t("homeworkPanel.add")}</Link>}
+          {opens(card, "NEW_ASSIGNMENT") && <Link to={`/admin/homework?section=${id}${ownSubject(card) ? `&subject=${ownSubject(card)}` : ""}&new=1`} className={buttonVariants({ className: "h-11" })}><Plus aria-hidden /> {t("homeworkPanel.add")}</Link>}
         </div>
       </Heading>
       {parts.some(([show]) => show) && (

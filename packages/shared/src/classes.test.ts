@@ -1,6 +1,6 @@
 import i18n from "i18next";
 import { expect, test } from "vitest";
-import { attendanceText, cameToday, classLesson, classNames, comingLessons, lessonText, startsFromClasses, teacherText, type ClassCard } from "./classes";
+import { attendanceText, cameToday, classLesson, classNames, comingLessons, lessonText, ownSubject, startsFromClasses, teacherText, type ClassCard } from "./classes";
 import { textSettings } from "./text";
 import type { Lesson, Period } from "./timetable";
 
@@ -69,4 +69,9 @@ test("a class says in a few words what goes on there", async () => {
   const me = (roles: string[], ...rights: string[]) => ({ roles, rights: rights.map((permission) => ({ permission, reach: "SCHOOL" })), modules: ["ATTENDANCE"] }) as unknown as Parameters<typeof startsFromClasses>[0];
   expect([teacherText(card, me(["PRINCIPAL"], "SEE_SCHOOL")), teacherText(card, me(["DRIVER"], "SEE_ATTENDANCE"))]).toEqual(["No class teacher yet", undefined]);
   expect([me(["TEACHER"]), me(["DRIVER"]), me(["DRIVER"], "SEE_ATTENDANCE"), me(["DRIVER"], "SEE_HOMEWORK"), me(["PARENT"])].map(startsFromClasses)).toEqual([true, false, true, false, false]);
+});
+
+test("a new assignment begins with the own subject only when there is one", () => {
+  const maths = { id: 4, name: "Maths" };
+  expect([undefined, { subjects: [] }, { subjects: [maths] }, { subjects: [maths, { id: 5, name: "Art" }] }].map(ownSubject)).toEqual([undefined, undefined, 4, undefined]);
 });

@@ -90,3 +90,6 @@ export function comingLessons(week: OwnWeek, today: string, time: string, isClos
 
 /** Classes by name, for a school with many sections: 5 has 5-A and 5-B. In their order. */
 export const classNames = (cards: ClassCard[]) => [...new Set(cards.map((x) => x.class_name))];
+
+/** The subject of a new assignment for this class, when somebody teaches only one there. A class teacher may choose any, and still mostly sets the own one. */
+export const ownSubject = (card?: Pick<ClassCard, "subjects">) => (card?.subjects.length === 1 ? card.subjects[0]!.id : undefined);
