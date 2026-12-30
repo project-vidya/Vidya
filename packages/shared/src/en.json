@@ -57,14 +57,12 @@
   "login": {
     "title": "Log in",
     "id": "User ID",
-    "idHelp": "The six-digit number from your school. Parents can also type their mobile number.",
+    "idHelp": "The six-digit number from your school",
     "password": "Password",
     "show": "Show password",
     "hide": "Hide password",
     "button": "Log in",
     "forgot": "Forgot password?",
-    "choose": "Which login?",
-    "chooseText": "Your mobile number and password fit more than one login. Choose one.",
     "asStudent": "Student",
     "asOther": "Parent or staff",
     "studentCode": "Your code",
@@ -93,7 +91,7 @@
     "old": "Present password",
     "new": "New password",
     "again": "New password again",
-    "rule": "At least 8 letters or digits. Do not use your user ID or a mobile number.",
+    "rule": "At least 8 letters or digits. Do not use your ID.",
     "button": "Save password",
     "saved": "Password saved. Your other devices have been logged out.",
     "mismatch": "The two new passwords are not the same"
@@ -426,7 +424,7 @@
     "ofStudent": "Student code",
     "ofParent": "Parent, first password",
     "idHelp": "Letters and digits. It cannot be changed later.",
-    "loginHelp": "The six-digit number from your school. Parents can also type their mobile number. Students have no password: they type their code in the app, not here.",
+    "loginHelp": "The six-digit number from your school. Students have no password: they type their code in the app, not here.",
     "forgotHelp": "Students have a code instead of a password. Ask the class teacher or the school office for it.",
     "guessing": "Somebody is trying many wrong student codes",
     "guessingText": "So for now students must type their student ID together with their code. The codes are safe and stay as they are, and you do not need to do anything. This ends within an hour after the tries stop."
@@ -1029,6 +1027,12 @@
     "ofMax": "{{n}} of {{max}}",
     "OTHER": "Other"
   },
+  "testApp": {
+    "address": "Address of your computer",
+    "help": "It stands in the window of vidya.cmd, such as 192.168.1.5. Phone and computer must be in the same Wi-Fi.",
+    "nobody": "No Vidya answers at this address. Is it running on the computer, and are both in the same Wi-Fi?",
+    "change": "Change the computer"
+  },
   "error": {
     "not_a_logo": "This picture cannot be used as a logo. Choose a PNG, JPG or WebP that is at least 64 pixels wide and high.",
     "color_too_light": "This colour is too light: white cannot be read on it. Choose a darker one.",
@@ -1193,7 +1197,7 @@
     "teacher_not_free": "This teacher is not free at that time. Choose another one.",
     "day_too_far": "This day is more than 60 days ahead",
     "maybe_added": "No answer came, so nobody knows whether it was saved. Close this box and look before you try again, or it may be there twice.",
-    "number_needed": "Your user ID is a number with six digits. Your school gives it to you. Parents can also type their mobile number with ten digits."
+    "number_needed": "Your user ID is a number with six digits. Your school gives it to you."
   },
   "moduleOff": {
     "look": "Switched off at your school. You can still look at what is there.",

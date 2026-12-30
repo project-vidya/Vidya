@@ -10,7 +10,7 @@ import { useRef, useState, type ComponentRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Keyboard, Pressable, StyleSheet, View, type TextInput } from "react-native";
 import Animated, { useReducedMotion } from "react-native-reanimated";
-import { api, login, studentLogin, type Schema } from "@/api";
+import { api, login, studentLogin } from "@/api";
 import { Front, shadow } from "@/Front";
 import { c } from "@/colors";
 import { app, onlySchool } from "@/school";
@@ -30,19 +30,16 @@ export default function LoginScreen() {
   const [password, setPassword] = useState("");
   const [digits, setDigits] = useState("");
   const [step, setStep] = useState<"password" | "digits">("password");
-  const [logins, setLogins] = useState<OneLogin[]>();
   const [help, setHelp] = useState(false);
   const first = useRef<ComponentRef<typeof TextInput>>(null);
   const second = useRef<ComponentRef<typeof TextInput>>(null);
 
   const m = useMutation({
-    /** `number`: of the login that was chosen, when the mobile number has several. */
-    mutationFn: async (number: string | void) => {
+    mutationFn: async () => {
       if (student) await studentLogin(code, idNeeded ? studentId : undefined);
       else {
-        const body = { number: number || id, school_code: onlySchool, password, code: digits || undefined };
+        const body = { number: id, school_code: onlySchool, password, code: digits || undefined };
         const r = await get(api.POST("/api/v1/auth/login", { body }));
-        if (r.status === "choose") return setLogins(r.logins);
         if (r.status !== "ok") return setStep("digits");
         await login.start(r);
       }
@@ -59,7 +56,6 @@ export default function LoginScreen() {
     if (student ? idNeeded && !studentId.trim() : !password) return second.current?.focus();
     m.mutate();
   };
-  const open = (number: string) => { setLogins(undefined); setId(number); m.mutate(number); };
   const passwordStep = () => { setStep("password"); setDigits(""); m.reset(); };
   const choose = (next: boolean) => {
     // The first field is the same one for both. While it has the focus, the keyboard stays where it is
@@ -130,16 +126,9 @@ export default function LoginScreen() {
           </>
         ) : <Forgot id={id} onClose={() => setHelp(false)} />}
       </Popup>
-      <Popup open={!!logins} title={t("login.choose")} onClose={() => setLogins(undefined)}>
-        <T>{t("login.chooseText")}</T>
-        {logins?.map((l) => <Button key={l.number} kind="quiet" text={`${l.name}, ${schoolName(l)}`} onPress={() => open(l.number)} />)}
-      </Popup>
     </>
   );
 }
-
-type OneLogin = Schema["OneLogin"];
-const schoolName = (l: OneLogin) => localName({ name: l.school, name_hi: l.school_hi });
 
 const isCode = (e: unknown, code: string) => e instanceof Failure && e.code === code;
 const asksForId = (e: unknown) => isCode(e, "student_id_needed");

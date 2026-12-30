@@ -1,17 +1,14 @@
-// The web panel, or the code for the test app, inside Docker, see docker-compose.yml. Keeps a copy of the code in /vidya and runs it from there:
+// The web panel inside Docker, see docker-compose.yml. Keeps a copy of the code in /vidya and runs it from there:
 // Windows does not tell Docker when a file changes, so this looks every second and copies what is new.
 import { execFileSync, spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { showPhone } from "./phone.mjs";
 
 const from = "/code";
 const to = "/vidya";
 const parts = {
   web: { folders: ["apps/web", "packages/shared"], run: ["node_modules/.bin/vite", "--strictPort"], cwd: "apps/web" },
-  // The test app on the phone gets its code from here, see README
-  app: { folders: ["apps/mobile", "packages/shared"], run: ["node_modules/.bin/expo", "start", "--dev-client", "--port", "8081", "--max-workers", "1"], cwd: "apps/mobile" },
 };
 const part = parts[process.argv[2]];
 if (!part) throw Error(`Use one of: ${Object.keys(parts).join(", ")}`);
@@ -73,7 +70,6 @@ while (!(await there())) await sleep(1000);
 
 const [command, ...args] = part.run;
 const child = spawn(join(to, command), args, { cwd: join(to, part.cwd), stdio: "inherit" });
-if (part === parts.app) void showPhone(to);
 child.on("exit", (code) => process.exit(code ?? 1));
 for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => child.kill(signal));
 

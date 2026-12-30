@@ -8,8 +8,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: live
-  cancel-in-progress: true
+  group: quick
 
 jobs:
   try:
@@ -19,9 +18,10 @@ jobs:
       run:
         working-directory: apps/mobile
     env:
-      TEST_APP: "1"
+      EXPO_PUBLIC_TEST_APP: "1"
       EXPO_NO_TELEMETRY: "1"
       CI: "1"
+      NODE_ENV: production
     steps:
       - uses: actions/checkout@v7
         with:
@@ -31,7 +31,7 @@ jobs:
       - run: PHONE_ADDRESS=10.0.2.2 nohup docker compose up > ../up.log 2>&1 &
         working-directory: main
       - uses: actions/download-artifact@v5
-        with: { name: x86, path: apps/mobile/android/app/build/outputs/apk/debug, run-id: 52709461271, github-token: "${{ github.token }}" }
+        with: { name: x86, path: apps/mobile/android/app/build/outputs/apk/release, run-id: 52712498662, github-token: "${{ github.token }}" }
       - working-directory: .
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
@@ -40,12 +40,12 @@ jobs:
           (yes || true) | sdkmanager "emulator" "platform-tools" "system-images;android-34;google_apis;x86_64" > sdk.log 2>&1 || tail -5 sdk.log
           export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p $ANDROID_AVD_HOME
           echo no | avdmanager create avd -n t -k "system-images;android-34;google_apis;x86_64" -d pixel_6 > /dev/null
-          for i in $(seq 220); do grep -q "Vidya on your phone" up.log && break; sleep 5; done
+          for i in $(seq 220); do grep -q "Vidya is running" up.log && break; sleep 5; done
           nohup emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 > emu.log 2>&1 &
-          cp ../apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk t.apk 2>/dev/null || cp apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk t.apk; ls -la t.apk
+          cp ../apps/mobile/android/app/build/outputs/apk/release/app-release.apk t.apk 2>/dev/null || cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk t.apk; ls -la t.apk
           timeout 240 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 emu.log; exit 1; }
           adb install t.apk
-          tail -40 up.log
+          grep "for the phone" up.log; docker stats --no-stream
           cat > ui.py <<'P'
           import subprocess,re,sys,time,base64
           from PIL import Image
@@ -94,36 +94,29 @@ jobs:
           def logout():
               tap("My account",20); time.sleep(2); tap("Log out",20); time.sleep(4); tap("Log out",4)
               time.sleep(3)
-          print(sh("install","t.apk")); sh("shell","pm","grant",A,"android.permission.POST_NOTIFICATIONS")
-          import urllib.request,html
-          def get(u,ua): return urllib.request.urlopen(urllib.request.Request(u,headers={"user-agent":ua})).read().decode()
-          p=get("http://localhost:8082","Android"); link=html.unescape(re.search(r'href="(intent:[^"]+)"',p)[1]); print(link)
-          def stats(): print(subprocess.run("docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'",shell=True,capture_output=True,text=True).stdout,flush=True)
+          sh("install","t.apk"); sh("shell","pm","grant",A,"android.permission.POST_NOTIFICATIONS")
+          def lit(y):
+              i=Image.open(__import__("io").BytesIO(sh("exec-out","screencap","-p"))).convert("RGB"); return min(i.getpixel((int(i.width*0.2),int(i.height*y))))>240
           try:
-              motion(0); stats()
-              print("chrome",sh("shell","pm","list","packages","chrome"))
-              sh("shell","echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line"); sh("shell","am","set-debug-app","--persistent","com.android.chrome")
-              sh("shell","am start -a android.intent.action.VIEW -d http://10.0.2.2:8082"); time.sleep(15); snap("a1-page",True)
-              tap("No thanks",8); snap("a1-page-2",True)
-              if not tap("Open the app",10): print(sh("shell","am start '"+link+"'"))
+              # 1. The drawer is there at every start, with movement and without. The first page of the test app
+              start(45); snap("a0-start")
+              bad=0
               for i in range(8):
-                  time.sleep(10); snap(f"a2-load-{i}")
-                  if "Log in" in words(): break
-              snap("b1-login",True); stats()
-              tap("Parent or staff",20); field(0); text("100007"); field(1); text("Demo-School-1"); enter(14); snap("c1-in",True)
-              def change(f,old,new,name):
-                  t=open(f).read(); assert old in t,old; open(f,"w").write(t.replace(old,new)); z=time.time()
-                  while time.time()-z<60:
-                      if new.strip('">') in " ".join(words()): print("LIVE",name,round(time.time()-z,1),"s",flush=True); break
-                  else: print("NOT LIVE",name,flush=True)
-                  snap("c2-"+name)
-              change("main/packages/shared/src/en.json",'"Good morning"','"Changed on the computer"',"text")
-              change("main/apps/mobile/src/app/index.tsx",'t("home.children")','"Changed page"',"page")
-              print(subprocess.run("docker logs --tail 15 vidya-app-1",shell=True,capture_output=True,text=True).stdout[-1500:])
-              logout(); field(0); clear(); text("9000000001"); field(1); clear(20); text("Demo-School-1"); enter(8); snap("c4-choose",True); tap("XYZ*",10); time.sleep(8); snap("c5-xyz",True)
-              start(25); snap("d1-second-start",True); logout(); field(0); tap("Student",10); field(0); text("aaaa2222"); enter(12); snap("d2-student",True)
-              sh("shell","input","keyevent","82"); time.sleep(4); snap("d3-menu",True); stats()
-              subprocess.run("docker stop vidya-app-1",shell=True); start(30); snap("e1-computer-off",True)
+                  start(9)
+                  if not lit(0.937): bad+=1; snap(f"a1-missing-{i}")
+              print("MISSING with movement",bad,flush=True); motion(0); bad=0
+              for i in range(8):
+                  start(8)
+                  if "Next" not in words(): bad+=1; snap(f"a2-missing-{i}")
+              print("MISSING without movement",bad,flush=True)
+              field(0); text("10.0.2.99"); enter(12); snap("a3-wrong",True); field(0); clear(); text("10.0.2.2"); enter(12); snap("b1-login",True)
+              field(0); clear(); text("nope2222"); enter(5); snap("b2-wrong-code",True); field(0); clear(); text("aaaa2222"); enter(12); snap("b4-student",True); logout()
+              for n,(who,name) in enumerate([("100007","parent"),("100005","driver"),("100004","teacher"),("200004","teacher-xyz")]):
+                  tap("Parent or staff",20); field(0); clear(); text(who); field(1); clear(20); text("Demo-School-1"); enter(12); snap(f"c{n}-{name}",True)
+                  tap("Menu",20); snap(f"c{n}-{name}-menu"); tap("Close",10)
+                  if n==0: start(14); snap("c0-second-start",True)
+                  logout(); snap(f"c{n}-out","Log in" not in words())
+              motion(1); start(20); snap("e1-login"); 
           except Exception as x: print("STOPPED",repr(x)); snap("x",True)
           P
           pip install -q --break-system-packages pillow 2>&1 | tail -1

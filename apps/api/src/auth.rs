@@ -10,7 +10,6 @@ use crate::{
     crypto,
     db::{Actor, Change, PlatformDb, SchoolDb, SchoolId, held_in_order},
     error::*,
-    import::clean_phone,
     models::*,
     modules::{self, InModule, Module, Modules},
     numbers,
@@ -40,9 +39,6 @@ use utoipa::ToSchema;
 
 const ACCESS_MINUTES: i64 = 15;
 const REFRESH_DAYS: i64 = 30;
-/// Of a parent who is nothing else: many of them open the app a few times a year. Whoever works at
-/// the school sees the data of others. Both are counted anew each time the app is opened.
-const PARENT_DAYS: i64 = 180;
 const PASSWORD_MIN: usize = 8;
 
 // ── Tokens ──────────────────────────────────────────────────────────────────
@@ -373,12 +369,12 @@ async fn may_try_here(app: &App, login: &str, ip: &str) -> Res<()> {
     }
 }
 
-/// `users` are those the number belongs to: nobody, one, or several with the same mobile number, each
-/// with the school. Opens its own connection, so the caller must not hold one.
+/// `user` is the one the number belongs to, when there is one. Opens its own connection, so the
+/// caller must not hold one.
 async fn may_try(
     app: &App,
     school: Option<u64>,
-    users: &[(Option<u64>, u64)],
+    user: Option<u64>,
     login: &str,
     ip: &str,
 ) -> Res<()> {
@@ -399,13 +395,10 @@ async fn may_try(
         return Err(TOO_MANY);
     }
     if db.count(of_id).await? >= TRIES_ID {
-        drop(db);
-        for (school, user) in users {
-            if logged_in_from(app.db.platform().await?, *school, *user, &from).await? {
-                return Ok(());
-            }
+        match user {
+            Some(id) if logged_in_from(db, school, id, &from).await? => {}
+            _ => return Err(TOO_MANY),
         }
-        return Err(TOO_MANY);
     }
     Ok(())
 }
@@ -494,20 +487,6 @@ pub struct Session {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refresh_token: Option<String>,
     pub must_change_password: bool,
-    /// How long it lasts without being used
-    #[serde(skip)]
-    days: i64,
-}
-
-/// One of several logins with the same mobile number and the same password.
-#[derive(Serialize, ToSchema)]
-pub struct OneLogin {
-    /// Send this in place of the mobile number
-    #[schema(example = "482915")]
-    pub number: String,
-    pub name: String,
-    pub school: String,
-    pub school_hi: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -516,10 +495,6 @@ pub enum LoginResult {
     Ok(Session),
     /// Password is right, now send the six digits from the authenticator app as `code`.
     CodeNeeded,
-    /// The password is right for several logins with this mobile number: let the person choose one.
-    Choose {
-        logins: Vec<OneLogin>,
-    },
     /// Super admin, first time: scan this, then log in again with `code`.
     SetUpCode(CodeSetup),
 }
@@ -570,13 +545,12 @@ fn reply(app: &App, h: &HeaderMap, cookie: &str, mut s: Session, login: bool) ->
         true => s.refresh_token.take(),
         false => None,
     };
-    let days = s.days;
     let mut r = match login {
         true => Json(LoginResult::Ok(s)).into_response(),
         false => Json(s).into_response(),
     };
     if let Some(token) = set {
-        let v = cookie_header(app, cookie, &token, days)?;
+        let v = cookie_header(app, cookie, &token, REFRESH_DAYS)?;
         r.headers_mut().insert(header::SET_COOKIE, v);
     }
     Ok(r)
@@ -615,13 +589,6 @@ fn split_token(token: &str) -> Option<(SchoolId, String)> {
     ))
 }
 
-fn days_of(roles: &[Role]) -> i64 {
-    match roles {
-        [Role::Parent] => PARENT_DAYS,
-        _ => REFRESH_DAYS,
-    }
-}
-
 async fn open_session(
     app: &App,
     db: &SchoolDb,
@@ -630,13 +597,12 @@ async fn open_session(
     device: Option<String>,
 ) -> Res<Session> {
     let secret = crypto::random_token();
-    let days = days_of(&roles_of(db, user.id).await?);
     db.insert(refresh_tokens::ActiveModel {
         user_id: Set(user.id),
         family: Set(family.unwrap_or_else(|| uuid::Uuid::new_v4().to_string())),
         token_hash: Set(crypto::sha256(&secret)),
         device: Set(device),
-        expires_at: Set(Utc::now() + TimeDelta::days(days)),
+        expires_at: Set(Utc::now() + TimeDelta::days(REFRESH_DAYS)),
         ..Default::default()
     })
     .await?;
@@ -644,7 +610,6 @@ async fn open_session(
         access_token: sign(app, "school", user.id, db.school_id(), user.session_epoch)?,
         refresh_token: Some(format!("{}.{secret}", db.school_id())),
         must_change_password: user.must_change_password,
-        days,
     })
 }
 
@@ -667,8 +632,6 @@ async fn open_super_session(
         access_token: sign(app, "super", a.id, 0, a.session_epoch)?,
         refresh_token: Some(secret),
         must_change_password: false,
-        // The row above ends it earlier
-        days: 1,
     })
 }
 
@@ -725,8 +688,7 @@ pub async fn sign_out_everywhere(db: &SchoolDb, user_ids: &[u64]) -> Res<()> {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Login {
-    /// The six digits that the school gave, or the mobile number of a parent. Spaces and hyphens are
-    /// fine. Students log in with a code.
+    /// The six digits that the school gave. Spaces and hyphens are fine. Students log in with a code.
     #[schema(example = "482915")]
     number: String,
     password: String,
@@ -772,69 +734,6 @@ async fn with_number(db: &SchoolDb, number: &str) -> Res<Option<users::Model>> {
     if_open(db, db.one(q).await?).await
 }
 
-type AtSchool = (schools::Model, users::Model);
-
-/// Whoever logs in with what was typed.
-struct Typed {
-    /// What wrong tries are counted under, with this school. A mobile number belongs to no school
-    name: String,
-    school: Option<u64>,
-    logins: Vec<AtSchool>,
-    /// How many passwords are checked, always the same, so that the time does not tell who is there
-    checks: usize,
-}
-
-impl Typed {
-    fn ids(&self) -> Vec<(Option<u64>, u64)> {
-        let id = |(s, u): &AtSchool| (Some(s.id), u.id);
-        self.logins.iter().map(id).collect()
-    }
-}
-
-/// So many logins with one mobile number: two parents who share a phone, with children at two schools.
-/// Anybody after them needs the number of the login.
-const SAME_PHONE: usize = 4;
-
-/// The logins behind six digits or a mobile number. `only` is the school of a school's own app.
-async fn logins_of(app: &App, text: &str, only: Option<&str>) -> Res<Typed> {
-    let Some(phone) = clean_phone(text) else {
-        let name = number_typed(text)?;
-        let school = school_of(app, &name, only).await?;
-        let id = school.as_ref().map(|s| s.id);
-        let mut logins = vec![];
-        if let Some(s) = school {
-            let db = app.db.school(SchoolId::trusted(s.id)).await?;
-            logins.extend(with_number(&db, &name).await?.map(|u| (s, u)));
-        }
-        return Ok(Typed {
-            name,
-            school: id,
-            logins,
-            checks: 1,
-        });
-    };
-    let mut logins = vec![];
-    for (school, user) in app.db.parents_with_phone(&phone).await? {
-        if logins.len() == SAME_PHONE || !is_school(&school, only) {
-            continue;
-        }
-        let db = app.db.school(SchoolId::trusted(school.id)).await?;
-        // Mobile numbers are known to many, so they open nothing of somebody who works here
-        if roles_of(&db, user).await? != [Role::Parent] {
-            continue;
-        }
-        let user = db.one(users::Entity::find_by_id(user)).await?;
-        let user = if_open(&db, user).await?;
-        logins.extend(user.map(|u| (school, u)));
-    }
-    Ok(Typed {
-        name: phone,
-        school: None,
-        logins,
-        checks: SAME_PHONE,
-    })
-}
-
 /// Finds somebody by what the school calls them. Nobody logs in with this. A parent with several
 /// children has one account, named after the first child, and P + the ID of any other child is fine too.
 pub async fn find_login(db: &SchoolDb, login_id: &str) -> Res<Option<users::Model>> {
@@ -870,7 +769,7 @@ pub async fn find_login(db: &SchoolDb, login_id: &str) -> Res<Option<users::Mode
 
 /// Log in as a parent or staff
 ///
-/// The number says which school it is. A parent may type the mobile number instead.
+/// The number says which school it is.
 #[utoipa::path(post, path = "/auth/login", tag = "login", security(()),
     params(("x-client" = Option<String>, Header, description = "`web` gets the refresh token as a cookie")),
     responses((status = 200, body = LoginResult), (status = 401, body = ApiError), (status = 429, body = ApiError)))]
@@ -881,35 +780,24 @@ pub async fn login(
     Json(b): Json<Login>,
 ) -> Res<Response> {
     sane(&[&b.number, &b.password])?;
+    let number = number_typed(&b.number)?;
+    let school = school_of(&app, &number, b.school_code.as_deref()).await?;
+    let school_id = school.as_ref().map(|s| s.id);
+
     // Kept to the end, so a wrong try is noted before the next one in line is checked
-    let mut turn = crypto::turn().await?;
-    let typed = logins_of(&app, &b.number, b.school_code.as_deref()).await?;
-    let known = typed.ids();
-    let (number, school_id) = (typed.name, typed.school);
-    may_try(&app, school_id, &known, &number, &ip).await?;
-    let mut logins = typed.logins.into_iter();
-    let mut right = vec![];
-    for _ in 0..typed.checks {
-        let login = logins.next();
-        let hash = login.as_ref().and_then(|(_, u)| u.password_hash.clone());
-        let fits;
-        (fits, turn) = crypto::verify(turn, b.password.clone(), hash).await?;
-        if fits {
-            right.extend(login);
+    let turn = crypto::turn().await?;
+    let user = match &school {
+        Some(s) => {
+            let db = app.db.school(SchoolId::trusted(s.id)).await?;
+            with_number(&db, &number).await?
         }
-    }
-    let _turn = turn;
-    if right.len() > 1 {
-        let one = |(s, u): AtSchool| OneLogin {
-            number: number_of(&u),
-            name: u.name,
-            school: s.name,
-            school_hi: s.name_hi,
-        };
-        let logins = right.into_iter().map(one).collect();
-        return Ok(Json(LoginResult::Choose { logins }).into_response());
-    }
-    let Some((school, user)) = right.pop() else {
+        None => None,
+    };
+    let known = user.as_ref().map(|u| u.id);
+    may_try(&app, school_id, known, &number, &ip).await?;
+    let hash = user.as_ref().and_then(|u| u.password_hash.clone());
+    let (right, _turn) = crypto::verify(turn, b.password, hash).await?;
+    let (Some(school), Some(user), true) = (school, user, right) else {
         note_try(&app, school_id, &number, &ip).await?;
         return Err(BAD_LOGIN);
     };
@@ -950,7 +838,7 @@ pub async fn login(
         .await?;
     db.commit().await?;
     let limits = app.db.platform().await?;
-    forget_tries(&limits, school_id, &number, &actor.ip).await?;
+    forget_tries(&limits, Some(school.id), &number, &actor.ip).await?;
     limits.commit().await?;
     reply(&app, &h, SCHOOL_COOKIE, session, true)
 }
@@ -1183,11 +1071,6 @@ pub async fn refresh(
         Verdict::Good => {}
     }
     let user = if_open(&db, user).await?.ok_or(SIGNED_OUT)?;
-    // Somebody who was only a parent, and works here since then
-    let days = days_of(&roles_of(&db, user.id).await?);
-    if row.created_at + TimeDelta::days(days) < Utc::now() {
-        return Err(SIGNED_OUT);
-    }
     if row.used_at.is_none() {
         db.update(
             E::update_many()
@@ -1242,7 +1125,7 @@ pub async fn logout_all(State(app): State<App>, a: Auth) -> Res<Response> {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Forgot {
-    /// The six digits that the school gave, or the mobile number of a parent
+    /// The six digits that the school gave
     number: String,
     /// Sent by a school's own app
     school_code: Option<String>,
@@ -1259,28 +1142,31 @@ pub async fn forgot(
     Json(b): Json<Forgot>,
 ) -> Res<axum::http::StatusCode> {
     sane(&[&b.number])?;
-    let typed = logins_of(&app, &b.number, b.school_code.as_deref()).await?;
+    let number = number_typed(&b.number)?;
+    let school = school_of(&app, &number, b.school_code.as_deref()).await?;
     // Its own name in the list of tries, so asking does not use up the password tries
-    let name = format!("forgot {}", typed.name);
+    let name = format!("forgot {number}");
+    let school_id = school.as_ref().map(|s| s.id);
     // Its own address too: many of these from a school must not stop its logins
     let from = format!("forgot {}", network(&ip));
-    may_try(&app, typed.school, &[], &name, &from).await?;
-    note_try(&app, typed.school, &name, &from).await?;
-    // For each login with this mobile number: only the office can ask who it was
-    for (school, user) in typed.logins {
-        let db = app.db.school(SchoolId::trusted(school.id)).await?;
-        let added = db
-            .insert(password_requests::ActiveModel {
-                user_id: Set(user.id),
-                created_at: Set(Utc::now()),
-                ..Default::default()
-            })
-            .await;
-        match added {
-            Ok(_) => db.commit().await?,
-            // Already asked and still waiting
-            Err(e) if matches!(e.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) => {}
-            Err(e) => return Err(e.into()),
+    may_try(&app, school_id, None, &name, &from).await?;
+    note_try(&app, school_id, &name, &from).await?;
+    if let Some(s) = school {
+        let db = app.db.school(SchoolId::trusted(s.id)).await?;
+        if let Some(u) = with_number(&db, &number).await? {
+            let added = db
+                .insert(password_requests::ActiveModel {
+                    user_id: Set(u.id),
+                    created_at: Set(Utc::now()),
+                    ..Default::default()
+                })
+                .await;
+            match added {
+                Ok(_) => db.commit().await?,
+                // Already asked and still waiting
+                Err(e) if matches!(e.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) => {}
+                Err(e) => return Err(e.into()),
+            }
         }
     }
     Ok(axum::http::StatusCode::NO_CONTENT)
@@ -1398,7 +1284,7 @@ pub async fn me(a: Auth) -> Res<Json<Me>> {
 #[serde(deny_unknown_fields)]
 pub struct ChangePassword {
     old_password: String,
-    /// At least 8 letters or digits, and neither the number of the login nor a mobile number.
+    /// At least 8 letters or digits, and not the number of the login.
     new_password: String,
 }
 
@@ -1413,9 +1299,7 @@ fn check_new_password(new: &str, old: &str, number: &str) -> Res<()> {
         return Err(bad("password_same"));
     }
     let l = new.to_lowercase();
-    // Parents log in with a mobile number too, and it stands in many phones
-    let phone = !new.contains(char::is_alphabetic) && clean_phone(new).is_some();
-    if phone || l.contains(number) || l.chars().all(|c| l.starts_with(c)) {
+    if l.contains(number) || l.chars().all(|c| l.starts_with(c)) {
         return Err(bad("password_easy"));
     }
     if [
@@ -1446,7 +1330,7 @@ pub async fn change_password(
     let old_hash = a.user.password_hash.clone();
     let work = async {
         let turn = crypto::turn().await?;
-        may_try(&app, Some(school), &[(Some(school), id)], &number, &ip).await?;
+        may_try(&app, Some(school), Some(id), &number, &ip).await?;
         let old = b.old_password.clone();
         let (right, turn) = crypto::verify(turn, old, old_hash).await?;
         if !right {
@@ -1547,7 +1431,7 @@ pub async fn two_step(
     let work = async {
         // One after the other, so a wrong code is noted before the next one is checked
         let _turn = crypto::turn().await?;
-        may_try(&app, Some(school), &[(Some(school), id)], &number, &ip).await?;
+        may_try(&app, Some(school), Some(id), &number, &ip).await?;
         let t = open_totp(&app, sealed.as_deref(), &number, "x")?;
         let Some(step) = crypto::check_code(&t, &b.code, last) else {
             note_try(&app, Some(school), &number, &ip).await?;
@@ -1596,8 +1480,7 @@ pub async fn super_login(
     let q = super_admins::Entity::find().filter(super_admins::Column::Email.eq(email));
     let admin = db.one(q).await?.filter(|a| a.is_active);
     drop(db);
-    let known: Vec<_> = admin.iter().map(|a| (None, a.id)).collect();
-    may_try(&app, None, &known, email, &ip).await?;
+    may_try(&app, None, admin.as_ref().map(|a| a.id), email, &ip).await?;
     let hash = admin.as_ref().map(|a| a.password_hash.clone());
     let (right, _turn) = crypto::verify(turn, b.password, hash).await?;
     let (Some(admin), true) = (admin, right) else {
@@ -1729,15 +1612,7 @@ mod tests {
 
     #[test]
     fn easy_passwords_are_refused() {
-        for p in [
-            "short",
-            "11111111",
-            "x482915x",
-            "12345678",
-            "old-one-1",
-            "9876543210",
-            "+91 98765-43210",
-        ] {
+        for p in ["short", "11111111", "x482915x", "12345678", "old-one-1"] {
             assert!(check_new_password(p, "old-one-1", "482915").is_err(), "{p}");
         }
         assert!(check_new_password("mango tree 7", "old-one-1", "482915").is_ok());

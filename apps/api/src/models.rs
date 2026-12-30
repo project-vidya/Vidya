@@ -477,7 +477,6 @@ table!(school refresh_tokens "refresh_tokens" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, user_id: u64, family: String, token_hash: String, device: Option<String>,
     expires_at: DateTimeUtc, used_at: Option<DateTimeUtc>, revoked_at: Option<DateTimeUtc>,
-    created_at: DateTimeUtc,
 });
 table!(school student_codes "student_codes" {
     #[sea_orm(primary_key)] id: u64,
