@@ -1027,7 +1027,6 @@ pub async fn one_card(a: Auth, Path(id): Path<u64>) -> Res<Json<PublishedCard>> 
 /// latest version of an own child), otherwise as `one_card`. 404 for everybody else. For the PDF in
 /// `files.rs`.
 pub(crate) async fn card_and_access(a: &Auth, id: u64, family: bool) -> Res<Card> {
-    use report_cards::Column as Rc;
     let db = &a.db;
     let c = db
         .one(report_cards::Entity::find_by_id(id))
@@ -1042,18 +1041,38 @@ pub(crate) async fn card_and_access(a: &Auth, id: u64, family: bool) -> Res<Card
     let mine = students::Entity::find()
         .filter(my_students(a).await?)
         .filter(students::Column::Id.eq(c.student_id));
-    if db.count(mine).await? == 0 {
+    if db.count(mine).await? == 0 || !is_latest(db, &c).await? {
         return Err(NOT_FOUND);
     }
+    card_of(&c)
+}
+
+/// No newer version of this card was published.
+async fn is_latest(db: &SchoolDb, c: &report_cards::Model) -> Res<bool> {
+    use report_cards::Column as Rc;
     let newer = report_cards::Entity::find()
         .filter(Rc::EnrollmentId.eq(c.enrollment_id))
         .filter(Rc::GradebookId.eq(c.gradebook_id))
         .filter(Rc::ExamId.eq(c.exam_id))
         .filter(Rc::Version.gt(c.version));
-    if db.count(newer).await? > 0 {
-        return Err(NOT_FOUND);
+    Ok(db.count(newer).await? == 0)
+}
+
+/// For a one-time link, which is opened without the login: whether this login may still read this card
+/// as `my_card` lets it. Open, the student or a linked parent, and still the latest version.
+pub(crate) async fn still_theirs(db: &SchoolDb, user: u64, c: &report_cards::Model) -> Res<bool> {
+    let login = db.one(users::Entity::find_by_id(user)).await?;
+    if !login.is_some_and(|u| u.is_active) {
+        return Ok(false);
     }
-    card_of(&c)
+    let student = db.one(students::Entity::find_by_id(c.student_id)).await?;
+    let own = student.is_some_and(|s| s.user_id == Some(user));
+    let parent = guardians::Entity::find().filter(guardians::Column::UserId.eq(user));
+    let parents: Vec<u64> = db.all(parent).await?.into_iter().map(|g| g.id).collect();
+    let linked = student_guardians::Entity::find()
+        .filter(student_guardians::Column::StudentId.eq(c.student_id))
+        .filter(student_guardians::Column::GuardianId.is_in(parents));
+    Ok((own || db.count(linked).await? > 0) && is_latest(db, c).await?)
 }
 
 // ── For families ────────────────────────────────────────────────────────────

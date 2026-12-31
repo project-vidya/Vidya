@@ -23342,7 +23342,7 @@ async fn a_report_card_comes_as_a_pdf_once_by_link() {
         let got = fetch(&app, &format!("{pdf}?lang=hi"), token, "").await;
         assert_eq!(got.status, 200);
         assert_eq!(got.header("content-type"), "application/pdf");
-        assert_eq!(got.header("cache-control"), "no-store");
+        assert_eq!(got.header("cache-control"), "private, no-store");
         assert!(got.bytes.starts_with(b"%PDF"));
         let letters = letters_of(&got.bytes);
         for c in "आरव शर्मा हिंदी रिपोर्ट कार्ड"
@@ -23391,4 +23391,24 @@ async fn a_report_card_comes_as_a_pdf_once_by_link() {
     }
     let open = path.strip_prefix("/api/v1").unwrap();
     assert_eq!(fetch(&app, open, "", "").await.status, 404, "too late");
+    // A login that was blocked after the link was made gets nothing by it
+    let path = ok(&app, "POST", &link, &mother, json!({})).await["path"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let me = get(&app, "/me", &mother).await["id"].as_u64().unwrap();
+    let block = async |open: bool| {
+        use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, sea_query::Expr};
+        use vidya_api::models::users;
+        let db = school_db(school).await;
+        let q = users::Entity::update_many()
+            .col_expr(users::Column::IsActive, Expr::value(open))
+            .filter(users::Column::Id.eq(me));
+        db.update(q).await.unwrap();
+        db.commit().await.unwrap();
+    };
+    block(false).await;
+    let open = path.strip_prefix("/api/v1").unwrap();
+    assert_eq!(fetch(&app, open, "", "").await.status, 404, "blocked");
+    block(true).await;
 }

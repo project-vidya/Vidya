@@ -15,10 +15,12 @@ export type Whose = { kind: "student" | "staff"; id: number };
  * here next.
  */
 export function Avatar({ whose, photo, name, size = 40 }: { whose: Whose; photo?: number | null; name: string; size?: number }) {
-  const [failed, setFailed] = useState<number | null>(null);
+  // Tried again with the next login token: a 401 just before a refresh hides nothing for long
+  const [failed, setFailed] = useState<string | null>(null);
+  const attempt = `${photo}:${login.token ?? ""}`;
   const round = { width: size, height: size, borderRadius: size / 2 };
   const path = whose.kind === "student" ? `students/${whose.id}` : `staff/${whose.id}`;
-  const shows = photo != null && failed !== photo && !!login.token;
+  const shows = photo != null && failed !== attempt && !!login.token;
   return (
     <View style={[s.round, round]} accessible={false} importantForAccessibility="no-hide-descendants">
       {shows ? (
@@ -27,7 +29,7 @@ export function Avatar({ whose, photo, name, size = 40 }: { whose: Whose; photo?
           style={round}
           cachePolicy="none"
           contentFit="cover"
-          onError={() => setFailed(photo)}
+          onError={() => setFailed(attempt)}
         />
       ) : (
         <T kind="strong" color={c.white} style={{ fontSize: size * 0.42, lineHeight: size * 0.6 }}>{[...name.trim()][0]?.toUpperCase() ?? ""}</T>

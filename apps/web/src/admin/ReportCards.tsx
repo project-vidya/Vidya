@@ -288,7 +288,7 @@ function PdfButtons({ id, name }: { id: number; name: string }) {
     mutationFn: async (lang: "en" | "hi") => {
       const call = school.GET("/api/v1/report-cards/{id}/pdf", { params: { path: { id }, query: { lang } }, parseAs: "blob" });
       const pdf = await get(call as Promise<{ data?: Blob; error?: unknown; response: Response }>);
-      saveFile(pdf, `report-card-${name}-${lang}.pdf`);
+      saveFile(pdf, `report-card-${name.replace(/[^A-Za-z0-9-]+/g, "_")}-${lang}.pdf`);
     },
   });
   return (

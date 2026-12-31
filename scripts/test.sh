@@ -203,9 +203,8 @@ my vidya_test -e "DROP DATABASE vidya_test; CREATE DATABASE vidya_test CHARACTER
 
 cargo run -q --manifest-path apps/api/Cargo.toml --locked -- migrate
 cargo run -q --manifest-path apps/api/Cargo.toml --locked -- seed
-# Made-up S3 settings, or production would already stop for the missing bucket. `seed` never calls S3
-if APP_ENV=production S3_BUCKET=none S3_REGION=none S3_ACCESS_KEY_ID=none S3_SECRET_ACCESS_KEY=none \
-  cargo run -q --manifest-path apps/api/Cargo.toml --locked -- seed 2>"$tmp/refused"; then
+# Without S3 settings too: only `serve` needs them
+if APP_ENV=production cargo run -q --manifest-path apps/api/Cargo.toml --locked -- seed 2>"$tmp/refused"; then
   echo "Demo data was accepted in production"; exit 1
 fi
 grep -q "demo data is not allowed" "$tmp/refused" || { cat "$tmp/refused"; exit 1; }

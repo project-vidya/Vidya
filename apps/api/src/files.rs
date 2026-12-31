@@ -55,6 +55,8 @@ pub enum Storage {
         endpoint: Option<String>,
     },
     Folder(PathBuf),
+    /// Production without S3: commands such as `migrate` still run, the server does not start
+    Missing(String),
 }
 
 impl Storage {
@@ -91,10 +93,8 @@ impl Storage {
             }
             values if endpoint.is_none() && values.iter().all(Option::is_none) => {
                 if production {
-                    return Err(
-                        "S3_BUCKET is not set: production keeps photos only in S3, see .env.example"
-                            .into(),
-                    );
+                    let why = "S3_BUCKET is not set: production keeps photos only in S3, see .env.example";
+                    return Ok(Self::Missing(why.into()));
                 }
                 Ok(Self::Folder(
                     get("FILES_DIR").unwrap_or(".data/files".into()).into(),
@@ -110,17 +110,27 @@ impl Storage {
 }
 
 #[derive(Clone)]
-pub struct Files(Arc<dyn ObjectStore>);
+pub struct Files(Result<Arc<dyn ObjectStore>, String>);
 
 impl Files {
+    /// Why there is no storage. `serve` does not start then
+    pub fn missing(&self) -> Option<&str> {
+        self.0.as_ref().err().map(String::as_str)
+    }
+
+    fn store(&self) -> Res<&Arc<dyn ObjectStore>> {
+        self.0.as_ref().map_err(|_| STORAGE_DOWN)
+    }
+
     pub fn open(storage: Storage) -> Result<Self, String> {
         match storage {
+            Storage::Missing(why) => Ok(Self(Err(why))),
             Storage::Folder(dir) => {
                 let fail = |e: String| format!("FILES_DIR {}: {e}", dir.display());
                 std::fs::create_dir_all(&dir).map_err(|e| fail(e.to_string()))?;
                 let store =
                     LocalFileSystem::new_with_prefix(&dir).map_err(|e| fail(e.to_string()))?;
-                Ok(Self(Arc::new(store.with_automatic_cleanup(true))))
+                Ok(Self(Ok(Arc::new(store.with_automatic_cleanup(true)))))
             }
             Storage::S3 {
                 bucket,
@@ -149,18 +159,21 @@ impl Files {
                 if let Some(e) = endpoint {
                     s3 = s3.with_endpoint(e);
                 }
-                Ok(Self(Arc::new(s3.build().map_err(|e| format!("S3: {e}"))?)))
+                Ok(Self(Ok(Arc::new(
+                    s3.build().map_err(|e| format!("S3: {e}"))?,
+                ))))
             }
         }
     }
 
     async fn put(&self, key: &str, bytes: Vec<u8>) -> Res<()> {
-        let done = self.0.put(&key.into(), bytes.into()).await;
+        let done = self.store()?.put(&key.into(), bytes.into()).await;
         done.map(drop).map_err(|e| down(key, e))
     }
 
     async fn get(&self, key: &str) -> Res<Bytes> {
-        let read = async { self.0.get(&key.into()).await?.bytes().await };
+        let store = self.store()?;
+        let read = async { store.get(&key.into()).await?.bytes().await };
         read.await.map_err(|e| match e {
             // Replaced a moment ago
             object_store::Error::NotFound { .. } => {
@@ -173,7 +186,8 @@ impl Files {
 
     /// The database no longer names it, so a failure is only written to the log.
     async fn remove(&self, key: &str) {
-        if let Err(e) = self.0.delete(&key.into()).await
+        let Ok(store) = self.store() else { return };
+        if let Err(e) = store.delete(&key.into()).await
             && !matches!(e, object_store::Error::NotFound { .. })
         {
             down(key, e);
@@ -644,6 +658,8 @@ fn pdf_answer(bytes: Vec<u8>) -> Response {
             header::CONTENT_DISPOSITION,
             "inline; filename=\"report-card.pdf\"",
         ),
+        // Marks: never kept by a browser or a proxy
+        (header::CACHE_CONTROL, "private, no-store"),
     ];
     (headers, bytes).into_response()
 }
@@ -758,6 +774,10 @@ pub async fn pdf_by_link(State(app): State<App>, Path(token): Path<String>) -> R
         .one(report_cards::Entity::find_by_id(link.report_card_id))
         .await?
         .ok_or(NOT_FOUND)?;
+    // Asked again: the login may have been blocked, the parent separated or a correction published since
+    if !crate::report_cards::still_theirs(&db, link.user_id, &stored).await? {
+        return Err(NOT_FOUND);
+    }
     let card = crate::report_cards::card_of(&stored)?;
     let logo = db.one(school_logos::Entity::find()).await?.map(|l| l.png);
     // Used up before the PDF is made: a second open of the same link gets nothing
@@ -809,7 +829,10 @@ mod tests {
         };
         assert_eq!(dir(&empty), PathBuf::from(".data/files"));
         assert_eq!(dir(&[("FILES_DIR", "/x")]), PathBuf::from("/x"));
-        assert!(read(true, &empty).err().unwrap().starts_with("S3_BUCKET"));
+        match read(true, &empty) {
+            Ok(Storage::Missing(why)) => assert!(why.starts_with("S3_BUCKET")),
+            _ => panic!("production needs S3"),
+        }
         // An endpoint alone is half a setting too, and plain http is for development only
         assert!(read(false, &[("S3_ENDPOINT", "http://localhost:9000")]).is_err());
         let mut plain = all.to_vec();

@@ -100,12 +100,14 @@ impl World for Document {
 static WORKERS: Semaphore = Semaphore::const_new(2);
 
 async fn made(document: Document) -> Res<Vec<u8>> {
-    let _turn = WORKERS.acquire().await.map_err(internal)?;
+    let turn = WORKERS.acquire().await.map_err(internal)?;
     let (tx, rx) = tokio::sync::oneshot::channel();
     std::thread::Builder::new()
         .name("pdf".into())
         .stack_size(64 * 1024 * 1024)
         .spawn(move || {
+            // Held until the work ends, also when the request is given up
+            let _turn = turn;
             tx.send(compiled(&document)).ok();
         })
         .map_err(internal)?;

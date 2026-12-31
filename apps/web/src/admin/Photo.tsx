@@ -26,6 +26,9 @@ async function smaller(file: File): Promise<Blob> {
   const pen = canvas.getContext("2d");
   if (!pen) throw new Failure("picture_wrong");
   pen.imageSmoothingQuality = "high";
+  // JPEG cannot be seen through: what is clear becomes white, not black
+  pen.fillStyle = "#FFFFFF";
+  pen.fillRect(0, 0, canvas.width, canvas.height);
   pen.drawImage(picture, 0, 0, canvas.width, canvas.height);
   const jpeg = await new Promise<Blob | null>((done) => canvas.toBlob(done, "image/jpeg", 0.9));
   if (!jpeg) throw new Failure("picture_wrong");
