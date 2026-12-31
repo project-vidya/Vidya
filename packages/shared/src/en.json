@@ -1097,6 +1097,19 @@
     "students_not_moved": "First decide for every student: next class, same class, passed out or left",
     "not_a_teacher": "Choose a teacher who works here and whose login is not blocked",
     "not_in_class": "This class does not have this subject. First add it to the subjects of the class, or choose another subject.",
+    "exam_times_wrong": "Write the times as HH:MM, and the end after the start.",
+    "grade_bands_wrong": "Check the grades: each grade and each lowest percentage only once, from 0 to 100, and one grade must start at 0.",
+    "grade_unknown": "This grade is not in the grade scale of the class, or this subject gets marks, not grades.",
+    "marks_changed": "Not saved: somebody else saved this sheet in the meantime. Load it again and enter your changes once more.",
+    "marks_too_high": "These marks are above the highest marks of the subject.",
+    "max_marks_wrong": "Highest marks above 0 and up to 1000, passing marks from 0 up to the highest. Leave both empty for a subject with grades only.",
+    "no_grade_scale": "A subject with grades only needs a grade scale. First choose one for the gradebook of the class.",
+    "not_taking_subject": "This student does not take this subject, or is not in this section.",
+    "parts_wrong": "A subject has either marks for the whole subject or parts, such as Written and Internal, not both.",
+    "reason_too_long": "The reason is too long: at most 300 letters.",
+    "sheet_handed_in": "This sheet was handed in. The class teacher can give it back to you.",
+    "sheet_locked": "This sheet is locked. A mark changes only as a correction with a reason.",
+    "weight_wrong": "How much the exam counts: a percentage from 0 to 100.",
     "not_optional": "Only an optional subject of this class can be chosen for a student",
     "only_this_year": "Optional subjects of students can be changed only for the current school year",
     "no_next_year": "Add the next school year first",
@@ -1819,6 +1832,26 @@
     "SET_HOMEWORK": {
       "name": "Give and check homework",
       "line": "For the classes they may see: a class teacher in every subject, other teachers only in their own. Also change it, take it back, and send the families a message about it."
+    },
+    "SEE_MARKS": {
+      "name": "See term exam marks",
+      "line": "The gradebooks of the classes they may see: a class teacher every subject of the own section, other teachers their own subjects. Also which sheets are still missing."
+    },
+    "ENTER_MARKS": {
+      "name": "Enter term exam marks",
+      "line": "In the own subjects of a section, on the panel or from Excel, and hand the sheet in. A class teacher in every subject of the own section."
+    },
+    "LOCK_MARKS": {
+      "name": "Lock marks",
+      "line": "Lock a sheet that was handed in, or give it back to its teacher. After locking, a mark changes only as a correction."
+    },
+    "CORRECT_MARKS": {
+      "name": "Correct marks",
+      "line": "Change a mark in a locked sheet or in an earlier school year, with a reason that the activity log keeps beside the old and the new mark."
+    },
+    "MANAGE_EXAMS": {
+      "name": "Set up exams",
+      "line": "The gradebook of each class: exams, subjects with their parts, highest and passing marks, grade scales and the date sheet."
     },
     "CHANGE_CALENDAR": {
       "name": "Change the school calendar",
