@@ -10,7 +10,7 @@ import { c } from "@/colors";
 import { icons } from "@/icons";
 import { LessonLine } from "@/Lesson";
 import { Who } from "@/MonthGrid";
-import { useMe } from "@/session";
+import { useChild, useMe } from "@/session";
 import { TopBar } from "@/TopBar";
 import { Box, Choice, ErrorLine, Heading, Loading, Picture, Press, Problem, Rows, Screen, T, black, usePull } from "@/ui";
 
@@ -22,7 +22,7 @@ export default function Timetable() {
   const teacher = roles.includes("TEACHER");
   const both = teacher && roles.some((r) => r === "PARENT" || r === "STUDENT");
   const [teaches, setTeaches] = useState(teacher || !!asked);
-  const [childId, setChild] = useState<number>();
+  const [childId, setChild] = useChild();
   const [sectionId, setSection] = useState(Number(asked) || undefined);
   /** Empty: the day that dayToOpen finds. Stays for another child or section */
   const [picked, setPicked] = useState<number>();

@@ -3,6 +3,7 @@ export * from "./calendar";
 export * from "./classes";
 export * from "./client";
 export * from "./groups";
+export * from "./home";
 export * from "./homework";
 export * from "./gradebook";
 export * from "./leave";

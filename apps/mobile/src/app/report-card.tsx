@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { api } from "@/api";
 import { c } from "@/colors";
-import { useMe } from "@/session";
+import { useChild, useMe } from "@/session";
 import { TopBar } from "@/TopBar";
 import { Box, Button, Choice, ErrorLine, Heading, Loading, Press, Problem, Rows, Screen, T, usePull } from "@/ui";
 
@@ -17,7 +17,11 @@ export default function ReportCard() {
   const { t } = useTranslation();
   const { students } = useMe();
   const asked = useLocalSearchParams<{ student?: string; tab?: string }>();
-  const [chosen, setChosen] = useState<number | undefined>(Number(asked.student) || undefined);
+  // A message names its child; otherwise the child chosen on home
+  const [picked, setPicked] = useChild();
+  const [asking, setAsking] = useState<number | undefined>(Number(asked.student) || undefined);
+  const chosen = asking ?? picked;
+  const setChosen = (id: number) => (setAsking(undefined), setPicked(id));
   const [tab, setTab] = useState<Tab>(asked.tab === "tests" || asked.tab === "dateSheet" ? asked.tab : "card");
   const child = students.find((x) => x.id === chosen) ?? students[0];
   const top = (
