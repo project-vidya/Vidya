@@ -662,6 +662,30 @@ table!(school gradebook_sheets "gradebook_sheets" {
     school_id: u64, exam_id: u64, section_id: u64, subject_id: u64, state: SheetState,
     version: u32, changed_by: u64,
 });
+// Results: the class teacher's remark for a report card, and the published copies (exam 0: the year)
+table!(school report_remarks "report_remarks" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, gradebook_id: u64, exam_id: u64, enrollment_id: u64, remark: String,
+    written_by: u64,
+});
+table!(school report_cards "report_cards" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, gradebook_id: u64, academic_year_id: u64, exam_id: u64, student_id: u64,
+    enrollment_id: u64, section_id: u64, version: u16, card: Json, reason: Option<String>,
+    published_by: u64, published_at: DateTimeUtc,
+});
+// A class test of a subject in a section. It never counts on the report card
+table!(school class_tests "class_tests" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, academic_year_id: u64, section_id: u64, subject_id: u64, held_on: Date,
+    topic: String, max_marks: Decimal, version: u32, created_by: u64,
+    told_at: Option<DateTimeUtc>, shared_at: Option<DateTimeUtc>, shared_by: Option<u64>,
+});
+table!(school class_test_marks "class_test_marks" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, class_test_id: u64, enrollment_id: u64, marks: Option<Decimal>,
+    is_absent: bool, entered_by: u64,
+});
 table!(school homework "homework" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, academic_year_id: u64, section_id: u64, subject_id: u64, created_by: u64,

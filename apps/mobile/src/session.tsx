@@ -63,6 +63,9 @@ export const seesAnyWeek = (me: Me) => uses(me, "TIMETABLE") && may(me, "SEE_TIM
 /** Families see the assignments of the class, teachers those of the own sections. */
 export const seesHomework = (me: Me) => uses(me, "ASSIGNMENTS") && (may(me, "SEE_HOMEWORK") || me.roles.some((r) => r === "PARENT" || r === "STUDENT"));
 
+/** Report cards, the date sheet and class test results of the own children, or of oneself as a student. */
+export const seesResults = (me: Me) => uses(me, "EXAMS") && me.roles.some((r) => r === "PARENT" || r === "STUDENT");
+
 // ---- What somebody has chosen on home. Every page follows it until logout, and the next person starts fresh
 
 type Chosen = { child?: number; use?: Use };

@@ -4,6 +4,7 @@ import { router, usePathname, type Href } from "expo-router";
 import type { LucideIcon } from "lucide-react-native";
 import Banknote from "lucide-react-native/icons/banknote";
 import Bell from "lucide-react-native/icons/bell";
+import Award from "lucide-react-native/icons/award";
 import BookOpen from "lucide-react-native/icons/book-open";
 import Bus from "lucide-react-native/icons/bus";
 import CalendarCheck from "lucide-react-native/icons/calendar-check";
@@ -28,7 +29,7 @@ import { loadInbox } from "./alerts";
 import type { Me } from "./api";
 import { c } from "./colors";
 import { SchoolIcon } from "./SchoolIcon";
-import { hasPassword, may, seesAttendance, seesBus, seesHomework, seesMyDays, seesMyLeave, seesPayslips, seesStudentLeave, seesTimetable, useMe, uses } from "./session";
+import { hasPassword, may, seesAttendance, seesBus, seesHomework, seesResults, seesMyDays, seesMyLeave, seesPayslips, seesStudentLeave, seesTimetable, useMe, uses } from "./session";
 import { Comes, IconButton, LanguageButton, T, black } from "./ui";
 
 /** All pages of the side menu. A new part of the app gets its line here when it is built. Without `who` it is for everyone. */
@@ -38,6 +39,7 @@ const pages: [to: Href, LucideIcon, text: string, who?: (me: Me) => boolean][] =
   ["/attendance", CalendarCheck, "home.attendance", seesAttendance],
   ["/student-leave", CalendarMinus, "studentLeave.title", seesStudentLeave],
   ["/homework", BookOpen, "home.homework", seesHomework],
+  ["/report-card", Award, "results.title", seesResults],
   ["/timetable", CalendarClock, "home.timetable", seesTimetable],
   ["/calendar", CalendarDays, "home.calendar", (me) => uses(me, "CALENDAR")],
   ["/my-days", UserRoundCheck, "home.myDays", seesMyDays],
