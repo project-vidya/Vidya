@@ -150,6 +150,72 @@ fn file(any: &'static [Permission], route: UtoipaMethodRouter<App>) -> OpenApiRo
     )
 }
 
+/// The routes of the gradebook. Functions of their own: a debug build keeps all of `api` on the stack,
+/// and its tests run on a small one. Each group here takes its stack only while it is built.
+#[inline(never)]
+fn gradebook_routes() -> OpenApiRouter<App> {
+    OpenApiRouter::new()
+        .merge(marks_seen())
+        .merge(marks_entered())
+        .merge(exams_set_up())
+}
+
+#[inline(never)]
+fn marks_seen() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    with(
+        &[SeeMarks],
+        past_of(
+            Module::Exams,
+            new()
+                .routes(routes!(gradebook::list_gradebooks))
+                .routes(routes!(gradebook::get_gradebook))
+                .routes(routes!(gradebook::section_sheets))
+                .routes(routes!(gradebook::get_sheet)),
+        ),
+    )
+}
+
+#[inline(never)]
+fn marks_entered() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    let save = with(
+        &[EnterMarks, CorrectMarks],
+        part_of(Module::Exams, new().routes(routes!(gradebook::save_sheet))),
+    );
+    let state = with(
+        &[EnterMarks, LockMarks],
+        part_of(
+            Module::Exams,
+            new().routes(routes!(gradebook::set_sheet_state)),
+        ),
+    );
+    let template = with(
+        &[EnterMarks],
+        part_of(Module::Exams, new().routes(routes!(import::marks_template))),
+    );
+    save.merge(state).merge(template)
+}
+
+#[inline(never)]
+fn exams_set_up() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    with(
+        &[ManageExams],
+        part_of(
+            Module::Exams,
+            new()
+                .routes(routes!(gradebook::list_scales, gradebook::add_scale))
+                .routes(routes!(gradebook::change_scale))
+                .routes(routes!(gradebook::set_gradebook))
+                .routes(routes!(gradebook::add_exam))
+                .routes(routes!(gradebook::change_exam, gradebook::delete_exam))
+                .routes(routes!(gradebook::set_exam_subjects))
+                .routes(routes!(gradebook::set_date_sheet)),
+        ),
+    )
+}
+
 /// Every route, who may use it, and its module when it has one. A school route without `Allowed` answers 500, never data.
 fn api() -> OpenApiRouter<App> {
     let new = OpenApiRouter::new;
@@ -452,47 +518,7 @@ fn api() -> OpenApiRouter<App> {
                     .routes(routes!(homework::check)),
             ),
         ),
-        // ── Gradebook ──
-        with(
-            &[SeeMarks],
-            past_of(
-                Module::Exams,
-                new()
-                    .routes(routes!(gradebook::list_gradebooks))
-                    .routes(routes!(gradebook::get_gradebook))
-                    .routes(routes!(gradebook::section_sheets))
-                    .routes(routes!(gradebook::get_sheet)),
-            ),
-        ),
-        with(
-            &[EnterMarks, CorrectMarks],
-            part_of(Module::Exams, new().routes(routes!(gradebook::save_sheet))),
-        ),
-        with(
-            &[EnterMarks, LockMarks],
-            part_of(
-                Module::Exams,
-                new().routes(routes!(gradebook::set_sheet_state)),
-            ),
-        ),
-        with(
-            &[EnterMarks],
-            part_of(Module::Exams, new().routes(routes!(import::marks_template))),
-        ),
-        with(
-            &[ManageExams],
-            part_of(
-                Module::Exams,
-                new()
-                    .routes(routes!(gradebook::list_scales, gradebook::add_scale))
-                    .routes(routes!(gradebook::change_scale))
-                    .routes(routes!(gradebook::set_gradebook))
-                    .routes(routes!(gradebook::add_exam))
-                    .routes(routes!(gradebook::change_exam, gradebook::delete_exam))
-                    .routes(routes!(gradebook::set_exam_subjects))
-                    .routes(routes!(gradebook::set_date_sheet)),
-            ),
-        ),
+        gradebook_routes(),
         with(
             &[ChangeCalendar],
             part_of(
