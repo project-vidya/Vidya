@@ -678,6 +678,51 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
         "ENTER_MARKS|LOCK_MARKS",
         "EXAMS",
     ),
+    // ── Report cards and class tests ──
+    (
+        "GET /gradebooks/{id}/sections/{section}/report-cards",
+        "ART",
+        "SEE_MARKS|WRITE_REMARKS|PUBLISH_REPORT_CARDS",
+        "EXAMS",
+    ),
+    (
+        "POST /gradebooks/{id}/sections/{section}/report-cards",
+        "AR",
+        "PUBLISH_REPORT_CARDS",
+        "EXAMS",
+    ),
+    (
+        "PUT /gradebooks/{id}/sections/{section}/remarks",
+        "AT",
+        "WRITE_REMARKS",
+        "EXAMS",
+    ),
+    (
+        "GET /report-cards/{id}",
+        "ART",
+        "SEE_MARKS|WRITE_REMARKS|PUBLISH_REPORT_CARDS",
+        "EXAMS",
+    ),
+    ("GET /me/report-cards", "ARCTDOPS", "", "EXAMS"),
+    ("GET /me/report-cards/{id}", "ARCTDOPS", "", "EXAMS"),
+    ("GET /me/date-sheet", "ARCTDOPS", "", "EXAMS"),
+    ("GET /me/class-tests", "ARCTDOPS", "", "EXAMS"),
+    (
+        "GET /sections/{id}/class-tests",
+        "ART",
+        "SEE_MARKS",
+        "EXAMS",
+    ),
+    (
+        "POST /sections/{id}/class-tests",
+        "AT",
+        "ENTER_MARKS",
+        "EXAMS",
+    ),
+    ("GET /class-tests/{id}", "ART", "SEE_MARKS", "EXAMS"),
+    ("DELETE /class-tests/{id}", "AT", "ENTER_MARKS", "EXAMS"),
+    ("PUT /class-tests/{id}/marks", "AT", "ENTER_MARKS", "EXAMS"),
+    ("POST /class-tests/{id}/share", "AT", "ENTER_MARKS", "EXAMS"),
     ("GET /imports/marks/template", "AT", "ENTER_MARKS", "EXAMS"),
     ("POST /imports/marks", "AT", "ENTER_MARKS", "EXAMS"),
     ("GET /homework/places", "AT", "SET_HOMEWORK", "ASSIGNMENTS"),
@@ -868,6 +913,7 @@ const NEEDS: &[(&str, &[&str])] = &[
             "SEE_MARKS",
             "ENTER_MARKS",
             "LOCK_MARKS",
+            "WRITE_REMARKS",
             "SEE_STAFF_ATTENDANCE",
             "SEE_STAFF_LEAVE",
             "SEE_SALARIES",
@@ -911,6 +957,8 @@ const NEEDS: &[(&str, &[&str])] = &[
     ("LOCK_MARKS", &[]),
     ("CORRECT_MARKS", &["SEE_MARKS", "SEE_STUDENTS"]),
     ("MANAGE_EXAMS", &["SEE_SCHOOL", "SEE_MARKS"]),
+    ("WRITE_REMARKS", &[]),
+    ("PUBLISH_REPORT_CARDS", &["SEE_SCHOOL", "SEE_MARKS"]),
     ("CHANGE_CALENDAR", &[]),
     ("SEE_TIMETABLE", &[]),
     (
@@ -936,6 +984,7 @@ const NEEDS: &[(&str, &[&str])] = &[
             "SEE_MARKS",
             "ENTER_MARKS",
             "LOCK_MARKS",
+            "WRITE_REMARKS",
         ],
     ),
     (
@@ -4046,6 +4095,7 @@ async fn nobody_gets_more_rights_through_somebody_else() {
         "SEE_MARKS",
         "ENTER_MARKS",
         "LOCK_MARKS",
+        "WRITE_REMARKS",
         "SEE_STAFF_LEAVE",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
@@ -4167,7 +4217,7 @@ async fn nobody_gets_more_rights_through_somebody_else() {
     .await;
     assert_eq!(a["errors"], json!([]));
     // It is about what the role may do in this school now
-    for right in ["SEE_LOG", "SEE_TIMETABLE"] {
+    for right in ["SEE_LOG", "SEE_TIMETABLE", "PUBLISH_REPORT_CARDS"] {
         give(&app, &admin, user, right, "SCHOOL").await;
     }
     let a = ok(&app, "POST", "/staff", &office, form("N4", "Principal")).await;
@@ -4200,6 +4250,7 @@ async fn rights_that_rest_today_protect_a_login_too() {
         "SEE_MARKS",
         "ENTER_MARKS",
         "LOCK_MARKS",
+        "WRITE_REMARKS",
         "SEE_STAFF_LEAVE",
         "SEE_TIMETABLE",
     ] {
@@ -4298,6 +4349,7 @@ async fn excel_adds_classes_only_with_the_right_for_it() {
         "SET_HOMEWORK",
         "ENTER_MARKS",
         "LOCK_MARKS",
+        "WRITE_REMARKS",
         "CHANGE_CLASSES",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
@@ -4365,6 +4417,7 @@ async fn a_needed_right_for_some_sections_is_not_enough() {
         "SEE_MARKS",
         "ENTER_MARKS",
         "LOCK_MARKS",
+        "WRITE_REMARKS",
         "SEE_STAFF_ATTENDANCE",
         "SEE_STAFF_LEAVE",
         "SEE_SALARIES",
@@ -5411,6 +5464,7 @@ async fn every_school_begins_with_everything() {
             "SEE_MARKS" | "ENTER_MARKS" | "LOCK_MARKS" | "CORRECT_MARKS" | "MANAGE_EXAMS" => {
                 json!("EXAMS")
             }
+            "WRITE_REMARKS" | "PUBLISH_REPORT_CARDS" => json!("EXAMS"),
             "SEE_TIMETABLE" | "CHANGE_TIMETABLE" => json!("TIMETABLE"),
             "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" => json!("STAFF_ATTENDANCE"),
             "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" => json!("STAFF_LEAVE"),
@@ -19826,14 +19880,15 @@ async fn everybody_who_works_here_starts_from_the_classes() {
     let marks = register_of(a, today(), None, &[(one, "PRESENT"), (two, "ABSENT")]);
     ok(&app, "POST", "/attendance", t2, marks).await;
 
-    let teacher = "STUDENTS ASSIGNMENTS NEW_ASSIGNMENT TIMETABLE";
-    let all = "STUDENTS ATTENDANCE ASSIGNMENTS NEW_ASSIGNMENT TIMETABLE LEAVE";
+    let teacher = "STUDENTS ASSIGNMENTS NEW_ASSIGNMENT TIMETABLE CLASS_TESTS TERM_MARKS";
+    let all =
+        "STUDENTS ATTENDANCE ASSIGNMENTS NEW_ASSIGNMENT TIMETABLE LEAVE CLASS_TESTS TERM_MARKS";
     let of_a = card(&app, t1, a).await;
     assert_eq!(parts(&of_a), teacher);
     assert_eq!(parts(&card(&app, t2, a).await), all);
     assert_eq!(parts(&card(&app, t2, b).await), teacher);
     assert_eq!(parts(&card(&app, admin, a).await), all);
-    let looks = "STUDENTS ATTENDANCE ASSIGNMENTS TIMETABLE LEAVE";
+    let looks = "STUDENTS ATTENDANCE ASSIGNMENTS TIMETABLE LEAVE CLASS_TESTS TERM_MARKS";
     assert_eq!(parts(&card(&app, &principal, b).await), looks);
     assert_eq!(parts(&card(&app, &accountant, a).await), "STUDENTS");
     let week = format!("/me/timetable?section={a}");
@@ -19917,7 +19972,13 @@ async fn everybody_who_works_here_starts_from_the_classes() {
     );
 
     // Whatever is off is not there, and the class still opens
-    for module in ["ATTENDANCE", "ASSIGNMENTS", "TIMETABLE", "CALENDAR"] {
+    for module in [
+        "ATTENDANCE",
+        "ASSIGNMENTS",
+        "TIMETABLE",
+        "CALENDAR",
+        "EXAMS",
+    ] {
         assert_eq!(hide(&app, admin, module, true).await, 204);
     }
     let all = get(&app, "/me/classes", t2).await;
@@ -22343,4 +22404,506 @@ async fn an_earlier_year_refuses_every_change_but_a_correction() {
     // The new year has no gradebook yet
     let list = get(&app, "/gradebooks", &admin).await;
     assert_eq!(list["classes"][0]["gradebook_id"], Value::Null);
+}
+
+// ── Report cards and class tests ────────────────────────────────────────────
+
+/// A child of 5-A with a parent of its own: the database ID, and the parent's token.
+async fn child_of_a(
+    app: &Router,
+    admin: &str,
+    school: &str,
+    id: &str,
+    phone: &str,
+) -> (u64, String) {
+    let b = json!({ "id": id, "name": format!("Child {id}"), "class": "5", "section": "A",
+        "roll": id, "parent": format!("Parent {id}"), "phone": phone });
+    let a = save_student(app, admin, b).await;
+    assert_eq!(a["errors"], json!([]));
+    let row = a["code"]["student"]["id"].as_u64().unwrap();
+    (row, first_login_token(app, school, &a["logins"][0]).await)
+}
+
+/// Locks a sheet, as somebody who may.
+async fn lock_sheet(app: &Router, token: &str, (exam, section, subject): (u64, u64, u64)) {
+    let path = sheet_path(exam, section, subject);
+    let version = get(app, &path, token).await["version"].clone();
+    let b = json!({ "state": "LOCKED", "version": version });
+    ok(app, "PUT", &format!("{path}/state"), token, b).await;
+}
+
+fn cards_path(book: u64, section: u64) -> String {
+    format!("/gradebooks/{book}/sections/{section}/report-cards")
+}
+
+/// The published cards a family sees: title, class and whether corrected.
+async fn my_cards(app: &Router, token: &str, child: u64) -> Vec<(u64, String, String, bool)> {
+    let all = get(app, &format!("/me/report-cards?student={child}"), token).await;
+    let rows = all["cards"].as_array().unwrap().iter();
+    let row = |c: &Value| {
+        (
+            c["id"].as_u64().unwrap(),
+            c["title"].as_str().unwrap().into(),
+            c["class_name"].as_str().unwrap().into(),
+            c["corrected"] == true,
+        )
+    };
+    rows.map(row).collect()
+}
+
+#[tokio::test]
+async fn report_cards_show_only_what_was_published() {
+    use vidya_api::models::Role;
+    let app = app(240).await;
+    let school = "RC1";
+    let (admin, a, _) = school_with_days(&app, school).await;
+    let maths = new_subject(&app, &admin, "Maths", "गणित").await;
+    let hindi = new_subject(&app, &admin, "Hindi", "हिंदी").await;
+    let (u1, t1) = person(&app, school, "T1", Role::Teacher).await;
+    let (u2, t2) = person(&app, school, "T2", Role::Teacher).await;
+    // T1 is the class teacher of 5-A and teaches Hindi there, T2 teaches Maths
+    let subjects =
+        json!([{ "subject_id": hindi, "user_id": u1 }, { "subject_id": maths, "user_id": u2 }]);
+    let b = json!({ "class_teacher": u1, "subjects": subjects });
+    ok(&app, "PUT", &format!("/sections/{a}/teachers"), &admin, b).await;
+    let (one, mother) = child_of_a(&app, &admin, school, "1", "9000000241").await;
+    let (two, father) = child_of_a(&app, &admin, school, "2", "9000000242").await;
+    let class = class_id(&app, &admin, "5").await;
+    let nine = scale(
+        &app,
+        &admin,
+        "Nine point",
+        &[(91, "A1"), (81, "A2"), (0, "B")],
+    )
+    .await;
+    let exam = exam_of(&app, &admin, class, Some(nine), "Half-yearly").await;
+    let all = [(maths, "", Some(100)), (hindi, "", Some(100))];
+    assert_eq!(exam_subjects(&app, &admin, exam, &all).await.status, 204);
+    let parts = exam_parts(&app, &admin, exam).await;
+    let (pm, ph) = (
+        parts[&(maths, String::new())],
+        parts[&(hindi, String::new())],
+    );
+    let book = get(&app, "/gradebooks", &admin).await["classes"][0]["gradebook_id"]
+        .as_u64()
+        .unwrap();
+    let ma = (exam, a, maths);
+    let hi = (exam, a, hindi);
+    let marks = [(one, pm, "95"), (two, pm, "AB")];
+    assert_eq!(enter(&app, &t2, ma, 0, &marks, None).await.status, 200);
+    let marks = [(one, ph, "85"), (two, ph, "EX")];
+    assert_eq!(enter(&app, &t1, hi, 0, &marks, None).await.status, 200);
+
+    // Nothing shows before publishing, not even that something is ready
+    let path = cards_path(book, a);
+    let b = json!({ "exam_id": exam, "reason": null });
+    refused(&app, "POST", &path, &admin, b.clone(), "sheets_not_locked").await;
+    assert!(my_cards(&app, &mother, one).await.is_empty());
+    let page = get(&app, &format!("{path}?exam={exam}"), &t1).await;
+    assert_eq!(page["missing"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        (&page["may_remark"], &page["may_publish"]),
+        (&json!(true), &json!(false))
+    );
+    // Only the class teacher and those who publish look at the cards
+    assert_eq!(status(&app, &format!("{path}?exam={exam}"), &t2).await, 404);
+    assert_eq!(
+        status(&app, &format!("{path}?exam={exam}"), &mother).await,
+        403
+    );
+
+    // The class teacher writes a remark, the office publishes once every sheet is locked
+    let remarks = format!("/gradebooks/{book}/sections/{a}/remarks");
+    let r =
+        json!({ "exam_id": exam, "remarks": [{ "student_id": one, "remark": " Works  hard " }] });
+    refused(&app, "PUT", &remarks, &t2, r.clone(), "not_found").await;
+    ok(&app, "PUT", &remarks, &t1, r).await;
+    // The right to write remarks alone shows no marks of the other subjects
+    give(&app, &admin, u2, "WRITE_REMARKS", "SCHOOL").await;
+    assert_eq!(status(&app, &format!("{path}?exam={exam}"), &t2).await, 404);
+    lock_sheet(&app, &admin, ma).await;
+    lock_sheet(&app, &admin, hi).await;
+    refused(&app, "POST", &path, &t1, b.clone(), "forbidden").await;
+    let done = ok(&app, "POST", &path, &admin, b.clone()).await;
+    assert_eq!(done, json!({ "new": 2, "corrected": 0, "unchanged": 0 }));
+    let again = ok(&app, "POST", &path, &admin, b.clone()).await;
+    assert_eq!(again, json!({ "new": 0, "corrected": 0, "unchanged": 2 }));
+
+    // Each family reads its own card
+    let mine = my_cards(&app, &mother, one).await;
+    assert_eq!(mine.len(), 1);
+    assert_eq!(
+        (mine[0].1.as_str(), mine[0].2.as_str(), mine[0].3),
+        ("Half-yearly", "5", false)
+    );
+    let first = mine[0].0;
+    let card = get(&app, &format!("/me/report-cards/{first}"), &mother).await["card"].clone();
+    assert_eq!(
+        (&card["total"], &card["max_total"], &card["percent"]),
+        (&json!(180.0), &json!(200.0), &json!(90.0))
+    );
+    assert_eq!(
+        (&card["grade"], &card["remark"]),
+        (&json!("A2"), &json!("Works hard"))
+    );
+    let subjects = card["subjects"].as_array().unwrap();
+    assert_eq!(subjects[0]["subject"], "Hindi");
+    assert_eq!(subjects[1]["grade"], "A1");
+    let his = get(&app, &format!("/me/report-cards?student={two}"), &father).await;
+    let his = his["cards"][0]["id"].as_u64().unwrap();
+    let card = get(&app, &format!("/me/report-cards/{his}"), &father).await["card"].clone();
+    // Absent counts as nothing, excused not at all
+    assert_eq!(
+        (&card["total"], &card["max_total"], &card["passed"]),
+        (&json!(0.0), &json!(100.0), &json!(false))
+    );
+    // Another child's card is refused, also with the address typed by hand
+    assert_eq!(
+        status(&app, &format!("/me/report-cards/{his}"), &mother).await,
+        404
+    );
+    assert_eq!(
+        status(&app, &format!("/me/report-cards?student={two}"), &mother).await,
+        404
+    );
+    assert_eq!(
+        status(&app, &format!("/report-cards/{his}"), &mother).await,
+        403
+    );
+    let messages = get(&app, "/me/notifications", &mother).await;
+    let titles: Vec<_> = messages["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["title"].clone())
+        .collect();
+    assert!(
+        titles.contains(&json!(
+            "Report card: Half-yearly / रिपोर्ट कार्ड: Half-yearly"
+        )),
+        "{titles:?}"
+    );
+
+    // A mark corrected after publishing changes nothing for the family until it is published again
+    let v = get(&app, &sheet_path(exam, a, maths), &admin).await["version"]
+        .as_u64()
+        .unwrap();
+    let fixed = enter(&app, &admin, ma, v, &[(one, pm, "75")], Some("Added wrong")).await;
+    assert_eq!(fixed.status, 200, "{}", fixed.body);
+    let card = get(&app, &format!("/me/report-cards/{first}"), &mother).await["card"].clone();
+    assert_eq!(card["total"], json!(180.0));
+    let page = get(&app, &format!("{path}?exam={exam}"), &admin).await;
+    let changed: Vec<_> = page["students"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["changed"].clone())
+        .collect();
+    assert_eq!(changed, [json!(true), json!(false)]);
+    refused(&app, "POST", &path, &admin, b, "reason_needed").await;
+    let b = json!({ "exam_id": exam, "reason": "Maths was added wrong" });
+    let done = ok(&app, "POST", &path, &admin, b).await;
+    assert_eq!(done, json!({ "new": 0, "corrected": 1, "unchanged": 1 }));
+    let mine = my_cards(&app, &mother, one).await;
+    assert_eq!((mine.len(), mine[0].3), (1, true));
+    let card = get(&app, &format!("/me/report-cards/{}", mine[0].0), &mother).await["card"].clone();
+    assert_eq!(card["total"], json!(160.0));
+    // Both versions stay: the family reads the latest, the office both
+    assert_eq!(
+        status(&app, &format!("/me/report-cards/{first}"), &mother).await,
+        404
+    );
+    let old = get(&app, &format!("/report-cards/{first}"), &admin).await;
+    assert_eq!(
+        (&old["version"], &old["card"]["total"]),
+        (&json!(1), &json!(180.0))
+    );
+    let new = get(&app, &format!("/report-cards/{}", mine[0].0), &t1).await;
+    assert_eq!(
+        (&new["version"], &new["reason"]),
+        (&json!(2), &json!("Maths was added wrong"))
+    );
+    assert_eq!(
+        status(&app, &format!("/report-cards/{first}"), &t2).await,
+        404
+    );
+}
+
+#[tokio::test]
+async fn a_parent_sees_the_cards_of_two_years_with_the_names_of_then() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set, sea_query::Expr};
+    use vidya_api::models::{academic_years, student_enrollments};
+    let app = app(241).await;
+    let school = "RC2";
+    let (admin, a, _) = school_with_days(&app, school).await;
+    let maths = new_subject(&app, &admin, "Maths", "").await;
+    let (one, mother) = child_of_a(&app, &admin, school, "1", "9000000243").await;
+    let class = class_id(&app, &admin, "5").await;
+    let publish_annual = async |name: &str, mark: &str| {
+        let exam = exam_of(&app, &admin, class, None, name).await;
+        let all = [(maths, "", Some(50))];
+        assert_eq!(exam_subjects(&app, &admin, exam, &all).await.status, 204);
+        let pm = exam_parts(&app, &admin, exam).await[&(maths, String::new())];
+        let ma = (exam, a, maths);
+        assert_eq!(
+            enter(&app, &admin, ma, 0, &[(one, pm, mark)], None)
+                .await
+                .status,
+            200
+        );
+        lock_sheet(&app, &admin, ma).await;
+        let list = get(&app, "/gradebooks", &admin).await;
+        let book = list["classes"][0]["gradebook_id"].as_u64().unwrap();
+        // The card of the whole year too
+        for exam_id in [json!(exam), Value::Null] {
+            let b = json!({ "exam_id": exam_id, "reason": null });
+            let done = ok(&app, "POST", &cards_path(book, a), &admin, b).await;
+            assert_eq!(done["new"], 1);
+        }
+    };
+    publish_annual("Annual", "40").await;
+
+    // The next year: the child moves on, the class gets a new name
+    let ends = get(&app, "/years", &admin).await[0]["ends_on"]
+        .as_str()
+        .unwrap()
+        .parse::<chrono::NaiveDate>()
+        .unwrap();
+    let starts = ends + chrono::Days::new(1);
+    new_year(school, starts, starts + chrono::Days::new(364)).await;
+    let db = school_db(school).await;
+    let off = academic_years::Entity::update_many()
+        .col_expr(academic_years::Column::IsCurrent, Expr::value(false))
+        .filter(academic_years::Column::IsCurrent.eq(true));
+    db.update(off).await.unwrap();
+    let on = academic_years::Entity::update_many()
+        .col_expr(academic_years::Column::IsCurrent, Expr::value(true))
+        .filter(academic_years::Column::StartsOn.eq(starts));
+    assert_eq!(db.update(on).await.unwrap(), 1);
+    let year = db
+        .one(academic_years::Entity::find().filter(academic_years::Column::StartsOn.eq(starts)))
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    db.insert(student_enrollments::ActiveModel {
+        student_id: Set(one),
+        academic_year_id: Set(year),
+        class_id: Set(class),
+        section_id: Set(a),
+        roll_no: Set(Some(7)),
+        outcome: Set("STUDYING".into()),
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    db.commit().await.unwrap();
+    ok(
+        &app,
+        "PUT",
+        &format!("/classes/{class}"),
+        &admin,
+        json!({ "name": "Five" }),
+    )
+    .await;
+    offer(&app, &admin, &[maths]).await;
+    publish_annual("Annual", "45").await;
+
+    // Four cards, the newest year first, each year's card with the name of then
+    let mine = my_cards(&app, &mother, one).await;
+    let shown: Vec<_> = mine.iter().map(|c| (c.1.as_str(), c.2.as_str())).collect();
+    assert_eq!(
+        shown,
+        [("Annual", "Five"), ("", "Five"), ("Annual", "5"), ("", "5")]
+    );
+    let old = get(&app, &format!("/me/report-cards/{}", mine[2].0), &mother).await["card"].clone();
+    assert_eq!((&old["total"], &old["roll_no"]), (&json!(40.0), &json!(1)));
+    let year_card =
+        get(&app, &format!("/me/report-cards/{}", mine[1].0), &mother).await["card"].clone();
+    assert_eq!(
+        (&year_card["kind"], &year_card["percent"]),
+        (&json!("YEAR"), &json!(90.0))
+    );
+}
+
+#[tokio::test]
+async fn each_family_gets_only_its_own_class_test_mark() {
+    use vidya_api::models::Role;
+    let app = app(242).await;
+    let school = "CT1";
+    let (admin, a, b5) = school_with_days(&app, school).await;
+    let maths = new_subject(&app, &admin, "Maths", "गणित").await;
+    let hindi = new_subject(&app, &admin, "Hindi", "हिंदी").await;
+    let (u1, t1) = person(&app, school, "T1", Role::Teacher).await;
+    let (u2, t2) = person(&app, school, "T2", Role::Teacher).await;
+    names(&app, &admin, a, &[(maths, u1), (hindi, u2)]).await;
+    let (one, mother) = child_of_a(&app, &admin, school, "1", "9000000244").await;
+    let (two, father) = child_of_a(&app, &admin, school, "2", "9000000245").await;
+    let on = today() + chrono::Days::new(3);
+    let tests = format!("/sections/{a}/class-tests");
+    let plan = |subject: u64, tell: bool| json!({ "subject_id": subject, "held_on": on, "topic": " Fractions ", "max_marks": 20, "tell": tell });
+    // Only for an own subject, in the own section
+    refused(&app, "POST", &tests, &t1, plan(hindi, true), "not_found").await;
+    refused(
+        &app,
+        "POST",
+        &format!("/sections/{b5}/class-tests"),
+        &t1,
+        plan(maths, true),
+        "not_found",
+    )
+    .await;
+    let id = ok(&app, "POST", &tests, &t1, plan(maths, true)).await["id"]
+        .as_u64()
+        .unwrap();
+    let list = get(&app, &tests, &t1).await;
+    assert_eq!(list["may_plan"].as_array().unwrap().len(), 1);
+    let row = &list["tests"][0];
+    assert_eq!(
+        (
+            &row["topic"],
+            &row["students"],
+            &row["entered"],
+            &row["told"]
+        ),
+        (&json!("Fractions"), &json!(2), &json!(0), &json!(true))
+    );
+    // The families see it coming
+    let mine = get(&app, &format!("/me/class-tests?student={one}"), &mother).await;
+    assert_eq!(mine["coming"][0]["topic"], "Fractions");
+    assert_eq!(mine["results"], json!([]));
+
+    // Marks like a register; only its teacher enters them
+    let path = format!("/class-tests/{id}");
+    let marks_of = |all: &[(u64, &str)], version: u64| {
+        let all = all.iter().map(|(student, m)| match *m {
+            "AB" => json!({ "student_id": student, "absent": true }),
+            n => json!({ "student_id": student, "marks": n.parse::<f64>().unwrap() }),
+        });
+        json!({ "version": version, "marks": all.collect::<Vec<_>>() })
+    };
+    assert_eq!(status(&app, &path, &t2).await, 404);
+    refused(
+        &app,
+        "PUT",
+        &format!("{path}/marks"),
+        &t2,
+        marks_of(&[(one, "16")], 0),
+        "not_found",
+    )
+    .await;
+    refused(
+        &app,
+        "PUT",
+        &format!("{path}/marks"),
+        &t1,
+        marks_of(&[(one, "21")], 0),
+        "marks_too_high",
+    )
+    .await;
+    let saved = ok(
+        &app,
+        "PUT",
+        &format!("{path}/marks"),
+        &t1,
+        marks_of(&[(one, "16")], 0),
+    )
+    .await;
+    assert_eq!(saved["version"], 1);
+    refused(
+        &app,
+        "PUT",
+        &format!("{path}/marks"),
+        &t1,
+        marks_of(&[(two, "AB")], 0),
+        "marks_changed",
+    )
+    .await;
+    refused(
+        &app,
+        "POST",
+        &format!("{path}/share"),
+        &t1,
+        json!({ "version": 1 }),
+        "marks_missing",
+    )
+    .await;
+    // Nothing for the families before sharing
+    let mine = get(&app, &format!("/me/class-tests?student={one}"), &mother).await;
+    assert_eq!(mine["results"], json!([]));
+    ok(
+        &app,
+        "PUT",
+        &format!("{path}/marks"),
+        &t1,
+        marks_of(&[(two, "AB")], 1),
+    )
+    .await;
+    let test = get(&app, &path, &t1).await;
+    assert_eq!(
+        (&test["average"], &test["version"]),
+        (&json!(16.0), &json!(2))
+    );
+    let a_share = send(
+        &app,
+        "POST",
+        &format!("{path}/share"),
+        &t1,
+        Some(json!({ "version": 2 })),
+    )
+    .await;
+    assert_eq!(a_share.status, 204, "{}", a_share.body);
+
+    // Each family its own mark, in one message, and the marks stay as they were shared
+    let mine = get(&app, &format!("/me/class-tests?student={one}"), &mother).await;
+    let r = &mine["results"][0];
+    assert_eq!(
+        (&r["marks"], &r["absent"], &r["average"]),
+        (&json!(16.0), &json!(false), &json!(16.0))
+    );
+    assert_eq!(mine["coming"], json!([]));
+    let his = get(&app, &format!("/me/class-tests?student={two}"), &father).await;
+    assert_eq!(
+        (&his["results"][0]["marks"], &his["results"][0]["absent"]),
+        (&Value::Null, &json!(true))
+    );
+    assert_eq!(
+        status(&app, &format!("/me/class-tests?student={two}"), &mother).await,
+        404
+    );
+    let titles = |inbox: Value| -> Vec<String> {
+        let rows = inbox["rows"].as_array().unwrap().iter();
+        rows.map(|m| m["title"].as_str().unwrap().to_string())
+            .filter(|t| t.contains("test"))
+            .collect()
+    };
+    let hers = titles(get(&app, "/me/notifications", &mother).await);
+    assert!(
+        hers.contains(&"Maths test result: 16 out of 20 / गणित टेस्ट: 20 में से 16".to_string()),
+        "{hers:?}"
+    );
+    assert!(!hers.iter().any(|t| t.contains("absent")), "{hers:?}");
+    let theirs = titles(get(&app, "/me/notifications", &father).await);
+    assert!(
+        theirs.contains(&"Maths test: absent / गणित टेस्ट: अनुपस्थित".to_string()),
+        "{theirs:?}"
+    );
+    refused(
+        &app,
+        "PUT",
+        &format!("{path}/marks"),
+        &t1,
+        marks_of(&[(two, "10")], 2),
+        "test_shared",
+    )
+    .await;
+    let gone = send(&app, "DELETE", &format!("{path}?version=2"), &t1, None).await;
+    is(gone, 422, "test_shared");
+    // The class page opens it
+    let classes = get(&app, "/me/classes", &t1).await;
+    let parts = classes.to_string();
+    assert!(
+        parts.contains("CLASS_TESTS") && parts.contains("TERM_MARKS"),
+        "{parts}"
+    );
 }

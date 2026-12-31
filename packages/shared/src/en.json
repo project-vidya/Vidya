@@ -42,6 +42,7 @@
     "staffLeave": "Staff leave",
     "studentLeave": "Student leave",
     "gradebook": "Exams and marks",
+    "reportCards": "Report cards",
     "import": "Add from Excel",
     "requests": "Forgot password",
     "audit": "Activity log",
@@ -868,6 +869,36 @@
     "toTime": "To",
     "saveDates": "Save the date sheet"
   },
+  "reportCardsPanel": {
+    "text": "The report card of each student: the class teacher writes the remarks, the office looks at the cards and publishes them once every sheet is locked.",
+    "card": "Which card",
+    "section": "Section {{name}}",
+    "missing": "Not locked yet, so nothing is published",
+    "sheet": "{{exam}}, {{subject}}: {{state}}",
+    "remark": "Remark",
+    "remarkHelp": "Up to 300 letters. The family reads it on the card.",
+    "saveRemarks": "Save remarks ({{n}})",
+    "publish": "Publish ({{n}})",
+    "publishSure": "Publish these report cards?",
+    "publishText": "The families see them in the app after this, and get a message. A card changed after publishing goes out again only with a reason.",
+    "reason": "Why they are published again",
+    "reasonHelp": "Needed for a card that was published before. The family's old card is kept for the office.",
+    "done": "Published: {{new}} new, {{corrected}} corrected, {{unchanged}} unchanged",
+    "state": {
+      "NONE": "Not published",
+      "SAME": "Published",
+      "CHANGED": "Changed since publishing"
+    },
+    "version": "Version {{n}}, {{day}}",
+    "gaps": "Missing: {{list}}",
+    "look": "Look at the card",
+    "print": "Print every card",
+    "printOne": "Print",
+    "draft": "Not published: this is how the card would look now.",
+    "noStudents": "No students in this section",
+    "noExams": "This gradebook has no exams yet",
+    "older": "Earlier versions"
+  },
   "homeworkPanel": {
     "all": "All homework",
     "add": "Give homework",
@@ -1355,7 +1386,13 @@
     "teacher_not_free": "This teacher is not free at that time. Choose another one.",
     "day_too_far": "This day is more than 60 days ahead",
     "maybe_added": "No answer came, so nobody knows whether it was saved. Close this box and look before you try again, or it may be there twice.",
-    "number_needed": "Your user ID is a number with six digits. Your school gives it to you. Parents can also type their mobile number with ten digits."
+    "number_needed": "Your user ID is a number with six digits. Your school gives it to you. Parents can also type their mobile number with ten digits.",
+    "marks_missing": "Something is missing: every student needs marks, absent or excused in each part first.",
+    "not_in_year": "This day is not in the current school year.",
+    "remark_too_long": "A remark can have 300 letters at most.",
+    "sheets_not_locked": "Not every sheet of this section is locked yet. Lock them first, then publish.",
+    "test_shared": "The results of this test were shared with the families: the marks do not change any more.",
+    "topic_wrong": "Write the topic of the test, 150 letters at most."
   },
   "moduleOff": {
     "look": "Switched off at your school. You can still look at what is there.",
@@ -2030,6 +2067,14 @@
     "CHANGE_PERMISSIONS": {
       "name": "Change rights",
       "line": "This page, and the roles of the staff."
+    },
+    "WRITE_REMARKS": {
+      "name": "Write report card remarks",
+      "line": "The class teacher's remark for each child of the own section, on the report cards. They also see those cards before and after publishing."
+    },
+    "PUBLISH_REPORT_CARDS": {
+      "name": "Publish report cards",
+      "line": "Look at the report cards of every class before they go out, publish them to the families, and publish a corrected one with a reason."
     }
   },
   "attendance": {
@@ -2316,6 +2361,93 @@
     "childSaidDone": "Your child says it is done. The teacher still checks it.",
     "undoDone": "Not done yet",
     "saidDoneSign": "Says done"
+  },
+  "results": {
+    "title": "Report card",
+    "tabs": {
+      "card": "Report card",
+      "dateSheet": "Date sheet",
+      "tests": "Class tests"
+    },
+    "none": "No report card yet",
+    "noneText": "Report cards come here once the school publishes them.",
+    "wholeYear": "Whole year",
+    "published": "Published on {{day}}",
+    "corrected": "Corrected, published on {{day}}",
+    "of": "Class {{label}}, {{year}}",
+    "admissionNo": "Admission no. {{n}}",
+    "roll": "Roll no. {{n}}",
+    "subject": "Subject",
+    "grade": "Grade",
+    "percentOf": "{{n}}%",
+    "total": "Total: {{marks}} of {{max}}, {{percent}}%",
+    "yearPercent": "Whole year: {{percent}}%",
+    "overallGrade": "Grade {{grade}}",
+    "passed": "Result: passed",
+    "notPassed": "Result: not passed",
+    "remark": "Class teacher's remark",
+    "absent": "Absent",
+    "excused": "Excused",
+    "legend": "AB absent, EX excused: not counted.",
+    "counts": "counts {{n}}%",
+    "signatures": "Class teacher · Principal · Parent",
+    "noDateSheet": "No date sheet yet",
+    "noDateSheetText": "The days of the term exams come here once the school sets them.",
+    "time": "{{from}} to {{to}}",
+    "noTests": "No class test results yet",
+    "testsNote": "Class tests do not count on the report card. Term exams come here as a report card once they are published.",
+    "testMark": "{{marks}} out of {{max}}",
+    "testAbsent": "Absent on the day of the test",
+    "average": "Class average: {{n}}",
+    "coming": "Coming",
+    "testOn": "{{subject}} on {{day}}: {{topic}}, out of {{max}}",
+    "todayTests": "Class tests coming",
+    "noTestsComing": "No class test in the next 7 days",
+    "results": "Results"
+  },
+  "classTests": {
+    "title": "Class tests",
+    "line": "Plan a test, enter its marks, share the results",
+    "plan": "Plan a class test",
+    "subject": "Subject",
+    "day": "Day",
+    "topic": "Topic",
+    "topicHelp": "Such as Fractions",
+    "max": "Out of",
+    "outOf": "out of {{max}}",
+    "tell": "Tell the students and their parents now",
+    "tellHelp": "They see the test in the app until its day, and get one message now.",
+    "none": "No class tests yet",
+    "noneText": "Plan one, enter its marks like attendance, then share the results.",
+    "notYours": "You teach no subject here, so you only look.",
+    "state": {
+      "PLANNED": "Planned",
+      "ENTERING": "Enter marks",
+      "ENTERED": "Marks entered, not shared yet",
+      "SHARED": "Shared with families"
+    },
+    "entered": "{{n}} of {{of}} entered",
+    "told": "Families were told",
+    "howToEnter": "Type the marks, or AB for absent.",
+    "onlyYou": "Only you and the office see the marks until you share them.",
+    "wrong": "{{n}} marks do not fit: above {{max}}, or not a number or AB.",
+    "save": "Save marks ({{n}})",
+    "share": "Share results",
+    "shareSure": "Share the results?",
+    "shareText": "Each student and their parents see only their own mark, and get it in one message. The marks do not change afterwards.",
+    "takeBack": "Take back",
+    "takeBackSure": "Take back this test?",
+    "takeBackText": "Its marks go too. The families get no message about it.",
+    "planned": "Test planned",
+    "noStudents": "No student of this section takes this subject."
+  },
+  "termMarks": {
+    "title": "Term exam marks",
+    "line": "Half-yearly and annual marks of your subject",
+    "noBook": "No gradebook for this class yet",
+    "noBookText": "The office sets up the exams and subjects on the panel.",
+    "help": "Type the marks, AB for absent or EX for excused. The office sees the same marks in the panel.",
+    "subjects": "Your subjects here"
   },
   "pay": {
     "slip": "Payslip",

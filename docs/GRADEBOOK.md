@@ -36,5 +36,5 @@ Status: **built** on 31/12/2026: the server (pull request #27) and the panel (br
 ## Left for later
 
 - Copying the gradebook of last year or of another class (the plan mentions it; not needed for the first school).
-- Report cards and publishing (step 6), class tests and term marks on the phone.
-- The total of the year from the weights of the exams: it belongs to the report card.
+- Report cards and publishing (step 6), class tests and term marks on the phone: built, see [REPORT_CARDS.md](REPORT_CARDS.md) and [CLASS_TESTS.md](CLASS_TESTS.md).
+- The total of the year from the weights of the exams: on the report card of the whole year, see [REPORT_CARDS.md](REPORT_CARDS.md).

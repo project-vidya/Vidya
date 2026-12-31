@@ -5,6 +5,7 @@ pub mod byhand;
 pub mod calendar;
 pub mod class_page;
 pub mod class_subjects;
+pub mod class_tests;
 pub mod codes;
 pub mod crypto;
 pub mod db;
@@ -24,6 +25,7 @@ pub mod payroll;
 mod payroll_month;
 pub mod payroll_rules;
 pub mod people;
+pub mod report_cards;
 pub mod rights;
 pub mod salaries;
 pub mod seed;
@@ -215,6 +217,85 @@ fn exams_set_up() -> OpenApiRouter<App> {
                 .routes(routes!(gradebook::set_date_sheet)),
         ),
     )
+}
+
+/// Report cards and class tests, in functions of their own as the gradebook.
+#[inline(never)]
+fn results_routes() -> OpenApiRouter<App> {
+    OpenApiRouter::new()
+        .merge(report_cards_of_staff())
+        .merge(class_tests_of_staff())
+}
+
+#[inline(never)]
+fn report_cards_of_staff() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    // The class teacher and who publishes: the handlers ask for the section
+    let seen = with(
+        &[SeeMarks, WriteRemarks, PublishReportCards],
+        past_of(
+            Module::Exams,
+            new()
+                .routes(routes!(report_cards::section_cards))
+                .routes(routes!(report_cards::one_card)),
+        ),
+    );
+    let remarks = with(
+        &[WriteRemarks],
+        part_of(
+            Module::Exams,
+            new().routes(routes!(report_cards::set_remarks)),
+        ),
+    );
+    let publish = with(
+        &[PublishReportCards],
+        part_of(Module::Exams, new().routes(routes!(report_cards::publish))),
+    );
+    seen.merge(remarks).merge(publish)
+}
+
+#[inline(never)]
+fn class_tests_of_staff() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    let seen = with(
+        &[SeeMarks],
+        part_of(
+            Module::Exams,
+            new()
+                .routes(routes!(class_tests::section_tests))
+                .routes(routes!(class_tests::one_test)),
+        ),
+    );
+    let entered = with(
+        &[EnterMarks],
+        part_of(
+            Module::Exams,
+            new()
+                .routes(routes!(class_tests::plan))
+                .routes(routes!(class_tests::save_marks))
+                .routes(routes!(class_tests::share))
+                .routes(routes!(class_tests::take_back)),
+        ),
+    );
+    seen.merge(entered)
+}
+
+/// What families read of results: only what is published or shared, of their own child.
+#[inline(never)]
+fn results_of_families() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    past_of(
+        Module::Exams,
+        new()
+            .routes(routes!(report_cards::my_cards))
+            .routes(routes!(report_cards::my_card))
+            .routes(routes!(report_cards::my_date_sheet)),
+    )
+    .merge(part_of(
+        Module::Exams,
+        new().routes(routes!(class_tests::my_tests)),
+    ))
+    .layer(Extension(Allowed(Need::Anyone)))
 }
 
 /// Every route, who may use it, and its module when it has one. A school route without `Allowed` answers 500, never data.
@@ -520,6 +601,7 @@ fn api() -> OpenApiRouter<App> {
             ),
         ),
         gradebook_routes(),
+        results_routes(),
         with(
             &[ChangeCalendar],
             part_of(
@@ -657,6 +739,7 @@ fn api() -> OpenApiRouter<App> {
         .fold(first, OpenApiRouter::merge)
         .merge(own_password)
         .merge(everyone)
+        .merge(results_of_families())
         .merge(not_students)
         .merge(parents)
         .merge(driver)
