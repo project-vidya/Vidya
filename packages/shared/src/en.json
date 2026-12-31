@@ -36,7 +36,7 @@
     "calendar": "Calendar",
     "timetable": "Timetable",
     "substitutes": "Substitute teachers",
-    "homework": "Assignments",
+    "homework": "Homework",
     "staff": "Staff",
     "staffAttendance": "Staff attendance",
     "staffLeave": "Staff leave",
@@ -45,7 +45,7 @@
     "audit": "Activity log",
     "account": "My account",
     "schools": "Schools",
-    "notifications": "Notifications",
+    "notifications": "Circulars",
     "buses": "Buses",
     "setup": "School set-up",
     "rights": "Rights",
@@ -69,7 +69,7 @@
     "asOther": "Parent or staff",
     "studentCode": "Your code",
     "studentCodeHelp": "Your class teacher or the school office gives you this code.",
-    "codeOrIdWrong": "The code or the student ID is not right. Look at both again, or ask your class teacher.",
+    "codeOrIdWrong": "The code or the admission no. is not right. Look at both again, or ask your class teacher.",
     "lostCode": "Lost code?",
     "lostCodeTitle": "Lost code",
     "lostCodeText": "Ask your class teacher or the school office. They can tell you your code again or give you a new one.",
@@ -114,7 +114,7 @@
     "numbers": "The school in numbers"
   },
   "people": {
-    "searchStudents": "Name or student ID",
+    "searchStudents": "Name or admission no.",
     "searchStaff": "Name, staff ID, user ID or phone",
     "class": "Class",
     "section": "Section",
@@ -123,7 +123,7 @@
     "allSections": "All sections",
     "allRoles": "All roles",
     "name": "Name",
-    "studentId": "Student ID",
+    "studentId": "Admission no.",
     "staffId": "Staff ID",
     "job": "Job title",
     "roll": "Roll no",
@@ -253,10 +253,10 @@
     "reasonHelp": "Why is this right? It is kept in the activity log with your name.",
     "who": "Who is the parent of {{children}}?",
     "whoText": "Look first: this person may be here already, with another child or because they work here. Then nobody gets a second login.",
-    "search": "Name, phone, user ID or student ID of a child",
+    "search": "Name, phone, user ID or admission no. of a child",
     "found": "Found: {{n}}",
     "foundMax": "Only the first {{n}} are shown. Type more to find the right one.",
-    "foundNone": "Nobody found. Try the phone number or the student ID of a brother or sister too.",
+    "foundNone": "Nobody found. Try the phone number or the admission no. of a brother or sister too.",
     "new": "Not here yet: new parent",
     "thisLogin": "This is the login you started with",
     "details": "About this parent",
@@ -415,7 +415,7 @@
     "printSlips": "Print slips",
     "printed": "Printed on {{date}}",
     "listKeep": "Keep this list locked away. Whoever has a code can log in as that child.",
-    "slipDo": "Open the app, choose “Student” and type this code. It may ask for your student ID too.",
+    "slipDo": "Open the app, choose “Student” and type this code. It may ask for your admission no. too.",
     "slipKeep": "Keep it like a key: whoever has it can log in as you.",
     "picked": "Codes of these students",
     "tooMany": "At most {{max}} students at a time, and you have selected {{n}}. Select fewer, or take whole classes under Student codes.",
@@ -429,7 +429,7 @@
     "loginHelp": "The six-digit number from your school. Parents can also type their mobile number. Students have no password: they type their code in the app, not here.",
     "forgotHelp": "Students have a code instead of a password. Ask the class teacher or the school office for it.",
     "guessing": "Somebody is trying many wrong student codes",
-    "guessingText": "So for now students must type their student ID together with their code. The codes are safe and stay as they are, and you do not need to do anything. This ends within an hour after the tries stop."
+    "guessingText": "So for now students must type their admission no. together with their code. The codes are safe and stay as they are, and you do not need to do anything. This ends within an hour after the tries stop."
   },
   "attendancePanel": {
     "previousDay": "One day back",
@@ -734,17 +734,17 @@
     "keys": "Click a lesson and choose below. For several at once hold Shift and click the last one, or click the name of a period for the whole week. With the keyboard: the arrow keys move, with Shift they take several, Enter goes to the choice and back, Delete takes out."
   },
   "homeworkPanel": {
-    "all": "All assignments",
-    "add": "New assignment",
+    "all": "All homework",
+    "add": "Give homework",
     "allSubjects": "All subjects",
-    "by": "Set by",
-    "byAt": "Set by {{who}}, {{at}}",
+    "by": "Given by",
+    "byAt": "Given by {{who}}, {{at}}",
     "dueOn": "Last day",
     "text": "What is to be done",
     "textHelp": "Links work too when they start with https://",
-    "none": "No assignments yet",
-    "noneText": "What the teachers set for their classes in this school year appears here.",
-    "noneFound": "No assignments found",
+    "none": "No homework yet",
+    "noneText": "What the teachers give their classes in this school year appears here.",
+    "noneFound": "No homework found",
     "noneFoundText": "Choose another section or subject.",
     "family": "The family of a child sees the check and the remark in the app. First choose a check, then you can write a remark.",
     "keys": "With the keyboard: Tab goes on, the arrow keys choose. 1 done, 2 do again and 3 not done also go on to the next child.",
@@ -758,13 +758,13 @@
     "undoneText": "Somebody else took their check away in the meantime. Your remark is still here: choose a check again, then save.",
     "undone": "Remarks not saved",
     "notSeen": "You may not see which children have done it.",
-    "changeAsk": "Change this assignment",
+    "changeAsk": "Change this homework",
     "changeText": "The families see the change in the app, but get no message about it.",
     "takeBack": "Take back",
-    "takeBackAsk": "Take back this assignment?",
+    "takeBackAsk": "Take back this homework?",
     "takeBackText": "It is gone for the families and for the school, with every check and remark. A message that was sent about it stays.",
-    "takenBack": "The assignment was taken back",
-    "noPlaces": "There is no class for which you can set assignments",
+    "takenBack": "The homework was taken back",
+    "noPlaces": "There is no class to which you can give homework",
     "noPlacesText": "The school office names the classes, subjects and teachers in the school set-up.",
     "sections": "For which sections",
     "subjectFirst": "First choose the subject.",
@@ -773,10 +773,10 @@
     "chosen": "Chosen: {{n}}",
     "most": "Chosen: {{n}}. More are not possible at once.",
     "tell": "Also send a message to the students and their parents",
-    "tellHelp": "Without a message they see the assignment in the app all the same. A message cannot be taken back.",
-    "set": "Set assignment",
-    "setAndTell": "Set and send message",
-    "isSet": "The assignment is set",
+    "tellHelp": "Without a message they see the homework in the app all the same. A message cannot be taken back.",
+    "set": "Give homework",
+    "setAndTell": "Give and send message",
+    "isSet": "The homework is given",
     "told": "People who got a message: {{n}}",
     "closedSome": "No school on this day for class {{names}}: {{why}}"
   },
@@ -809,7 +809,7 @@
       "staff_imported": "Added staff from Excel",
       "school_created": "Added a school",
       "admin_password_reset": "New password for a school admin",
-      "notification_sent": "Sent a notification",
+      "notification_sent": "Sent a circular",
       "bus_trip_saved": "Saved a bus trip",
       "bus_started": "Started a bus trip",
       "bus_stopped": "Stopped a bus trip",
@@ -848,10 +848,10 @@
       "leave_type_changed": "Changed a kind of leave",
       "leave_days_set": "Set how many days of leave somebody has",
       "substitute_set": "Chose who takes the lesson of a teacher who is away",
-      "homework_set": "Set an assignment",
-      "homework_changed": "Changed an assignment",
-      "homework_taken_back": "Took back an assignment",
-      "homework_checked": "Checked an assignment",
+      "homework_set": "Gave homework",
+      "homework_changed": "Changed homework",
+      "homework_taken_back": "Took back homework",
+      "homework_checked": "Checked homework",
       "calendar_added": "Added to the school calendar",
       "calendar_changed": "Changed the school calendar",
       "calendar_deleted": "Removed from the school calendar",
@@ -1004,7 +1004,7 @@
     "turnedOff": "Two-step login is off",
     "everywhere": "Log out on all devices",
     "everywhereText": "Use this if you lost a phone or used a shared computer.",
-    "appOnly": "Attendance, assignments and fees will be in your school's mobile app."
+    "appOnly": "Attendance, homework and fees will be in your school's mobile app."
   },
   "schools": {
     "search": "Start of a name or code",
@@ -1039,7 +1039,7 @@
     "server_error": "The server has a problem. Please try again in a few minutes.",
     "bad_login": "The user ID or password is wrong",
     "bad_student_code": "This code is not right. Look at it again, or ask your class teacher for it.",
-    "student_id_needed": "Many wrong codes were tried in the last hour. So please type your student ID as well.",
+    "student_id_needed": "Many wrong codes were tried in the last hour. So please type your admission no. as well.",
     "too_many_phones": "This code was used on many new phones today. Ask the class teacher or the school office for a new code.",
     "bad_code": "The six digits are wrong or were already used. Wait for the next ones.",
     "signed_out": "Please log in again",
@@ -1145,8 +1145,9 @@
     "period_has_lessons": "There are lessons in this period. First take them out of the timetable. If only an earlier school year has them, the period must stay.",
     "timetable_changed": "Not saved: somebody else changed the timetable in the meantime. Look at it as it is now, then save again.",
     "due_in_past": "The last day is already over. Choose today or a later day.",
-    "homework_exists": "You have set this assignment already. Nothing was added, and no second message was sent.",
-    "homework_changed": "Not saved: somebody else changed this assignment in the meantime. Look at it as it is now. If you save again, yours takes its place.",
+    "homework_exists": "You have given this homework already. Nothing was added, and no second message was sent.",
+    "homework_changed": "Not saved: somebody else changed this homework in the meantime. Look at it as it is now. If you save again, yours takes its place.",
+    "homework_checked": "Your teacher has checked this already, so it stays as the teacher noted it.",
     "month_is_paid": "The pay for this month is approved. It can no longer be changed.",
     "settled_by_hand": "The office has noted days of this month as settled. Take that back first, on the salary page of that person. The activity log says who it is.",
     "month_ahead": "This month has not begun yet",
@@ -1212,7 +1213,7 @@
     "attendance": "Attendance",
     "myDays": "My attendance",
     "myLeave": "My leave",
-    "homework": "Assignments",
+    "homework": "Homework",
     "fees": "Fees",
     "bus": "School bus",
     "trip": "Start trip",
@@ -1228,23 +1229,23 @@
     "noChildren": "No child is linked to this login. Please ask the school office.",
     "logoutAll": "Log out on all devices?",
     "version": "Version {{v}}",
-    "results": "Results",
-    "notices": "Notices",
+    "results": "Report card",
+    "notices": "Circulars",
     "timetable": "Timetable",
-    "leave": "Leave",
+    "leave": "Leave application",
     "calendar": "Calendar",
-    "meetings": "Meetings",
+    "meetings": "PTM",
     "complaints": "Complaints",
     "payslips": "My payslips"
   },
   "notify": {
-    "none": "No notifications yet",
+    "none": "No circulars yet",
     "noneText": "Messages from the school come here.",
     "noneSent": "Nothing sent yet",
     "new": "New",
     "older": "Show older",
     "open": "Open",
-    "write": "Send a notification",
+    "write": "Send a circular",
     "to": "Send to",
     "all": "Everyone",
     "STUDENT": "All students",
@@ -1253,19 +1254,19 @@
     "SECTION": "One class",
     "PEOPLE": "Only some IDs",
     "ids": "IDs",
-    "idsHelp": "Student ID, staff ID, or P + student ID for the parent. Put a space or comma between them.",
+    "idsHelp": "Admission no., staff ID, or P + admission no. for the parent. Put a space or comma between them.",
     "sectionHelp": "The students, their parents and the teachers of this class get it.",
     "title": "Title",
     "body": "Message",
     "send": "Send",
-    "sure": "Send this notification?",
+    "sure": "Send this circular?",
     "sureText": "It cannot be taken back.",
     "sent": "Sent. People: {{n}}",
     "unknown": "Not sent to anybody. These IDs do not exist: {{ids}}",
     "history": "Sent before",
     "seen": "Seen by {{seen}} of {{people}}",
     "sentAt": "Sent",
-    "toPicked": "Send notification",
+    "toPicked": "Send circular",
     "channel": "Messages from school",
     "seenBy": "Seen by",
     "excel": "List from Excel",
@@ -1324,9 +1325,9 @@
     "from": "From",
     "to": "Until",
     "hoursHelp": "India time. Only in these hours the driver can start and the bus can be seen.",
-    "students": "Student IDs",
+    "students": "Admission nos.",
     "studentsHelp": "All children on this trip. Put a space or comma between them.",
-    "unknown": "Not saved. These student IDs do not exist: {{ids}}",
+    "unknown": "Not saved. These admission nos. do not exist: {{ids}}",
     "active": "This trip runs",
     "off": "Switched off",
     "save": "Save",
@@ -1453,7 +1454,7 @@
   "modules": {
     "EVERYDAY": {
       "name": "Everyday",
-      "line": "What every school needs each day: attendance, notifications and the calendar."
+      "line": "What every school needs each day: attendance, circulars and the calendar."
     },
     "ATTENDANCE": {
       "name": "Attendance",
@@ -1461,9 +1462,9 @@
       "off": "Nobody can mark attendance, and families do not see it. What was marked stays, and the office can still look at it."
     },
     "NOTICES": {
-      "name": "Notifications",
+      "name": "Circulars",
       "line": "The office writes to the whole school or to some people, and sees who has read it.",
-      "off": "The office cannot send notifications. Those already sent stay, and people can still read theirs. Messages about attendance and assignments still go out."
+      "off": "The office cannot send circulars. Those already sent stay, and people can still read theirs. Messages about attendance and homework still go out."
     },
     "CALENDAR": {
       "name": "Calendar and holidays",
@@ -1472,7 +1473,7 @@
     },
     "LMS": {
       "name": "LMS",
-      "line": "Learning: timetable, assignments, exams and study content."
+      "line": "Learning: timetable, homework, exams and study content."
     },
     "TIMETABLE": {
       "name": "Timetable",
@@ -1480,9 +1481,9 @@
       "off": "Nobody can change the timetable, and teachers and families do not see it. What is there stays, and the office can still look at it."
     },
     "ASSIGNMENTS": {
-      "name": "Assignments",
-      "line": "Assignments for each class, and who has done them.",
-      "off": "Nobody can set assignments or note who has done them, and families see none. What is there stays, and the office can still look at it."
+      "name": "Homework",
+      "line": "Homework for each class, and who has done it.",
+      "off": "Nobody can give homework or note who has done it, and families see none. What is there stays, and the office can still look at it."
     },
     "EXAMS": {
       "name": "Exams and report cards",
@@ -1721,7 +1722,7 @@
     },
     "SEE_STUDENTS": {
       "name": "See students",
-      "line": "Name, class, date of birth, student ID and the names of the parents."
+      "line": "Name, class, date of birth, admission no. and the names of the parents."
     },
     "SEE_PARENT_PHONES": {
       "name": "See phone numbers of parents",
@@ -1796,16 +1797,16 @@
       "line": "Approve, refuse or cancel leave, enter it for somebody without a phone, and set the kinds of leave and how many days there are. Nobody decides about the own leave while somebody else can."
     },
     "SEE_HOMEWORK": {
-      "name": "See assignments",
-      "line": "The assignments of the classes, in every subject. Who has done them shows only for students they may see."
+      "name": "See homework",
+      "line": "The homework of the classes, in every subject. Who has done it shows only for students they may see."
     },
     "SET_HOMEWORK": {
-      "name": "Set and check assignments",
-      "line": "For the classes they may see: a class teacher in every subject, other teachers only in their own. Also change them, take them back, and send the families a message about them."
+      "name": "Give and check homework",
+      "line": "For the classes they may see: a class teacher in every subject, other teachers only in their own. Also change it, take it back, and send the families a message about it."
     },
     "CHANGE_CALENDAR": {
       "name": "Change the school calendar",
-      "line": "Holidays, extra school days, events and the weekly days off. On a day without school teachers cannot mark attendance. To send a message about it, “Send notifications” is needed too."
+      "line": "Holidays, extra school days, events and the weekly days off. On a day without school teachers cannot mark attendance. To send a message about it, “Send circulars” is needed too."
     },
     "SEE_TIMETABLE": {
       "name": "See the timetable",
@@ -1828,7 +1829,7 @@
       "line": "Add the next year, move the students up and start it. Starting a new year cannot be undone."
     },
     "SEND_NOTIFICATIONS": {
-      "name": "Send notifications",
+      "name": "Send circulars",
       "line": "To the whole school or to some people, in the name of the school. What has been sent cannot be taken back. It also shows the name behind an ID."
     },
     "SEE_BUSES": {
@@ -1990,8 +1991,8 @@
     "feed": {
       "title": "Activity",
       "none": "Nothing has happened here yet",
-      "noneText": "New assignments, messages to the class and more stand here.",
-      "ASSIGNMENT": "New assignment",
+      "noneText": "New homework, messages to the class and more stand here.",
+      "ASSIGNMENT": "New homework",
       "ATTENDANCE": "Attendance of {{day}}",
       "corrected": "Attendance of {{day}}, corrected by the office",
       "MESSAGE": "Message to the class",
@@ -2072,7 +2073,7 @@
     "today": "Today",
     "tomorrow": "Tomorrow",
     "due": "Last day: {{day}}",
-    "by": "Set by {{by}}",
+    "by": "Given by {{by}}",
     "noSchool": "No school on this day: {{why}}",
     "partly": "Some classes have no school on this day",
     "check": {
@@ -2084,13 +2085,13 @@
     "open": "To do",
     "earlier": "Earlier",
     "noneOpen": "Nothing to do now.",
-    "none": "No assignments yet",
-    "noneText": "As soon as a teacher sets one for this class, you see it here.",
-    "noneSet": "Assignments for your classes stand here, the newest first.",
+    "none": "No homework yet",
+    "noneText": "As soon as a teacher gives homework to this class, you see it here.",
+    "noneSet": "Homework for your classes stands here, the newest first.",
     "noPlace": "You do not teach a subject in any class yet. The school office enters that.",
     "showAll": "Show all",
-    "new": "New assignment",
-    "change": "Change assignment",
+    "new": "Give homework",
+    "change": "Change homework",
     "subject": "Subject",
     "classes": "For these classes",
     "title": "Title",
@@ -2098,11 +2099,11 @@
     "textHelp": "You can leave this empty. A link that starts with https:// can be pressed.",
     "lastDay": "Last day",
     "tell": "Also send a message",
-    "tellText": "To the students of these classes and their parents. It cannot be taken back. Without it they see the assignment only here.",
-    "set": "Set assignment",
-    "setTell": "Set and send message",
+    "tellText": "To the students of these classes and their parents. It cannot be taken back. Without it they see the homework only here.",
+    "set": "Give homework",
+    "setTell": "Give and send message",
     "missing": "Choose subject and class, and write a title.",
-    "isSet": "The assignment is set",
+    "isSet": "The homework is given",
     "told": "People who got a message: {{n}}",
     "notSaved": "Not saved.",
     "again": "Something has changed in the meantime. Please look and save once more.",
@@ -2110,9 +2111,9 @@
     "saving": "It is being saved. Please wait a moment.",
     "nowIs": "Somebody else has changed it. This is how it is now:",
     "gone": "Not in this class any more, so their check is not saved: {{names}}",
-    "yearOver": "This school year ended on {{day}}. New assignments can be set as soon as the school office has started the next year.",
+    "yearOver": "This school year ended on {{day}}. New homework can be given as soon as the school office has started the next year.",
     "takeBack": "Take back",
-    "takeBackSure": "Take this assignment back?",
+    "takeBackSure": "Take this homework back?",
     "takeBackText": "Nobody sees it any more, the families too. A message that was sent stays.",
     "tap": "Each tap on a child goes on: done, do again, not done, no check. The three dots have a remark for the family.",
     "allDone": "All others done",
@@ -2124,7 +2125,14 @@
     "remarkHelp": "The family of this child sees it.",
     "remarkFirst": "Choose one of them to write a remark.",
     "leaveTitle": "Leave without saving?",
-    "leaveText": "What you have entered here is not saved yet."
+    "leaveText": "What you have entered here is not saved yet.",
+    "markSeen": "Mark as seen",
+    "seenByParent": "Seen by parent",
+    "sayDone": "I've done it",
+    "saidDone": "Done. Your teacher still checks it.",
+    "childSaidDone": "Your child says it is done. The teacher still checks it.",
+    "undoDone": "Not done yet",
+    "saidDoneSign": "Says done"
   },
   "pay": {
     "slip": "Payslip",

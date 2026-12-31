@@ -1,10 +1,10 @@
-//! Homework, which people see as "Assignments": a teacher sets work for the own subject in the own
+//! Homework: a teacher sets work for the own subject in the own
 //! sections with a last day, and notes who has done it. The families of the section see both, of
 //! other children nothing. Homework of an optional subject is only for the students who take it, and
 //! their families. Files belong to it later: the tables are there, the storage is not.
 
 use crate::{
-    auth::{Auth, my_students},
+    auth::{Auth, my_children, my_students},
     class_subjects::{self, Taken},
     codes::family_of_each,
     db::{Page, SchoolDb, held_in_order},
@@ -22,8 +22,9 @@ use axum::{
     extract::{Path, Query},
     http::StatusCode,
 };
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, NaiveTime, TimeDelta, Utc};
 use homework::Column as H;
+use homework_said_done::Column as D;
 use homework_submissions::Column as C;
 use sea_orm::{
     sea_query::{Condition, Expr, ExprTrait, IntoCondition},
@@ -313,6 +314,8 @@ pub struct HomeworkStudent {
     pub status: Option<HomeworkCheck>,
     /// The family of the child sees it too
     pub remarks: Option<String>,
+    /// When the student said "I've done it". Only a sign: what the teacher notes counts
+    pub said_done_at: Option<DateTime<Utc>>,
     #[serde(skip)]
     enrolment: u64,
     #[serde(skip)]
@@ -349,14 +352,24 @@ async fn children(
                 .into();
         found(link, C::HomeworkId.eq(homework))
     };
+    // What the student said about it, beside the check
+    let said = || {
+        let link: RelationDef = student_enrollments::Entity::belongs_to(homework_said_done::Entity)
+            .from((En::SchoolId, En::StudentId))
+            .to((D::SchoolId, D::StudentId))
+            .into();
+        link.on_condition(move |_, _| D::HomeworkId.eq(homework).into_condition())
+    };
     let checked = student_enrollments::Entity::find()
         .filter(En::AcademicYearId.eq(year))
         .join(JoinType::InnerJoin, student)
-        .join(JoinType::InnerJoin, check());
+        .join(JoinType::InnerJoin, check())
+        .join(JoinType::LeftJoin, said());
     let open = active_enrolled(year)
         .filter(En::SectionId.eq(section))
         .join(JoinType::LeftJoin, check())
-        .filter(C::Id.is_null());
+        .filter(C::Id.is_null())
+        .join(JoinType::LeftJoin, said());
     let columns = |q: Select<student_enrollments::Entity>| {
         q.select_only()
             .columns([St::Id, St::Name, St::NameHi])
@@ -364,6 +377,7 @@ async fn children(
             .column_as(En::Id, "enrolment")
             .columns([En::RollNo, En::ClassId])
             .columns([C::Status, C::Remarks])
+            .column_as(D::SaidAt, "said_done_at")
     };
     let mut all: Vec<HomeworkStudent> = db.rows(columns(checked)).await?;
     let mut open: Vec<HomeworkStudent> = db.rows(columns(open)).await?;
@@ -478,13 +492,13 @@ fn message_text(
     let place = section.label();
     let name = &subject.name;
     let name_hi = subject.name_hi.as_ref().unwrap_or(name);
-    let fixed = format!("Assignment {place}:  / असाइनमेंट: ").chars().count();
+    let fixed = format!("Homework {place}:  / होमवर्क: ").chars().count();
     let (first, second) = cut_both(name, name_hi, TITLE_MAX - fixed);
-    let head = format!("Assignment {place}: {first} / असाइनमेंट: {second}");
+    let head = format!("Homework {place}: {first} / होमवर्क: {second}");
     let day = due_on.format("%d/%m/%Y");
     let body = format!(
-        "कक्षा {place} के लिए {name_hi} का असाइनमेंट: “{title}”। इसे {day} तक पूरा करना है।\n\n\
-         Assignment in {name} for class {place}: “{title}”. The last day is {day}."
+        "कक्षा {place} के लिए {name_hi} का होमवर्क: “{title}”। इसे {day} तक पूरा करना है।\n\n\
+         Homework in {name} for class {place}: “{title}”. The last day is {day}."
     );
     (head, body)
 }
@@ -937,6 +951,34 @@ pub async fn check(a: Auth, Path(id): Path<u64>, Json(b): Json<CheckHomework>) -
 
 // ── Families ────────────────────────────────────────────────────────────────
 
+/// The day in India on which a homework was given: the diary goes by it.
+fn given_on(at: DateTime<Utc>) -> NaiveDate {
+    (at + TimeDelta::minutes(330)).date_naive()
+}
+
+/// When a day in India begins, in UTC.
+fn day_begins(day: NaiveDate) -> DateTime<Utc> {
+    day.and_time(NaiveTime::MIN).and_utc() - TimeDelta::minutes(330)
+}
+
+/// What a child has this year: the homework of the section it is in now, in the subjects it takes.
+/// Nothing for a child in no section, or who has left.
+async fn of_child(
+    db: &SchoolDb,
+    year: u64,
+    student: u64,
+) -> Res<Option<(student_enrollments::Model, Select<homework::Entity>)>> {
+    let enrolled = active_enrolled(year).filter(En::StudentId.eq(student));
+    let Some(e) = db.one(enrolled).await? else {
+        return Ok(None);
+    };
+    let taken = Taken::of(db, year, &[e.id]).await?;
+    let all = of_year(year)
+        .filter(H::SectionId.eq(e.section_id))
+        .filter(H::SubjectId.is_in(taken.subjects(e.id, e.class_id)));
+    Ok(Some((e, all)))
+}
+
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 #[serde(deny_unknown_fields)]
@@ -957,22 +999,33 @@ pub struct MyHomeworkRow {
     /// The last day
     pub due_on: NaiveDate,
     pub created_at: DateTime<Utc>,
+    /// The day it was given, in India. The diary goes by it
+    #[sea_orm(skip)]
+    pub given_on: NaiveDate,
     /// The name of the teacher who set it
     pub by: String,
     /// Empty: the teacher has noted nothing yet
     pub status: Option<HomeworkCheck>,
     pub remarks: Option<String>,
+    /// When the child said "I've done it". Only a sign until the teacher has noted something
+    pub said_done_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Serialize, ToSchema)]
 pub struct MyHomework {
     /// In India
     pub today: NaiveDate,
-    /// Of the section the child is in now, the latest last day first
+    /// Of the section the child is in now, the newest first
     pub rows: Page<MyHomeworkRow>,
+    /// Of the days in `rows`, those a parent has marked as seen
+    pub seen: Vec<NaiveDate>,
+    /// I am a parent of the child and may mark a day as seen
+    pub may_mark_seen: bool,
+    /// I am the child and may say "I've done it"
+    pub may_say_done: bool,
 }
 
-/// The assignments of a child of mine, or of myself as a student
+/// The homework of a child of mine, or of myself as a student: a diary, the newest first
 #[utoipa::path(get, path = "/me/homework", tag = "homework", params(MyHomeworkQuery),
     responses((status = 200, body = MyHomework), (status = 404, body = ApiError)))]
 pub async fn my_homework(a: Auth, Query(q): Query<MyHomeworkQuery>) -> Res<Json<MyHomework>> {
@@ -981,13 +1034,14 @@ pub async fn my_homework(a: Auth, Query(q): Query<MyHomeworkQuery>) -> Res<Json<
     let mine = students::Entity::find_by_id(q.student).filter(my_students(&a).await?);
     let student = db.one(mine).await?.ok_or(NOT_FOUND)?.id;
     let year = current_year(db).await?.id;
-    let enrolled = active_enrolled(year).filter(En::StudentId.eq(student));
-    let rows = match db.one(enrolled).await? {
-        Some(e) => {
-            let taken = Taken::of(db, year, &[e.id]).await?;
-            let all = of_year(year)
-                .filter(H::SectionId.eq(e.section_id))
-                .filter(H::SubjectId.is_in(taken.subjects(e.id, e.class_id)))
+    let mut rows: Page<MyHomeworkRow> = match of_child(db, year, student).await? {
+        Some((_, all)) => {
+            let said: RelationDef = homework::Entity::belongs_to(homework_said_done::Entity)
+                .from((H::SchoolId, H::Id))
+                .to((D::SchoolId, D::HomeworkId))
+                .into();
+            let said = said.on_condition(move |_, _| D::StudentId.eq(student).into_condition());
+            let all = all
                 .join(JoinType::InnerJoin, subject_of_homework())
                 .join(JoinType::InnerJoin, teacher_of_homework())
                 // Of this child only
@@ -995,13 +1049,14 @@ pub async fn my_homework(a: Auth, Query(q): Query<MyHomeworkQuery>) -> Res<Json<
                     JoinType::LeftJoin,
                     found_about_homework(C::StudentId.eq(student)),
                 )
+                .join(JoinType::LeftJoin, said)
                 .select_only()
                 .columns([H::Id, H::Title, H::Body, H::DueOn, H::CreatedAt])
                 .column_as(Su::Name, "subject")
                 .column_as(Su::NameHi, "subject_hi")
                 .column_as(users::Column::Name, "by")
                 .columns([C::Status, C::Remarks])
-                .order_by_desc(H::DueOn)
+                .column_as(D::SaidAt, "said_done_at")
                 .order_by_desc(H::Id);
             db.page(all, q.page.unwrap_or(1), PAGE).await?
         }
@@ -1011,10 +1066,144 @@ pub async fn my_homework(a: Auth, Query(q): Query<MyHomeworkQuery>) -> Res<Json<
             total: 0,
         },
     };
+    for r in &mut rows.rows {
+        r.given_on = given_on(r.created_at);
+    }
+    let days: BTreeSet<NaiveDate> = rows.rows.iter().map(|r| r.given_on).collect();
+    let seen = match days.is_empty() {
+        true => vec![],
+        false => {
+            use homework_seen::Column as Seen;
+            let q = homework_seen::Entity::find()
+                .filter(Seen::StudentId.eq(student))
+                .filter(Seen::SetOn.is_in(days));
+            let all = db.all(q).await?.into_iter().map(|s| s.set_on);
+            all.collect::<BTreeSet<_>>().into_iter().rev().collect()
+        }
+    };
+    let student_self = a.roles.contains(&Role::Student);
     Ok(Json(MyHomework {
         today: today_in_india(),
         rows,
+        seen,
+        may_mark_seen: !student_self,
+        may_say_done: student_self,
     }))
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SeenDay {
+    /// The child, by `id`
+    student: u64,
+    /// A day on which the child got homework, in India
+    day: NaiveDate,
+}
+
+/// As a parent, say that I have seen the homework a child of mine got on a day
+///
+/// 404 for a child who is not mine, for a student, and for a day without homework. Marked twice is
+/// marked once.
+#[utoipa::path(put, path = "/me/homework/seen", tag = "homework",
+    responses((status = 204), (status = 404, body = ApiError)))]
+pub async fn mark_seen(a: Auth, Json(b): Json<SeenDay>) -> Res<StatusCode> {
+    use homework_seen::Column as Seen;
+    let db = &a.db;
+    // A student does not say this about themself
+    if a.roles.contains(&Role::Student) {
+        return Err(NOT_FOUND);
+    }
+    let year = shared_year(db).await?;
+    // The child, so that two taps at once of the same parent take turns
+    let mine = students::Entity::find_by_id(b.student)
+        .filter(my_children(&a).await?)
+        .lock_exclusive();
+    let student = db.one(mine).await?.ok_or(NOT_FOUND)?.id;
+    let (_, all) = of_child(db, year.id, student).await?.ok_or(NOT_FOUND)?;
+    let that_day = all
+        .filter(H::CreatedAt.gte(day_begins(b.day)))
+        .filter(H::CreatedAt.lt(day_begins(b.day + TimeDelta::days(1))));
+    if db.count(that_day).await? == 0 {
+        return Err(NOT_FOUND);
+    }
+    let q = homework_seen::Entity::find()
+        .filter(Seen::StudentId.eq(student))
+        .filter(Seen::SetOn.eq(b.day))
+        .filter(Seen::UserId.eq(a.user.id));
+    if db.one(q).await?.is_none() {
+        let row = homework_seen::ActiveModel {
+            student_id: Set(student),
+            set_on: Set(b.day),
+            user_id: Set(a.user.id),
+            ..Default::default()
+        };
+        db.insert(row).await?;
+    }
+    a.db.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SayDone {
+    /// False takes it back
+    done: bool,
+}
+
+/// As a student, say "I've done it" about my homework, or take that back
+///
+/// Only while the teacher has noted nothing: 409 `homework_checked` after that, because the check
+/// counts. 404 for homework of another section or of a subject I do not take, and for a parent.
+#[utoipa::path(put, path = "/me/homework/{id}/done", tag = "homework", params(("id" = u64, Path)),
+    responses((status = 204), (status = 404, body = ApiError), (status = 409, body = ApiError)))]
+pub async fn say_done(a: Auth, Path(id): Path<u64>, Json(b): Json<SayDone>) -> Res<StatusCode> {
+    let db = &a.db;
+    if !a.roles.contains(&Role::Student) {
+        return Err(NOT_FOUND);
+    }
+    // The year, then the homework, as for a teacher who checks it: the two take turns
+    let year = shared_year(db).await?;
+    let q = of_year(year.id).filter(H::Id.eq(id)).lock_exclusive();
+    let row = db.one(q).await?.ok_or(NOT_FOUND)?;
+    let me = students::Entity::find().filter(my_students(&a).await?);
+    let me = db.one(me).await?.ok_or(NOT_FOUND)?.id;
+    let (e, _) = of_child(db, year.id, me).await?.ok_or(NOT_FOUND)?;
+    let taken = Taken::of(db, year.id, &[e.id]).await?;
+    if e.section_id != row.section_id || !taken.takes(e.id, e.class_id, row.subject_id) {
+        return Err(NOT_FOUND);
+    }
+    let checked = homework_submissions::Entity::find()
+        .filter(C::HomeworkId.eq(id))
+        .filter(C::StudentId.eq(me))
+        .filter(C::Status.is_in(HomeworkCheck::iter()));
+    if db.one(checked).await?.is_some() {
+        return Err(err(StatusCode::CONFLICT, "homework_checked"));
+    }
+    let said = || {
+        homework_said_done::Entity::find()
+            .filter(D::HomeworkId.eq(id))
+            .filter(D::StudentId.eq(me))
+    };
+    match (b.done, db.one(said()).await?) {
+        (true, None) => {
+            let row = homework_said_done::ActiveModel {
+                homework_id: Set(id),
+                student_id: Set(me),
+                ..Default::default()
+            };
+            db.insert(row).await?;
+        }
+        (false, Some(_)) => {
+            let q = homework_said_done::Entity::delete_many()
+                .filter(D::HomeworkId.eq(id))
+                .filter(D::StudentId.eq(me));
+            db.delete(q).await?;
+        }
+        // Said again as it is
+        _ => return Ok(StatusCode::NO_CONTENT),
+    }
+    a.db.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]
@@ -1042,9 +1231,9 @@ mod tests {
         assert_eq!(
             message_text("Page 5", day, &section("5", "A"), &maths),
             (
-                "Assignment 5-A: Maths / असाइनमेंट: गणित".into(),
-                "कक्षा 5-A के लिए गणित का असाइनमेंट: “Page 5”। इसे 28/12/2026 तक पूरा करना है।\n\n\
-                 Assignment in Maths for class 5-A: “Page 5”. The last day is 28/12/2026."
+                "Homework 5-A: Maths / होमवर्क: गणित".into(),
+                "कक्षा 5-A के लिए गणित का होमवर्क: “Page 5”। इसे 28/12/2026 तक पूरा करना है।\n\n\
+                 Homework in Maths for class 5-A: “Page 5”. The last day is 28/12/2026."
                     .into()
             )
         );

@@ -54,7 +54,6 @@ function One({ card, data }: { card: ClassCard; data: Schema["MyClasses"] }) {
   const attendance = attendanceText(card);
   const lesson = lessonText(data, card, useToday(), useTime());
   const tiles = ([
-    [opens(card, "NEW_ASSIGNMENT"), icons.homework, "homework.new", { pathname: "/homework", params: { form: "new", section: id } }],
     [opens(card, "ATTENDANCE"), icons.attendance, "home.attendance", { pathname: "/attendance", params: { section: id } }],
     [opens(card, "ASSIGNMENTS"), icons.homework, "home.homework", { pathname: "/homework", params: { section: id } }],
     [opens(card, "STUDENTS"), icons.students, "classes.list", { pathname: "/class", params: { id, view: "students" } }],

@@ -626,6 +626,8 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
         "ASSIGNMENTS",
     ),
     ("GET /me/homework", "ARCTDOPS", "", "ASSIGNMENTS"),
+    ("PUT /me/homework/seen", "ARCTDOPS", "", "ASSIGNMENTS"),
+    ("PUT /me/homework/{id}/done", "ARCTDOPS", "", "ASSIGNMENTS"),
     ("GET /calendar", "ARCTDOPS", "", "CALENDAR"),
     ("POST /calendar", "A", "CHANGE_CALENDAR", "CALENDAR"),
     ("PUT /calendar/{id}", "A", "CHANGE_CALENDAR", "CALENDAR"),
@@ -13743,10 +13745,11 @@ async fn a_family_sees_only_the_work_of_the_own_child() {
     let empty = get(&app, &mine(one), &geeta).await;
     assert_eq!(
         empty,
-        json!({ "today": today(), "rows": { "rows": [], "total": 0 } })
+        json!({ "today": today(), "rows": { "rows": [], "total": 0 }, "seen": [],
+            "may_mark_seen": true, "may_say_done": false })
     );
 
-    // The latest last day first, then the newest
+    // A diary: the newest first, whatever the last day
     let tomorrow = json!(today() + chrono::Days::new(1));
     let years = get(&app, "/years", &admin).await;
     set_year(school, days_ago(40), today() + chrono::Days::new(40)).await;
@@ -13762,19 +13765,19 @@ async fn a_family_sees_only_the_work_of_the_own_child() {
     for token in [&geeta, &child] {
         assert_eq!(
             titles(&app, &mine(one), token).await,
-            ["Late", "Page 6", "Page 5"]
+            ["Page 6", "Page 5", "Late"]
         );
         let page = get(&app, &mine(one), token).await;
-        let mut row = page["rows"]["rows"][2].clone();
+        let mut row = page["rows"]["rows"][1].clone();
         assert!(row["created_at"].is_string());
         row.as_object_mut().unwrap().remove("created_at");
         assert_eq!(
             row,
             json!({ "id": page_5, "subject": "Maths", "subject_hi": "गणित", "title": "Page 5",
-                "body": null, "due_on": today(), "by": "Person T1", "status": "REDO",
-                "remarks": "Write neatly" })
+                "body": null, "due_on": today(), "given_on": today(), "by": "Person T1",
+                "status": "REDO", "remarks": "Write neatly", "said_done_at": null })
         );
-        assert_eq!(page["rows"]["rows"][1]["status"], Value::Null);
+        assert_eq!(page["rows"]["rows"][0]["status"], Value::Null);
         assert!(!page.to_string().contains("Kamla"));
         let second = get(&app, &format!("{}&page=2", mine(one)), token).await;
         assert_eq!(second["rows"], json!({ "rows": [], "total": 3 }));
@@ -13787,7 +13790,7 @@ async fn a_family_sees_only_the_work_of_the_own_child() {
         }
     }
     let page = get(&app, &mine(two), &kamla).await;
-    assert_eq!(page["rows"]["rows"][2]["remarks"], "Of Kamla");
+    assert_eq!(page["rows"]["rows"][1]["remarks"], "Of Kamla");
     // Nobody who only works here, whatever they may see elsewhere
     for token in [&admin, &t1] {
         assert_eq!(status(&app, &mine(one), token).await, 404);
@@ -13802,7 +13805,7 @@ async fn a_family_sees_only_the_work_of_the_own_child() {
     let path = format!("/homework/{page_5}");
     let gone = send(&app, "DELETE", &path, &t1, None).await;
     assert_eq!(gone.status, 204);
-    assert_eq!(titles(&app, &mine(two), &kamla).await, ["Late", "Page 6"]);
+    assert_eq!(titles(&app, &mine(two), &kamla).await, ["Page 6", "Late"]);
     for token in [&t1, &admin] {
         assert!(
             !titles(&app, "/homework", token)
@@ -13863,6 +13866,129 @@ async fn a_family_sees_only_the_work_of_the_own_child() {
     assert_eq!(get(&app, "/homework", &admin).await["total"], 0);
 }
 
+/// The diary: a parent marks a day as seen, a student says "I've done it", and the teacher sees that
+/// sign beside the check, which stays what counts.
+#[tokio::test]
+async fn families_mark_the_diary_and_the_check_stays_what_counts() {
+    use vidya_api::models::Role;
+    let app = app(245).await;
+    let school = "HWD1";
+    let (admin, a, b) = school_with_days(&app, school).await;
+    let maths = new_subject(&app, &admin, "Maths", "गणित").await;
+    let music = new_subject(&app, &admin, "Music", "संगीत").await;
+    // Music is optional, and nobody takes it
+    let year = year_now(&app, &admin).await;
+    for class in get(&app, "/classes", &admin).await.as_array().unwrap() {
+        let path = format!("/classes/{}/subjects", class["id"]);
+        let b = of_class(year, &[(maths, false), (music, true)]);
+        ok(&app, "PUT", &path, &admin, b).await;
+    }
+    let (one, code, geeta) = pupil(&app, &admin, "1", "A", "Geeta").await;
+    let (two, _, kamla) = pupil(&app, &admin, "2", "A", "Kamla").await;
+    let geeta = first_login_token(&app, school, &geeta).await;
+    let kamla = first_login_token(&app, school, &kamla).await;
+    let child = token_of(&try_code(&app, school, code_text(&code), json!({})).await);
+    let (u1, t1) = person(&app, school, "T1", Role::Teacher).await;
+    names(&app, &admin, a, &[(maths, u1), (music, u1)]).await;
+    let page_5 = set_work(&app, &t1, a, maths, "Page 5").await;
+    let song = set_work(&app, &t1, a, music, "A song").await;
+    let of_5b = set_work(&app, &admin, b, maths, "Of 5-B").await;
+    let mine = |student: u64| format!("/me/homework?student={student}");
+    let seen = |student: u64, day: chrono::NaiveDate| json!({ "student": student, "day": day });
+    let done = |id: u64| format!("/me/homework/{id}/done");
+    let say = |done: bool| json!({ "done": done });
+    let put =
+        async |path: &str, token: &str, b: Value| send(&app, "PUT", path, token, Some(b)).await;
+    let first = async |token: &str| get(&app, &mine(one), token).await["rows"]["rows"][0].clone();
+
+    // The parent marks days, the child says done
+    for (token, parent) in [(&geeta, true), (&child, false)] {
+        let page = get(&app, &mine(one), token).await;
+        assert_eq!(page["may_mark_seen"], parent);
+        assert_eq!(page["may_say_done"], !parent);
+        assert_eq!(page["seen"], json!([]));
+        // Nobody takes Music
+        assert_eq!(titles(&app, &mine(one), token).await, ["Page 5"]);
+        assert_eq!(page["rows"]["rows"][0]["given_on"], json!(today()));
+    }
+
+    // A parent marks a day of the own child as seen. Twice is once
+    for _ in 0..2 {
+        let a = put("/me/homework/seen", &geeta, seen(one, today())).await;
+        assert_eq!(a.status, 204);
+    }
+    for token in [&geeta, &child] {
+        let page = get(&app, &mine(one), token).await;
+        assert_eq!(page["seen"], json!([today()]));
+    }
+    assert_eq!(get(&app, &mine(two), &kamla).await["seen"], json!([]));
+    // Not a day of another child, nor one without homework, nor by the student or a teacher
+    for (token, b) in [
+        (&geeta, seen(two, today())),
+        (&geeta, seen(one, days_ago(1))),
+        (&child, seen(one, today())),
+        (&t1, seen(one, today())),
+    ] {
+        is(put("/me/homework/seen", token, b).await, 404, "not_found");
+    }
+
+    // The student says "I've done it". Twice is once
+    for _ in 0..2 {
+        assert_eq!(put(&done(page_5), &child, say(true)).await.status, 204);
+    }
+    assert!(first(&geeta).await["said_done_at"].is_string());
+    // The teacher sees the sign beside that child only
+    let work = see_work(&app, &t1, page_5).await;
+    let students = work["students"].as_array().unwrap();
+    let of = |id: u64| students.iter().find(|s| s["id"] == id).unwrap().clone();
+    assert!(of(one)["said_done_at"].is_string());
+    assert_eq!(of(two)["said_done_at"], Value::Null);
+    assert_eq!(of(one)["status"], Value::Null);
+    // Not about work of a subject the child does not take, of another section, nor by a parent
+    for id in [song, of_5b] {
+        is(put(&done(id), &child, say(true)).await, 404, "not_found");
+    }
+    is(
+        put(&done(page_5), &geeta, say(true)).await,
+        404,
+        "not_found",
+    );
+    is(put(&done(page_5), &t1, say(true)).await, 404, "not_found");
+    // Taken back, and said again
+    assert_eq!(put(&done(page_5), &child, say(false)).await.status, 204);
+    assert_eq!(first(&child).await["said_done_at"], Value::Null);
+    assert_eq!(put(&done(page_5), &child, say(true)).await.status, 204);
+
+    // Once the teacher has noted something, that counts, and the child changes nothing
+    assert_eq!(
+        check_work(&app, &t1, page_5, &[(one, "REDO")]).await.status,
+        204
+    );
+    for d in [true, false] {
+        is(
+            put(&done(page_5), &child, say(d)).await,
+            409,
+            "homework_checked",
+        );
+    }
+    let row = first(&geeta).await;
+    assert_eq!(row["status"], "REDO");
+    assert!(row["said_done_at"].is_string());
+    // Taken back, it is gone for the child too
+    let path = format!("/homework/{page_5}");
+    assert_eq!(send(&app, "DELETE", &path, &t1, None).await.status, 204);
+    is(
+        put(&done(page_5), &child, say(true)).await,
+        404,
+        "not_found",
+    );
+    is(
+        put("/me/homework/seen", &geeta, seen(one, today())).await,
+        404,
+        "not_found",
+    );
+}
+
 #[tokio::test]
 async fn the_message_about_work_reaches_the_families_of_the_section() {
     use vidya_api::models::Role;
@@ -13913,7 +14039,7 @@ async fn the_message_about_work_reaches_the_families_of_the_section() {
     let (to, title, body) = newest_message(school).await;
     assert_eq!(to, sorted(&["1", geeta, "P4", "T1"]));
     assert_eq!(saved["told"], 4);
-    assert_eq!(title, "Assignment 5-A: Maths / असाइनमेंट: गणित");
+    assert_eq!(title, "Homework 5-A: Maths / होमवर्क: गणित");
     let day = today().format("%d/%m/%Y").to_string();
     assert_eq!(body.matches(&day).count(), 2);
     assert_eq!(body.matches("Page 5").count(), 2);

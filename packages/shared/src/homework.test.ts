@@ -1,7 +1,7 @@
 import i18n from "i18next";
 import { expect, test } from "vitest";
 import { Failure } from "./client";
-import { allDone, byDue, changedChecks, checkOf, dueText, isLost, nextCheck, nextSchoolDay, noSchool, textParts, withCheck, withSaved, type HomeworkStudent } from "./homework";
+import { allDone, byDay, changedChecks, checkOf, dueText, familyLine, givenText, isLost, nextCheck, nextSchoolDay, noSchool, textParts, withCheck, withSaved, type HomeworkStudent } from "./homework";
 import { textSettings } from "./text";
 
 const links = (text: string) => textParts(text).flatMap((p) => p.link ?? []);
@@ -33,6 +33,11 @@ test("the last day in words", async () => {
   expect(["2026-12-31", "2027-01-01", "2027-01-02", "2026-12-30"].map((d) => dueText(d, "2026-12-31"))).toEqual(["Today", "Tomorrow", "Saturday, 02/01/2027", "Wednesday, 30/12/2026"]);
 });
 
+test("the day homework was given in words", async () => {
+  await i18n.init({ ...textSettings, lng: "en" });
+  expect(["2026-12-31", "2026-12-30", "2026-12-28"].map((d) => givenText(d, "2026-12-31"))).toEqual(["Today", "Wednesday, 30/12/2026", "Monday, 28/12/2026"]);
+});
+
 test("a last day without school says why, and a new one starts on a school day", async () => {
   await i18n.init({ ...textSettings, lng: "en" });
   const diwali = { id: 7, kind: "HOLIDAY" as const, title: "Diwali", from_date: "2026-11-07", to_date: "2026-11-09", classes: [] };
@@ -44,10 +49,27 @@ test("a last day without school says why, and a new one starts on a school day",
     .toEqual(["2026-11-09", "2026-11-07", "2026-11-07", "2027-03-31"]);
 });
 
-test("what is still open comes first, the nearest last day on top", () => {
-  const rows = ["2027-01-05", "2026-12-28", "2026-12-27", "2026-12-20"].map((due_on) => ({ due_on }));
-  const { open, earlier } = byDue(rows, "2026-12-28");
-  expect([open, earlier].map((x) => x.map((r) => r.due_on))).toEqual([["2026-12-28", "2027-01-05"], ["2026-12-27", "2026-12-20"]]);
+test("the diary goes by the day homework was given, the newest first", () => {
+  const row = (id: number, given_on: string) => ({ id, given_on });
+  // As the server sends them over two pages: the newest first, and one day across both
+  const rows = [row(9, "2026-12-30"), row(8, "2026-12-30"), row(7, "2026-12-28"), row(6, "2026-12-29"), row(5, "2026-12-28")];
+  expect(byDay(rows)).toEqual([
+    { day: "2026-12-30", rows: [row(9, "2026-12-30"), row(8, "2026-12-30")] },
+    { day: "2026-12-29", rows: [row(6, "2026-12-29")] },
+    { day: "2026-12-28", rows: [row(7, "2026-12-28"), row(5, "2026-12-28")] },
+  ]);
+  expect(byDay([])).toEqual([]);
+});
+
+test("what the teacher noted counts more than what the child says", () => {
+  const at = "2026-12-30T10:00:00Z";
+  expect(familyLine({ status: "REDO", said_done_at: at }, true)).toBe("checked");
+  expect(familyLine({ status: "CHECKED" }, false)).toBe("checked");
+  expect(familyLine({ said_done_at: at }, true)).toBe("said");
+  // The parent reads it too, but cannot say it
+  expect(familyLine({ said_done_at: at }, false)).toBe("said");
+  expect(familyLine({ status: null, said_done_at: null }, true)).toBe("say");
+  expect(familyLine({}, false)).toBe("nothing");
 });
 
 const child = (id: number, status: HomeworkStudent["status"] = null, remarks: string | null = null): HomeworkStudent => ({ id, student_id: `${id}`, name: `Child ${id}`, status, remarks });
