@@ -3455,6 +3455,16 @@ export interface components {
              */
             weight: number;
         };
+        /** @description What stands for one student in one part. */
+        ExamMark: {
+            absent?: boolean;
+            /** @description Not a zero: ill, or came after the exam */
+            excused?: boolean;
+            /** @description Of a subject that has only grades */
+            grade?: string | null;
+            /** Format: double */
+            marks?: number | null;
+        };
         ExamName: {
             /** Format: int64 */
             id: number;
@@ -4716,6 +4726,28 @@ export interface components {
             /** @description HH:MM */
             starts_at?: string | null;
         };
+        OneExamMark: {
+            absent?: boolean;
+            /**
+             * Format: int64
+             * @description The part, by its `id` in `parts`
+             */
+            exam_subject_id: number;
+            /** @description Not a zero: ill, or came after the exam */
+            excused?: boolean;
+            /** @description Where the part has only grades */
+            grade?: string | null;
+            /**
+             * Format: double
+             * @description None of the four: the mark is taken away
+             */
+            marks?: number | null;
+            /**
+             * Format: int64
+             * @description The student, by `id`
+             */
+            student_id: number;
+        };
         /** @description One of several logins with the same mobile number and the same password. */
         OneLogin: {
             name: string;
@@ -5597,7 +5629,7 @@ export interface components {
         };
         SaveMarks: {
             /** @description Up to 2000. Students and parts not named keep what they have */
-            marks: components["schemas"]["OneMark"][];
+            marks: components["schemas"]["OneExamMark"][];
             /**
              * @description Needed in a sheet that was handed in or locked, and in an earlier year: why it is changed.
              *     Up to 300 letters
@@ -6154,6 +6186,13 @@ export interface components {
             /** Format: double */
             passing_marks?: number | null;
         };
+        SheetSaved: {
+            /**
+             * Format: int32
+             * @description The sheet's version now
+             */
+            version: number;
+        };
         /**
          * @description How far the sheet of one subject in one section has come.
          * @enum {string}
@@ -6164,7 +6203,7 @@ export interface components {
             id: number;
             /** @description By the `id` of the part. A part left out has nothing yet */
             marks: {
-                [key: string]: components["schemas"]["Mark"];
+                [key: string]: components["schemas"]["ExamMark"];
             };
             name: string;
             name_hi?: string | null;
@@ -8427,7 +8466,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Saved"];
+                    "application/json": components["schemas"]["SheetSaved"];
                 };
             };
             404: {
@@ -8478,7 +8517,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Saved"];
+                    "application/json": components["schemas"]["SheetSaved"];
                 };
             };
             404: {

@@ -1331,7 +1331,7 @@ pub async fn section_sheets(
 
 /// What stands for one student in one part.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, ToSchema)]
-pub struct Mark {
+pub struct ExamMark {
     #[schema(value_type = Option<f64>)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub marks: Option<Decimal>,
@@ -1345,7 +1345,7 @@ pub struct Mark {
     pub grade: Option<String>,
 }
 
-impl Mark {
+impl ExamMark {
     fn of(m: &marks::Model) -> Self {
         Self {
             marks: m.marks,
@@ -1356,7 +1356,7 @@ impl Mark {
     }
 
     fn is_empty(&self) -> bool {
-        *self == Mark::default()
+        *self == ExamMark::default()
     }
 
     /// Refuses what does not fit this part.
@@ -1412,7 +1412,7 @@ pub struct SheetStudent {
     pub name_hi: Option<String>,
     pub roll_no: Option<u16>,
     /// By the `id` of the part. A part left out has nothing yet
-    pub marks: BTreeMap<u64, Mark>,
+    pub marks: BTreeMap<u64, ExamMark>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -1582,7 +1582,7 @@ pub async fn get_sheet(
             .filter_map(|part| {
                 marks
                     .get(&(*part, p.enrolment))
-                    .map(|m| (*part, Mark::of(m)))
+                    .map(|m| (*part, ExamMark::of(m)))
             })
             .collect(),
     });
@@ -1620,7 +1620,7 @@ pub async fn get_sheet(
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct OneMark {
+pub struct OneExamMark {
     /// The student, by `id`
     pub student_id: u64,
     /// The part, by its `id` in `parts`
@@ -1639,8 +1639,8 @@ pub struct OneMark {
     pub grade: Option<String>,
 }
 
-impl OneMark {
-    fn of(student_id: u64, exam_subject_id: u64, m: Mark) -> Self {
+impl OneExamMark {
+    fn of(student_id: u64, exam_subject_id: u64, m: ExamMark) -> Self {
         Self {
             student_id,
             exam_subject_id,
@@ -1651,8 +1651,8 @@ impl OneMark {
         }
     }
 
-    fn mark(self) -> Mark {
-        Mark {
+    fn mark(self) -> ExamMark {
+        ExamMark {
             marks: self.marks,
             absent: self.absent,
             excused: self.excused,
@@ -1667,14 +1667,14 @@ pub struct SaveMarks {
     /// Of the sheet that was loaded. 409 `marks_changed` when somebody saved meanwhile
     version: u32,
     /// Up to 2000. Students and parts not named keep what they have
-    marks: Vec<OneMark>,
+    marks: Vec<OneExamMark>,
     /// Needed in a sheet that was handed in or locked, and in an earlier year: why it is changed.
     /// Up to 300 letters
     reason: Option<String>,
 }
 
 #[derive(Serialize, ToSchema)]
-pub struct Saved {
+pub struct SheetSaved {
     /// The sheet's version now
     pub version: u32,
 }
@@ -1684,7 +1684,7 @@ pub struct Saved {
 async fn write_marks(
     a: &Auth,
     held: &Held,
-    wanted: Vec<OneMark>,
+    wanted: Vec<OneExamMark>,
     version: Option<u32>,
     reason: Option<String>,
 ) -> Res<u32> {
@@ -1725,13 +1725,13 @@ async fn write_marks(
     let takers: HashMap<u64, u64> = held.takers.iter().map(|p| (p.id, p.enrolment)).collect();
     let ids: Vec<u64> = held.parts.iter().map(|p| p.id).collect();
     let old = stored(db, &ids).await?;
-    let mut asked: BTreeMap<(u64, u64), Mark> = BTreeMap::new();
+    let mut asked: BTreeMap<(u64, u64), ExamMark> = BTreeMap::new();
     for m in wanted {
         let part = parts.get(&m.exam_subject_id).ok_or(NOT_FOUND)?;
         let enrolment = *takers.get(&m.student_id).ok_or(bad("not_taking_subject"))?;
         let mark = m.mark();
         // What stands there already is no change, also when the rules changed since
-        let same = old.get(&(part.id, enrolment)).map(Mark::of) == Some(mark.clone());
+        let same = old.get(&(part.id, enrolment)).map(ExamMark::of) == Some(mark.clone());
         let mark = match same {
             true => mark,
             false => mark.checked(part, &grades)?,
@@ -1740,9 +1740,9 @@ async fn write_marks(
             return Err(bad("not_understood"));
         }
     }
-    let changed: Vec<(&(u64, u64), &Mark)> = asked
+    let changed: Vec<(&(u64, u64), &ExamMark)> = asked
         .iter()
-        .filter(|(key, mark)| old.get(key).map(Mark::of).unwrap_or_default() != **mark)
+        .filter(|(key, mark)| old.get(key).map(ExamMark::of).unwrap_or_default() != **mark)
         .collect();
     // Saved again as it is, also because the answer was lost, is no change
     if changed.is_empty() {
@@ -1776,7 +1776,8 @@ async fn write_marks(
     db.insert_many(rows.collect()).await?;
     let version = held.bump(a, held.state()).await?;
     let student_of: HashMap<u64, u64> = held.takers.iter().map(|p| (p.enrolment, p.id)).collect();
-    let line = |(part, enrolment): &(u64, u64), m: &Mark| json!([student_of[enrolment], part, m]);
+    let line =
+        |(part, enrolment): &(u64, u64), m: &ExamMark| json!([student_of[enrolment], part, m]);
     let after: Vec<Value> = changed.iter().map(|(k, m)| line(k, m)).collect();
     let mut about = held.about();
     about["changed"] = json!(changed.len());
@@ -1784,7 +1785,7 @@ async fn write_marks(
         true => {
             let before: Vec<Value> = changed
                 .iter()
-                .map(|(k, _)| line(k, &old.get(k).map(Mark::of).unwrap_or_default()))
+                .map(|(k, _)| line(k, &old.get(k).map(ExamMark::of).unwrap_or_default()))
                 .collect();
             let change = crate::db::Change {
                 before: Some(json!({ "about": about, "student_part_mark": before })),
@@ -1826,16 +1827,16 @@ async fn write_marks(
 /// 422 `marks_too_high`, `grade_unknown`, `not_taking_subject`: the student does not take it.
 #[utoipa::path(put, path = "/exams/{id}/sections/{section}/subjects/{subject}", tag = "gradebook",
     params(("id" = u64, Path), ("section" = u64, Path), ("subject" = u64, Path)),
-    responses((status = 200, body = Saved), (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError)))]
+    responses((status = 200, body = SheetSaved), (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn save_sheet(
     a: Auth,
     Path((id, section, subject)): Path<(u64, u64, u64)>,
     Json(b): Json<SaveMarks>,
-) -> Res<Json<Saved>> {
+) -> Res<Json<SheetSaved>> {
     let held = Held::take(&a, id, section, subject, true).await?;
     let version = write_marks(&a, &held, b.marks, Some(b.version), b.reason).await?;
     a.db.commit().await?;
-    Ok(Json(Saved { version }))
+    Ok(Json(SheetSaved { version }))
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -1854,12 +1855,12 @@ pub struct SetSheetState {
 /// 422 `sheet_locked`, `year_closed`, `not_understood`: from this state not to that one.
 #[utoipa::path(put, path = "/exams/{id}/sections/{section}/subjects/{subject}/state", tag = "gradebook",
     params(("id" = u64, Path), ("section" = u64, Path), ("subject" = u64, Path)),
-    responses((status = 200, body = Saved), (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError)))]
+    responses((status = 200, body = SheetSaved), (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn set_sheet_state(
     a: Auth,
     Path((id, section, subject)): Path<(u64, u64, u64)>,
     Json(b): Json<SetSheetState>,
-) -> Res<Json<Saved>> {
+) -> Res<Json<SheetSaved>> {
     use SheetState::*;
     let db = &a.db;
     let held = Held::take(&a, id, section, subject, true).await?;
@@ -1868,7 +1869,7 @@ pub async fn set_sheet_state(
     }
     let now = held.state();
     if now == b.state {
-        return Ok(Json(Saved {
+        return Ok(Json(SheetSaved {
             version: held.version(),
         }));
     }
@@ -1893,7 +1894,7 @@ pub async fn set_sheet_state(
     db.audit(&a.actor, "sheet_state_set", "exam", Some(id), before, after)
         .await?;
     a.db.commit().await?;
-    Ok(Json(Saved { version }))
+    Ok(Json(SheetSaved { version }))
 }
 
 // ── From an Excel file (`import.rs`) ────────────────────────────────────────
@@ -1910,9 +1911,9 @@ pub(crate) struct MarkLine {
 pub(crate) type LineError = (usize, &'static str, &'static str);
 
 /// "AB" absent, "EX" excused, a number, or a grade where the part has only grades. Empty: nothing.
-fn mark_of(typed: &str, part: &exam_subjects::Model) -> Option<Mark> {
+fn mark_of(typed: &str, part: &exam_subjects::Model) -> Option<ExamMark> {
     let t = typed.trim();
-    let mut m = Mark::default();
+    let mut m = ExamMark::default();
     match t.to_ascii_uppercase().as_str() {
         "" => {}
         "AB" | "ABSENT" => m.absent = true,
@@ -1980,7 +1981,7 @@ pub(crate) async fn import(
         }
         let mark = mark_of(&l.mark, part).ok_or(bad("not_understood"));
         match mark.and_then(|m| m.checked(part, &grades)) {
-            Ok(mark) => wanted.push(OneMark::of(*student, part.id, mark)),
+            Ok(mark) => wanted.push(OneExamMark::of(*student, part.id, mark)),
             Err(e) => errors.push((l.row, "mark", e.code)),
         }
     }
