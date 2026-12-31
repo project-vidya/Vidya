@@ -1,6 +1,6 @@
 # Subjects of a class
 
-Status: **built, in review** as a pull request from the branch `class-subjects`, 31/12/2026. The panel screens were not yet seen in a browser. This is the part of phase 2 that comes before the gradebook (step 6 of [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md)). Whoever works on this repo: look at that branch before touching subjects, teacher assignments, the timetable or homework.
+Status: **built**, merged on 31/12/2026 (pull request #24). The panel screens were not yet seen in a browser. This is the part of phase 2 that comes before the gradebook (step 6 of [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md)). Whoever works on this repo: look at that branch before touching subjects, teacher assignments, the timetable or homework.
 
 ## What you decided, 30/12/2026
 
