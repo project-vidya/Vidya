@@ -1,23 +1,24 @@
-import { errorText, get, hasOwnWeek, localName, number, startsFromClasses } from "@vidya/shared";
+import { errorText, get, glance, hasOwnWeek, homeBlocks, localName, number, rolesAs, splitTiles, todayLast, homeAs, usesBoth, type HomeBlock } from "@vidya/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, type Href } from "expo-router";
 import KeyRound from "lucide-react-native/icons/key-round";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useReducedMotion } from "react-native-reanimated";
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, View, useWindowDimensions } from "react-native";
-import { api, type Me } from "@/api";
-import { usePrepare } from "@/attendance";
+import { api, type Me, type Schema } from "@/api";
+import { usePrepare, useToday } from "@/attendance";
 import { useClasses, useFreshClasses, useWeek } from "@/classes";
 import { AllClasses, MyLessons, OwnClasses } from "@/ClassLists";
 import { c } from "@/colors";
 import { icons } from "@/icons";
 import { SchoolMark } from "@/SchoolIcon";
-import { hasPassword, marksClasses, may, seesAttendance, seesHomework, seesStudentLeave, useMe, uses } from "@/session";
+import { hasPassword, marksClasses, may, seesAttendance, seesHomework, seesStaffLeave, seesStudentLeave, useAs, useMe, uses } from "@/session";
 import { Thought } from "@/Thought";
 import { TopBar } from "@/TopBar";
+import { ChildSwitch, Today, useChosenChild } from "@/Today";
 import { Unsent } from "@/Unsent";
-import { Block, Blocks, Box, Button, Card, ErrorLine, Heading, Loading, Rise, Screen, Shine, T, Tile, usePull } from "@/ui";
+import { Block, Blocks, Box, Button, Card, Choice, ErrorLine, Heading, Loading, Popup, Press, Rise, Screen, Shine, T, Tile, black, usePull } from "@/ui";
 
 const loadDashboard = () => get(api.GET("/api/v1/dashboard"));
 
@@ -49,24 +50,60 @@ function partOfDay() {
   return hour >= 4 && hour < 12 ? "morning" : hour >= 12 && hour < 17 ? "afternoon" : "evening";
 }
 
-/** Who works at the school starts from the classes, families and drivers from the tiles. One person can have several roles: a teacher whose child studies here sees both. */
+/**
+ * Who works at the school starts from the classes, families from the Today card of the chosen child, drivers from the tiles. A login that
+ * is both staff and family chooses with "Use the app as". Which blocks show for whom says `homeBlocks`.
+ */
 export default function Home() {
   const { t } = useTranslation();
   const me = useMe();
-  const is = (...roles: Me["roles"]) => me.roles.some((r) => roles.includes(r));
-  const office = may(me, "SEE_SCHOOL");
+  const [chosen, setAs] = useAs();
+  const use = homeAs(me, chosen);
+  const roles = rolesAs(me, use);
+  const blocks = homeBlocks(me, use);
+  const shows = (b: HomeBlock) => blocks.includes(b);
+  const is = (...these: Me["roles"]) => roles.some((r) => these.includes(r));
   const client = useQueryClient();
-  const dashboard = useQuery({ queryKey: ["dashboard"], queryFn: loadDashboard, enabled: office });
+  const dashboard = useQuery({ queryKey: ["dashboard"], queryFn: loadDashboard, enabled: shows("numbers") });
   // The classes of a teacher are on the phone before the internet is gone
   usePrepare(marksClasses(me));
-  const starts = startsFromClasses(me);
   const classes = useClasses();
   useFreshClasses();
   // Without a class, or without internet, the tiles lead on
-  const inClasses = starts && (classes.isPending || !!classes.data?.classes.length);
+  const inClasses = shows("classes") && (classes.isPending || !!classes.data?.classes.length);
   const phone = me.school.phone;
   const sends = may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES");
-  const tiles = parts.filter((x) => is(...x.roles.filter((r) => !inClasses || besides.includes(r))) && (!x.module || (uses(me, x.module) ? !x.who || x.who(me) : me.soon.includes(x.module))));
+  // A part comes on home once it is built and the school has it: no tile says "Soon"
+  const all = parts.filter((x) => x.to && is(...x.roles.filter((r) => !inClasses || besides.includes(r))) && (!x.module || uses(me, x.module)) && (!x.who || x.who(me)));
+  const { shown, more } = splitTiles(use === "family" ? todayLast(all) : all);
+  const at = (b: HomeBlock): ReactNode => {
+    switch (b) {
+      case "passwords": return <Forgot key={b} />;
+      case "classes": return <Start key={b} q={classes} />;
+      case "school": return <School key={b} classes={classes.data?.classes} />;
+      case "fees": return <Fees key={b} />;
+      case "today": return <View key={b} style={s.part}><ChildSwitch /><Today /></View>;
+      case "tiles": return shown.length > 0 && <Tiles key={b} shown={shown} more={more} />;
+      case "numbers": return <Office key={b} q={dashboard} />;
+      case "children": return (
+        <View key={b} style={s.part}>
+          <Heading>{is("STUDENT") ? t("home.me") : t("home.children")}</Heading>
+          {me.students.length === 0 && <Box><T>{t("home.noChildren")}</T></Box>}
+          <Students list={me.students} />
+        </View>
+      );
+      case "actions": return (sends || phone || hasPassword(me)) && (
+        <Rise key={b} at={2} style={s.part}>
+          <Heading>{t("home.actions")}</Heading>
+          {sends && <Card icon={icons.send} text={t("notify.write")} onPress={() => router.push("/send")} />}
+          <View style={s.pair}>
+            {phone && <Card icon={icons.call} text={t("home.callSchool")} small={phone} onPress={() => void Linking.openURL(`tel:${phone.replace(/[^\d+]/g, "")}`)} />}
+            {hasPassword(me) && <Card icon={icons.password} text={t("account.password")} onPress={() => router.push("/password")} />}
+          </View>
+        </Rise>
+      );
+    }
+  };
   return (
     <Screen
       row={<TopBar />}
@@ -74,35 +111,51 @@ export default function Home() {
       hello={[t(`home.${partOfDay()}`), me.name]}
       refreshControl={usePull(() => client.refetchQueries())}
     >
+      {usesBoth(me) && <UseAs use={use} onUse={setAs} />}
       <Unsent />
-      {office && <Forgot n={dashboard.data?.password_requests ?? 0} />}
-      {starts && <Start q={classes} />}
-      {tiles.length > 0 && (
-        <Rise style={s.tiles}>
-          {tiles.map(({ key, text = key, to: page, module }, i) => {
-            const to = !module || uses(me, module) ? page : undefined;
-            return <Tile key={text} icon={icons[key]} text={t(`home.${text}`)} small={to ? undefined : t("home.soonTag")} big={i < 2} onPress={to ? () => router.push(to) : undefined} />;
-          })}
-        </Rise>
-      )}
-      {office && <Office q={dashboard} />}
-      {is("PARENT", "STUDENT") && (
-        <View style={s.part}>
-          <Heading>{is("STUDENT") ? t("home.me") : t("home.children")}</Heading>
-          {me.students.length === 0 && <Box><T>{t("home.noChildren")}</T></Box>}
-          <Students list={me.students} />
-        </View>
-      )}
-
-      {(sends || phone || hasPassword(me)) && <Rise at={2} style={s.part}>
-        <Heading>{t("home.actions")}</Heading>
-        {sends && <Card icon={icons.send} text={t("notify.write")} onPress={() => router.push("/send")} />}
-        <View style={s.pair}>
-          {phone && <Card icon={icons.call} text={t("home.callSchool")} small={phone} onPress={() => void Linking.openURL(`tel:${phone.replace(/[^\d+]/g, "")}`)} />}
-          {hasPassword(me) && <Card icon={icons.password} text={t("account.password")} onPress={() => router.push("/password")} />}
-        </View>
-      </Rise>}
+      {blocks.map(at)}
     </Screen>
+  );
+}
+
+type Part = (typeof parts)[number];
+
+/** Six on home, the rest in a list under More. */
+function Tiles({ shown, more }: { shown: Part[]; more: Part[] }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const go = (to?: Href) => {
+    setOpen(false);
+    if (to) router.push(to);
+  };
+  return (
+    <View style={s.part}>
+      <Rise style={s.tiles}>
+        {shown.map(({ key, text = key, to }, i) => <Tile key={text} icon={icons[key]} text={t(`home.${text}`)} big={i < 2} onPress={() => go(to)} />)}
+      </Rise>
+      {more.length > 0 && <Button kind="quiet" text={t("homes.more")} onPress={() => setOpen(true)} />}
+      <Popup open={open} title={t("homes.moreTitle")} onClose={() => setOpen(false)}>
+        <View style={s.more}>{more.map(({ key, text = key, to }) => <Card key={text} icon={icons[key]} text={t(`home.${text}`)} onPress={() => go(to)} />)}</View>
+      </Popup>
+    </View>
+  );
+}
+
+/** "Use the app as" Teacher, or as Parent of the child, for one login that is both. The whole home changes. */
+function UseAs({ use, onUse }: { use: "staff" | "family"; onUse: (use: "staff" | "family") => void }) {
+  const { t } = useTranslation();
+  const me = useMe();
+  const child = useChosenChild();
+  const staff = me.roles.find((r) => r !== "PARENT" && r !== "STUDENT")!;
+  const family = me.students.length === 1 && child ? t("homes.parentOf", { name: localName(child) }) : t("role.PARENT");
+  return (
+    <View style={s.part}>
+      <T kind="small" color={c.muted}>{t("homes.useAs")}</T>
+      <View style={s.pair} accessibilityRole="radiogroup">
+        <Choice text={t(`role.${staff}`)} on={use === "staff"} onPress={() => onUse("staff")} />
+        <Choice text={family} on={use === "family"} onPress={() => onUse("family")} />
+      </View>
+    </View>
   );
 }
 
@@ -134,18 +187,69 @@ function Start({ q }: { q: ReturnType<typeof useClasses> }) {
   );
 }
 
-/** Somebody waits for the office, so this stands above everything else. */
-function Forgot({ n }: { n: number }) {
+/** Somebody waits for the office, so this stands above everything else. It opens the requests, where a new password is given. */
+function Forgot() {
   const { t } = useTranslation();
+  const q = useQuery({ queryKey: ["passwords", "count"], queryFn: () => get(api.GET("/api/v1/password-requests", { params: { query: { size: 1 } } })) });
+  const n = q.data?.total ?? 0;
   if (!n) return null;
   return (
-    <View style={s.notice}>
+    <Press onPress={() => router.push("/passwords")} style={s.notice} accessibilityLabel={t("home.forgot", { n: number(n) })}>
       <Shine />
       <KeyRound size={24} color={c.white} />
       <View style={s.fill}>
         <T kind="strong" color={c.white}>{t("home.forgot", { n: number(n) })}</T>
-        <T kind="small" color={c.white}>{t("home.forgotText")}</T>
+        <T kind="small" color={c.white}>{t("homes.forgotText")}</T>
       </View>
+    </Press>
+  );
+}
+
+/** For the principal: how today goes in the whole school, and what waits for an answer. */
+function School({ classes }: { classes?: Schema["ClassCard"][] }) {
+  const { t } = useTranslation();
+  const me = useMe();
+  const today = useToday();
+  const leave = seesStaffLeave(me);
+  const decides = leave && may(me, "DECIDE_STAFF_LEAVE");
+  const count = (query: { status: "APPROVED" | "PENDING"; from?: string; to?: string }) => get(api.GET("/api/v1/staff-leaves", { params: { query: { ...query, size: 1 } } })).then((x) => x.total);
+  const away = useQuery({ queryKey: ["staffLeave", "away", today], queryFn: () => count({ status: "APPROVED", from: today, to: today }), enabled: leave });
+  const waiting = useQuery({ queryKey: ["staffLeave", "waiting"], queryFn: () => count({ status: "PENDING" }), enabled: decides });
+  const g = classes && glance(classes);
+  const lines = [
+    g && g.all > 0 && t("homes.came", { n: number(g.came), all: number(g.all) }),
+    g && g.notMarked > 0 && t("homes.classesNotMarked", { n: number(g.notMarked) }),
+    away.data != null && t("homes.staffAway", { n: number(away.data) }),
+  ].filter((x) => typeof x === "string");
+  return (
+    <>
+      {lines.length > 0 && (
+        <Rise at={1}>
+          <View style={[black, s.glance]}>
+            <Shine />
+            <T kind="small" color={c.line}>{t("homes.glance")}</T>
+            {lines.map((x, i) => <T key={i} kind={i ? "strong" : "heading"} color={c.white}>{x}</T>)}
+          </View>
+        </Rise>
+      )}
+      {decides && (
+        <Rise at={2} style={s.part}>
+          <Heading>{t("homes.waiting")}</Heading>
+          {waiting.data ? <Card icon={icons.myLeave} text={t("homes.staffLeave", { n: number(waiting.data) })} onPress={() => router.push({ pathname: "/my-leave", params: { view: "staff" } })} />
+            : waiting.data === 0 ? <Box><T color={c.muted}>{t("homes.nothingWaiting")}</T></Box> : null}
+        </Rise>
+      )}
+    </>
+  );
+}
+
+/** Until the school keeps its fees here there is nothing to sum up. */
+function Fees() {
+  const { t } = useTranslation();
+  return (
+    <View style={s.part}>
+      <Heading>{t("homes.fees")}</Heading>
+      <Box><T color={c.muted}>{t("homes.feesSoon")}</T></Box>
     </View>
   );
 }
@@ -262,6 +366,8 @@ const s = StyleSheet.create({
   facts: { flexDirection: "row", flexWrap: "wrap", gap: 28 },
   notice: { flexDirection: "row", alignItems: "center", gap: 14, overflow: "hidden", backgroundColor: c.ink, borderRadius: 30, borderCurve: "continuous", padding: 20 },
   tiles: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  more: { gap: 12 },
+  glance: { borderRadius: 32, borderCurve: "continuous", padding: 22, gap: 4, overflow: "hidden" },
   pair: { flexDirection: "row", gap: 12 },
   big: { fontSize: 36, lineHeight: 44 },
   name: { maxWidth: "70%" },

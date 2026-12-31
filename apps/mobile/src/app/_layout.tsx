@@ -97,6 +97,9 @@ function Screens() {
       <Stack.Protected guard={ready && may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES")}>
         <Stack.Screen name="send" />
       </Stack.Protected>
+      <Stack.Protected guard={ready && may(me, "MANAGE_LOGINS")}>
+        <Stack.Screen name="passwords" />
+      </Stack.Protected>
     </Stack>
   );
 }

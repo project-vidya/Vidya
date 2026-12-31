@@ -1,6 +1,6 @@
-import { Failure, get } from "@vidya/shared";
+import { Failure, get, type Use } from "@vidya/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, use, useEffect, type ReactNode } from "react";
+import { createContext, use, useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { forgetAlerts } from "./alerts";
 import { api, login, stored, type Me } from "./api";
 import { begin, forgetClass, isAway, keptMe } from "./attendance";
@@ -63,6 +63,28 @@ export const seesAnyWeek = (me: Me) => uses(me, "TIMETABLE") && may(me, "SEE_TIM
 /** Families see the assignments of the class, teachers those of the own sections. */
 export const seesHomework = (me: Me) => uses(me, "ASSIGNMENTS") && (may(me, "SEE_HOMEWORK") || me.roles.some((r) => r === "PARENT" || r === "STUDENT"));
 
+// ---- What somebody has chosen on home. Every page follows it until logout, and the next person starts fresh
+
+type Chosen = { child?: number; use?: Use };
+let chosen: Chosen = {};
+const listeners = new Set<() => void>();
+const subscribe = (f: () => void) => (listeners.add(f), () => void listeners.delete(f));
+function choose(next: Chosen) {
+  chosen = { ...chosen, ...next };
+  for (const f of listeners) f();
+}
+const forgetChosen = () => ((chosen = {}), listeners.forEach((f) => f()));
+
+/** The child a family looks at: the switch on home, and every page of a child follows it. Empty: the first one. */
+export function useChild(): [number | undefined, (id?: number) => void] {
+  return [useSyncExternalStore(subscribe, () => chosen.child), (child) => choose({ child })];
+}
+
+/** How somebody who is both staff and family uses the app now: "Use the app as". */
+export function useAs(): [Use | undefined, (use: Use) => void] {
+  return [useSyncExternalStore(subscribe, () => chosen.use), (use) => choose({ use })];
+}
+
 /** Opened from what the phone kept, because there was no internet. It asks again until the server has answered. */
 type Session = Me & { kept?: true };
 
@@ -114,6 +136,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // Nothing of the last person stays in memory for the next one
       client.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
       client.setQueryData(["me"], null);
+      forgetChosen();
       void forgetAlerts();
       void forgetClass().catch(() => undefined);
       void stopSending();
