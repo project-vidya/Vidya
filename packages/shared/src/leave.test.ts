@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { aboutOf, aroundLeave, byAbsent, isAsked, leaveDates, leaveRuns, whoIsAway, yearWith, type LeaveBalance } from "./leave";
+import { aboutOf, aroundLeave, byAbsent, isAsked, leaveDates, leaveRuns, whoIsAway, withClientId, yearWith, type LeaveBalance } from "./leave";
 
 const balance = (more: Partial<LeaveBalance> = {}): LeaveBalance => ({
   type_id: 1, name: "Casual leave", is_paid: true, counts_days_off: false, is_active: true, has: 10, own: false, used: 3, waiting: 2, left: 5, ...more,
@@ -65,7 +65,16 @@ test("lessons to cover stand together for each teacher who is away", () => {
 test("a message leads to its page, and every other one to none", () => {
   const about = (kind: string) => aboutOf({ kind });
   expect(["leave_request", "leave_taken_back", "leave_answer", "substitute", "payslip"].map(about)).toEqual(["LEAVE_REQUEST", "LEAVE_REQUEST", "LEAVE_ANSWER", "SUBSTITUTE", "PAYSLIP"]);
+  expect(["student_leave_request", "student_leave_taken_back", "student_leave_answer"].map(about)).toEqual(["STUDENT_LEAVE_REQUEST", "STUDENT_LEAVE_REQUEST", "STUDENT_LEAVE_ANSWER"]);
   for (const other of ["manual", "absence", ""]) expect(about(other), other).toBeNull();
+});
+
+test("a request for a child keeps its ID until it says something else", () => {
+  let n = 0;
+  const ask = { student_id: 1, from_date: "2027-01-05", to_date: "2027-01-05", reason: "Fever" };
+  const first = withClientId(undefined, ask, () => `id-${++n}`);
+  expect(withClientId(first, ask, () => `id-${++n}`)).toEqual(first);
+  expect(withClientId(first, { ...ask, to_date: "2027-01-06" }, () => `id-${++n}`).client_id).toBe("id-2");
 });
 
 test("a leave has the days of the school year it lies in", () => {

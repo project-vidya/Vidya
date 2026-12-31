@@ -66,14 +66,14 @@ export function keep(r: Register, before?: Kept): Kept {
 export function onDay(kept: Kept, on: string): Kept | null {
   if (kept.on === on) return kept;
   if (kept.on > on) return null;
-  return { ...kept, on, version: null, saved: null, may: "SAVE", closed: null, students: kept.students.map((x) => ({ ...x, mark: null })) };
+  return { ...kept, on, version: null, saved: null, may: "SAVE", closed: null, students: kept.students.map((x) => ({ ...x, mark: null, on_leave: false })) };
 }
 
 /** An answer that was on its way while a save went through is older than what the phone knows. */
 export const isOlder = (r: { version?: number | null }, known: { version?: number | null }) => (r.version ?? 0) < (known.version ?? 0);
 
-/** Before the first save everybody stands on present. `saved`: somebody has marked it, or it waits on this phone. */
-export const startMark = (row: RegisterRow, saved: boolean): Mark | null => row.mark ?? (saved ? null : "PRESENT");
+/** Before the first save everybody stands on present, and who has approved leave on that. `saved`: somebody has marked it, or it waits on this phone. */
+export const startMark = (row: RegisterRow, saved: boolean): Mark | null => row.mark ?? (saved ? null : row.on_leave ? "LEAVE" : "PRESENT");
 
 /** The rows with the marks of a save on them. Children the save does not name keep what they have. */
 export function withMarks(rows: RegisterRow[], marks: OneMark[]): RegisterRow[] {
@@ -123,7 +123,8 @@ export function notPresent(marks: OneMark[], rows: RegisterRow[]) {
  * - `waiting`: never sent. A newer save takes its place.
  * - `tried`: sent at least once without an answer. Perhaps only the answer was lost, so it is never changed: the server knows its `client_id`.
  * - `refused`: the server said no, see `code`. Stays until the person has dealt with it.
- * - `left_out`: taken, but not for the children in `left_out`. Stays until the person has seen it.
+ * - `left_out`: taken, but not as sent: not for the children in `left_out`, and on leave for those in `leave_instead`. Stays until the person has
+ *   seen it.
  */
 export type Entry = {
   client_id: string;
@@ -137,6 +138,7 @@ export type Entry = {
   state: "waiting" | "tried" | "refused" | "left_out";
   code?: string;
   left_out?: number[];
+  leave_instead?: number[];
 };
 
 /** After these the same save can still be taken later. All other codes are a no. */
@@ -165,12 +167,20 @@ export const nextEntry = (queue: Entry[], done: ReadonlySet<string>) =>
 /** Kept before it is sent, or a lost answer would look as if it had never been sent. */
 export const markTried = (queue: Entry[], id: string): Entry[] => queue.map((e) => (e.client_id === id ? { ...e, state: "tried" } : e));
 
+/** What the server made of a save: without those it left out, and on leave who was sent as absent but has approved leave. */
+export function takenMarks(marks: OneMark[], { left_out, leave_instead = [] }: Schema["SavedRegister"]): OneMark[] {
+  return marks.filter((x) => !left_out.includes(x.id)).map((x) => (leave_instead.includes(x.id) ? { ...x, mark: "LEAVE" } : x));
+}
+
 /** The server has it. A newer one behind it goes on from there. */
 export function markTaken(queue: Entry[], id: string, saved: Schema["SavedRegister"]): Entry[] {
   const it = queue.find((e) => e.client_id === id);
   if (!it) return queue;
   return queue.flatMap((e): Entry[] => {
-    if (e === it) return saved.left_out.length ? [{ ...e, marks: [], state: "left_out", left_out: saved.left_out }] : [];
+    if (e === it) {
+      const { left_out, leave_instead = [] } = saved;
+      return left_out.length || leave_instead.length ? [{ ...e, marks: [], state: "left_out", left_out, leave_instead }] : [];
+    }
     if (!same(e, it)) return [e];
     // The new answer says again who was left out
     if (e.state === "left_out") return [];

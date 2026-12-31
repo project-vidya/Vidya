@@ -1,5 +1,5 @@
 import {
-  Failure, addEntry, clockError, countMarks, dropEntry, get, indiaDay, indiaTime, isOlder, isOpen, keep, markFailed, markTaken, markTried, nextEntry, onDay, stopsSending, withMarks,
+  Failure, addEntry, clockError, countMarks, dropEntry, get, indiaDay, indiaTime, isOlder, isOpen, keep, markFailed, markTaken, markTried, nextEntry, onDay, stopsSending, takenMarks, withMarks,
   type AttendanceDay, type Entry, type Kept,
 } from "@vidya/shared";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -295,10 +295,13 @@ let onRefused: (code: string) => void = () => {};
 
 /** What the phone keeps has the marks now, too. Children who were left out keep what they had. */
 const afterSave = <T extends Kept>(k: T, e: Entry, version: number, by: string): T =>
-  ({ ...k, version, saved: { at: e.marked_at, by, corrected: false }, closed: null, students: withMarks(k.students, e.marks) });
+  ({
+    ...k, version, saved: { at: e.marked_at, by, corrected: false }, closed: null,
+    students: withMarks(k.students, e.marks).map((x) => (e.leave_instead?.includes(x.id) ? { ...x, on_leave: true } : x)),
+  });
 
 async function taken(of: number, e: Entry, saved: Schema["SavedRegister"]) {
-  const mine = { ...e, marks: e.marks.filter((x) => !saved.left_out.includes(x.id)) };
+  const mine = { ...e, marks: takenMarks(e.marks, saved), leave_instead: saved.leave_instead };
   const k = registers.get(e.section_id) ?? (await inTurn(() => read<Kept>(sectionKey(e.section_id))));
   if (k?.on === e.on && !isOlder(saved, k) && still(of)) await keepRegister(afterSave(k, mine, saved.version, (await keptMe())?.name ?? "")).catch(() => undefined);
   await onTaken(mine, saved.version);

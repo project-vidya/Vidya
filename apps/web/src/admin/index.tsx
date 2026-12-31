@@ -1,6 +1,6 @@
 import { startsFromClasses } from "@vidya/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Banknote, Bell, Bus, CalendarCheck, CalendarDays, CalendarOff, FileSpreadsheet, GraduationCap, History, IdCard, KeyRound, Layers, LayoutDashboard, NotebookPen, School, ShieldCheck, Table2, UserRound, UserRoundCheck, UserRoundPen, UsersRound } from "lucide-react";
+import { Banknote, Bell, Bus, CalendarCheck, CalendarDays, CalendarMinus, CalendarOff, FileSpreadsheet, GraduationCap, History, IdCard, KeyRound, Layers, LayoutDashboard, NotebookPen, School, ShieldCheck, Table2, UserRound, UserRoundCheck, UserRoundPen, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes } from "react-router";
 import { get, school } from "@/api";
@@ -26,6 +26,7 @@ import { RightsPage } from "./Rights";
 import { SetupPage } from "./Setup";
 import { StaffAttendancePage } from "./StaffAttendance";
 import { StaffLeavePage } from "./StaffLeave";
+import { StudentLeavePage, loadStudentLeaves } from "./StudentLeave";
 import { SubstitutesPage } from "./Substitutes";
 import { loadLeaves } from "./leaves";
 import { TimetablePage } from "./Timetable";
@@ -40,12 +41,16 @@ function Panel() {
   const d = useQuery({ queryKey: ["admin", "dashboard"], queryFn: () => get(school.GET("/api/v1/dashboard")), enabled: may(me, "SEE_SCHOOL") && may(me, "MANAGE_LOGINS") });
   const seesLeave = may(me, "SEE_STAFF_LEAVE") && uses(me, "STAFF_LEAVE");
   const waiting = useQuery({ queryKey: ["admin", "staff-leave", "waiting"], queryFn: () => loadLeaves(false, { status: "PENDING", size: 1 }), enabled: seesLeave });
+  // Of students: those that this person can answer
+  const seesStudentLeave = may(me, "SEE_STUDENT_LEAVE") && uses(me, "ATTENDANCE");
+  const students = useQuery({ queryKey: ["admin", "student-leave", "waiting"], queryFn: () => loadStudentLeaves(false, { status: "PENDING", size: 1 }), enabled: seesStudentLeave });
   // The server checks every one of these again. A part that is off has no line in the menu, but its page still opens to look at what is there
   const work = [
     { show: startsFromClasses(me), path: "", icon: LayoutDashboard, text: "home", page: <StartPage /> },
     { show: may(me, "SEE_STUDENTS"), path: "students", icon: GraduationCap, text: "students", page: <StudentsPage /> },
     { show: seesCodes(me), path: "codes", icon: IdCard, text: "codes", page: <CodesPage /> },
     { show: may(me, "SEE_ATTENDANCE"), path: "attendance", icon: CalendarCheck, text: "attendance", page: <AttendancePage />, module: "ATTENDANCE" as const },
+    { show: may(me, "SEE_STUDENT_LEAVE"), path: "student-leave", icon: CalendarMinus, text: "studentLeave", page: <StudentLeavePage />, module: "ATTENDANCE" as const, count: students.data?.waiting },
     // Everybody may look
     { show: true, path: "calendar", icon: CalendarDays, text: "calendar", page: <CalendarPage />, module: "CALENDAR" as const },
     { show: may(me, "SEE_TIMETABLE"), path: "timetable", icon: Table2, text: "timetable", page: <TimetablePage />, module: "TIMETABLE" as const },

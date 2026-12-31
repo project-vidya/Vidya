@@ -20,6 +20,7 @@ use crate::{
     rights::Permission,
     setup::{locked_year, next_year},
     staff::{StillNamed, is_staff, roles_now, still_named},
+    student_leave::close_waiting,
     superadmin::today_in_india,
 };
 use axum::{
@@ -756,7 +757,10 @@ pub async fn set_status(a: Auth, Path(id): Path<u64>, Json(b): Json<SetStatus>) 
     set_outcome(db, &year, id, outcome).await?;
     match back {
         true => set_logins(db, &allow, true).await?,
-        false => block_leaving(db, &[id]).await?,
+        false => {
+            close_waiting(db, Some(id)).await?;
+            block_leaving(db, &[id]).await?;
+        }
     }
     let action = if back {
         "student_returned"

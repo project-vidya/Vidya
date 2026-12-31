@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { Bell, CalendarClock, KeyRound, Pencil, Plus, UserCheck, UserMinus } from "lucide-react";
+import { Bell, CalendarClock, CalendarMinus, KeyRound, Pencil, Plus, UserCheck, UserMinus } from "lucide-react";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useSearchParams } from "react-router";
@@ -222,6 +222,11 @@ export function StudentsPage() {
                 />
               ))}
               <StudentDetails id={shown.id} />
+              {may(me, "SEE_STUDENT_LEAVE") && uses(me, "ATTENDANCE") && (
+                <Link to={`/admin/student-leave?student=${shown.id}`} className={buttonVariants({ variant: "outline", className: "h-11 justify-self-start" })}>
+                  <CalendarMinus aria-hidden /> {t("studentLeave.ofStudent")}
+                </Link>
+              )}
               {changes && (
                 <div className="flex flex-wrap gap-2">
                   <Button variant="outline" className="h-11" onClick={() => setEditing(true)}><Pencil aria-hidden /> {t("app.change")}</Button>
