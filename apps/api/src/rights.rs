@@ -84,6 +84,16 @@ pub enum Permission {
     SeeHomework,
     /// Set, change, take back and check. A teacher only for the own subjects
     SetHomework,
+    /// Term exam marks of a section in every subject, and which sheets are missing
+    SeeMarks,
+    /// Of the own subjects in a section: a class teacher in every subject. Also hand a sheet in
+    EnterMarks,
+    /// Lock a sheet that was handed in, or give it back to its teacher
+    LockMarks,
+    /// A mark in a locked sheet or an earlier year, with a reason that the log keeps
+    CorrectMarks,
+    /// Gradebooks of the classes: exams, subjects, highest marks, grade scales and the date sheet
+    ManageExams,
     /// Holidays, events, and the weekly days off
     ChangeCalendar,
     /// Of every section and every teacher. A teacher sees the own week without it
@@ -146,6 +156,9 @@ impl Permission {
                 | DecideStudentLeave
                 | SeeHomework
                 | SetHomework
+                | SeeMarks
+                | EnterMarks
+                | LockMarks
         )
     }
 
@@ -165,6 +178,7 @@ impl Permission {
                 SeeAttendance,
                 SeeStudentLeave,
                 SeeHomework,
+                SeeMarks,
             ],
             ChangeStaff => &[SeeStaff],
             // Whoever can give a new password can also read what that login shows: a class teacher's
@@ -182,6 +196,9 @@ impl Permission {
                 DecideStudentLeave,
                 SeeHomework,
                 SetHomework,
+                SeeMarks,
+                EnterMarks,
+                LockMarks,
                 SeeStaffAttendance,
                 SeeStaffLeave,
                 SeeSalaries,
@@ -211,6 +228,9 @@ impl Permission {
                 DecideStudentLeave,
                 SeeHomework,
                 SetHomework,
+                SeeMarks,
+                EnterMarks,
+                LockMarks,
             ],
             // Moving a student into the own section would show the rest
             ManageYear => &[
@@ -222,6 +242,7 @@ impl Permission {
                 SeeAttendance,
                 SeeStudentLeave,
                 SeeHomework,
+                SeeMarks,
             ],
             // A correction is a register that is seen and saved
             CorrectAttendance => &[SeeStudents, SeeAttendance, MarkAttendance],
@@ -231,6 +252,9 @@ impl Permission {
             // Subjects and teachers are chosen from a list
             ChangeTimetable => &[SeeTimetable, SeeSchool, SeeStaff],
             ChangeBuses => &[SeeBuses, SeeStaff],
+            // A correction is a sheet that is seen. Exams are set up for classes and subjects from a list
+            CorrectMarks => &[SeeMarks, SeeStudents],
+            ManageExams => &[SeeSchool, SeeMarks],
             _ => &[],
         }
     }
@@ -248,6 +272,7 @@ impl Permission {
             SeeSalaries | PreparePayroll | ApprovePayroll => Some(Module::Payroll),
             SeeTimetable | ChangeTimetable => Some(Module::Timetable),
             SeeHomework | SetHomework => Some(Module::Assignments),
+            SeeMarks | EnterMarks | LockMarks | CorrectMarks | ManageExams => Some(Module::Exams),
             _ => None,
         }
     }
@@ -268,7 +293,8 @@ fn start(role: Role, permission: Permission) -> Reach {
         (Role::SchoolAdmin, _) => Reach::School,
         (
             Role::Principal,
-            SeeLog | SeeAttendance | SeeStudentLeave | SeeHomework | SeeTimetable | SeeStaffLeave,
+            SeeLog | SeeAttendance | SeeStudentLeave | SeeHomework | SeeTimetable | SeeStaffLeave
+            | SeeMarks | LockMarks,
         ) => Reach::School,
         (
             Role::Principal | Role::Accountant,
@@ -276,11 +302,13 @@ fn start(role: Role, permission: Permission) -> Reach {
             | SeeStaffAttendance,
         ) => Reach::School,
         (Role::Accountant, SeeSalaries | PreparePayroll) => Reach::School,
-        (Role::Teacher, SeeStudents | SeeHomework | SetHomework) => Reach::Taught,
+        (Role::Teacher, SeeStudents | SeeHomework | SetHomework | SeeMarks | EnterMarks) => {
+            Reach::Taught
+        }
         (
             Role::Teacher,
             SeeParentPhones | StudentCodes | SeeAttendance | MarkAttendance | SeeStudentLeave
-            | DecideStudentLeave,
+            | DecideStudentLeave | LockMarks,
         ) => Reach::Class,
         _ => Reach::None,
     }
@@ -1111,8 +1139,8 @@ mod tests {
         let of = |r| Changes::default().rights(None, &[r]);
         let (principal, teacher) = (of(Role::Principal), of(Role::Teacher));
         assert!(of(Role::SchoolAdmin).covers(&principal) && of(Role::SchoolAdmin).covers(&teacher));
-        // A class teacher sees codes, marks attendance, sets homework and decides about the leave of
-        // students, a principal only when the school says so
+        // A class teacher sees codes, marks attendance, sets homework, decides about the leave of
+        // students and enters marks, a principal only when the school says so
         assert!(!principal.covers(&teacher));
         let mut more = role(Role::Principal, StudentCodes, Reach::School);
         assert!(!more.rights(None, &[Role::Principal]).covers(&teacher));
@@ -1124,6 +1152,10 @@ mod tests {
         assert!(!more.rights(None, &[Role::Principal]).covers(&teacher));
         let decide = (Role::Principal, DecideStudentLeave);
         more.roles.insert(decide, Reach::School);
+        assert!(!more.rights(None, &[Role::Principal]).covers(&teacher));
+        // And enters term exam marks
+        more.roles
+            .insert((Role::Principal, EnterMarks), Reach::School);
         assert!(more.rights(None, &[Role::Principal]).covers(&teacher));
         assert!(principal.covers(&principal) && teacher.covers(&of(Role::Driver)));
         assert!(!of(Role::Accountant).covers(&principal) && !teacher.covers(&principal));

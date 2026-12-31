@@ -1,0 +1,31 @@
+# Gradebook and term exams
+
+Status: **server built** on the branch `gradebook` (31/12/2026), the panel follows on `gradebook-panel`. This is step 5 of [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) (section 6, "A gradebook for each class", and "Earlier years, for all changes"). Report cards, class tests and marks on the phone come after it, each in its own file.
+
+## What you decided
+
+| Question | Decision |
+| --- | --- |
+| One gradebook for the class, or one per section? | One for the class and school year, so that all sections are measured the same way. A section is a page in it, a subject a sheet |
+| Who enters marks? | The teacher of the subject in that section, on the panel or from Excel. A class teacher may enter every subject of the own section |
+| Who checks? | The class teacher sees the whole page of the section and what is missing, and locks or gives a sheet back. The principal sees all and can lock too |
+| Families | Never see marks. They see a report card once it is published (next step) |
+| Earlier years | Only to look. A mistake found later is corrected by the school admin with a reason, which the log keeps |
+| Marks | "Excused" beside "absent"; parts of a subject such as written and internal; subjects with a grade and no marks; marks only for a subject of the class and of the student |
+| Year choice | On top of the panel, for the office and teachers |
+
+## How it works
+
+- `gradebooks`: one per class and year, with its grade scale and the class name as it was that year. `exams` belong to a gradebook (Half-yearly, Annual), with how much each counts. `exam_subjects`: each subject of an exam, one row per part (`part` is empty for the whole subject), with highest and passing marks, or none for a subject with grades only, and the day and times of the date sheet.
+- `marks`: one row per part and student enrolment: marks, absent, excused, or a grade. The marks hang on the child's year, so a child who changes the section takes them along.
+- `gradebook_sheets`: one subject of an exam in one section. It goes from **open** to **handed in** to **locked**. No row means open and never saved. Each save raises its `version`; a save that sends an older version is refused (`marks_changed`), so two teachers who save at the same moment lose no mark. Saves of one exam take turns on its row.
+- Who may do what (`rights.rs`, module Exams): `SEE_MARKS` (teachers: the sections they teach, a class teacher every subject there), `ENTER_MARKS` (teachers: their own subjects), `LOCK_MARKS` (class teachers, the principal), `CORRECT_MARKS` (the admin), `MANAGE_EXAMS` (the admin: gradebooks, exams, subjects, grade scales, the date sheet).
+- A locked sheet, and every sheet of an earlier year, changes only through `CORRECT_MARKS` with a reason. The log keeps the old and the new mark. The set-up of an earlier year does not change at all.
+- Excel: `POST /imports/marks` with the columns Student ID, Part (empty without parts) and Marks (a number, AB, EX or a grade), only into an open sheet of the current year.
+- Routes: `GET /gradebooks?year=`, `GET /gradebooks/{id}`, `PUT /classes/{id}/gradebook`, `POST /gradebooks/{id}/exams`, `PUT/DELETE /exams/{id}`, `PUT /exams/{id}/subjects`, `PUT /exams/{id}/date-sheet`, `GET /exams/{id}/sections/{section}`, `GET/PUT /exams/{id}/sections/{section}/subjects/{subject}`, `PUT .../state`, `GET/POST/PUT /grade-scales`.
+
+## Left for later
+
+- Copying the gradebook of last year or of another class (the plan mentions it; not needed for the first school).
+- Report cards and publishing (step 6), class tests and term marks on the phone.
+- The total of the year from the weights of the exams: it belongs to the report card.
