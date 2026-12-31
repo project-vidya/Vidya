@@ -4,6 +4,7 @@ export * from "./classes";
 export * from "./client";
 export * from "./groups";
 export * from "./homework";
+export * from "./gradebook";
 export * from "./leave";
 export * from "./payroll";
 export * from "./staff";

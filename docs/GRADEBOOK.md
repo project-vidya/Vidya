@@ -1,6 +1,6 @@
 # Gradebook and term exams
 
-Status: **server built** on the branch `gradebook` (31/12/2026), the panel follows on `gradebook-panel`. This is step 5 of [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) (section 6, "A gradebook for each class", and "Earlier years, for all changes"). Report cards, class tests and marks on the phone come after it, each in its own file.
+Status: **built** on 31/12/2026: the server (pull request #27) and the panel (branch `gradebook-panel`). The panel screens and the Hindi texts were not yet checked by the owner. This is step 5 of [PHASE_1_REDESIGN.md](PHASE_1_REDESIGN.md) (section 6, "A gradebook for each class", and "Earlier years, for all changes"). Report cards, class tests and marks on the phone come after it, each in its own file.
 
 ## What you decided
 
@@ -23,6 +23,15 @@ Status: **server built** on the branch `gradebook` (31/12/2026), the panel follo
 - A locked sheet, and every sheet of an earlier year, changes only through `CORRECT_MARKS` with a reason. The log keeps the old and the new mark. The set-up of an earlier year does not change at all.
 - Excel: `POST /imports/marks` with the columns Student ID, Part (empty without parts) and Marks (a number, AB, EX or a grade), only into an open sheet of the current year.
 - Routes: `GET /gradebooks?year=`, `GET /gradebooks/{id}`, `PUT /classes/{id}/gradebook`, `POST /gradebooks/{id}/exams`, `PUT/DELETE /exams/{id}`, `PUT /exams/{id}/subjects`, `PUT /exams/{id}/date-sheet`, `GET /exams/{id}/sections/{section}`, `GET/PUT /exams/{id}/sections/{section}/subjects/{subject}`, `PUT .../state`, `GET/POST/PUT /grade-scales`.
+
+## The panel
+
+"Exams and marks" in the menu, for everybody with `SEE_MARKS`. On top the school year; an earlier one says "only looking".
+
+- The classes of the year, each with its exams. The admin sets up a gradebook for a class, and keeps the grade scales.
+- A gradebook: its exams, each with the date sheet and the marks of each section. The admin changes exams, subjects, parts and highest marks there.
+- The page of a section: every subject that this person sees, with its state and how many students have marks.
+- A sheet: roll number, name and a box for each part; Enter goes down to the next student. AB is absent, EX excused, a subject with grades only gets a choice. Save, hand in, lock or give back, and Excel (template and upload). A correction asks for the reason first.
 
 ## Left for later
 
