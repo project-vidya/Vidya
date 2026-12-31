@@ -3,9 +3,11 @@
 
 use crate::{
     auth::{Auth, find_login, my_children},
+    bus_stops::{BusStop, alerts_of, boardings_of, stops_of},
     db::SchoolDb,
     error::*,
     models::*,
+    modules::{Module, Modules},
     staff::roles_today,
 };
 use axum::{Json, extract::Path, http::StatusCode};
@@ -18,7 +20,7 @@ use sea_orm::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use utoipa::ToSchema;
 
 const STUDENTS_MAX: usize = 200;
@@ -32,13 +34,27 @@ fn in_hours(now: NaiveDateTime, weekdays: u8, from: NaiveTime, to: NaiveTime) ->
     weekdays >> now.weekday().num_days_from_monday() & 1 == 1 && (from..to).contains(&now.time())
 }
 
-#[derive(Serialize, FromQueryResult, ToSchema)]
-pub struct Rider {
-    #[serde(skip)]
+#[derive(FromQueryResult)]
+struct RiderRow {
     trip_id: u64,
+    id: u64,
+    student_id: String,
+    name: String,
+    name_hi: Option<String>,
+    stop_id: Option<u64>,
+}
+
+#[derive(Serialize, ToSchema, Clone, PartialEq)]
+pub struct Rider {
     pub student_id: String,
     pub name: String,
     pub name_hi: Option<String>,
+    /// Where the child gets on or off, one of `stops`. Empty while it has none
+    pub stop_id: Option<u64>,
+    /// While the bus is on its way: ON or NOT_COMING, as the driver tapped. Empty: not on yet
+    pub boarding: Option<String>,
+    /// Only for a parent and the own child: the messages about the bus are on
+    pub alert: Option<bool>,
 }
 
 /// Where a bus is now
@@ -71,12 +87,20 @@ pub struct BusTrip {
     /// The driver may start now
     pub open_now: bool,
     pub students: Vec<Rider>,
+    /// In the order of their times. A parent gets only the stops of the own children. Empty while the
+    /// school does not have bus stops
+    pub stops: Vec<BusStop>,
     /// Empty when the bus is not on this trip now
     pub live: Option<Live>,
 }
 
-/// `only`: a parent sees no other children on the bus.
-async fn load(db: &SchoolDb, which: Condition, only: Option<&[u64]>) -> Res<Vec<BusTrip>> {
+/// A parent and the own children: sees no other children on the bus, and no other stops.
+struct Family<'a> {
+    parent: u64,
+    children: &'a [u64],
+}
+
+async fn load(db: &SchoolDb, which: Condition, only: Option<Family<'_>>) -> Res<Vec<BusTrip>> {
     // shortcut: at most 200 trips, add pages when a school has more
     let trips = bus_trips::Entity::find()
         .filter(which)
@@ -110,20 +134,64 @@ async fn load(db: &SchoolDb, which: Condition, only: Option<&[u64]>) -> Res<Vec<
         .to((S::SchoolId, S::Id))
         .into();
     let mut q = bus_students::Entity::find()
-        .filter(B::TripId.is_in(ids))
+        .filter(B::TripId.is_in(ids.clone()))
         .join(JoinType::InnerJoin, student)
         .filter(S::Status.eq("ACTIVE"))
         .select_only()
         .column(B::TripId)
+        .column(S::Id)
         .column_as(S::AdmissionNo, "student_id")
         .columns([S::Name, S::NameHi])
+        .column(B::StopId)
         .order_by_asc(S::Name);
-    if let Some(only) = only {
-        q = q.filter(B::StudentId.is_in(only.to_vec()));
+    if let Some(f) = &only {
+        q = q.filter(B::StudentId.is_in(f.children.to_vec()));
     }
+    let rows = db.rows::<_, RiderRow>(q).await?;
+
+    // Stops, who got on and the messages only while the school has stops
+    let with_stops = Modules::load(db).await?.on(Module::BusStops);
+    let (mut stops, boarded, alerts) = match with_stops {
+        false => Default::default(),
+        true => {
+            let live: Vec<u64> = trips
+                .iter()
+                .filter(|t| t.is_active && in_hours(now, t.weekdays, t.track_from, t.track_to))
+                .filter_map(|t| runs.get(&t.id).map(|r| r.id))
+                .collect();
+            let alerts = match &only {
+                Some(f) => alerts_of(db, f.parent, f.children).await?,
+                None => HashSet::new(),
+            };
+            (
+                stops_of(db, &ids).await?,
+                boardings_of(db, &live).await?,
+                alerts,
+            )
+        }
+    };
     let mut riders: HashMap<u64, Vec<Rider>> = HashMap::new();
-    for r in db.rows::<_, Rider>(q).await? {
-        riders.entry(r.trip_id).or_default().push(r);
+    for r in rows {
+        let run = runs.get(&r.trip_id).map(|run| run.id);
+        riders.entry(r.trip_id).or_default().push(Rider {
+            boarding: run.and_then(|run| boarded.get(&(run, r.id)).cloned()),
+            alert: (with_stops && only.is_some()).then(|| alerts.contains(&r.id)),
+            stop_id: r.stop_id.filter(|_| with_stops),
+            student_id: r.student_id,
+            name: r.name,
+            name_hi: r.name_hi,
+        });
+    }
+    if only.is_some() {
+        for (trip, list) in stops.iter_mut() {
+            let theirs: HashSet<u64> = riders
+                .get(trip)
+                .into_iter()
+                .flatten()
+                .filter_map(|r| r.stop_id)
+                .collect();
+            list.retain(|s| theirs.contains(&s.id));
+        }
     }
 
     let rows = trips.into_iter().filter_map(|t| {
@@ -141,6 +209,7 @@ async fn load(db: &SchoolDb, which: Condition, only: Option<&[u64]>) -> Res<Vec<
             is_active: t.is_active,
             open_now,
             students: riders.remove(&t.id).unwrap_or_default(),
+            stops: stops.remove(&t.id).unwrap_or_default(),
             live: runs.remove(&t.id).filter(|_| open_now).map(|r| Live {
                 started_at: r.started_at,
                 lat: r.last_lat,
@@ -161,6 +230,9 @@ pub async fn list_trips(a: Auth) -> Res<Json<Vec<BusTrip>>> {
     if a.looking_back {
         for trip in &mut trips {
             (trip.open_now, trip.live) = (false, None);
+            for r in &mut trip.students {
+                r.boarding = None;
+            }
         }
     }
     Ok(Json(trips))
@@ -193,7 +265,11 @@ pub async fn my_trips(a: Auth) -> Res<Json<Vec<BusTrip>>> {
         let theirs = Condition::all()
             .add(T::Id.is_in(rides))
             .add(T::DriverUserId.ne(a.user.id));
-        mine.extend(load(&a.db, active(theirs), Some(&children)).await?);
+        let family = Family {
+            parent: a.user.id,
+            children: &children,
+        };
+        mine.extend(load(&a.db, active(theirs), Some(family)).await?);
     }
     Ok(Json(mine))
 }
@@ -343,13 +419,28 @@ async fn save(a: Auth, id: Option<u64>, b: SaveTrip) -> Res<Json<TripSaved>> {
             .await?
         }
     };
-    a.db.delete(bus_students::Entity::delete_many().filter(bus_students::Column::TripId.eq(id)))
-        .await?;
-    let rows = found.values().map(|student| bus_students::ActiveModel {
-        student_id: Set(*student),
-        trip_id: Set(id),
-        ..Default::default()
-    });
+    // Who stays keeps the stop
+    use bus_students::Column as B;
+    let on: Vec<u64> = found.values().copied().collect();
+    let q = bus_students::Entity::delete_many()
+        .filter(B::TripId.eq(id))
+        .filter(B::StudentId.is_not_in(on.clone()));
+    a.db.delete(q).await?;
+    let q = bus_students::Entity::find().filter(B::TripId.eq(id));
+    let there: HashSet<u64> =
+        a.db.all(q)
+            .await?
+            .into_iter()
+            .map(|r| r.student_id)
+            .collect();
+    let rows = on
+        .into_iter()
+        .filter(|s| !there.contains(s))
+        .map(|student| bus_students::ActiveModel {
+            student_id: Set(student),
+            trip_id: Set(id),
+            ..Default::default()
+        });
     a.db.insert_many(rows.collect()).await?;
     let after = json!({ "bus": plate, "direction": direction, "driver": driver.login_id,
         "from": b.track_from, "to": b.track_to, "students": found.len(), "active": b.is_active });
@@ -388,7 +479,7 @@ pub async fn change_trip(
 }
 
 /// Refuses another driver's trip, and everything outside the hours of the school.
-async fn my_open_trip(a: &Auth, id: u64) -> Res<bus_trips::Model> {
+pub(crate) async fn my_open_trip(a: &Auth, id: u64) -> Res<bus_trips::Model> {
     let q = bus_trips::Entity::find_by_id(id)
         .filter(T::DriverUserId.eq(a.user.id))
         .filter(T::IsActive.eq(true));
@@ -401,6 +492,15 @@ async fn my_open_trip(a: &Auth, id: u64) -> Res<bus_trips::Model> {
 
 fn my_running(a: &Auth) -> UpdateMany<bus_runs::Entity> {
     bus_runs::Entity::update_many()
+        .filter(R::DriverUserId.eq(a.user.id))
+        .filter(R::OnDate.eq(now_in_india().date()))
+        .filter(R::EndedAt.is_null())
+}
+
+/// The run of this trip that I started today and have not stopped.
+pub(crate) fn my_running_today(a: &Auth, trip: u64) -> Select<bus_runs::Entity> {
+    bus_runs::Entity::find()
+        .filter(R::TripId.eq(trip))
         .filter(R::DriverUserId.eq(a.user.id))
         .filter(R::OnDate.eq(now_in_india().date()))
         .filter(R::EndedAt.is_null())
@@ -488,6 +588,10 @@ pub async fn place(a: Auth, Path(id): Path<u64>, Json(b): Json<Place>) -> Res<St
         .filter(R::TripId.eq(trip.id));
     if a.db.update(q).await? == 0 {
         return Err(bad("bus_not_started"));
+    }
+    // The run is held now. Only this new place counts, nothing of it is kept
+    if Modules::load(&a.db).await?.on(Module::BusStops) {
+        crate::bus_stops::near(&a, &trip, (b.lat, b.lng)).await?;
     }
     a.db.commit().await?;
     Ok(StatusCode::NO_CONTENT)
