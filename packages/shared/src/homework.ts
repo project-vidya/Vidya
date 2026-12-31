@@ -3,7 +3,7 @@ import { addDays, dayText, weekdayText } from "./attendance";
 import { entriesIn, whyClosed, type SchoolCalendar } from "./calendar";
 import { Failure, type Schema } from "./client";
 
-// Homework in the code, "Assignments" for people
+// Homework, for people and in the code. Only the module key stays ASSIGNMENTS
 
 export type HomeworkCheck = Schema["HomeworkCheck"];
 export type HomeworkStudent = Schema["HomeworkStudent"];
@@ -52,9 +52,23 @@ export function nextSchoolDay(today: string, last: string, closed: { on: string 
   return on < last ? on : last;
 }
 
-/** What can still be done, the nearest last day first, and what is over, the latest first. `rows` come with the latest last day first. */
-export function byDue<R extends { due_on: string }>(rows: R[], today: string): { open: R[]; earlier: R[] } {
-  return { open: rows.filter((r) => r.due_on >= today).reverse(), earlier: rows.filter((r) => r.due_on < today) };
+// ---- The diary of a family
+
+/** The days on which homework was given, the newest first, each with its homework in the order of `rows`. `rows` come the newest first, over several pages. */
+export function byDay<R extends { given_on: string }>(rows: R[]): { day: string; rows: R[] }[] {
+  const days = new Map<string, R[]>();
+  for (const r of rows) days.set(r.given_on, [...(days.get(r.given_on) ?? []), r]);
+  return [...days].sort(([a], [b]) => (a < b ? 1 : a > b ? -1 : 0)).map(([day, rows]) => ({ day, rows }));
+}
+
+/** The day homework was given: Today, else Monday, 28/12/2026. A diary looks back, so there is no Tomorrow. */
+export const givenText = (day: string, today: string) => (day === today ? i18n.t("homework.today") : `${weekdayText(day)}, ${dayText(day)}`);
+
+/** What a family reads under one homework. What the teacher noted counts; until then the child's own word, which only the child can give or take back. */
+export function familyLine(row: { status?: HomeworkCheck | null; said_done_at?: string | null }, maySayDone: boolean): "checked" | "said" | "say" | "nothing" {
+  if (row.status) return "checked";
+  if (row.said_done_at) return "said";
+  return maySayDone ? "say" : "nothing";
 }
 
 // ---- What a teacher notes for each child

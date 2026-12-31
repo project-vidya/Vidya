@@ -1205,9 +1205,51 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The assignments of a child of mine, or of myself as a student */
+        /** The homework of a child of mine, or of myself as a student: a diary, the newest first */
         get: operations["my_homework"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/homework/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * As a parent, say that I have seen the homework a child of mine got on a day
+         * @description 404 for a child who is not mine, for a student, and for a day without homework. Marked twice is
+         *     marked once.
+         */
+        put: operations["mark_seen"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/homework/{id}/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * As a student, say "I've done it" about my homework, or take that back
+         * @description Only while the teacher has noted nothing: 409 `homework_checked` after that, because the check
+         *     counts. 404 for homework of another section or of a subject I do not take, and for a parent.
+         */
+        put: operations["say_done"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3985,6 +4027,11 @@ export interface components {
             remarks?: string | null;
             /** Format: int32 */
             roll_no?: number | null;
+            /**
+             * Format: date-time
+             * @description When the student said "I've done it". Only a sign: what the teacher notes counts
+             */
+            said_done_at?: string | null;
             status?: components["schemas"]["HomeworkCheck"] | null;
             student_id: string;
         };
@@ -4524,8 +4571,14 @@ export interface components {
             on: string;
         };
         MyHomework: {
-            /** @description Of the section the child is in now, the latest last day first */
+            /** @description I am a parent of the child and may mark a day as seen */
+            may_mark_seen: boolean;
+            /** @description I am the child and may say "I've done it" */
+            may_say_done: boolean;
+            /** @description Of the section the child is in now, the newest first */
             rows: components["schemas"]["Page_MyHomeworkRow"];
+            /** @description Of the days in `rows`, those a parent has marked as seen */
+            seen: string[];
             /**
              * Format: date
              * @description In India
@@ -5048,9 +5101,19 @@ export interface components {
                  * @description The last day
                  */
                 due_on: string;
+                /**
+                 * Format: date
+                 * @description The day it was given, in India. The diary goes by it
+                 */
+                given_on: string;
                 /** Format: int64 */
                 id: number;
                 remarks?: string | null;
+                /**
+                 * Format: date-time
+                 * @description When the child said "I've done it". Only a sign until the teacher has noted something
+                 */
+                said_done_at?: string | null;
                 status?: components["schemas"]["HomeworkCheck"] | null;
                 subject: string;
                 subject_hi?: string | null;
@@ -5980,6 +6043,10 @@ export interface components {
             /** @description Of the week as it is now */
             version: string;
         };
+        SayDone: {
+            /** @description False takes it back */
+            done: boolean;
+        };
         SchoolCalendar: {
             /** @description Every day without school, oldest first: for the class of the student, or for all classes */
             closed: components["schemas"]["ClosedDay"][];
@@ -6136,6 +6203,18 @@ export interface components {
             student_ids: number[];
             /** Format: int64 */
             user_id: number;
+        };
+        SeenDay: {
+            /**
+             * Format: date
+             * @description A day on which the child got homework, in India
+             */
+            day: string;
+            /**
+             * Format: int64
+             * @description The child, by `id`
+             */
+            student: number;
         };
         SendResult: {
             /**
@@ -9853,6 +9932,74 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    mark_seen: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeenDay"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    say_done: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SayDone"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

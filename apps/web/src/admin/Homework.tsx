@@ -352,6 +352,7 @@ function Children({ students, draft, onCheck }: { students: HomeworkStudent[]; d
                 <p className="text-base font-semibold">{localName(s)}</p>
                 <p className="flex flex-wrap gap-x-3 text-sm text-muted-foreground tabular-nums">
                   <span>{s.student_id}</span>
+                  {s.said_done_at && <span className="font-semibold text-foreground">{t("homework.saidDoneSign")}</span>}
                   {changedChecks([s], draft).length > 0 && <span className="font-semibold text-foreground">{t("year.notSaved")}</span>}
                 </p>
               </div>
