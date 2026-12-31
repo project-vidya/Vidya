@@ -2,7 +2,7 @@
 //! scale and its exams. Each exam has the subjects of the class, some in parts, with highest and
 //! passing marks and a day on the date sheet. A section is a page, a subject a sheet that its teacher
 //! fills in and hands in, and that the class teacher or the office locks. Families never read marks:
-//! they see a report card once it is published (`report_cards.rs`, later).
+//! they see a report card once it is published (`report_cards.rs`).
 //!
 //! An earlier school year only shows. A mark there, or in a locked sheet, changes only by somebody
 //! with `CorrectMarks`, with a reason that the log keeps beside the old and the new mark.
@@ -46,12 +46,12 @@ const MAX_MARKS: u32 = 1000;
 // ── Years ───────────────────────────────────────────────────────────────────
 
 /// A year and whether it is over: then it only shows.
-struct Year {
-    model: academic_years::Model,
-    closed: bool,
+pub(crate) struct Year {
+    pub(crate) model: academic_years::Model,
+    pub(crate) closed: bool,
 }
 
-async fn year_of(db: &SchoolDb, id: u64) -> Res<Year> {
+pub(crate) async fn year_of(db: &SchoolDb, id: u64) -> Res<Year> {
     let current = current_year(db).await?;
     let q = academic_years::Entity::find_by_id(id);
     let model = db.one(q).await?.ok_or(NOT_FOUND)?;
@@ -101,7 +101,7 @@ fn time(typed: &Option<String>) -> Res<Option<NaiveTime>> {
     parsed.map_err(|_| bad("exam_times_wrong"))
 }
 
-async fn subject_names(db: &SchoolDb) -> Res<HashMap<u64, subjects::Model>> {
+pub(crate) async fn subject_names(db: &SchoolDb) -> Res<HashMap<u64, subjects::Model>> {
     let all = db.all(subjects::Entity::find()).await?.into_iter();
     Ok(all.map(|s| (s.id, s)).collect())
 }
@@ -121,7 +121,7 @@ async fn subjects_of_class(db: &SchoolDb, year: u64, class: u64) -> Res<HashSet<
 }
 
 /// Sees the marks of the whole school: also of a class that has no section yet.
-fn sees_school(a: &Auth) -> bool {
+pub(crate) fn sees_school(a: &Auth) -> bool {
     a.rights.reach(Permission::SeeMarks) == Reach::School
 }
 
@@ -137,7 +137,7 @@ async fn sees_class(a: &Auth, year: u64, class: u64) -> Res<bool> {
         .any(|s| seen.any(*s)))
 }
 
-async fn gradebook(db: &SchoolDb, id: u64) -> Res<gradebooks::Model> {
+pub(crate) async fn gradebook(db: &SchoolDb, id: u64) -> Res<gradebooks::Model> {
     let q = gradebooks::Entity::find_by_id(id);
     db.one(q).await?.ok_or(NOT_FOUND)
 }
@@ -167,7 +167,7 @@ async fn exam_to_change(db: &SchoolDb, id: u64) -> Res<(exams::Model, gradebooks
     }
 }
 
-async fn parts_of(db: &SchoolDb, exam: u64) -> Res<Vec<exam_subjects::Model>> {
+pub(crate) async fn parts_of(db: &SchoolDb, exam: u64) -> Res<Vec<exam_subjects::Model>> {
     let q = exam_subjects::Entity::find()
         .filter(Es::ExamId.eq(exam))
         .order_by_asc(Es::SubjectId)
@@ -1132,17 +1132,17 @@ pub async fn set_date_sheet(
 
 /// A student of a section in a year: in the current one only those still at school.
 #[derive(FromQueryResult)]
-struct Pupil {
-    id: u64,
-    student_id: String,
-    name: String,
-    name_hi: Option<String>,
-    roll_no: Option<u16>,
-    enrolment: u64,
-    class_id: u64,
+pub(crate) struct Pupil {
+    pub(crate) id: u64,
+    pub(crate) student_id: String,
+    pub(crate) name: String,
+    pub(crate) name_hi: Option<String>,
+    pub(crate) roll_no: Option<u16>,
+    pub(crate) enrolment: u64,
+    pub(crate) class_id: u64,
 }
 
-async fn pupils(db: &SchoolDb, year: &Year, section: u64) -> Res<Vec<Pupil>> {
+pub(crate) async fn pupils(db: &SchoolDb, year: &Year, section: u64) -> Res<Vec<Pupil>> {
     let student: RelationDef = student_enrollments::Entity::belongs_to(students::Entity)
         .from((En::SchoolId, En::StudentId))
         .to((St::SchoolId, St::Id))
@@ -1170,7 +1170,7 @@ async fn pupils(db: &SchoolDb, year: &Year, section: u64) -> Res<Vec<Pupil>> {
 }
 
 /// What is stored for these parts: by part and enrolment.
-async fn stored(db: &SchoolDb, parts: &[u64]) -> Res<HashMap<(u64, u64), marks::Model>> {
+pub(crate) async fn stored(db: &SchoolDb, parts: &[u64]) -> Res<HashMap<(u64, u64), marks::Model>> {
     if parts.is_empty() {
         return Ok(HashMap::new());
     }

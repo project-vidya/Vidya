@@ -94,6 +94,10 @@ pub enum Permission {
     CorrectMarks,
     /// Gradebooks of the classes: exams, subjects, highest marks, grade scales and the date sheet
     ManageExams,
+    /// The class teacher's remark on the report cards of a section
+    WriteRemarks,
+    /// Look at the report cards of a class before they go out, publish them, and publish a corrected one
+    PublishReportCards,
     /// Holidays, events, and the weekly days off
     ChangeCalendar,
     /// Of every section and every teacher. A teacher sees the own week without it
@@ -159,6 +163,7 @@ impl Permission {
                 | SeeMarks
                 | EnterMarks
                 | LockMarks
+                | WriteRemarks
         )
     }
 
@@ -199,6 +204,7 @@ impl Permission {
                 SeeMarks,
                 EnterMarks,
                 LockMarks,
+                WriteRemarks,
                 SeeStaffAttendance,
                 SeeStaffLeave,
                 SeeSalaries,
@@ -231,6 +237,7 @@ impl Permission {
                 SeeMarks,
                 EnterMarks,
                 LockMarks,
+                WriteRemarks,
             ],
             // Moving a student into the own section would show the rest
             ManageYear => &[
@@ -255,6 +262,8 @@ impl Permission {
             // A correction is a sheet that is seen. Exams are set up for classes and subjects from a list
             CorrectMarks => &[SeeMarks, SeeStudents],
             ManageExams => &[SeeSchool, SeeMarks],
+            // A preview shows every mark of the class
+            PublishReportCards => &[SeeSchool, SeeMarks],
             _ => &[],
         }
     }
@@ -273,6 +282,7 @@ impl Permission {
             SeeTimetable | ChangeTimetable => Some(Module::Timetable),
             SeeHomework | SetHomework => Some(Module::Assignments),
             SeeMarks | EnterMarks | LockMarks | CorrectMarks | ManageExams => Some(Module::Exams),
+            WriteRemarks | PublishReportCards => Some(Module::Exams),
             _ => None,
         }
     }
@@ -294,7 +304,7 @@ fn start(role: Role, permission: Permission) -> Reach {
         (
             Role::Principal,
             SeeLog | SeeAttendance | SeeStudentLeave | SeeHomework | SeeTimetable | SeeStaffLeave
-            | SeeMarks | LockMarks,
+            | SeeMarks | LockMarks | PublishReportCards,
         ) => Reach::School,
         (
             Role::Principal | Role::Accountant,
@@ -308,7 +318,7 @@ fn start(role: Role, permission: Permission) -> Reach {
         (
             Role::Teacher,
             SeeParentPhones | StudentCodes | SeeAttendance | MarkAttendance | SeeStudentLeave
-            | DecideStudentLeave | LockMarks,
+            | DecideStudentLeave | LockMarks | WriteRemarks,
         ) => Reach::Class,
         _ => Reach::None,
     }
@@ -1140,7 +1150,7 @@ mod tests {
         let (principal, teacher) = (of(Role::Principal), of(Role::Teacher));
         assert!(of(Role::SchoolAdmin).covers(&principal) && of(Role::SchoolAdmin).covers(&teacher));
         // A class teacher sees codes, marks attendance, sets homework, decides about the leave of
-        // students and enters marks, a principal only when the school says so
+        // students, enters marks and writes remarks, a principal only when the school says so
         assert!(!principal.covers(&teacher));
         let mut more = role(Role::Principal, StudentCodes, Reach::School);
         assert!(!more.rights(None, &[Role::Principal]).covers(&teacher));
@@ -1153,9 +1163,12 @@ mod tests {
         let decide = (Role::Principal, DecideStudentLeave);
         more.roles.insert(decide, Reach::School);
         assert!(!more.rights(None, &[Role::Principal]).covers(&teacher));
-        // And enters term exam marks
+        // And enters term exam marks, and writes the remarks of report cards
         more.roles
             .insert((Role::Principal, EnterMarks), Reach::School);
+        assert!(!more.rights(None, &[Role::Principal]).covers(&teacher));
+        more.roles
+            .insert((Role::Principal, WriteRemarks), Reach::School);
         assert!(more.rights(None, &[Role::Principal]).covers(&teacher));
         assert!(principal.covers(&principal) && teacher.covers(&of(Role::Driver)));
         assert!(!of(Role::Accountant).covers(&principal) && !teacher.covers(&principal));
