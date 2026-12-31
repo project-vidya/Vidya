@@ -13,7 +13,7 @@ use crate::{
     models::*,
     modules::{Module, Modules},
     people::{active_enrolled, current_year},
-    rights::{Permission, Sections},
+    rights::{Permission, Sections, Subjects},
     student_leave::LeaveRights,
     substitutes,
     timetable::{Lesson, Period, SectionName, all_sections, lessons, section_named, shown_periods},
@@ -48,6 +48,10 @@ pub enum ClassPart {
     Timetable,
     /// Leave of the students
     Leave,
+    /// Class tests of the subjects this person sees here
+    ClassTests,
+    /// Term exam marks of the gradebook, of the subjects this person sees here
+    TermMarks,
 }
 
 /// What this person may see where, for the parts that the school has now.
@@ -62,6 +66,8 @@ struct Reach {
     homework: Option<Places>,
     timetable: Option<Sections>,
     calendar: bool,
+    /// Of the module Exams: the subjects whose marks this person sees
+    marks: Option<Subjects>,
 }
 
 impl Reach {
@@ -91,6 +97,10 @@ impl Reach {
                 }
             }),
             calendar: modules.on(Module::Calendar),
+            marks: match modules.on(Module::Exams) {
+                true => Some(a.subjects(Permission::SeeMarks, year).await?),
+                false => None,
+            },
             named,
         })
     }
@@ -109,6 +119,10 @@ impl Reach {
 
     fn homework(&self, section: u64) -> bool {
         self.homework.as_ref().is_some_and(|p| p.see(section))
+    }
+
+    fn marks(&self, section: u64) -> bool {
+        self.marks.as_ref().is_some_and(|m| m.any(section))
     }
 
     fn timetable(&self, section: u64) -> bool {
@@ -131,6 +145,8 @@ impl Reach {
                 ClassPart::Leave,
                 self.leave.as_ref().is_some_and(|l| l.see(section)),
             ),
+            (ClassPart::ClassTests, self.marks(section)),
+            (ClassPart::TermMarks, self.marks(section)),
         ]
         .into_iter()
         .filter_map(|(part, open)| open.then_some(part))

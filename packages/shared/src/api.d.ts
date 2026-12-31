@@ -460,6 +460,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/class-tests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One class test with the marks of the class */
+        get: operations["one_test"];
+        put?: never;
+        post?: never;
+        /**
+         * Take back a class test that was not shared, with its marks
+         * @description 409 `marks_changed`. 422 `test_shared`.
+         */
+        delete: operations["delete_class_test"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/class-tests/{id}/marks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save marks of a class test
+         * @description Only its teacher sees them, and the office, until they are shared.
+         *     409 `marks_changed`. 422 `test_shared`, `year_closed`, `marks_too_high`, `not_taking_subject`.
+         */
+        put: operations["save_marks"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/class-tests/{id}/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Share the marks of a class test with the families
+         * @description Each student who takes the subject and the parents get one message with the own mark, or that the
+         *     child was absent. After this the marks do not change.
+         *     409 `marks_changed`. 422 `marks_missing`: every student needs a mark or absent. `test_shared`.
+         */
+        post: operations["share"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/classes": {
         parameters: {
             query?: never;
@@ -791,6 +855,55 @@ export interface paths {
          * @description 422 `year_closed`: the year is over. 422 `too_many_rows`: 20 exams already.
          */
         post: operations["add_exam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/gradebooks/{id}/sections/{section}/remarks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * The class teacher's remarks for the report cards of a section
+         * @description Only in the current year. A remark changed after publishing goes out with the next version.
+         *     422 `year_closed`, `remark_too_long`.
+         */
+        put: operations["set_remarks"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/gradebooks/{id}/sections/{section}/report-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The report cards of a section: as they would be published now, and what was published
+         * @description For the class teacher, and those who publish. 404 for everybody else.
+         */
+        get: operations["section_cards"];
+        put?: never;
+        /**
+         * Publish the report cards of a section
+         * @description Every sheet of the section in the exams of the card must be locked, and every student must have
+         *     something in each part. A card that is the same as the published one stays as it is; one that
+         *     differs goes out as the next version, with the reason, and the families get a message.
+         *
+         *     422 `sheets_not_locked`, `marks_missing`, `reason_needed`, `reason_too_long`.
+         */
+        post: operations["publish"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1178,6 +1291,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/class-tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The class tests of a child of mine, or of myself as a student, this year: what is coming, and the
+         *     own marks with the class average
+         */
+        get: operations["my_tests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/classes": {
         parameters: {
             query?: never;
@@ -1190,6 +1323,26 @@ export interface paths {
          *     ones, the office all of them, and a driver none
          */
         get: operations["my_classes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/date-sheet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The date sheet of a child of mine, or of myself as a student: the subjects the child takes, this
+         *     year. No marks
+         */
+        get: operations["my_date_sheet"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1355,6 +1508,43 @@ export interface paths {
         };
         /** One payslip of mine */
         get: operations["my_payslip"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/report-cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The published report cards of a child of mine, or of myself as a student, of every year */
+        get: operations["my_cards"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/report-cards/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One report card of a child of mine, or of myself as a student: only its latest version
+         * @description 404 for a card of another child, and for an older version.
+         */
+        get: operations["my_card"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1804,6 +1994,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/report-cards/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One published version of a report card, also an older one
+         * @description For the class teacher of the section, and those who publish. 404 for everybody else.
+         */
+        get: operations["one_card"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/school/color": {
         parameters: {
             query?: never;
@@ -1891,6 +2101,29 @@ export interface paths {
         get: operations["activity"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sections/{id}/class-tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The class tests of a section this year */
+        get: operations["section_tests"];
+        put?: never;
+        /**
+         * Plan a class test of an own subject
+         * @description With `tell`, the students who take the subject and their parents get one message now, and see the
+         *     test in the app until its day.
+         *     422 `not_in_class`, `not_in_year`, `topic_wrong`, `max_marks_wrong`.
+         */
+        post: operations["plan"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3236,6 +3469,91 @@ export interface components {
             /** @description Up to 300 letters, for the person */
             reason: string;
         };
+        /** @description What a family reads: fixed when it was published. */
+        Card: {
+            admission_no: string;
+            /** @description As the class was called that year */
+            class_name: string;
+            exams: components["schemas"]["CardExam"][];
+            grade?: string | null;
+            kind: components["schemas"]["CardKind"];
+            /** Format: double */
+            max_total?: number | null;
+            /** @description Every subject with passing marks was passed */
+            passed: boolean;
+            /** Format: double */
+            percent?: number | null;
+            /** @description Of the class teacher */
+            remark?: string | null;
+            /** Format: int32 */
+            roll_no?: number | null;
+            school: string;
+            school_hi?: string | null;
+            section_name: string;
+            student: string;
+            student_hi?: string | null;
+            /** @description By name */
+            subjects: components["schemas"]["CardSubject"][];
+            /** @description The exam. Empty for the whole year */
+            title: string;
+            title_hi?: string | null;
+            /**
+             * Format: double
+             * @description Of a card for one exam
+             */
+            total?: number | null;
+            /** @description The school year, such as 2026-27 */
+            year: string;
+        };
+        CardExam: {
+            name: string;
+            name_hi?: string | null;
+            /**
+             * Format: double
+             * @description Percent of the year's result
+             */
+            weight: number;
+        };
+        /** @enum {string} */
+        CardKind: "EXAM" | "YEAR";
+        /** @description One part of a subject in one exam, as printed. */
+        CardPart: {
+            absent?: boolean;
+            /** @description Ill, or came after the exam: not counted */
+            excused?: boolean;
+            /** @description Of a subject that has only grades */
+            grade?: string | null;
+            /** Format: double */
+            marks?: number | null;
+            /** Format: double */
+            max_marks?: number | null;
+            /** @description Empty: the whole subject */
+            part: string;
+        };
+        CardSubject: {
+            /** @description In the order of `exams` of the card */
+            exams: components["schemas"]["CardSubjectExam"][];
+            grade?: string | null;
+            /** @description Empty for a subject without passing marks */
+            passed?: boolean | null;
+            /** Format: double */
+            percent?: number | null;
+            subject: string;
+            subject_hi?: string | null;
+        };
+        /** @description A subject in one exam: its parts, and what they come to. */
+        CardSubjectExam: {
+            grade?: string | null;
+            /**
+             * Format: double
+             * @description Absent counts as nothing, excused not at all
+             */
+            marks?: number | null;
+            /** Format: double */
+            max_marks?: number | null;
+            /** @description Empty: the subject was not in this exam */
+            parts: components["schemas"]["CardPart"][];
+        };
         ChangeHomework: {
             /** @description Up to 2000 letters. It can hold links */
             body?: string | null;
@@ -3353,7 +3671,7 @@ export interface components {
          * @description A part of a class that this person can open
          * @enum {string}
          */
-        ClassPart: "STUDENTS" | "ATTENDANCE" | "ASSIGNMENTS" | "NEW_ASSIGNMENT" | "TIMETABLE" | "LEAVE";
+        ClassPart: "STUDENTS" | "ATTENDANCE" | "ASSIGNMENTS" | "NEW_ASSIGNMENT" | "TIMETABLE" | "LEAVE" | "CLASS_TESTS" | "TERM_MARKS";
         ClassRow: {
             /** Format: int64 */
             id: number;
@@ -3372,6 +3690,78 @@ export interface components {
             name: string;
             /** Format: int64 */
             user_id: number;
+        };
+        ClassTest: {
+            /**
+             * Format: double
+             * @description Of the marks, absent left out
+             */
+            average?: number | null;
+            class_name: string;
+            /** Format: date */
+            held_on: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: double */
+            max_marks: number;
+            /** @description This person may enter marks, share them, or take the test back */
+            may_enter: boolean;
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            /** Format: date-time */
+            shared_at?: string | null;
+            /** @description Who takes the subject, by roll number */
+            students: components["schemas"]["ClassTestStudent"][];
+            subject: string;
+            subject_hi?: string | null;
+            /** Format: int64 */
+            subject_id: number;
+            told: boolean;
+            topic: string;
+            /**
+             * Format: int32
+             * @description Send it back with a save
+             */
+            version: number;
+        };
+        ClassTestRow: {
+            /** @description Of them, with a mark or absent */
+            entered: number;
+            /** Format: date */
+            held_on: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: double */
+            max_marks: number;
+            /** @description This person may enter marks, share them, or take the test back */
+            may_enter: boolean;
+            /**
+             * Format: date-time
+             * @description Each family got the own child's mark: nothing changes any more
+             */
+            shared_at?: string | null;
+            /** @description Who take the subject */
+            students: number;
+            subject: string;
+            subject_hi?: string | null;
+            /** Format: int64 */
+            subject_id: number;
+            /** @description The families heard of the plan */
+            told: boolean;
+            topic: string;
+        };
+        ClassTestStudent: {
+            absent: boolean;
+            /** Format: int64 */
+            id: number;
+            /** Format: double */
+            marks?: number | null;
+            name: string;
+            name_hi?: string | null;
+            /** Format: int32 */
+            roll_no?: number | null;
+            student_id: string;
         };
         /** @description Why there is no school. Both titles are empty for a weekly day off */
         Closed: {
@@ -3402,6 +3792,15 @@ export interface components {
             /** @enum {string} */
             of: "STUDENTS";
             student_ids: number[];
+        };
+        ComingTest: {
+            /** Format: date */
+            held_on: string;
+            /** Format: double */
+            max_marks: number;
+            subject: string;
+            subject_hi?: string | null;
+            topic: string;
         };
         /** @description How often there is each mark */
         Counts: {
@@ -3491,6 +3890,23 @@ export interface components {
             /** Format: int64 */
             teachers: number;
             year: string;
+        };
+        DateSheetDay: {
+            ends_at?: string | null;
+            /** Format: date */
+            exam_date: string;
+            /** @description Empty: the whole subject */
+            part: string;
+            /** @description HH:MM */
+            starts_at?: string | null;
+            subject: string;
+            subject_hi?: string | null;
+        };
+        DateSheetExam: {
+            /** @description By day and time */
+            days: components["schemas"]["DateSheetDay"][];
+            name: string;
+            name_hi?: string | null;
         };
         DayLeave: {
             /** @description Only for those who may see staff leave. Two halves can be two leaves */
@@ -4477,6 +4893,13 @@ export interface components {
             students: components["schemas"]["MyStudent"][];
             two_step: boolean;
         };
+        /** @description What is missing before the cards of a section can go out. */
+        MissingSheet: {
+            exam: string;
+            state: components["schemas"]["SheetState"];
+            subject: string;
+            subject_hi?: string | null;
+        };
         /**
          * @description Groups, and behind each its parts, in the order of the pages. Only a part has routes. Plans, the
          *     switches of a school and what it hides can name both.
@@ -4546,6 +4969,36 @@ export interface components {
             /** Format: int64 */
             to_section_id?: number | null;
         };
+        MyCard: {
+            class_name: string;
+            /** @description Published again after a correction */
+            corrected: boolean;
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["CardKind"];
+            /** Format: date-time */
+            published_at: string;
+            section_name: string;
+            /** @description The exam. Empty for the whole year */
+            title: string;
+            title_hi?: string | null;
+            year: string;
+        };
+        MyCards: {
+            /** @description The latest version of each, the newest year first */
+            cards: components["schemas"]["MyCard"][];
+        };
+        MyClassTests: {
+            /** @description Tests the families were told of, from today, the nearest first */
+            coming: components["schemas"]["ComingTest"][];
+            /** @description Tests whose marks were shared, the latest first */
+            results: components["schemas"]["TestResult"][];
+            /**
+             * Format: date
+             * @description The day in India
+             */
+            today: string;
+        };
         MyClasses: {
             /** @description In the order of the classes */
             classes: components["schemas"]["ClassCard"][];
@@ -4564,6 +5017,10 @@ export interface components {
             /** @description The name of the holiday. Empty for a weekly day off */
             title?: string | null;
             title_hi?: string | null;
+        };
+        MyDateSheet: {
+            /** @description The exams of this year that have days on the date sheet, in their order */
+            exams: components["schemas"]["DateSheetExam"][];
         };
         MyDay: {
             mark: components["schemas"]["Mark"];
@@ -4703,6 +5160,15 @@ export interface components {
              */
             students: number;
         };
+        MyReportCard: {
+            card: components["schemas"]["Card"];
+            /** @description Published again after a correction: this is the corrected one */
+            corrected: boolean;
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            published_at: string;
+        };
         MyStaffMonth: {
             /**
              * @description Days of the whole month, also ahead, on which the whole school has no school. Without those
@@ -4816,6 +5282,24 @@ export interface components {
         NewClass: {
             name: string;
             sections: string[];
+        };
+        NewClassTest: {
+            /**
+             * Format: date
+             * @description In this school year
+             */
+            held_on: string;
+            /**
+             * Format: double
+             * @description Above 0, up to 1000
+             */
+            max_marks: number;
+            /** Format: int64 */
+            subject_id: number;
+            /** @description Tell the students and their parents now */
+            tell: boolean;
+            /** @description Up to 150 letters, such as Fractions */
+            topic: string;
         };
         NewExam: {
             /** @description Up to 80 letters, such as Half-yearly */
@@ -5013,6 +5497,28 @@ export interface components {
             passing_marks?: number | null;
             /** Format: int64 */
             subject_id: number;
+        };
+        OneRemark: {
+            /** @description Up to 300 letters. Empty: taken away */
+            remark?: string | null;
+            /**
+             * Format: int64
+             * @description The student, by `id`
+             */
+            student_id: number;
+        };
+        OneTestMark: {
+            absent?: boolean;
+            /**
+             * Format: double
+             * @description Neither: the mark is taken away
+             */
+            marks?: number | null;
+            /**
+             * Format: int64
+             * @description The student, by `id`
+             */
+            student_id: number;
         };
         /**
          * @description What becomes of a student at the end of the year
@@ -5377,7 +5883,7 @@ export interface components {
             starts_at: string;
         };
         /** @enum {string} */
-        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "SEE_MARKS" | "ENTER_MARKS" | "LOCK_MARKS" | "CORRECT_MARKS" | "MANAGE_EXAMS" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
+        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "SEE_MARKS" | "ENTER_MARKS" | "LOCK_MARKS" | "CORRECT_MARKS" | "MANAGE_EXAMS" | "WRITE_REMARKS" | "PUBLISH_REPORT_CARDS" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
         PermissionInfo: {
             /** @description Cannot be given to anybody but a school admin */
             admin_only: boolean;
@@ -5539,6 +6045,44 @@ export interface components {
             from: number;
             /** Format: double */
             monthly: number;
+        };
+        Publish: {
+            /**
+             * Format: int64
+             * @description Empty: the card of the whole year
+             */
+            exam_id?: number | null;
+            /** @description Needed when a card that was published changes: why. Up to 300 letters */
+            reason?: string | null;
+        };
+        PublishedCard: {
+            card: components["schemas"]["Card"];
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            published_at: string;
+            /** @description Why it was published again */
+            reason?: string | null;
+            /** Format: int32 */
+            version: number;
+        };
+        PublishedCards: {
+            /** @description Published again, as the next version */
+            corrected: number;
+            /** @description Published for the first time */
+            new: number;
+            /** @description The same as what was published: left as it is */
+            unchanged: number;
+        };
+        PublishedVersion: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            published_at: string;
+            /** @description Why it was published again */
+            reason?: string | null;
+            /** Format: int32 */
+            version: number;
         };
         /**
          * @description How far a right goes. Ordered: a later one includes the earlier ones.
@@ -5961,6 +6505,15 @@ export interface components {
             name: string;
             name_hi?: string | null;
         };
+        SaveTestMarks: {
+            /** @description Students not named keep what they have */
+            marks: components["schemas"]["OneTestMark"][];
+            /**
+             * Format: int32
+             * @description Of the test that was loaded. 409 `marks_changed` when somebody saved meanwhile
+             */
+            version: number;
+        };
         SaveTimetable: {
             /** @description The whole week, up to 140 */
             lessons: components["schemas"]["SaveLesson"][];
@@ -6123,6 +6676,28 @@ export interface components {
              */
             students: number;
         };
+        SectionCards: {
+            class_name: string;
+            closed: boolean;
+            /**
+             * Format: int64
+             * @description Empty: the whole year
+             */
+            exam_id?: number | null;
+            /** Format: int64 */
+            gradebook_id: number;
+            /** @description This person publishes */
+            may_publish: boolean;
+            /** @description This person writes the remarks here */
+            may_remark: boolean;
+            /** @description Sheets that are not locked yet. Nothing is published before they are */
+            missing: components["schemas"]["MissingSheet"][];
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            /** @description By roll number */
+            students: components["schemas"]["StudentCard"][];
+        };
         SectionLessons: {
             class_name: string;
             /**
@@ -6171,6 +6746,16 @@ export interface components {
         SectionTeachers: {
             class_teacher?: components["schemas"]["ClassTeacher"] | null;
             subjects: components["schemas"]["Teaching"][];
+        };
+        SectionTests: {
+            class_name: string;
+            /** @description The subjects this person may plan a test in here, by name */
+            may_plan: components["schemas"]["HomeworkSubject"][];
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            /** @description This year's tests of the subjects that this person sees, the latest day first */
+            tests: components["schemas"]["ClassTestRow"][];
         };
         SectionTimetable: {
             /** @description Where the teachers of `choices` teach in other sections */
@@ -6344,6 +6929,15 @@ export interface components {
             ends_on?: string | null;
             reach?: components["schemas"]["Reach"] | null;
         };
+        SetRemarks: {
+            /**
+             * Format: int64
+             * @description Empty: for the card of the whole year
+             */
+            exam_id?: number | null;
+            /** @description Students not named keep theirs */
+            remarks: components["schemas"]["OneRemark"][];
+        };
         SetRoleRight: {
             reach: components["schemas"]["Reach"];
         };
@@ -6408,6 +7002,13 @@ export interface components {
             class_teacher?: number | null;
             /** @description Up to 60 */
             subjects: components["schemas"]["SubjectTeacher"][];
+        };
+        ShareTest: {
+            /**
+             * Format: int32
+             * @description Of the test that was looked at
+             */
+            version: number;
         };
         Sheet: {
             class_name: string;
@@ -6766,6 +7367,23 @@ export interface components {
              * @description A subject in two sections counts twice
              */
             subjects: number;
+        };
+        StudentCard: {
+            admission_no: string;
+            /** @description As it would be published now */
+            card: components["schemas"]["Card"];
+            /** @description The card now differs from the latest published one, or none was published */
+            changed: boolean;
+            /** @description Subjects where something is missing for this student */
+            gaps: string[];
+            name: string;
+            name_hi?: string | null;
+            /** @description Every published version, the latest last */
+            published: components["schemas"]["PublishedVersion"][];
+            /** Format: int32 */
+            roll_no?: number | null;
+            /** Format: int64 */
+            student_id: number;
         };
         /** @description The student form without the ID and the password */
         StudentChange: {
@@ -7127,6 +7745,33 @@ export interface components {
             teacher: string;
             /** Format: int64 */
             user_id: number;
+        };
+        TestResult: {
+            absent: boolean;
+            /**
+             * Format: double
+             * @description Of the class, absent left out
+             */
+            average?: number | null;
+            /** Format: date */
+            held_on: string;
+            /**
+             * Format: double
+             * @description The own child's
+             */
+            marks?: number | null;
+            /** Format: double */
+            max_marks: number;
+            subject: string;
+            subject_hi?: string | null;
+            topic: string;
+        };
+        TestSaved: {
+            /**
+             * Format: int32
+             * @description The test's version now
+             */
+            version: number;
         };
         TimetableOverview: {
             /** @description Weekdays with school, and any other with a lesson. 1 for Monday */
@@ -8272,6 +8917,177 @@ export interface operations {
             };
         };
     };
+    one_test: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassTest"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_class_test: {
+        parameters: {
+            query: {
+                /** @description Of the test that was looked at */
+                version: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    save_marks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveTestMarks"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TestSaved"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    share: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShareTest"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     list_classes: {
         parameters: {
             query?: never;
@@ -9136,6 +9952,121 @@ export interface operations {
             };
         };
     };
+    set_remarks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                section: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetRemarks"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    section_cards: {
+        parameters: {
+            query?: {
+                /** @description The exam, by `id`. Empty: the card of the whole year */
+                exam?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+                section: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionCards"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    publish: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                section: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Publish"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishedCards"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     health: {
         parameters: {
             query?: never;
@@ -9890,6 +10821,36 @@ export interface operations {
             };
         };
     };
+    my_tests: {
+        parameters: {
+            query?: {
+                /** @description The child, by `id`. A student leaves it out */
+                student?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyClassTests"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     my_classes: {
         parameters: {
             query?: never;
@@ -9905,6 +10866,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MyClasses"];
+                };
+            };
+        };
+    };
+    my_date_sheet: {
+        parameters: {
+            query?: {
+                /** @description The child, by `id`. A student leaves it out */
+                student?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyDateSheet"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -10189,6 +11180,65 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MyPayslip"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    my_cards: {
+        parameters: {
+            query?: {
+                /** @description The child, by `id`. A student leaves it out */
+                student?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyCards"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    my_card: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyReportCard"];
                 };
             };
             404: {
@@ -11157,6 +12207,35 @@ export interface operations {
             };
         };
     };
+    one_card: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishedCard"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     set_color: {
         parameters: {
             query?: never;
@@ -11358,6 +12437,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Activity"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    section_tests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionTests"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    plan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewClassTest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
                 };
             };
             404: {
