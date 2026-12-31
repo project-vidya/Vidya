@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { byStop, isNear, metresApart, nextBoarding, placeOf } from "./bus";
+import { aboutOf } from "./leave";
 
 test("near is within about one km, the same cases as bus_stops.rs", () => {
   // Hisar: two places on the same street, then across town
@@ -36,4 +37,8 @@ test("a typed place must be a real one", () => {
   expect(placeOf("0", "0")).toBe(null);
   expect(placeOf("91", "75")).toBe(null);
   expect(placeOf("29", "abc")).toBe(null);
+});
+
+test("a message about the bus leads to the bus page", () => {
+  expect(["bus_on", "bus_near"].map((kind) => aboutOf({ kind }))).toEqual(["BUS", "BUS"]);
 });

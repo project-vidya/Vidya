@@ -101,6 +101,9 @@ function Screens() {
       <Stack.Protected guard={ready && seesBus(me)}>
         <Stack.Screen name="bus" />
       </Stack.Protected>
+      <Stack.Protected guard={ready && seesBus(me) && uses(me, "BUS_STOPS") && me.roles.includes("DRIVER")}>
+        <Stack.Screen name="bus-stops" />
+      </Stack.Protected>
       <Stack.Protected guard={ready && may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES")}>
         <Stack.Screen name="send" />
       </Stack.Protected>

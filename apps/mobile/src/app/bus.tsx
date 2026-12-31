@@ -1,17 +1,19 @@
 import { busState, get, localName, number } from "@vidya/shared";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { router } from "expo-router";
+import ListChecks from "lucide-react-native/icons/list-checks";
 import Phone from "lucide-react-native/icons/phone";
 import Play from "lucide-react-native/icons/play";
 import Square from "lucide-react-native/icons/square";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Linking, ScrollView, StyleSheet, View } from "react-native";
+import { Linking, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, type Schema } from "@/api";
 import { BusMap } from "@/BusMap";
 import { c } from "@/colors";
 import { icons } from "@/icons";
-import { useMe } from "@/session";
+import { useMe, uses } from "@/session";
 import { TopBar } from "@/TopBar";
 import { endTrip, sendingTrip, startTrip } from "@/trip";
 import { Button, Choice, ErrorLine, IconButton, Loading, Picture, Popup, Problem, Screen, T, black } from "@/ui";
@@ -90,6 +92,7 @@ function Bar({ trip: x, sending, changed }: { trip: Trip; sending: boolean; chan
           {x.driver_phone && <IconButton look="white" icon={Phone} label={t("bus.call")} onPress={() => void Linking.openURL(`tel:${x.driver_phone!.replace(/[^\d+]/g, "")}`)} />}
         </View>
       )}
+      {!mine && <Alerts trip={x} />}
     </View>
   );
 }
@@ -104,10 +107,13 @@ function Driving({ trip: x, sending, changed }: { trip: Trip; sending: boolean; 
   const stop = useMutation({ mutationFn: async () => { await endTrip().finally(changed); } });
   const hours = { from: x.track_from, to: x.track_to };
   const refused = start.data === false;
+  const stops = uses(useMe(), "BUS_STOPS");
+  const onBus = x.students.filter((r) => r.boarding === "ON").length;
   const error = refused ? t("bus.allow") : (start.error ?? stop.error);
   return (
     <>
-      <T kind="small" color={c.line}>{t("bus.children", { n: number(x.students.length) })}</T>
+      <T kind="small" color={c.line}>{stops && x.live ? t("busStops.onBus", { n: number(onBus), m: number(x.students.length) }) : t("bus.children", { n: number(x.students.length) })}</T>
+      {stops && <Button kind="quiet" icon={ListChecks} text={t("busStops.open")} onPress={() => router.push({ pathname: "/bus-stops", params: { trip: x.id } })} />}
       {error && <View style={s.error}><ErrorLine error={error} /></View>}
       {refused && <Button kind="quiet" text={t("bus.settings")} onPress={() => void Linking.openSettings()} />}
       {sending ? <Button kind="danger" icon={Square} text={t("bus.stop")} busy={stop.isPending} onPress={() => stop.mutate()} />
@@ -122,7 +128,45 @@ function Driving({ trip: x, sending, changed }: { trip: Trip; sending: boolean; 
   );
 }
 
+/** For a parent: where each own child is, and the switch for the messages about the bus. */
+function Alerts({ trip: x }: { trip: Trip }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const set = useMutation({
+    mutationFn: (b: { student_id: string; on: boolean }) => get(api.PUT("/api/v1/me/bus-alerts", { body: b })),
+    onSettled: () => void client.invalidateQueries({ queryKey: ["bus"] }),
+  });
+  if (!uses(useMe(), "BUS_STOPS")) return null;
+  const kids = x.students.filter((r) => r.alert != null);
+  if (!kids.length) return null;
+  return (
+    <>
+      <View style={s.line} />
+      {kids.map((r) => {
+        const stop = x.stops.find((p) => p.id === r.stop_id);
+        const name = localName(r);
+        const on = set.isPending && set.variables.student_id === r.student_id ? set.variables.on : !!r.alert;
+        const state = x.live ? t(r.boarding === "ON" || r.boarding === "NOT_COMING" ? `busStops.${r.boarding}` : "busStops.notOn") : null;
+        return (
+          <View key={r.student_id} style={s.alert}>
+            <View style={s.fill}>
+              <T kind="strong" color={c.white} numberOfLines={1}>{state ? t("busStops.myChild", { name, state }) : t("busStops.alert")}</T>
+              {state && <T kind="small" color={c.white}>{t("busStops.alert")}</T>}
+              <T kind="small" color={c.line}>{stop ? t("busStops.alertText", { stop: stop.name, name }) : t("busStops.alertNoStop", { name })}</T>
+              {on && <T kind="small" color={c.line}>{t("busStops.late")}</T>}
+            </View>
+            <Switch value={on} accessibilityLabel={`${t("busStops.alert")}, ${name}`}
+              onValueChange={(v) => set.mutate({ student_id: r.student_id, on: v })} />
+          </View>
+        );
+      })}
+      {set.error && <View style={s.error}><ErrorLine error={set.error} /></View>}
+    </>
+  );
+}
+
 const s = StyleSheet.create({
+  alert: { flexDirection: "row", alignItems: "center", gap: 12 },
   fill: { flex: 1 },
   center: { textAlign: "center" },
   strong: { fontWeight: "600" },
