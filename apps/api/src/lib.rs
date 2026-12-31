@@ -180,7 +180,10 @@ fn api() -> OpenApiRouter<App> {
         ))
         .merge(part_of(
             Module::Assignments,
-            new().routes(routes!(homework::my_homework)),
+            new()
+                .routes(routes!(homework::my_homework))
+                .routes(routes!(homework::mark_seen))
+                .routes(routes!(homework::say_done)),
         ))
         .layer(Extension(Allowed(Need::Anyone)));
     // A student has no password, and shows no bus: a code can be read by others

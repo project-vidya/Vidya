@@ -1,16 +1,17 @@
-import { byDue, get, localName, type Schema } from "@vidya/shared";
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { byDay, errorText, familyLine, get, givenText, localName, type Schema } from "@vidya/shared";
+import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
-import { useEffect, useState, type ReactNode } from "react";
+import Check from "lucide-react-native/icons/check";
+import Eye from "lucide-react-native/icons/eye";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { api } from "@/api";
 import { Assignment } from "@/Assignment";
 import { AssignmentForm } from "@/AssignmentForm";
 import { Assignments } from "@/Assignments";
-import { useToday } from "@/attendance";
 import { c } from "@/colors";
-import { Body, LastDay, Noted, nextPage, rowsOf } from "@/homework";
+import { Body, codeOf, LastDay, Noted, nextPage, rowsOf, useNotSaved } from "@/homework";
 import { icons } from "@/icons";
 import { Who } from "@/MonthGrid";
 import { may, useMe } from "@/session";
@@ -38,59 +39,70 @@ export default function Homework() {
   return children || !teaches ? <Family top={top} /> : <Assignments top={top} start={section} />;
 }
 
-const load = async (student: number, page: number) => (await get(api.GET("/api/v1/me/homework", { params: { query: { student, page } } }))).rows;
+const load = (student: number, page: number) => get(api.GET("/api/v1/me/homework", { params: { query: { student, page } } }));
+type Mine = Schema["MyHomework"];
+type Row = Mine["rows"]["rows"][number];
 
-/** What the section of a child has to do, and what the teachers have noted about this child. */
+/** A diary of what the section of a child got, by the day it was given, and what the teachers noted about this child. A parent marks a day as seen, the child says "I've done it". */
 function Family({ top }: { top: ReactNode }) {
   const { t } = useTranslation();
   const { students } = useMe();
-  const today = useToday();
+  const client = useQueryClient();
   const [chosen, setChosen] = useState<number>();
   const child = students.find((x) => x.id === chosen) ?? students[0];
+  const key = ["homework", "mine", child?.id];
   const q = useInfiniteQuery({
-    queryKey: ["homework", "mine", child?.id], queryFn: ({ pageParam }) => load(child!.id, pageParam), enabled: !!child, initialPageParam: 1, getNextPageParam: nextPage,
+    queryKey: key, queryFn: ({ pageParam }) => load(child!.id, pageParam), enabled: !!child, initialPageParam: 1, getNextPageParam: (last: Mine, all: Mine[]) => nextPage(last.rows, all.map((p) => p.rows)),
   });
-  const { hasNextPage, isFetching, isError, fetchNextPage } = q;
-  const { open, earlier } = byDue(rowsOf(q.data?.pages), today);
-  // The latest last day comes first. With very much to do, the nearest ones are on a later page
-  const more = hasNextPage && !earlier.length && !isError;
-  useEffect(() => { if (more && !isFetching) void fetchNextPage(); }, [more, isFetching, fetchNextPage]);
+  const pages = q.data?.pages ?? [];
+  const days = byDay(rowsOf(pages.map((p) => p.rows)));
+  const seen = new Set(pages.flatMap((p) => p.seen));
+  const first = pages[0];
+  // The child it was for, who may not be the one on the screen any more
+  const mark = useMutation({
+    mutationFn: ({ student, day }: { student: number; day: string }) => get(api.PUT("/api/v1/me/homework/seen", { body: { student, day } })),
+    onSettled: (_, __, { student }) => void client.invalidateQueries({ queryKey: ["homework", "mine", student] }),
+  });
+  const done = useMutation({
+    mutationFn: ({ id, said }: { id: number; said: boolean; student: number }) => get(api.PUT("/api/v1/me/homework/{id}/done", { params: { path: { id } }, body: { done: said } })),
+    onSettled: (_, __, { student }) => void client.invalidateQueries({ queryKey: ["homework", "mine", student] }),
+  });
+  const notSaved = useNotSaved();
+  // Only what went wrong last, and only for this child
+  const failed = mark.error ?? done.error;
+  const choose = (id?: number) => { mark.reset(); done.reset(); setChosen(id); };
   return (
     <Screen row={<TopBar />} title={t("home.homework")} refreshControl={usePull(q.refetch)}>
       {top}
-      {child && <Who child={child} onChoose={setChosen} />}
-      {!child ? <Box><T>{t("home.noChildren")}</T></Box> : q.isPending || more ? <Loading /> : !q.data ? <Problem error={q.error} retry={() => void q.refetch()} /> : (
+      {child && <Who child={child} onChoose={choose} />}
+      {!child ? <Box><T>{t("home.noChildren")}</T></Box> : q.isPending ? <Loading /> : !q.data ? <Problem error={q.error} retry={() => void q.refetch()} /> : (
         <>
           <ErrorLine error={q.error} />
-          {!open.length && !earlier.length ? (
+          {failed && <ErrorLine error={codeOf(failed) === "homework_checked" ? errorText(failed) : notSaved(failed)} />}
+          {!days.length ? (
             <View style={s.empty}>
               <Picture of={icons.homework} style={s.big} />
               <T kind="heading" style={s.center}>{t("homework.none")}</T>
               <T color={c.muted} style={s.center}>{t("homework.noneText")}</T>
             </View>
-          ) : (
-            <>
-              <View style={s.part}>
-                <Heading>{t("homework.open")}</Heading>
-                {open.length ? open.map((x) => <Item key={x.id} row={x} />) : <T>{t("homework.noneOpen")}</T>}
-              </View>
-              {earlier.length > 0 && (
-                <View style={s.part}>
-                  <Heading>{t("homework.earlier")}</Heading>
-                  {earlier.map((x) => <Item key={x.id} row={x} />)}
-                </View>
-              )}
-            </>
-          )}
-          {hasNextPage && <Button kind="quiet" text={t("app.older")} busy={q.isFetchingNextPage} onPress={() => void fetchNextPage()} />}
+          ) : days.map(({ day, rows }) => (
+            <View key={day} style={s.part}>
+              <Heading>{givenText(day, first!.today)}</Heading>
+              {rows.map((x) => <Item key={x.id} row={x} maySay={!!first?.may_say_done} busy={done.isPending && done.variables.id === x.id} onSay={(said) => { mark.reset(); done.mutate({ id: x.id, said, student: child.id }); }} />)}
+              {seen.has(day) ? <T kind="small" color={c.muted}>{t("homework.seenByParent")}</T>
+                : first?.may_mark_seen && <Button kind="quiet" icon={Eye} text={t("homework.markSeen")} busy={mark.isPending && mark.variables.day === day} onPress={() => { done.reset(); mark.mutate({ student: child.id, day }); }} />}
+            </View>
+          ))}
+          {q.hasNextPage && <Button kind="quiet" text={t("app.older")} busy={q.isFetchingNextPage} onPress={() => void q.fetchNextPage()} />}
         </>
       )}
     </Screen>
   );
 }
 
-function Item({ row: x }: { row: Schema["MyHomework"]["rows"]["rows"][number] }) {
+function Item({ row: x, maySay, busy, onSay }: { row: Row; maySay: boolean; busy: boolean; onSay: (said: boolean) => void }) {
   const { t } = useTranslation();
+  const line = familyLine(x, maySay);
   return (
     <Box>
       <View>
@@ -99,7 +111,10 @@ function Item({ row: x }: { row: Schema["MyHomework"]["rows"]["rows"][number] })
       </View>
       {x.body && <Body key={x.body} text={x.body} fold />}
       <LastDay on={x.due_on} />
-      {x.status && <Noted check={x.status} remarks={x.remarks} />}
+      {line === "checked" && x.status && <Noted check={x.status} remarks={x.remarks} />}
+      {line === "said" && <T kind="strong">{t(maySay ? "homework.saidDone" : "homework.childSaidDone")}</T>}
+      {line === "said" && maySay && <Button kind="link" text={t("homework.undoDone")} busy={busy} onPress={() => onSay(false)} />}
+      {line === "say" && <Button kind="quiet" icon={Check} text={t("homework.sayDone")} busy={busy} onPress={() => onSay(true)} />}
     </Box>
   );
 }

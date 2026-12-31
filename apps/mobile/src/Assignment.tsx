@@ -130,7 +130,7 @@ const Child = memo(function Child({ row, status, remarks, put, onMore }: OneChec
   const name = localName(row);
   return (
     <ChildLine
-      roll={row.roll_no} name={name} small={status ? remarks : undefined} word={t(`homework.check.${status ?? "NONE"}`)} sign={<CheckSign check={status} size={36} turned={dark} />} dark={dark} other={t("homework.other", { name })}
+      roll={row.roll_no} name={name} small={[status && remarks, row.said_done_at && t("homework.saidDoneSign")].filter(Boolean).join(" · ") || undefined} word={t(`homework.check.${status ?? "NONE"}`)} sign={<CheckSign check={status} size={36} turned={dark} />} dark={dark} other={t("homework.other", { name })}
       onPress={put && (() => put(row, { status: nextCheck(status) }))} onMore={put && (() => onMore(row))}
     />
   );

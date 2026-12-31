@@ -23,7 +23,7 @@ const load = (page: number, section?: number) => get(api.GET("/api/v1/homework",
 const useList = (section?: number) =>
   useInfiniteQuery({ queryKey: ["homework", "list", section], queryFn: ({ pageParam }) => load(pageParam, section), initialPageParam: 1, getNextPageParam: nextPage });
 
-/** What was set in the own sections, the newest first. */
+/** What was given in the own sections, the newest first, with "Give homework" on top. */
 export function Assignments({ top, start }: { top: ReactNode; /** The section to begin with */ start?: number }) {
   const { t } = useTranslation();
   const [section, setSection] = useState(start);
@@ -34,6 +34,8 @@ export function Assignments({ top, start }: { top: ReactNode; /** The section to
   // Where somebody may set work, and what they only see. No other list says both
   const sections = [...new Map([...(places.data?.sections ?? []), ...rowsOf(all.data?.pages)].map((x) => [x.section_id, `${x.class_name}-${x.section_name}`]))];
   const mayFirst = !!places.data?.sections.length;
+  // "Give homework" on top, for the class that is open when there is one
+  const mayHere = section ? !!places.data?.sections.some((x) => x.section_id === section) : mayFirst;
   const choices = [
     <Choice key="all" text={t("app.all")} on={!section} onPress={() => setSection(undefined)} />,
     ...sections.map(([id, label]) => <Choice key={id} text={label} on={id === section} onPress={() => setSection(id)} />),
@@ -41,7 +43,7 @@ export function Assignments({ top, start }: { top: ReactNode; /** The section to
   return (
     <Screen row={<TopBar />} title={t("home.homework")} refreshControl={usePull(() => Promise.all([q.refetch(), places.isEnabled && places.refetch()]))}>
       {top}
-      {mayFirst && <Button icon={Plus} text={t("homework.new")} onPress={() => router.push({ pathname: "/homework", params: { form: "new", section } })} />}
+      {mayHere && <Button icon={Plus} text={t("homework.new")} onPress={() => router.push({ pathname: "/homework", params: { form: "new", section } })} />}
       {sections.length > MANY ? <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.wide} contentContainerStyle={s.line} accessibilityRole="radiogroup">{choices}</ScrollView>
         : sections.length > 1 && <View style={s.choices} accessibilityRole="radiogroup">{choices}</View>}
       {q.isPending ? <Loading /> : !q.data ? <Problem error={q.error} retry={() => void q.refetch()} /> : (

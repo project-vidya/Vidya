@@ -606,6 +606,16 @@ table!(school homework_submissions "homework_submissions" {
     school_id: u64, homework_id: u64, student_id: u64, status: HomeworkCheck,
     remarks: Option<String>, checked_by: Option<u64>, checked_at: Option<DateTimeUtc>,
 });
+// A parent has seen the homework a child got on a day, the day it was given in India
+table!(school homework_seen "homework_seen" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, student_id: u64, set_on: Date, user_id: u64, seen_at: DateTimeUtc,
+});
+// A student says "I've done it". The teacher's check stays what counts
+table!(school homework_said_done "homework_said_done" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, homework_id: u64, student_id: u64, said_at: DateTimeUtc,
+});
 table!(school notifications "notifications" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, kind: String, title: String, body: String, audience: String,
