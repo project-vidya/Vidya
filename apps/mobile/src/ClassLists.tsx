@@ -1,5 +1,5 @@
 import {
-  attendanceText, classLabel, classNames, comingLessons, extraToday, get, givenThisWeek, givesHomework, laterLine, localName, number, takenText, takesAttendance, teacherText, timeText, weekdayText, whyClosed, dayText,
+  attendanceText, classLabel, classNames, comingLessons, extraToday, get, givenThisWeek, indiaDay, weekStart, givesHomework, laterLine, localName, number, takenText, takesAttendance, teacherText, timeText, weekdayText, whyClosed, dayText,
   lessonText, type ClassCard, type Coming, type Schema,
 } from "@vidya/shared";
 import { useQuery } from "@tanstack/react-query";
@@ -25,15 +25,25 @@ export const openClass = (id: number) => router.push({ pathname: "/class", param
 const takeAttendance = (section: number) => router.push({ pathname: "/attendance", params: { section } });
 const giveHomework = (section: number) => router.push({ pathname: "/homework", params: { form: "1", section } });
 
-/** How many homework this teacher gave in each own section this week. The newest 100 are enough for one week. */
+/** So many come at once, the most a list gives */
+const PAGE = 100;
+
+/**
+ * How much homework each section got this week, of what this person sees: a teacher the own sections, the office all. Newest first, so
+ * one page is enough, unless the whole page is of this week: then the number is not known and stays away.
+ */
 export function useGiven() {
   const me = useMe();
   const today = useToday();
   const q = useQuery({
-    queryKey: ["classes", "given"], queryFn: () => get(api.GET("/api/v1/homework", { params: { query: { size: 100 } } })),
+    queryKey: ["classes", "given"], queryFn: () => get(api.GET("/api/v1/homework", { params: { query: { size: PAGE } } })),
     enabled: uses(me, "ASSIGNMENTS") && may(me, "SEE_HOMEWORK"), staleTime: 5_000,
   });
-  return q.data && givenThisWeek(q.data.rows, today);
+  const rows = q.data?.rows;
+  if (!rows) return undefined;
+  const oldest = rows.at(-1);
+  if (rows.length >= PAGE && oldest && indiaDay(Date.parse(oldest.created_at)) >= weekStart(today)) return undefined;
+  return givenThisWeek(rows, today);
 }
 
 /** The lesson that is on or comes next, a lesson taken for somebody who is away, and the rest of today in one line. A tap opens the class. */
@@ -112,7 +122,7 @@ function Actions({ card, given, dark }: { card?: ClassCard; given?: Map<number, 
   return (
     <View style={s.actions}>
       {take && <Act text={t("homes.takeAttendance")} small={takenText(card)} dark={dark} onPress={() => takeAttendance(card.section_id)} />}
-      {give && <Act text={t("homes.giveHomework")} small={n != null || given ? t("homes.givenWeek", { n: number(n ?? 0) }) : undefined} dark={dark} onPress={() => giveHomework(card.section_id)} />}
+      {give && <Act text={t("homes.giveHomework")} small={given ? t("homes.givenWeek", { n: number(n ?? 0) }) : undefined} dark={dark} onPress={() => giveHomework(card.section_id)} />}
     </View>
   );
 }

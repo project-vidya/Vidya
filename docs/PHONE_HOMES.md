@@ -17,7 +17,7 @@ blocks, what they may do decides the data in them. No new server route and no mi
 
 ## Who works here
 - **Next lesson**: the black card names the period and time. Under it "Take attendance" (only the class teacher of that section, with "Not taken yet
-  today" or "Present n of m") and "Give homework" (with "Given this week: n", opening the form for that section).
+  today" or "Present n of m") and "Give homework" (with "Given this week: n", the homework that section got this week as far as this person sees it, opening the form for that section).
 - **Extra period today**: a lesson taken today for somebody who is away has its own card.
 - **Later today**: the rest of the day in one line, with "See the whole day", which opens the timetable.
 - **My classes**: one card for each, with its name in words and the same two buttons.
