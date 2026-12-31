@@ -6,7 +6,7 @@
 use crate::{
     auth::{Auth, my_students},
     calendar::{Calendar, Closed},
-    crypto,
+    class_subjects, crypto,
     db::SchoolDb,
     error::*,
     models::*,
@@ -460,7 +460,9 @@ pub async fn of_section(a: Auth, Path(id): Path<u64>) -> Res<Json<SectionTimetab
             section_name: l.section_name,
         })
     });
+    let offered = class_subjects::of_sections(db, year.id, Some(id)).await?;
     let q = subjects::Entity::find()
+        .filter(subjects::Column::Id.is_in(offered.into_iter().map(|(_, subject)| subject)))
         .order_by_asc(subjects::Column::Name)
         .order_by_asc(subjects::Column::Id);
     let choices = db.all(q).await?.into_iter().map(|s| Choice {
@@ -879,6 +881,7 @@ pub async fn save_section(
     }
     let periods = all_periods(db).await?;
     let named = named(db, year, Some(id)).await?;
+    let offered = class_subjects::of_sections(db, year, Some(id)).await?;
     let mut places = HashMap::new();
     let (mut rows, mut wanted) = (vec![], vec![]);
     for l in b.lessons {
@@ -888,6 +891,9 @@ pub async fn save_section(
         let period = periods.iter().find(|p| p.id == l.period_id);
         if period.ok_or(NOT_FOUND)?.is_break {
             return Err(bad("period_is_break"));
+        }
+        if !offered.contains(&(id, l.subject_id)) {
+            return Err(bad("not_in_class"));
         }
         let teacher = match l.user_id {
             Some(user) => {
@@ -1095,7 +1101,10 @@ pub(crate) async fn fit_teachers(
 pub(crate) async fn take_over(db: &SchoolDb, old: u64, new: u64) -> Res<Fitted> {
     let of = |year: u64| timetable_entries::Entity::find().filter(T::AcademicYearId.eq(year));
     if db.count(of(new)).await? == 0 {
+        // Not the lessons of a subject that the class does not have in the new year
+        let offered = class_subjects::of_sections(db, new, None).await?;
         let rows = db.all(of(old).order_by_asc(T::Id)).await?.into_iter();
+        let rows = rows.filter(|l| offered.contains(&(l.section_id, l.subject_id)));
         let rows = rows.map(|l| timetable_entries::ActiveModel {
             academic_year_id: Set(new),
             section_id: Set(l.section_id),

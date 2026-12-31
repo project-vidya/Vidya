@@ -725,6 +725,20 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("GET /sections/{id}/teachers", "ARC", "SEE_SCHOOL", ""),
     ("PUT /sections/{id}/teachers", "A", "CHANGE_CLASSES", ""),
     ("GET /sections/{id}/move-up", "ARC", "SEE_SCHOOL", ""),
+    ("GET /classes/{id}/subjects", "ARC", "SEE_SCHOOL", ""),
+    ("PUT /classes/{id}/subjects", "A", "CHANGE_CLASSES", ""),
+    (
+        "GET /sections/{id}/student-subjects",
+        "ARCT",
+        "SEE_STUDENTS",
+        "",
+    ),
+    (
+        "PUT /sections/{id}/student-subjects",
+        "A",
+        "CHANGE_STUDENTS",
+        "",
+    ),
     ("PUT /sections/{id}/move-up", "A", "MANAGE_YEAR", ""),
     ("POST /students", "A", "CHANGE_STUDENTS", ""),
     ("GET /students/{id}", "ARCT", "SEE_STUDENTS", ""),
@@ -1116,6 +1130,7 @@ async fn abc_cannot_reach_xyz() {
     )
     .await;
     let subject = subject["id"].clone();
+    offer(&app, &xyz, &[subject.as_u64().unwrap()]).await;
     let x_year = get(&app, "/years", &xyz).await[0]["id"].clone();
     let x_entry = get(&app, "/calendar", &xyz).await["entries"][0]["id"].clone();
     let x_periods = periods(&app, &xyz, &[("Zero (XYZ)", "07:00", "07:30", false)]).await;
@@ -2848,6 +2863,7 @@ async fn a_school_is_set_up() {
     );
 
     // Who teaches what
+    offer(&app, &t, &[maths.as_u64().unwrap()]).await;
     let path = format!("/sections/{first}/teachers");
     let lesson = json!({ "subject_id": maths, "user_id": user });
     let b = json!({ "class_teacher": driver, "subjects": [] });
@@ -3144,6 +3160,7 @@ async fn the_school_moves_to_the_next_year() {
         let b = json!({ "id": id, "name": id, "role": "Teacher" });
         let user = ok(&app, "POST", "/staff", &t, b).await["logins"][0]["user_id"].clone();
         let subject = ok(&app, "POST", "/subjects", &t, json!({ "name": subject })).await;
+        offer(&app, &t, &[subject["id"].as_u64().unwrap()]).await;
         gone.push(json!({ "subject_id": subject["id"], "user_id": user }));
     }
     let path = format!("/sections/{five}/teachers");
@@ -3551,6 +3568,7 @@ async fn a_teacher_sees_only_the_own_sections() {
     )
     .await["id"]
         .clone();
+    offer(&app, &admin, &[maths.as_u64().unwrap()]).await;
     let (u1, t1) = person(&app, code, "T1", Role::Teacher).await;
     let (u2, t2) = person(&app, code, "T2", Role::Teacher).await;
     let (u3, t3) = person(&app, code, "T3", Role::Teacher).await;
@@ -6099,6 +6117,7 @@ async fn a_class_teacher_sees_only_the_codes_of_the_own_section() {
         json!({ "name": "Maths" }),
     )
     .await;
+    offer(&app, &admin, &[maths["id"].as_u64().unwrap()]).await;
     let lesson = json!({ "subject_id": maths["id"], "user_id": subject_teacher });
     let set = json!({ "class_teacher": class_teacher, "subjects": [lesson] });
     let path = format!("/sections/{a}/teachers");
@@ -9816,6 +9835,7 @@ async fn teaches(app: &Router, admin: &str, section: u64, class: Option<u64>, ma
         Some(id) => json!(id),
         None => ok(app, "POST", "/subjects", admin, json!({ "name": "Maths" })).await["id"].clone(),
     };
+    offer(app, admin, &[subject.as_u64().unwrap()]).await;
     let lessons: Vec<_> = maths
         .iter()
         .map(|user| json!({ "subject_id": subject, "user_id": user }))
@@ -12199,10 +12219,44 @@ fn placed(page: &Value) -> Vec<(u64, u64, u64)> {
         .collect()
 }
 
+/// A subject that every class there has.
 async fn new_subject(app: &Router, admin: &str, name: &str, name_hi: &str) -> u64 {
     let b = json!({ "name": name, "name_hi": name_hi });
     let a = ok(app, "POST", "/subjects", admin, b).await;
-    a["id"].as_u64().unwrap()
+    let id = a["id"].as_u64().unwrap();
+    offer(app, admin, &[id]).await;
+    id
+}
+
+async fn year_now(app: &Router, admin: &str) -> u64 {
+    let years = get(app, "/years", admin).await;
+    let mut years = years.as_array().unwrap().iter();
+    let now = years.find(|y| y["is_current"] == true).unwrap();
+    now["id"].as_u64().unwrap()
+}
+
+/// The body that gives a class its subjects in a year: subject, and whether it is optional.
+fn of_class(year: u64, all: &[(u64, bool)]) -> Value {
+    let all = all.iter();
+    let all = all.map(|(subject, optional)| json!({ "subject_id": subject, "optional": optional }));
+    json!({ "year": year, "subjects": all.collect::<Vec<_>>() })
+}
+
+/// Gives each class that is there these subjects in the current year too, beside what it has.
+async fn offer(app: &Router, admin: &str, subjects: &[u64]) {
+    let year = year_now(app, admin).await;
+    for class in get(app, "/classes", admin).await.as_array().unwrap() {
+        let path = format!("/classes/{}/subjects", class["id"]);
+        let had = get(app, &path, admin).await;
+        let had = had.as_array().unwrap().iter();
+        let had = had.map(|s| (s["subject_id"].as_u64().unwrap(), s["optional"] == true));
+        let mut all: BTreeMap<u64, bool> = had.collect();
+        for subject in subjects {
+            all.entry(*subject).or_insert(false);
+        }
+        let all: Vec<_> = all.into_iter().collect();
+        ok(app, "PUT", &path, admin, of_class(year, &all)).await;
+    }
 }
 
 /// Says in the school set-up who teaches which subject in a section: subject, then user.
@@ -12418,14 +12472,15 @@ async fn the_office_sets_the_timetable_of_a_section() {
     for path in [format!("/subjects/{art}"), format!("/sections/{a}")] {
         refused(&app, "DELETE", &path, &admin, json!({}), "in_use").await;
     }
-    ok(
-        &app,
-        "DELETE",
-        &format!("/subjects/{hindi}"),
-        &admin,
-        json!({}),
-    )
-    .await;
+    // Hindi has no teacher and no lesson, but the class still has it
+    let of_hindi = format!("/subjects/{hindi}");
+    refused(&app, "DELETE", &of_hindi, &admin, json!({}), "in_use").await;
+    let class = get(&app, "/classes", &admin).await[0]["id"].clone();
+    let of_five = format!("/classes/{class}/subjects");
+    let year = year_now(&app, &admin).await;
+    let rest = of_class(year, &[(maths, false), (art, false)]);
+    ok(&app, "PUT", &of_five, &admin, rest).await;
+    ok(&app, "DELETE", &of_hindi, &admin, json!({})).await;
 }
 
 /// Two people have the same week open. Whoever saves second is refused and loses nothing unseen.
@@ -13986,6 +14041,7 @@ async fn the_message_about_work_reaches_the_families_of_the_section() {
     // Without anybody in the section there is nobody to tell
     let class = json!({ "name": "6", "sections": ["C"] });
     ok(&app, "POST", "/classes", &admin, class).await;
+    offer(&app, &admin, &[maths]).await;
     let list = get(&app, "/classes", &admin).await;
     let c = list[1]["sections"][0]["id"].as_u64().unwrap();
     let b = told(work(&[c], maths, "Nobody"));
@@ -20156,7 +20212,7 @@ async fn a_parent_asks_and_the_teacher_of_the_section_answers() {
 
 #[tokio::test]
 async fn a_day_has_one_request_also_when_it_is_sent_twice() {
-    let app = busy_app(220).await;
+    let app = busy_app(233).await;
     let s = Homes::new(&app, "LVS2").await;
     let ask = "/me/student-leaves";
     let b = off(s.one, ahead(2), ahead(3));
@@ -20211,7 +20267,7 @@ async fn a_day_has_one_request_also_when_it_is_sent_twice() {
 
 #[tokio::test]
 async fn the_app_has_limits_that_the_office_has_not() {
-    let app = app(221).await;
+    let app = app(234).await;
     let s = Homes::new(&app, "LVS3").await;
     let ask = "/me/student-leaves";
     for (from, to, code) in [
@@ -20266,7 +20322,7 @@ async fn the_app_has_limits_that_the_office_has_not() {
 
 #[tokio::test]
 async fn two_answers_at_once_count_once() {
-    let app = busy_app(222).await;
+    let app = busy_app(235).await;
     let s = Homes::new(&app, "LVS4").await;
     for (day, second) in [(2, false), (3, true)] {
         let id = request(&app, &s.geeta, off(s.one, ahead(day), ahead(day))).await;
@@ -20287,7 +20343,7 @@ async fn two_answers_at_once_count_once() {
 
 #[tokio::test]
 async fn nobody_answers_the_leave_of_the_own_child() {
-    let app = app(223).await;
+    let app = app(236).await;
     let s = Homes::new(&app, "LVS5").await;
     let path = format!("/students/{}/parents", s.one);
     let b = add(known_who(&json!(s.u1)), "Mother", false);
@@ -20649,4 +20705,531 @@ async fn the_reason_of_a_leave_reaches_no_log_message_or_student() {
     }
     let inbox = get(&app, "/me/notifications", &child).await.to_string();
     assert!(!inbox.contains("student_leave"), "{inbox}");
+}
+
+// ── Subjects of a class ─────────────────────────────────────────────────────
+
+/// A new subject that no class has yet.
+async fn subject_of_nobody(app: &Router, admin: &str, name: &str) -> u64 {
+    let a = ok(app, "POST", "/subjects", admin, json!({ "name": name })).await;
+    a["id"].as_u64().unwrap()
+}
+
+/// The names of the subjects of a class, with a star for an optional one.
+async fn subjects_of(app: &Router, admin: &str, class: u64, query: &str) -> Vec<String> {
+    let path = format!("/classes/{class}/subjects{query}");
+    let all = get(app, &path, admin).await;
+    let all = all.as_array().unwrap().iter();
+    all.map(|s| {
+        let star = if s["optional"] == true { "*" } else { "" };
+        format!("{}{star}", s["name"].as_str().unwrap())
+    })
+    .collect()
+}
+
+#[tokio::test]
+async fn each_class_has_its_own_subjects() {
+    use vidya_api::models::Role;
+    let app = app(220).await;
+    let school = "SUB1";
+    let (admin, [five, six], [a, c]) = school_with_two_classes(&app, school).await;
+    let b = get(&app, "/classes", &admin).await[0]["sections"][1]["id"]
+        .as_u64()
+        .unwrap();
+    let u1 = person(&app, school, "T1", Role::Teacher).await.0;
+    let maths = subject_of_nobody(&app, &admin, "Maths").await;
+    let hindi = subject_of_nobody(&app, &admin, "Hindi").await;
+    let art = subject_of_nobody(&app, &admin, "Art").await;
+    let year = year_now(&app, &admin).await;
+    let p = periods(&app, &admin, DAY).await;
+    let (of_five, of_six) = (
+        format!("/classes/{five}/subjects"),
+        format!("/classes/{six}/subjects"),
+    );
+    let teachers = |section: u64| format!("/sections/{section}/teachers");
+    let teaches = |subject: u64| {
+        let subjects = json!([{ "subject_id": subject, "user_id": u1 }]);
+        json!({ "class_teacher": null, "subjects": subjects })
+    };
+    let nobody = json!({ "class_teacher": null, "subjects": [] });
+
+    // Nothing is taught before the class has the subject
+    let path = teachers(a);
+    refused(&app, "PUT", &path, &admin, teaches(maths), "not_in_class").await;
+    let set = of_class(year, &[(maths, false), (hindi, false)]);
+    ok(&app, "PUT", &of_five, &admin, set.clone()).await;
+    let other = of_class(year, &[(maths, false), (art, true)]);
+    ok(&app, "PUT", &of_six, &admin, other).await;
+    assert_eq!(
+        subjects_of(&app, &admin, five, "").await,
+        ["Hindi", "Maths"]
+    );
+    let query = format!("?year={year}");
+    assert_eq!(
+        subjects_of(&app, &admin, six, &query).await,
+        ["Art*", "Maths"]
+    );
+    // Saved again as it was is no change
+    ok(&app, "PUT", &of_five, &admin, set.clone()).await;
+    assert_eq!(log_of(&app, &admin, "class_subjects_set").await.len(), 2);
+
+    // 5-A and 5-B share them, 6-C has its own
+    for section in [a, b] {
+        let path = teachers(section);
+        ok(&app, "PUT", &path, &admin, teaches(hindi)).await;
+        refused(&app, "PUT", &path, &admin, teaches(art), "not_in_class").await;
+        ok(&app, "PUT", &path, &admin, nobody.clone()).await;
+    }
+    let path = teachers(c);
+    refused(&app, "PUT", &path, &admin, teaches(hindi), "not_in_class").await;
+    ok(&app, "PUT", &path, &admin, teaches(art)).await;
+    ok(&app, "PUT", &path, &admin, nobody.clone()).await;
+
+    // A lesson
+    let week = format!("/timetable/sections/{a}");
+    let page = section_week(&app, &admin, a).await;
+    let choices = page["choices"].as_array().unwrap().iter();
+    let choices: Vec<_> = choices.map(|x| x["subject"].clone()).collect();
+    assert_eq!(choices, [json!("Hindi"), json!("Maths")]);
+    let version = page["version"].as_str().unwrap();
+    let wrong = week_with(version, &[lesson(1, p[0], art, None)]);
+    refused(&app, "PUT", &week, &admin, wrong, "not_in_class").await;
+
+    // An assignment, also not for two classes of which one has the subject
+    let draw = work(&[a], art, "Draw");
+    refused(&app, "POST", "/homework", &admin, draw, "not_in_class").await;
+    let poem = work(&[a, c], hindi, "Poem");
+    refused(&app, "POST", "/homework", &admin, poem, "not_in_class").await;
+    assert_eq!(get(&app, "/homework", &admin).await["total"], 0);
+    let places = get(&app, "/homework/places", &admin).await;
+    let places = places["sections"].as_array().unwrap().iter();
+    let places: Vec<_> = places.map(|s| s["subject_ids"].clone()).collect();
+    let of_5 = json!([hindi, maths]);
+    assert_eq!(places, [of_5.clone(), of_5, json!([art, maths])]);
+
+    // What somebody teaches, has a lesson or was set as an assignment stays
+    let without = of_class(year, &[(hindi, false)]);
+    let stays = async || {
+        let answer = send(&app, "PUT", &of_five, &admin, Some(without.clone())).await;
+        is(answer, 409, "in_use");
+        assert_eq!(
+            subjects_of(&app, &admin, five, "").await,
+            ["Hindi", "Maths"]
+        );
+    };
+    ok(&app, "PUT", &teachers(a), &admin, teaches(maths)).await;
+    stays().await;
+    ok(&app, "PUT", &teachers(a), &admin, nobody.clone()).await;
+    let lessons = [lesson(1, p[0], maths, None)];
+    assert_eq!(set_week(&app, &admin, b, &lessons).await, json!([]));
+    stays().await;
+    assert_eq!(set_week(&app, &admin, b, &[]).await, json!([]));
+    let sums = set_work(&app, &admin, b, maths, "Sums").await;
+    stays().await;
+    let url = format!("/subjects/{maths}");
+    let answer = send(&app, "DELETE", &url, &admin, None).await;
+    is(answer, 409, "in_use");
+    // Another class that uses it does not matter, and what was taken back neither
+    ok(&app, "PUT", &teachers(c), &admin, teaches(maths)).await;
+    let taken = format!("/homework/{sums}");
+    ok(&app, "DELETE", &taken, &admin, json!({})).await;
+    ok(&app, "PUT", &of_five, &admin, without.clone()).await;
+    assert_eq!(subjects_of(&app, &admin, five, "").await, ["Hindi"]);
+
+    // Wrong ones
+    let twice = of_class(year, &[(hindi, false), (hindi, true)]);
+    refused(&app, "PUT", &of_five, &admin, twice, "already_exists").await;
+    for (path, body) in [
+        (&of_five, of_class(year, &[(0, false)])),
+        (&of_five, of_class(0, &[])),
+        (&"/classes/0/subjects".to_string(), of_class(year, &[])),
+    ] {
+        refused(&app, "PUT", path, &admin, body, "not_found").await;
+    }
+    let answer = send(&app, "GET", &format!("{of_five}?year=0"), &admin, None).await;
+    is(answer, 404, "not_found");
+
+    // A class without sections goes with its subjects
+    let empty = json!({ "name": "7", "sections": [] });
+    let seven = ok(&app, "POST", "/classes", &admin, empty).await["id"].clone();
+    let path = format!("/classes/{seven}/subjects");
+    ok(&app, "PUT", &path, &admin, set).await;
+    let path = format!("/classes/{seven}");
+    ok(&app, "DELETE", &path, &admin, json!({})).await;
+}
+
+#[tokio::test]
+async fn an_optional_subject_is_taken_by_those_the_office_names() {
+    use vidya_api::models::Role;
+    let app = app(221).await;
+    let school = "SUB2";
+    let (admin, a, _) = school_with_days(&app, school).await;
+    for name in ["11", "12"] {
+        let b = json!({ "name": name, "sections": ["A"] });
+        ok(&app, "POST", "/classes", &admin, b).await;
+    }
+    let classes = get(&app, "/classes", &admin).await;
+    let of = |name: &str| {
+        let all = classes.as_array().unwrap().iter();
+        let class = all.clone().find(|c| c["name"] == name).unwrap();
+        let id = class["id"].as_u64().unwrap();
+        (id, class["sections"][0]["id"].as_u64().unwrap())
+    };
+    let ((five, _), (eleven, x), (twelve, y)) = (of("5"), of("11"), of("12"));
+    let english = subject_of_nobody(&app, &admin, "English").await;
+    let maths = subject_of_nobody(&app, &admin, "Maths").await;
+    let biology = subject_of_nobody(&app, &admin, "Biology").await;
+    let year = year_now(&app, &admin).await;
+    let give = async |class: u64, year: u64, all: &[(u64, bool)]| {
+        let path = format!("/classes/{class}/subjects");
+        ok(&app, "PUT", &path, &admin, of_class(year, all)).await;
+    };
+    let eleventh = [(english, false), (maths, true), (biology, true)];
+    give(eleven, year, &eleventh).await;
+    give(twelve, year, &[(english, false), (maths, true)]).await;
+    give(five, year, &[(english, false)]).await;
+
+    let add = async |id: &str, class: &str| {
+        let b = json!({ "id": id, "name": format!("Child {id}"), "class": class, "section": "A",
+            "roll": id, "parent": "Geeta", "phone": "9000000001" });
+        let a = save_student(&app, &admin, b).await;
+        assert_eq!(a["errors"], json!([]));
+        a["code"]["student"]["id"].as_u64().unwrap()
+    };
+    let (one, two) = (add("1", "11").await, add("2", "11").await);
+    let small = add("3", "5").await;
+
+    let path = |section: u64| format!("/sections/{section}/student-subjects");
+    // Of each student in the section: who, and the optional subjects
+    let taken = async |token: &str, section: u64| -> Vec<(u64, Value)> {
+        let page = get(&app, &path(section), token).await;
+        let all = page["students"].as_array().unwrap().iter();
+        all.map(|s| (s["id"].as_u64().unwrap(), s["subject_ids"].clone()))
+            .collect()
+    };
+    let choose = |year: u64, all: &[(u64, &[u64])]| {
+        let all = all.iter();
+        let all = all.map(|(id, subjects)| json!({ "id": id, "subject_ids": subjects }));
+        json!({ "year": year, "students": all.collect::<Vec<_>>() })
+    };
+    assert_eq!(taken(&admin, x).await, [(one, json!([])), (two, json!([]))]);
+    let b = choose(year, &[(one, &[maths]), (two, &[biology, maths])]);
+    ok(&app, "PUT", &path(x), &admin, b.clone()).await;
+    let page = get(&app, &path(x), &admin).await;
+    assert_eq!(
+        page["subjects"],
+        json!([
+            { "subject_id": biology, "name": "Biology", "name_hi": null, "optional": true },
+            { "subject_id": maths, "name": "Maths", "name_hi": null, "optional": true },
+        ])
+    );
+    assert_eq!(
+        page["students"][0],
+        json!({ "id": one, "student_id": "1", "name": "Child 1", "name_hi": null, "roll_no": 1,
+            "subject_ids": [maths] })
+    );
+    let both = json!([maths, biology]);
+    assert_eq!(
+        taken(&admin, x).await,
+        [(one, json!([maths])), (two, both.clone())]
+    );
+    ok(&app, "PUT", &path(x), &admin, b).await;
+    assert_eq!(log_of(&app, &admin, "student_subjects_set").await.len(), 1);
+
+    // Only optional subjects of the class, and only students of the section
+    for wrong in [english, 0] {
+        let b = choose(year, &[(one, &[wrong])]);
+        refused(&app, "PUT", &path(x), &admin, b, "not_optional").await;
+    }
+    let other = choose(year, &[(one, &[]), (small, &[maths])]);
+    refused(&app, "PUT", &path(x), &admin, other, "not_found").await;
+    let twice = choose(year, &[(one, &[]), (one, &[maths])]);
+    refused(&app, "PUT", &path(x), &admin, twice, "not_understood").await;
+    assert_eq!(
+        taken(&admin, x).await,
+        [(one, json!([maths])), (two, both.clone())]
+    );
+
+    // A teacher sees the own section, and changes nothing
+    let (u1, t1) = person(&app, school, "T1", Role::Teacher).await;
+    let b = json!({ "class_teacher": u1, "subjects": [] });
+    ok(&app, "PUT", &format!("/sections/{x}/teachers"), &admin, b).await;
+    assert_eq!(taken(&t1, x).await.len(), 2);
+    is(
+        send(&app, "GET", &path(a), &t1, None).await,
+        404,
+        "not_found",
+    );
+    let b = choose(year, &[(one, &[])]);
+    refused(&app, "PUT", &path(x), &t1, b, "forbidden").await;
+
+    // While it is compulsory nobody is listed for it. Optional again, the choice is still there
+    give(
+        eleven,
+        year,
+        &[(english, false), (maths, true), (biology, false)],
+    )
+    .await;
+    assert_eq!(
+        taken(&admin, x).await,
+        [(one, json!([maths])), (two, json!([maths]))]
+    );
+    give(eleven, year, &eleventh).await;
+    assert_eq!(taken(&admin, x).await[1], (two, both.clone()));
+    // Who took it while it was compulsory goes on with it, also without a choice from before
+    assert_eq!(
+        taken(&admin, x).await,
+        [(one, both.clone()), (two, both.clone())]
+    );
+    let b = choose(year, &[(one, &[maths])]);
+    ok(&app, "PUT", &path(x), &admin, b).await;
+
+    // A student who moves to a class without the subject does not take it, and again after moving back
+    let move_to_class = async |class: &str| {
+        let b = json!({ "name": "Child 1", "class": class, "section": "A", "parents": [] });
+        let a = ok(&app, "PUT", &format!("/students/{one}"), &admin, b).await;
+        assert_eq!(a["errors"], json!([]), "{a}");
+    };
+    move_to_class("5").await;
+    let there = taken(&admin, a).await;
+    assert!(there.contains(&(one, json!([]))), "{there:?}");
+    move_to_class("11").await;
+    let back = taken(&admin, x).await;
+    assert!(back.contains(&(one, json!([maths]))), "{back:?}");
+
+    // The new year. 5-A has a teacher and a lesson of English, which it will not have any more
+    let p = periods(&app, &admin, DAY).await;
+    for section in [a, x] {
+        names(&app, &admin, section, &[(english, u1)]).await;
+        let lessons = [lesson(1, p[section as usize % 2], english, None)];
+        assert_eq!(set_week(&app, &admin, section, &lessons).await, json!([]));
+    }
+    let b = choose(year, &[(one, &[maths, biology]), (two, &[biology])]);
+    ok(&app, "PUT", &path(x), &admin, b).await;
+    let next = ok(&app, "POST", "/years", &admin, json!({})).await["id"]
+        .as_u64()
+        .unwrap();
+    // Choices are made only for the current year
+    let b = choose(next, &[(one, &[])]);
+    refused(&app, "PUT", &path(x), &admin, b, "only_this_year").await;
+    // The page says which year it shows, without being asked the current one
+    let shown = async |query: &str| {
+        let url = format!("{}{query}", path(x));
+        get(&app, &url, &admin).await["year_id"].clone()
+    };
+    assert_eq!(shown("").await, year);
+    assert_eq!(shown(&format!("?year={next}")).await, next);
+    // The office has said for the new year what class 5 has
+    give(five, next, &[(maths, false)]).await;
+    let decide = async |section: u64, all: Value| {
+        let path = format!("/sections/{section}/move-up");
+        ok(&app, "PUT", &path, &admin, json!({ "students": all })).await;
+    };
+    let moves = json!([
+        { "id": one, "outcome": "PROMOTED", "section_id": y },
+        { "id": two, "outcome": "REPEATED", "section_id": x },
+    ]);
+    decide(x, moves).await;
+    decide(a, json!([{ "id": small, "outcome": "LEFT" }])).await;
+    let start = format!("/years/{next}/start");
+    ok(&app, "POST", &start, &admin, json!({})).await;
+
+    assert_eq!(
+        subjects_of(&app, &admin, eleven, "").await,
+        ["Biology*", "English", "Maths*"]
+    );
+    assert_eq!(
+        subjects_of(&app, &admin, twelve, "").await,
+        ["English", "Maths*"]
+    );
+    assert_eq!(subjects_of(&app, &admin, five, "").await, ["Maths"]);
+    // Class 12 has no Biology, so that choice does not come along
+    assert_eq!(taken(&admin, y).await, [(one, json!([maths]))]);
+    assert_eq!(taken(&admin, x).await, [(two, json!([biology]))]);
+    let teaching = async |section: u64| {
+        let path = format!("/sections/{section}/teachers");
+        let page = get(&app, &path, &admin).await;
+        page["subjects"].as_array().unwrap().len()
+    };
+    assert_eq!((teaching(a).await, teaching(x).await), (0, 1));
+    assert_eq!(placed(&section_week(&app, &admin, a).await), []);
+    assert_eq!(placed(&section_week(&app, &admin, x).await).len(), 1);
+
+    // The year that is over can be looked at and not changed
+    let before = format!("/classes/{eleven}/subjects?year={year}");
+    let had = get(&app, &before, &admin).await;
+    assert_eq!(had.as_array().unwrap().len(), 3);
+    let url = format!("/classes/{eleven}/subjects");
+    let b = of_class(year, &[(english, false)]);
+    refused(&app, "PUT", &url, &admin, b, "year_closed").await;
+    let b = choose(year, &[(two, &[])]);
+    refused(&app, "PUT", &path(x), &admin, b, "only_this_year").await;
+    assert_eq!(get(&app, &before, &admin).await, had);
+    assert_eq!(shown("").await, next);
+    assert_eq!(shown(&format!("?year={year}")).await, year);
+}
+
+/// Compulsory in one class and optional in the next: who took it goes on with it.
+#[tokio::test]
+async fn a_subject_that_is_optional_in_the_next_class_goes_along() {
+    let app = app(223).await;
+    let school = "SUB4";
+    let (admin, _, _) = school_with_days(&app, school).await;
+    for name in ["11", "12"] {
+        let b = json!({ "name": name, "sections": ["A"] });
+        ok(&app, "POST", "/classes", &admin, b).await;
+    }
+    let eleven = class_id(&app, &admin, "11").await;
+    let twelve = class_id(&app, &admin, "12").await;
+    let classes = get(&app, "/classes", &admin).await;
+    let section = |class: u64| {
+        let mut all = classes.as_array().unwrap().iter();
+        let class = all.find(|c| c["id"] == class).unwrap();
+        class["sections"][0]["id"].as_u64().unwrap()
+    };
+    let (x, y) = (section(eleven), section(twelve));
+    let english = subject_of_nobody(&app, &admin, "English").await;
+    let maths = subject_of_nobody(&app, &admin, "Maths").await;
+    let biology = subject_of_nobody(&app, &admin, "Biology").await;
+    let year = year_now(&app, &admin).await;
+    let give = async |class: u64, year: u64, all: &[(u64, bool)]| {
+        let path = format!("/classes/{class}/subjects");
+        ok(&app, "PUT", &path, &admin, of_class(year, all)).await;
+    };
+    let eleventh = [(english, false), (maths, false), (biology, true)];
+    give(eleven, year, &eleventh).await;
+
+    let add = async |id: &str| {
+        let b = json!({ "id": id, "name": format!("Child {id}"), "class": "11", "section": "A",
+            "roll": id, "parent": "Geeta", "phone": "9000000001" });
+        let a = save_student(&app, &admin, b).await;
+        assert_eq!(a["errors"], json!([]));
+        a["code"]["student"]["id"].as_u64().unwrap()
+    };
+    let (one, two) = (add("1").await, add("2").await);
+    let path = format!("/sections/{x}/student-subjects");
+    let students = json!([{ "id": two, "subject_ids": [biology] }]);
+    let b = json!({ "year": year, "students": students });
+    ok(&app, "PUT", &path, &admin, b).await;
+
+    let next = ok(&app, "POST", "/years", &admin, json!({})).await["id"]
+        .as_u64()
+        .unwrap();
+    let moves = json!([
+        { "id": one, "outcome": "PROMOTED", "section_id": y },
+        { "id": two, "outcome": "PROMOTED", "section_id": y },
+    ]);
+    let path = format!("/sections/{x}/move-up");
+    ok(&app, "PUT", &path, &admin, json!({ "students": moves })).await;
+    // In the next year all three are optional in class 12. English was compulsory there at first
+    let at_first = [(english, false), (maths, true), (biology, true)];
+    give(twelve, next, &at_first).await;
+    let twelfth = [(english, true), (maths, true), (biology, true)];
+    give(twelve, next, &twelfth).await;
+    let start = format!("/years/{next}/start");
+    ok(&app, "POST", &start, &admin, json!({})).await;
+
+    let page = get(&app, &format!("/sections/{y}/student-subjects"), &admin).await;
+    let all = page["students"].as_array().unwrap().iter();
+    let taken: Vec<_> = all
+        .map(|s| (s["id"].as_u64().unwrap(), s["subject_ids"].clone()))
+        .collect();
+    assert_eq!(
+        taken,
+        [
+            (one, json!([english, maths])),
+            (two, json!([english, maths, biology])),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn homework_of_an_optional_subject_is_for_those_who_take_it() {
+    use vidya_api::models::Role;
+    let app = app(222).await;
+    let school = "SUB3";
+    let (admin, a, _) = school_with_days(&app, school).await;
+    let english = subject_of_nobody(&app, &admin, "English").await;
+    let biology = subject_of_nobody(&app, &admin, "Biology").await;
+    let year = year_now(&app, &admin).await;
+    let five = class_id(&app, &admin, "5").await;
+    let url = format!("/classes/{five}/subjects");
+    let b = of_class(year, &[(english, false), (biology, true)]);
+    ok(&app, "PUT", &url, &admin, b).await;
+    let (u1, t1) = person(&app, school, "T1", Role::Teacher).await;
+    let b = json!({ "class_teacher": u1, "subjects": [] });
+    ok(&app, "PUT", &format!("/sections/{a}/teachers"), &admin, b).await;
+
+    let (one, code, geeta) = pupil(&app, &admin, "1", "A", "Geeta").await;
+    let (two, _, kamla) = pupil(&app, &admin, "2", "A", "Kamla").await;
+    let geeta = first_login_token(&app, school, &geeta).await;
+    let kamla = first_login_token(&app, school, &kamla).await;
+    let child = token_of(&try_code(&app, school, code_text(&code), json!({})).await);
+    let choose = async |student: u64, subjects: &[u64]| {
+        let students = json!([{ "id": student, "subject_ids": subjects }]);
+        let b = json!({ "year": year, "students": students });
+        let url = format!("/sections/{a}/student-subjects");
+        ok(&app, "PUT", &url, &admin, b).await;
+    };
+    choose(one, &[biology]).await;
+
+    // Only the student who takes it and that family hear of it
+    let messages = async |token: &str| {
+        let inbox = get(&app, "/me/notifications", token).await;
+        inbox.to_string().contains("Cells")
+    };
+    let b = with(work(&[a], biology, "Cells"), "tell", json!(true));
+    let made = ok(&app, "POST", "/homework", &t1, b).await;
+    assert_eq!(made["told"], 2);
+    let cells = made["ids"][0].as_u64().unwrap();
+    assert!(messages(&geeta).await && messages(&child).await);
+    assert!(!messages(&kamla).await);
+    set_work(&app, &t1, a, english, "Poem").await;
+
+    // The titles that a family sees, sorted
+    let seen = async |token: &str, student: u64| {
+        let page = get(&app, &format!("/me/homework?student={student}"), token).await;
+        let rows = page["rows"]["rows"].as_array().unwrap().iter();
+        let mut titles: Vec<String> = rows.map(|r| r["title"].as_str().unwrap().into()).collect();
+        titles.sort();
+        assert_eq!(page["rows"]["total"], titles.len());
+        titles
+    };
+    assert_eq!(seen(&geeta, one).await, ["Cells", "Poem"]);
+    assert_eq!(seen(&child, one).await, ["Cells", "Poem"]);
+    assert_eq!(seen(&kamla, two).await, ["Poem"]);
+
+    // Only that student is listed and counted
+    let listed = async || -> Vec<u64> {
+        let page = see_work(&app, &t1, cells).await;
+        let all = page["students"].as_array().unwrap().iter();
+        all.map(|s| s["id"].as_u64().unwrap()).collect()
+    };
+    let numbers = async || counts(&see_work(&app, &t1, cells).await);
+    assert_eq!(listed().await, [one]);
+    assert_eq!(numbers().await, [0, 0, 0, 1]);
+    let all = get(&app, "/homework", &admin).await;
+    let all = all["rows"].as_array().unwrap().iter();
+    let mut without: Vec<_> = all
+        .map(|r| (r["title"].clone(), r["without"].clone()))
+        .collect();
+    without.sort_by_key(|(title, _)| title.to_string());
+    assert_eq!(
+        without,
+        [(json!("Cells"), json!(1)), (json!("Poem"), json!(2))]
+    );
+    let wrong = check_work(&app, &t1, cells, &[(one, "CHECKED"), (two, "CHECKED")]).await;
+    is(wrong, 404, "not_found");
+    let right = check_work(&app, &t1, cells, &[(one, "CHECKED")]).await;
+    assert_eq!(right.status, 204);
+    assert_eq!(numbers().await, [1, 0, 0, 0]);
+
+    // Who takes it later sees it. Who does not any more sees nothing of it, but what was noted stays
+    choose(two, &[biology]).await;
+    assert_eq!(seen(&kamla, two).await, ["Cells", "Poem"]);
+    assert_eq!(listed().await, [one, two]);
+    choose(one, &[]).await;
+    assert_eq!(seen(&geeta, one).await, ["Poem"]);
+    assert_eq!(listed().await, [one, two]);
+    assert_eq!(numbers().await, [1, 0, 0, 1]);
 }

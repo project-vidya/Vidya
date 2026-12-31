@@ -4,6 +4,7 @@ pub mod bus;
 pub mod byhand;
 pub mod calendar;
 pub mod class_page;
+pub mod class_subjects;
 pub mod codes;
 pub mod crypto;
 pub mod db;
@@ -242,11 +243,16 @@ fn api() -> OpenApiRouter<App> {
             new().routes(routes!(people::list_classes)),
         ),
         with(
+            &[SeeStudents],
+            new().routes(routes!(class_subjects::list_student_subjects)),
+        ),
+        with(
             &[ChangeStudents],
             new()
                 .routes(routes!(byhand::add_student))
                 .routes(routes!(byhand::change_student))
                 .routes(routes!(byhand::set_status))
+                .routes(routes!(class_subjects::set_student_subjects))
                 .routes(routes!(import::student_template)),
         ),
         with(
@@ -478,7 +484,8 @@ fn api() -> OpenApiRouter<App> {
                 .routes(routes!(setup::list_years))
                 .routes(routes!(setup::list_subjects))
                 .routes(routes!(setup::section_teachers))
-                .routes(routes!(setup::move_up_plan)),
+                .routes(routes!(setup::move_up_plan))
+                .routes(routes!(class_subjects::list_class_subjects)),
         ),
         with(
             &[ChangeClasses],
@@ -489,7 +496,8 @@ fn api() -> OpenApiRouter<App> {
                 .routes(routes!(setup::rename_section, setup::delete_section))
                 .routes(routes!(setup::add_subject))
                 .routes(routes!(setup::change_subject, setup::delete_subject))
-                .routes(routes!(setup::set_section_teachers)),
+                .routes(routes!(setup::set_section_teachers))
+                .routes(routes!(class_subjects::set_class_subjects)),
         ),
         with(
             &[ManageYear],
