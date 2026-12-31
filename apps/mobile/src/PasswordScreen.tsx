@@ -2,12 +2,14 @@ import { get } from "@vidya/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { useState } from "react";
+import { StyleSheet, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { api, login } from "./api";
 import { logout } from "./session";
 import { c } from "./colors";
 import { TopBar } from "./TopBar";
-import { Box, Button, ErrorLine, Field, Popup, Rise, Screen, T } from "./ui";
+import { setLanguage } from "./i18n";
+import { Box, Button, Choice, ErrorLine, Field, Popup, Rise, Screen, T } from "./ui";
 
 /** `first`: the password from the school must be replaced before anything else opens. */
 export function PasswordScreen({ first }: { first?: boolean }) {
@@ -44,8 +46,28 @@ export function PasswordScreen({ first }: { first?: boolean }) {
       {first && <Button kind="link" text={t("app.logout")} onPress={() => void logout()} />}
       <Popup open={m.isSuccess && !done.isSuccess} title={t("account.password")} onClose={() => done.mutate()}>
         <T>{t("password.saved")}</T>
+        {first && <Language />}
         <Button text={t("app.done")} busy={done.isPending} onPress={() => done.mutate()} />
       </Popup>
     </Screen>
   );
 }
+
+/** At the first login, once the own password is saved: which language the app speaks. It can be changed later in the account. */
+function Language() {
+  const { t, i18n } = useTranslation();
+  return (
+    <View style={s.language}>
+      <T kind="strong">{t("homes.language")}</T>
+      <View style={s.choices} accessibilityRole="radiogroup">
+        <Choice text="English" on={i18n.language !== "hi"} onPress={() => setLanguage("en")} />
+        <Choice text="हिन्दी" on={i18n.language === "hi"} onPress={() => setLanguage("hi")} />
+      </View>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  language: { gap: 10 },
+  choices: { flexDirection: "row", gap: 10 },
+});

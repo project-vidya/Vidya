@@ -14,7 +14,7 @@ import { c } from "@/colors";
 import { Body, codeOf, LastDay, Noted, nextPage, rowsOf, useNotSaved } from "@/homework";
 import { icons } from "@/icons";
 import { Who } from "@/MonthGrid";
-import { may, useMe } from "@/session";
+import { may, useChild, useMe } from "@/session";
 import { TopBar } from "@/TopBar";
 import { Box, Button, Choice, ErrorLine, Heading, Loading, Picture, Problem, Screen, T, usePull } from "@/ui";
 
@@ -48,7 +48,7 @@ function Family({ top }: { top: ReactNode }) {
   const { t } = useTranslation();
   const { students } = useMe();
   const client = useQueryClient();
-  const [chosen, setChosen] = useState<number>();
+  const [chosen, setChosen] = useChild();
   const child = students.find((x) => x.id === chosen) ?? students[0];
   const key = ["homework", "mine", child?.id];
   const q = useInfiniteQuery({
