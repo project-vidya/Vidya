@@ -1,4 +1,4 @@
-import { get, localName, newCirculars, subjectName, todayHomework, todayMark, weekdayText, whyClosed, type SubjectToday } from "@vidya/shared";
+import { dayText, get, localName, marksText, newCirculars, subjectName, testsComing, todayHomework, todayMark, weekdayText, whyClosed, type SubjectToday } from "@vidya/shared";
 import { useQuery } from "@tanstack/react-query";
 import { router, type Href } from "expo-router";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
@@ -10,10 +10,11 @@ import { api, type Me } from "./api";
 import { useToday } from "./attendance";
 import { useWeek } from "./classes";
 import { c } from "./colors";
-import { seesAttendance, seesHomework, seesTimetable, useChild, useMe } from "./session";
+import { seesAttendance, seesHomework, seesResults, seesTimetable, useChild, useMe } from "./session";
 import { Choice, Press, Shine, T, black } from "./ui";
 
 const loadMonth = (student: number) => get(api.GET("/api/v1/me/attendance", { params: { query: { student } } }));
+const loadTests = (student: number) => get(api.GET("/api/v1/me/class-tests", { params: { query: { student } } }));
 const loadHomework = (student: number) => get(api.GET("/api/v1/me/homework", { params: { query: { student, page: 1 } } }));
 
 /** The child a family looks at now. Every page of a child follows it. */
@@ -48,6 +49,8 @@ export function Today() {
   const month = useQuery({ queryKey: ["today", "month", id], queryFn: () => loadMonth(id), enabled: !!child && marks });
   const week = useWeek({ student: id }, !!child && seesTimetable(me));
   const given = useQuery({ queryKey: ["today", "homework", id], queryFn: () => loadHomework(id), enabled: !!child && homework });
+  const results = seesResults(me);
+  const tests = useQuery({ queryKey: ["results", "tests", id], queryFn: () => loadTests(id), enabled: !!child && results });
   // The same as the bell above
   const inbox = useQuery({ queryKey: ["inbox"], queryFn: loadInbox, refetchInterval: 30_000 });
   if (!child) return null;
@@ -55,6 +58,7 @@ export function Today() {
   const closed = week.data?.today === today ? week.data.closed_today : undefined;
   const subjects = homework && given.data ? todayHomework(week.data ?? { periods: [], lessons: [] }, given.data.rows.rows, today) : [];
   const fresh = inbox.data && newCirculars(inbox.data);
+  const coming = tests.data ? testsComing(tests.data.coming, today) : [];
   const markText = mark && "mark" in mark ? t(`attendance.mark.${mark.mark}`)
     : mark && "closed" in mark ? t("homes.noSchool", { why: whyClosed(mark.closed) })
     : closed ? t("homes.noSchool", { why: whyClosed(closed) })
@@ -69,7 +73,13 @@ export function Today() {
           {subjects.length ? subjects.map((x) => <Subject key={x.subject.name} of={x} />) : <T color={c.white}>{t("homes.noLessons")}</T>}
         </Line>
       )}
-      {/* E puts "Class tests coming" here */}
+      {results && tests.data && (
+        <Line title={t("results.todayTests")} to={{ pathname: "/report-card", params: { tab: "tests" } }}>
+          {coming.length ? coming.map((x, i) => (
+            <T key={i} color={c.white}>{t("results.testOn", { subject: localName({ name: x.subject, name_hi: x.subject_hi }), day: dayText(x.held_on), topic: x.topic, max: marksText(x.max_marks) })}</T>
+          )) : <T color={c.line}>{t("results.noTestsComing")}</T>}
+        </Line>
+      )}
       {inbox.data && (
         <Line title={t("home.notices")} to="/notifications">
           <T color={c.white} numberOfLines={2}>{fresh ? t("homes.circulars", { n: fresh.n, title: fresh.latest ?? "" }) : t("homes.noCirculars")}</T>

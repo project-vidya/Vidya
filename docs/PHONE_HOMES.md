@@ -8,10 +8,10 @@ blocks, what they may do decides the data in them. No new server route and no mi
 
 ## Families (parent, student)
 - **Child switch**: with two children or more, chips on home. The choice is kept until logout (`useChild` in `session.tsx`), and the pages of a
-  child (attendance, homework, timetable, calendar) open with it.
+  child (attendance, homework, timetable, calendar, report card) open with it.
 - **Today card** (`src/Today.tsx`), for the chosen child: today's mark, or no school, or not marked yet; the homework of today for each subject of
   today's timetable, in its order, then homework of a subject without a lesson today; new circulars with the newest title. Each line opens its
-  page. Class tests come in under the homework once results are built.
+  page. "Class tests coming" lists the tests of the next 7 days the families were told of, and opens the class tests of the report card.
 - **Tiles**: six on home, the rest under More. No tile says Soon any more: a part shows once it is built and the school has it. Attendance,
   Homework and Circulars go last for a family, because the Today card leads there.
 
