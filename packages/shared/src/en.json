@@ -1168,8 +1168,19 @@
     "OTHER": "Other"
   },
   "error": {
+    "already_reversed": "This payment was reversed already.",
+    "concession_wrong": "A concession is a percent from 1 to 100, or an amount in rupees above zero.",
+    "due_day_wrong": "The last day to pay is a day from 1 to 28 of the month.",
+    "fee_has_dues": "Dues are made of this fee already, so its cycle, amount and last day stay as they are. Give a concession instead.",
+    "fine_wrong": "Check the late fee: an amount above zero, a cap not below it, and at most 60 grace days.",
+    "key_used": "This payment was sent before with other details. Open the fee desk again and enter it once more.",
+    "key_wrong": "This payment cannot be sent. Open the fee desk again and enter it once more.",
+    "mode_wrong": "Online payments are not taken at the fee desk.",
+    "more_than_due": "This is more than everything that is left to pay.",
     "not_a_logo": "This picture cannot be used as a logo. Choose a PNG, JPG or WebP that is at least 64 pixels wide and high.",
     "color_too_light": "This colour is too light: white cannot be read on it. Choose a darker one.",
+    "nothing_to_pay": "Nothing is left to pay for this student.",
+    "reference_needed": "Enter the cheque number or the reference (UTR) of the payment.",
     "unknown": "Something went wrong. Please try again.",
     "offline": "No internet connection. Please try again.",
     "server_error": "The server has a problem. Please try again in a few minutes.",
@@ -1714,11 +1725,13 @@
     },
     "FEE_RECORDS": {
       "name": "Fee records",
-      "line": "What each student has to pay, and what is paid."
+      "line": "What each student has to pay, and what is paid.",
+      "off": "Nobody can take fees or make dues, and families do not see their fees. What was entered stays, and the office can still look at it."
     },
     "FEE_RECEIPTS": {
       "name": "Receipts",
-      "line": "A receipt for each payment."
+      "line": "A receipt for each payment.",
+      "off": "Receipts cannot be opened or printed. Payments still get a receipt number."
     },
     "ONLINE_PAYMENT": {
       "name": "Online payment",
@@ -2085,6 +2098,18 @@
     "PUBLISH_REPORT_CARDS": {
       "name": "Publish report cards",
       "line": "Look at the report cards of every class before they go out, publish them to the families, and publish a corrected one with a reason."
+    },
+    "SEE_FEES": {
+      "name": "See fees",
+      "line": "What each student has to pay, what was paid, the receipts, and the fees of the day."
+    },
+    "COLLECT_FEES": {
+      "name": "Take fees at the fee desk",
+      "line": "Take cash, cheque, UPI or bank payments with a receipt, and remind parents of the fees."
+    },
+    "MANAGE_FEES": {
+      "name": "Set up fees",
+      "line": "Fee heads, the fees of each class, making the dues, concessions, and reversing a payment entered by mistake."
     }
   },
   "attendance": {

@@ -298,6 +298,25 @@ impl<S> Scoped<S> {
         Ok(())
     }
 
+    /// Adds the row unless one with its key is there, and holds it either way. For a row that two can
+    /// add at once, such as a counter: a refused insert would hold it only for reading.
+    pub async fn insert_or_keep<A, C>(&self, mut row: A, column: C) -> Result<(), DbErr>
+    where
+        A: ActiveModelTrait,
+        A::Entity: Table<S> + EntityTrait<ActiveModel = A>,
+        C: ColumnTrait,
+    {
+        A::Entity::stamp(&mut row, &self.scope);
+        let keep = sea_orm::sea_query::OnConflict::new()
+            .value(column, sea_orm::sea_query::Expr::col(column))
+            .to_owned();
+        Insert::one(row)
+            .on_conflict(keep)
+            .exec_without_returning(&self.tx)
+            .await?;
+        Ok(())
+    }
+
     /// Returns how many rows matched the filter in this scope and changed.
     pub async fn update<E: Table<S>>(&self, q: UpdateMany<E>) -> Result<u64, DbErr> {
         Ok(q.filter(E::limit(&self.scope))
