@@ -5914,7 +5914,7 @@ export interface components {
             sections_with_lessons: number;
             /**
              * Format: int64
-             * @description Sections whose class has subjects this year, and each of them a teacher there
+             * @description Sections whose class has subjects this year, and each that is not optional a teacher there
              */
             sections_with_teachers: number;
             /**

@@ -2,7 +2,7 @@ import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { CalendarCheck, CalendarMinus, CalendarOff, CircleCheck, KeyRound, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
-import { get, school } from "@/api";
+import { Failure, get, school } from "@/api";
 import { Problem, Spinner } from "@/common/states";
 import { buttonVariants } from "@/components/ui/button";
 import { number } from "@/i18n";
@@ -23,13 +23,18 @@ function useAttendance(): Found {
   const { t } = useTranslation();
   const me = useMe();
   const q = useQuery({
-    queryKey: ["admin", "attendance", "day", "today", false],
-    queryFn: () => get(school.GET("/api/v1/attendance", { params: { query: {} } })),
+    queryKey: ["admin", "todo", "attendance"],
+    // Between two school years, or before the first, there is no register to mark
+    queryFn: () => get(school.GET("/api/v1/attendance", { params: { query: {} } })).catch((e: unknown) => {
+      if (e instanceof Failure && ["no_current_year", "day_outside_year"].includes(e.code)) return { sections: [] };
+      throw e;
+    }),
     enabled: may(me, "SEE_ATTENDANCE") && uses(me, "ATTENDANCE"),
   });
   if (!q.isEnabled) return { q, thing: null };
   if (!q.data) return { q };
-  const open = q.data.sections.filter((s) => !s.saved && !s.closed);
+  // Only those that this person can mark: the others never go off their list by their own hand
+  const open = q.data.sections.filter((s) => !s.saved && !s.closed && s.may !== "NO");
   if (!open.length) return { q, thing: null };
   const names = open.map((s) => `${s.class_name}-${s.section_name}`);
   const shown = names.slice(0, 8).join(", ") + (names.length > 8 ? ` ${t("office.todo.more", { n: number(names.length - 8) })}` : "");
@@ -55,13 +60,14 @@ function useStaffLeave(): Found {
   const { t } = useTranslation();
   const me = useMe();
   const q = useQuery({
-    queryKey: ["admin", "staff-leave", "waiting"],
-    queryFn: () => loadLeaves(false, { status: "PENDING", size: 1 }),
+    queryKey: ["admin", "staff-leave", "todo"],
+    queryFn: () => loadLeaves(false, { status: "PENDING", size: 100 }),
     enabled: may(me, "SEE_STAFF_LEAVE") && may(me, "DECIDE_STAFF_LEAVE") && uses(me, "STAFF_LEAVE"),
   });
   if (!q.isEnabled) return { q, thing: null };
   if (!q.data) return { q };
-  const n = q.data.total;
+  // Nobody answers for their own leave
+  const n = q.data.total - q.data.rows.filter((r) => r.user_id === me.id).length;
   return { q, thing: n ? { key: "staffLeave", icon: CalendarOff, title: t("office.todo.staffLeave", { n: number(n) }), text: t("office.todo.staffLeaveText"), to: "/admin/staff-leave" } : null };
 }
 

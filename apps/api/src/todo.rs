@@ -19,7 +19,7 @@ pub struct SetupChecklist {
     pub subjects: u64,
     /// Classes with a section that have their subjects for the current year
     pub classes_with_subjects: u64,
-    /// Sections whose class has subjects this year, and each of them a teacher there
+    /// Sections whose class has subjects this year, and each that is not optional a teacher there
     pub sections_with_teachers: u64,
     /// Sections with at least one lesson in this year's timetable
     pub sections_with_lessons: u64,
@@ -53,11 +53,17 @@ pub async fn setup_checklist(a: Auth) -> Res<Json<SetupChecklist>> {
         }));
     };
 
-    // The subjects of each class this year
+    // The subjects of each class this year, and those that every student takes. An optional one may
+    // have nobody in a section, so it needs no teacher there for the step to be done
     let q = class_subjects::Entity::find().filter(Cs::AcademicYearId.eq(year.id));
     let mut of_class: HashMap<u64, HashSet<u64>> = HashMap::new();
+    let mut for_all: HashMap<u64, HashSet<u64>> = HashMap::new();
     for s in db.all(q).await? {
         of_class.entry(s.class_id).or_default().insert(s.subject_id);
+        let all = for_all.entry(s.class_id).or_default();
+        if !s.optional {
+            all.insert(s.subject_id);
+        }
     }
     let with_subjects = classes.iter().filter(|c| of_class.contains_key(c));
 
@@ -72,7 +78,7 @@ pub async fn setup_checklist(a: Auth) -> Res<Json<SetupChecklist>> {
         .filter_map(|t| Some((t.section_id, t.subject_id?)))
         .collect();
     let with_teachers = all.iter().filter(|s| {
-        of_class.get(&s.class_id).is_some_and(|subjects| {
+        for_all.get(&s.class_id).is_some_and(|subjects| {
             subjects
                 .iter()
                 .all(|subject| taught.contains(&(s.id, *subject)))

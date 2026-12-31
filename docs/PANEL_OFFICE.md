@@ -10,9 +10,9 @@ Below it stay the classes and the numbers of the school.
 
 | Card | Shown to | Count from |
 |---|---|---|
-| Attendance not marked: the sections by name | `SEE_ATTENDANCE`, part Attendance | `GET /attendance` of today: sections without a save and with school today |
+| Attendance not marked: the sections by name | `SEE_ATTENDANCE`, part Attendance | `GET /attendance` of today: sections without a save, with school today, that this person may mark. None between two school years |
 | Leave applications of students | `SEE_STUDENT_LEAVE` and `DECIDE_STUDENT_LEAVE` | `waiting` of `GET /student-leaves`: those this person can answer |
-| Staff leave waiting | `SEE_STAFF_LEAVE` and `DECIDE_STAFF_LEAVE`, part Staff leave | `total` of `GET /staff-leaves?status=PENDING` |
+| Staff leave waiting | `SEE_STAFF_LEAVE` and `DECIDE_STAFF_LEAVE`, part Staff leave | `GET /staff-leaves?status=PENDING`, without the person's own |
 | Waiting for a new password | `MANAGE_LOGINS` | `total` of `GET /password-requests` |
 
 Every count comes from the route of the page that the card opens, so each person counts only what their rights reach:
@@ -30,9 +30,13 @@ saffron border. Needs `SEE_SCHOOL`, like School set-up. It only counts and names
 2. Classes: classes with a section.
 3. Subjects of the school.
 4. Subjects of each class: classes with subjects in the current year, of all classes with a section.
-5. Subject teachers: sections where every subject of the class has a teacher this year ("2 of 6 sections").
+5. Subject teachers: sections where every subject of the class that is not optional has a teacher this year ("2 of 6
+   sections"). An optional subject may have nobody in a section.
 6. Timetable: sections with at least one lesson this year. Only while the school has the part Timetable.
 7. Students and parents: active students in a section this year.
+
+Steps 5 and 6 count every section, also an empty one kept for later: such a section keeps them open. Delete it, or
+give it teachers and lessons.
 
 ## Code slip (`apps/web/src/admin/CodeSlip.tsx`)
 

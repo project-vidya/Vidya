@@ -20867,15 +20867,29 @@ async fn the_checklist_follows_the_set_up() {
         assert_eq!(now[count], 0, "{count}: {now}");
     }
 
-    // The class gets two subjects, and only 5-A a teacher for each
+    // The class gets two subjects and an optional one, and only 5-A a teacher for each of the two
     let maths = subject_of_nobody(&app, &admin, "Maths").await;
     let hindi = subject_of_nobody(&app, &admin, "Hindi").await;
-    offer(&app, &admin, &[maths, hindi]).await;
+    let art = subject_of_nobody(&app, &admin, "Art").await;
+    let (five, year) = (
+        class_id(&app, &admin, "5").await,
+        year_now(&app, &admin).await,
+    );
+    let all = of_class(year, &[(maths, false), (hindi, false), (art, true)]);
+    ok(
+        &app,
+        "PUT",
+        &format!("/classes/{five}/subjects"),
+        &admin,
+        all,
+    )
+    .await;
     let (t1, teacher) = person(&app, school, "T1", Role::Teacher).await;
     names(&app, &admin, a, &[(maths, t1), (hindi, t1)]).await;
     names(&app, &admin, b, &[(maths, t1)]).await;
+    // Art is optional: nobody needs to teach it for the step to be done
     let now = check().await;
-    assert_eq!(now["subjects"], 2, "{now}");
+    assert_eq!(now["subjects"], 3, "{now}");
     assert_eq!(now["classes_with_subjects"], 1, "{now}");
     assert_eq!(now["sections_with_teachers"], 1, "{now}");
 
