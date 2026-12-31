@@ -132,6 +132,7 @@ impl Module {
                     | Calendar
                     | Timetable
                     | Assignments
+                    | Exams
                     | Buses
                     | StaffAttendance
                     | StaffLeave

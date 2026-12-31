@@ -496,6 +496,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/classes/{id}/gradebook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set up the gradebook of a class for a school year, or change its grade scale
+         * @description 422 `year_closed`: the year is over. 422 `no_grade_scale`: a subject has only grades.
+         */
+        put: operations["set_gradebook"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/classes/{id}/sections": {
         parameters: {
             query?: never;
@@ -548,6 +568,229 @@ export interface paths {
         get: operations["dashboard"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exams/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Rename an exam, or change how much it counts */
+        put: operations["change_exam"];
+        post?: never;
+        /**
+         * Take an exam out of the gradebook
+         * @description 409 `in_use`: it has marks.
+         */
+        delete: operations["delete_exam"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exams/{id}/date-sheet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the date sheet of an exam: the day and times of each subject
+         * @description 422 `day_outside_year`, 422 `exam_times_wrong`: the end is not after the start.
+         */
+        put: operations["set_date_sheet"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exams/{id}/sections/{section}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The page of a section in an exam: every sheet that this person sees, and what is missing */
+        get: operations["section_sheets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exams/{id}/sections/{section}/subjects/{subject}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One sheet: the parts of the subject, the students who take it, and their marks */
+        get: operations["get_sheet"];
+        /**
+         * Save marks of one sheet
+         * @description Only the students and parts that are named. Marks, absent, excused, or a grade where the part has
+         *     only grades; nothing takes the mark away.
+         *
+         *     404 also for whoever may not enter this subject in this section. 409 `marks_changed`.
+         *     422 `sheet_handed_in`, `sheet_locked`, `year_closed`: only a correction with a reason.
+         *     422 `marks_too_high`, `grade_unknown`, `not_taking_subject`: the student does not take it.
+         */
+        put: operations["save_sheet"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exams/{id}/sections/{section}/subjects/{subject}/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Hand a sheet in, give it back to its teacher, or lock it
+         * @description A locked sheet stays locked: a mark there changes only with a reason.
+         *
+         *     422 `sheet_locked`, `year_closed`, `not_understood`: from this state not to that one.
+         */
+        put: operations["set_sheet_state"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/exams/{id}/subjects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say which subjects an exam has, in which parts, and their highest and passing marks
+         * @description 409 `in_use`: one that would go, or turn from marks into grades, has marks.
+         *     422 `not_in_class`: a subject that the class does not have that year. 422 `marks_too_high`:
+         *     a mark above the new highest. 422 `no_grade_scale`: only a grade, and the gradebook has no scale.
+         */
+        put: operations["set_exam_subjects"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/grade-scales": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The grade scales of the school */
+        get: operations["list_scales"];
+        put?: never;
+        /**
+         * Add a grade scale
+         * @description 422 `grade_bands_wrong`: a band twice, a percentage outside 0 to 100, or none from 0.
+         */
+        post: operations["add_scale"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/grade-scales/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change a grade scale
+         * @description 422 `year_closed`: a gradebook of an earlier year uses it.
+         */
+        put: operations["change_scale"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/gradebooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The gradebooks of a school year, of the classes whose marks this person sees */
+        get: operations["list_gradebooks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/gradebooks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A gradebook with its exams, subjects and the date sheet */
+        get: operations["get_gradebook"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/gradebooks/{id}/exams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add an exam to a gradebook. It starts without subjects
+         * @description 422 `year_closed`: the year is over. 422 `too_many_rows`: 20 exams already.
+         */
+        post: operations["add_exam"];
         delete?: never;
         options?: never;
         head?: never;
@@ -643,6 +886,44 @@ export interface paths {
          *     is saved.
          */
         put: operations["check"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/marks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Marks of one sheet from Excel: Student ID, Part (empty without parts) and Marks, which can be AB
+         *     for absent, EX for excused, or a grade. Only into an open sheet of the current year; an empty
+         *     cell takes a mark away
+         */
+        post: operations["import_marks"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/marks/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Empty Excel file for the marks of one sheet, with one example row */
+        get: operations["marks_template"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -3027,6 +3308,20 @@ export interface components {
              */
             without: number;
         };
+        ClassBook: {
+            /** Format: int64 */
+            class_id: number;
+            /** @description As the class was called that year, once it has a gradebook */
+            class_name: string;
+            exams: components["schemas"]["ExamName"][];
+            /** Format: int64 */
+            grade_scale_id?: number | null;
+            /**
+             * Format: int64
+             * @description None: not set up yet
+             */
+            gradebook_id?: number | null;
+        };
         ClassCard: {
             attendance?: components["schemas"]["ClassAttendance"] | null;
             /** Format: int64 */
@@ -3323,6 +3618,63 @@ export interface components {
              */
             free_up_to_daily: number;
         };
+        Exam: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            name_hi?: string | null;
+            /** @description By subject name, then part */
+            subjects: components["schemas"]["ExamPart"][];
+            /**
+             * Format: double
+             * @description Percent of the year's result
+             */
+            weight: number;
+        };
+        /** @description What stands for one student in one part. */
+        ExamMark: {
+            absent?: boolean;
+            /** @description Not a zero: ill, or came after the exam */
+            excused?: boolean;
+            /** @description Of a subject that has only grades */
+            grade?: string | null;
+            /** Format: double */
+            marks?: number | null;
+        };
+        ExamName: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            name_hi?: string | null;
+        };
+        ExamPart: {
+            ends_at?: string | null;
+            /**
+             * Format: date
+             * @description The date sheet
+             */
+            exam_date?: string | null;
+            /**
+             * Format: int64
+             * @description Of this subject in this exam
+             */
+            id: number;
+            /**
+             * Format: double
+             * @description None: only a grade
+             */
+            max_marks?: number | null;
+            /** @description Empty: the whole subject. Else such as Written or Internal */
+            part: string;
+            /** Format: double */
+            passing_marks?: number | null;
+            /** @description HH:MM */
+            starts_at?: string | null;
+            subject: string;
+            subject_hi?: string | null;
+            /** Format: int64 */
+            subject_id: number;
+        };
         /** @enum {string} */
         ExtraKind: "BONUS" | "OVERTIME" | "ENCASHMENT" | "OTHER_ADD" | "ARREARS" | "GRATUITY" | "NOTICE_ADD" | "OTHER_CUT" | "NOTICE_CUT";
         ExtraRow: {
@@ -3433,6 +3785,66 @@ export interface components {
             teaches_subject: boolean;
             /** Format: int64 */
             user_id: number;
+        };
+        GradeBand: {
+            /** @description Up to 10 letters, such as A1 */
+            grade: string;
+            /**
+             * Format: double
+             * @description The highest band at or below the percentage wins
+             */
+            min_percent: number;
+            /** @description Up to 60 letters, such as Outstanding */
+            remark?: string | null;
+        };
+        GradeScale: {
+            /** @description From the highest */
+            bands: components["schemas"]["GradeBand"][];
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
+        Gradebook: {
+            /** Format: int64 */
+            class_id: number;
+            class_name: string;
+            closed: boolean;
+            exams: components["schemas"]["Exam"][];
+            /** Format: int64 */
+            grade_scale_id?: number | null;
+            /** @description The grades of its scale, from the highest */
+            grades: string[];
+            /** Format: int64 */
+            id: number;
+            /** @description The pages that this person sees, by name */
+            sections: components["schemas"]["GradebookSection"][];
+            /** Format: int64 */
+            year_id: number;
+        };
+        GradebookSection: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
+        GradebookYear: {
+            /** @description Over: it only shows */
+            closed: boolean;
+            current: boolean;
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
+        Gradebooks: {
+            /** @description The classes whose marks this person sees, in the order of the school */
+            classes: components["schemas"]["ClassBook"][];
+            closed: boolean;
+            /**
+             * Format: int64
+             * @description The year that is shown
+             */
+            year_id: number;
+            /** @description Every school year, the latest first, for the choice on top */
+            years: components["schemas"]["GradebookYear"][];
         };
         GratuityRules: {
             /**
@@ -4405,6 +4817,16 @@ export interface components {
             name: string;
             sections: string[];
         };
+        NewExam: {
+            /** @description Up to 80 letters, such as Half-yearly */
+            name: string;
+            name_hi?: string | null;
+            /**
+             * Format: double
+             * @description Percent of the year's result, 0 to 100
+             */
+            weight: number;
+        };
         NewExtra: {
             /**
              * Format: double
@@ -4415,6 +4837,12 @@ export interface components {
             /** @description Such as 2026-12 */
             month: string;
             /** @description As it stands on the payslip, up to 60 letters */
+            name: string;
+        };
+        NewGradeScale: {
+            /** @description Up to 20, one of them from 0 */
+            bands: components["schemas"]["GradeBand"][];
+            /** @description Up to 60 letters */
             name: string;
         };
         NewNotification: {
@@ -4517,6 +4945,43 @@ export interface components {
             /** Format: int64 */
             subject_id: number;
         };
+        OneDay: {
+            ends_at?: string | null;
+            /**
+             * Format: date
+             * @description Inside the school year. Empty: no day yet
+             */
+            exam_date?: string | null;
+            /**
+             * Format: int64
+             * @description The subject of the exam, by its `id` in `subjects`
+             */
+            id: number;
+            /** @description HH:MM */
+            starts_at?: string | null;
+        };
+        OneExamMark: {
+            absent?: boolean;
+            /**
+             * Format: int64
+             * @description The part, by its `id` in `parts`
+             */
+            exam_subject_id: number;
+            /** @description Not a zero: ill, or came after the exam */
+            excused?: boolean;
+            /** @description Where the part has only grades */
+            grade?: string | null;
+            /**
+             * Format: double
+             * @description None of the four: the mark is taken away
+             */
+            marks?: number | null;
+            /**
+             * Format: int64
+             * @description The student, by `id`
+             */
+            student_id: number;
+        };
         /** @description One of several logins with the same mobile number and the same password. */
         OneLogin: {
             name: string;
@@ -4535,6 +5000,19 @@ export interface components {
              */
             id: number;
             mark?: components["schemas"]["Mark"] | null;
+        };
+        OnePart: {
+            /**
+             * Format: double
+             * @description Above 0 up to 1000. Left out with `passing_marks`: only a grade
+             */
+            max_marks?: number | null;
+            /** @description Empty or left out: the whole subject. Up to 40 letters, such as Written */
+            part?: string;
+            /** Format: double */
+            passing_marks?: number | null;
+            /** Format: int64 */
+            subject_id: number;
         };
         /**
          * @description What becomes of a student at the end of the year
@@ -4899,7 +5377,7 @@ export interface components {
             starts_at: string;
         };
         /** @enum {string} */
-        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
+        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "SEE_MARKS" | "ENTER_MARKS" | "LOCK_MARKS" | "CORRECT_MARKS" | "MANAGE_EXAMS" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
         PermissionInfo: {
             /** @description Cannot be given to anybody but a school admin */
             admin_only: boolean;
@@ -5395,6 +5873,20 @@ export interface components {
              */
             weekday: number;
         };
+        SaveMarks: {
+            /** @description Up to 2000. Students and parts not named keep what they have */
+            marks: components["schemas"]["OneExamMark"][];
+            /**
+             * @description Needed in a sheet that was handed in or locked, and in an earlier year: why it is changed.
+             *     Up to 300 letters
+             */
+            reason?: string | null;
+            /**
+             * Format: int32
+             * @description Of the sheet that was loaded. 409 `marks_changed` when somebody saved meanwhile
+             */
+            version: number;
+        };
         SavePeriod: {
             /** @description The next one may begin at this time */
             ends_at: string;
@@ -5662,6 +6154,20 @@ export interface components {
             /** Format: int64 */
             students: number;
         };
+        SectionSheets: {
+            class_name: string;
+            closed: boolean;
+            exam: string;
+            /** Format: int64 */
+            exam_id: number;
+            /** @description This person may lock sheets here, or give them back */
+            may_lock: boolean;
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            /** @description The subjects of the exam that this person sees here, by name */
+            sheets: components["schemas"]["SheetSummary"][];
+        };
         SectionTeachers: {
             class_teacher?: components["schemas"]["ClassTeacher"] | null;
             subjects: components["schemas"]["Teaching"][];
@@ -5775,12 +6281,32 @@ export interface components {
             /** @description Such as #7A1F2B, dark enough for white letters */
             color: string;
         };
+        SetDateSheet: {
+            /** @description Up to 100. Those not named stay as they are */
+            days: components["schemas"]["OneDay"][];
+        };
         SetDaysOff: {
             /** @description From Monday to Sunday */
             days_off: components["schemas"]["DaysOff"][];
             /**
              * Format: int64
              * @description The current school year or a later one
+             */
+            year: number;
+        };
+        SetExamSubjects: {
+            /** @description Up to 100. Replaces what was there; a subject and part that stay keep their marks and day */
+            subjects: components["schemas"]["OnePart"][];
+        };
+        SetGradebook: {
+            /**
+             * Format: int64
+             * @description Needed once a subject has only a grade
+             */
+            grade_scale_id?: number | null;
+            /**
+             * Format: int64
+             * @description The school year, by `id`: the current one or a later one
              */
             year: number;
         };
@@ -5823,6 +6349,15 @@ export interface components {
         };
         SetRoles: {
             roles: components["schemas"]["Role"][];
+        };
+        SetSheetState: {
+            /** @description HANDED_IN by its teacher. OPEN, giving it back, or LOCKED by the class teacher or the office */
+            state: components["schemas"]["SheetState"];
+            /**
+             * Format: int32
+             * @description Of the sheet that was looked at. 409 `marks_changed` when somebody saved meanwhile
+             */
+            version: number;
         };
         SetStatus: {
             /**
@@ -5873,6 +6408,85 @@ export interface components {
             class_teacher?: number | null;
             /** @description Up to 60 */
             subjects: components["schemas"]["SubjectTeacher"][];
+        };
+        Sheet: {
+            class_name: string;
+            closed: boolean;
+            exam: string;
+            /** Format: int64 */
+            exam_id: number;
+            /** @description Of the scale of the gradebook, from the highest, where a part has only grades */
+            grades: string[];
+            /** @description May change a mark with a reason, also when it is locked or the year is over */
+            may_correct: boolean;
+            /** @description This person may enter marks now */
+            may_enter: boolean;
+            /** @description May lock the sheet or give it back */
+            may_lock: boolean;
+            parts: components["schemas"]["SheetPart"][];
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            state: components["schemas"]["SheetState"];
+            /** @description Who takes the subject, by roll number */
+            students: components["schemas"]["SheetStudent"][];
+            subject: string;
+            subject_hi?: string | null;
+            /** Format: int64 */
+            subject_id: number;
+            /**
+             * Format: int32
+             * @description Send it back with a save or a change of state
+             */
+            version: number;
+        };
+        SheetPart: {
+            /** Format: int64 */
+            id: number;
+            /** Format: double */
+            max_marks?: number | null;
+            /** @description Empty: the whole subject */
+            part: string;
+            /** Format: double */
+            passing_marks?: number | null;
+        };
+        SheetSaved: {
+            /**
+             * Format: int32
+             * @description The sheet's version now
+             */
+            version: number;
+        };
+        /**
+         * @description How far the sheet of one subject in one section has come.
+         * @enum {string}
+         */
+        SheetState: "OPEN" | "HANDED_IN" | "LOCKED";
+        SheetStudent: {
+            /** Format: int64 */
+            id: number;
+            /** @description By the `id` of the part. A part left out has nothing yet */
+            marks: {
+                [key: string]: components["schemas"]["ExamMark"];
+            };
+            name: string;
+            name_hi?: string | null;
+            /** Format: int32 */
+            roll_no?: number | null;
+            student_id: string;
+        };
+        SheetSummary: {
+            /** @description Of them, with something in every part */
+            entered: number;
+            /** @description This person may enter marks now */
+            may_enter: boolean;
+            state: components["schemas"]["SheetState"];
+            /** @description Who takes the subject */
+            students: number;
+            subject: string;
+            subject_hi?: string | null;
+            /** Format: int64 */
+            subject_id: number;
         };
         Slab: {
             /** Format: double */
@@ -7790,6 +8404,47 @@ export interface operations {
             };
         };
     };
+    set_gradebook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetGradebook"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     add_section: {
         parameters: {
             query?: never;
@@ -7925,6 +8580,558 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Dashboard"];
+                };
+            };
+        };
+    };
+    change_exam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewExam"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_exam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_date_sheet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetDateSheet"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    section_sheets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                section: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SectionSheets"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_sheet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                section: number;
+                subject: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Sheet"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    save_sheet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                section: number;
+                subject: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveMarks"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetSaved"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_sheet_state: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                section: number;
+                subject: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetSheetState"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SheetSaved"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_exam_subjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetExamSubjects"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_scales: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GradeScale"][];
+                };
+            };
+        };
+    };
+    add_scale: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewGradeScale"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    change_scale: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewGradeScale"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_gradebooks: {
+        parameters: {
+            query?: {
+                /** @description The school year, by `id`. Empty: the current one */
+                year?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Gradebooks"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_gradebook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Gradebook"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    add_exam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewExam"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
@@ -8182,6 +9389,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    import_marks: {
+        parameters: {
+            query: {
+                /** @description false: only check the file. true: save it. */
+                save: boolean;
+                /** @description The exam, the section and the subject of the sheet, by `id` */
+                exam: number;
+                section: number;
+                subject: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["ImportForm"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResult"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    marks_template: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": number[];
                 };
             };
         };
