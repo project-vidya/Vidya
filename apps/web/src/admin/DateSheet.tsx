@@ -47,7 +47,7 @@ export function DateSheet({ book, exam, sets }: { book: Schema["Gradebook"]; exa
             </thead>
             <tbody className="divide-y">
               {(sets ? exam.subjects : ordered).map((p) => {
-                const r = rows.find((x) => x.id === p.id)!;
+                const r = rows.find((x) => x.id === p.id) ?? of(p);
                 return (
                   <tr key={p.id}>
                     <td className="px-3 py-2 font-semibold">{name(p)}</td>

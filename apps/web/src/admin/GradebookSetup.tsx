@@ -114,7 +114,7 @@ function ExamSubjects({ book, exam }: { book: Book; exam: Exam }) {
   const save = useMutation({
     mutationFn: () => get(school.PUT("/api/v1/exams/{id}/subjects", {
       params: { path: { id: exam.id } },
-      body: { subjects: rows.map((r) => ({ subject_id: r.subject_id, part: r.part, max_marks: r.graded ? null : Number(r.max), passing_marks: r.graded ? null : Number(r.pass) })) },
+      body: { subjects: rows.map((r) => ({ subject_id: r.subject_id, part: r.part, max_marks: r.graded || !r.max.trim() ? null : Number(r.max), passing_marks: r.graded || !r.pass.trim() ? null : Number(r.pass) })) },
     })),
     onSuccess: () => { toast.success(t("app.saved")); void reload(); },
   });
@@ -158,7 +158,7 @@ function ExamSubjects({ book, exam }: { book: Book; exam: Exam }) {
             <Button variant="outline" className="h-11" onClick={() => setRows([...rows, { subject_id: subjects[0]!.subject_id, part: "", max: "100", pass: "33", graded: false }])}>
               <Plus aria-hidden /> {t("gradebookPanel.addSubject")}
             </Button>
-            <Button className="h-11" disabled={save.isPending} onClick={() => save.mutate()}>{t("gradebookPanel.saveSubjects")}</Button>
+            <Button className="h-11" disabled={save.isPending || rows.some((r) => !r.graded && (!r.max.trim() || !r.pass.trim()))} onClick={() => save.mutate()}>{t("gradebookPanel.saveSubjects")}</Button>
           </div>
           <FormError error={save.error} />
         </div>
