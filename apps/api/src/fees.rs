@@ -146,7 +146,9 @@ pub(crate) async fn dues_of(db: &SchoolDb, q: Select<student_fees::Entity>) -> R
 
 /// Dues of which something is left, without the late fee: `balance` is worked out by MySQL.
 pub(crate) fn open() -> sea_orm::sea_query::SimpleExpr {
-    Expr::cust("`student_fees`.`balance` > 0")
+    use sea_orm::sea_query::Alias;
+    let balance = (Alias::new("student_fees"), Alias::new("balance"));
+    Expr::col(balance).gt(0)
 }
 
 #[derive(Serialize, ToSchema)]
@@ -450,7 +452,7 @@ where
     let q = q
         .select_only()
         .column_as(column, "id")
-        .column_as(Expr::cust("COUNT(*)"), "n")
+        .column_as(Expr::col(column).count(), "n")
         .group_by(column);
     let rows = db.rows::<_, CountOf>(q).await?;
     Ok(rows.into_iter().map(|r| (r.id, r.n as u64)).collect())

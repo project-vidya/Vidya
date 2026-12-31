@@ -4488,6 +4488,7 @@ async fn a_needed_right_for_some_sections_is_not_enough() {
         "SEE_STAFF_ATTENDANCE",
         "SEE_STAFF_LEAVE",
         "SEE_SALARIES",
+        "SEE_FEES",
     ] {
         give(&app, &admin, teacher, right, "SCHOOL").await;
     }
@@ -5557,6 +5558,7 @@ async fn every_school_begins_with_everything() {
             "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" => json!("PAYROLL"),
             "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" => json!("ATTENDANCE"),
             "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" => json!("ATTENDANCE"),
+            "SEE_FEES" | "COLLECT_FEES" | "MANAGE_FEES" => json!("FEE_RECORDS"),
             _ => Value::Null,
         };
         assert_eq!(p["module"], module, "{p}");
@@ -5831,6 +5833,8 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "ASSIGNMENTS",
             "EXAMS",
             "BUSES",
+            "FEE_RECORDS",
+            "FEE_RECEIPTS",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -5843,6 +5847,8 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "ASSIGNMENTS",
             "EXAMS",
             "BUSES",
+            "FEE_RECORDS",
+            "FEE_RECEIPTS",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -5882,6 +5888,8 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "TIMETABLE",
             "ASSIGNMENTS",
             "EXAMS",
+            "FEE_RECORDS",
+            "FEE_RECEIPTS",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -5894,6 +5902,8 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "ASSIGNMENTS",
             "EXAMS",
             "BUSES",
+            "FEE_RECORDS",
+            "FEE_RECEIPTS",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -5937,6 +5947,8 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "TIMETABLE",
             "ASSIGNMENTS",
             "EXAMS",
+            "FEE_RECORDS",
+            "FEE_RECEIPTS",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
