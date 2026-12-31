@@ -1,10 +1,12 @@
 //! A request is taken in whole before its handler starts, and every handler has a deadline: a slow
 //! or silent caller never holds a database connection.
 //!
-//! What touches the database runs on a task of its own, which goes on when the caller hangs up. Stopped
-//! halfway, a statement can leave its connection out of step with MySQL (sqlx keeps no track of a
-//! statement that is being prepared), and the next request on that connection waits for an answer
-//! that never comes. So the work ends as if its answer was lost on the way, which phones are ready for.
+//!
+//! What touches the database runs on a task of its own, so that no statement is ever stopped halfway:
+//! that can leave its connection out of step with MySQL (sqlx keeps no track of a statement that is
+//! being prepared), and the next request on that connection waits for an answer that never comes. When
+//! the caller hangs up, or the deadline passes, the task is told so (`gone`): it starts no transaction
+//! and commits none, so its work is undone as it was before, only between two statements.
 
 use crate::{App, auth::Auth, error::*, import::MAX_FILE};
 use axum::{
@@ -15,8 +17,47 @@ use axum::{
     middleware::Next,
     response::Response,
 };
-use std::time::Duration;
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 use tokio::{sync::Semaphore, time::timeout};
+
+tokio::task_local! {
+    static GONE: Arc<AtomicBool>;
+}
+
+/// The caller of this request has hung up, or its deadline has passed. Outside a request: never.
+pub fn gone() -> bool {
+    GONE.try_with(|g| g.load(Ordering::Relaxed))
+        .unwrap_or(false)
+}
+
+/// Says `gone` when the request ends, also when it is dropped because the caller hung up.
+struct Leaving(Arc<AtomicBool>);
+impl Drop for Leaving {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Runs `work` on a task of its own, which is told when the caller is gone.
+async fn on_its_own<T: Send + 'static>(
+    work: impl Future<Output = T> + Send + 'static,
+    time: Duration,
+) -> Res<T> {
+    let flag = Arc::new(AtomicBool::new(false));
+    let _leaving = Leaving(flag.clone());
+    let task = tokio::spawn(GONE.scope(flag, work));
+    match timeout(time, task).await {
+        Ok(done) => done.map_err(internal),
+        // The task goes on to its next transaction, which it neither starts nor commits
+        Err(_) => Err(err(StatusCode::SERVICE_UNAVAILABLE, "server_error")),
+    }
+}
 
 const BODY_TIME: Duration = Duration::from_secs(120);
 
@@ -38,16 +79,7 @@ async fn receive<P>(
 }
 
 async fn answer(next: Next, request: Request, time: Duration) -> Res<Response> {
-    let late = err(StatusCode::SERVICE_UNAVAILABLE, "server_error");
-    let mut work = tokio::spawn(next.run(request));
-    match timeout(time, &mut work).await {
-        Ok(done) => done.map_err(internal),
-        // Past its deadline it is stopped, as before: a handler that slow is broken anyway
-        Err(_) => {
-            work.abort();
-            Err(late)
-        }
-    }
+    on_its_own(next.run(request), time).await
 }
 
 /// Every route that takes no file.
@@ -64,12 +96,12 @@ pub async fn files(Extension(app): Extension<App>, request: Request, next: Next)
     static PLACES: Semaphore = Semaphore::const_new(8);
     let (head, body) = request.into_parts();
     // Dropped at once: no database connection waits for the upload
-    let check = tokio::spawn(async move {
+    let check = async move {
         let mut head = head;
         let auth = Auth::from_request_parts(&mut head, &app).await.map(drop);
         (head, auth)
-    });
-    let (head, auth) = check.await.map_err(internal)?;
+    };
+    let (head, auth) = on_its_own(check, BODY_TIME).await?;
     auth?;
     let (place, body) = receive(PLACES.acquire(), to_bytes(body, MAX_FILE)).await?;
     let _place = place.map_err(internal)?;

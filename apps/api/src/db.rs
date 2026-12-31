@@ -46,6 +46,9 @@ pub trait Table<S>: EntityTrait {
 #[derive(Clone)]
 pub struct Db(DatabaseConnection);
 
+/// The caller of a request has hung up: what it started is undone between two statements.
+pub const CALLER_GONE: &str = "the caller has hung up";
+
 /// One transaction. Dropping it without `commit` undoes everything.
 pub struct Scoped<S> {
     tx: DatabaseTransaction,
@@ -75,6 +78,9 @@ impl Db {
     /// On a task of its own, which goes on when the caller hangs up: stopped halfway, the open
     /// transaction would stay in the pool and break that connection for everybody after.
     async fn begin(&self) -> Result<DatabaseTransaction, DbErr> {
+        if crate::limits::gone() {
+            return Err(DbErr::Custom(CALLER_GONE.into()));
+        }
         let db = self.0.clone();
         let level = Some(IsolationLevel::ReadCommitted);
         tokio::spawn(async move { db.begin_with_config(level, None).await })
@@ -209,7 +215,11 @@ pub struct Page<T> {
 pub const PAGE_MAX: u64 = 100;
 
 impl<S> Scoped<S> {
+    /// Not for a caller who has hung up: then everything is undone, as the caller cannot know of it.
     pub async fn commit(self) -> Result<(), DbErr> {
+        if crate::limits::gone() {
+            return Err(DbErr::Custom(CALLER_GONE.into()));
+        }
         self.tx.commit().await
     }
 
