@@ -1,5 +1,10 @@
 //! A request is taken in whole before its handler starts, and every handler has a deadline: a slow
 //! or silent caller never holds a database connection.
+//!
+//! What touches the database runs on a task of its own, which goes on when the caller hangs up. Stopped
+//! halfway, a statement can leave its connection out of step with MySQL (sqlx keeps no track of a
+//! statement that is being prepared), and the next request on that connection waits for an answer
+//! that never comes. So the work ends as if its answer was lost on the way, which phones are ready for.
 
 use crate::{App, auth::Auth, error::*, import::MAX_FILE};
 use axum::{
@@ -34,7 +39,15 @@ async fn receive<P>(
 
 async fn answer(next: Next, request: Request, time: Duration) -> Res<Response> {
     let late = err(StatusCode::SERVICE_UNAVAILABLE, "server_error");
-    timeout(time, next.run(request)).await.map_err(|_| late)
+    let mut work = tokio::spawn(next.run(request));
+    match timeout(time, &mut work).await {
+        Ok(done) => done.map_err(internal),
+        // Past its deadline it is stopped, as before: a handler that slow is broken anyway
+        Err(_) => {
+            work.abort();
+            Err(late)
+        }
+    }
 }
 
 /// Every route that takes no file.
@@ -49,9 +62,15 @@ pub async fn small(request: Request, next: Next) -> Res<Response> {
 /// login is checked before the file is taken in, so nobody else can fill the places.
 pub async fn files(Extension(app): Extension<App>, request: Request, next: Next) -> Res<Response> {
     static PLACES: Semaphore = Semaphore::const_new(8);
-    let (mut head, body) = request.into_parts();
+    let (head, body) = request.into_parts();
     // Dropped at once: no database connection waits for the upload
-    drop(Auth::from_request_parts(&mut head, &app).await?);
+    let check = tokio::spawn(async move {
+        let mut head = head;
+        let auth = Auth::from_request_parts(&mut head, &app).await.map(drop);
+        (head, auth)
+    });
+    let (head, auth) = check.await.map_err(internal)?;
+    auth?;
     let (place, body) = receive(PLACES.acquire(), to_bytes(body, MAX_FILE)).await?;
     let _place = place.map_err(internal)?;
     let request = Request::from_parts(head, body.into());
