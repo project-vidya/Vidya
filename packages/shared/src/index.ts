@@ -1,4 +1,5 @@
 export * from "./attendance";
+export * from "./bus";
 export * from "./calendar";
 export * from "./classes";
 export * from "./client";

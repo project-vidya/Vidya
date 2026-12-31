@@ -404,6 +404,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/bus-trips/{id}/stops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the stops of a bus trip and the stop of each child
+         * @description Replaces all stops of the trip. A child who stands at no stop has none. 422 `stop_twice` when a child
+         *     stands at two stops.
+         */
+        put: operations["set_stops"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/calendar": {
         parameters: {
             query?: never;
@@ -1223,6 +1244,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/bus-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * As a parent, turn on or off the messages about the bus of my child
+         * @description When the bus is about 1 km from the child's stop, and when the child got on: each once per run.
+         *     Without push messages a closed app may show them late.
+         */
+        put: operations["set_alert"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/bus-trips": {
         parameters: {
             query?: never;
@@ -1234,6 +1276,27 @@ export interface paths {
         get: operations["my_trips"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/bus-trips/{id}/boarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * As the driver, say that a child got on, is not coming, or is not on yet
+         * @description Only on the own trip while it runs, in its hours. When the child got on, the parents who asked for it
+         *     hear so, once per run. 422 `bus_not_started` before Start and after Stop.
+         */
+        post: operations["board"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3384,6 +3447,13 @@ export interface components {
             /** @description Up to 300 letters */
             reason: string;
         };
+        /** @enum {string} */
+        Boarded: "ON" | "NOT_COMING";
+        Boarding: {
+            state?: components["schemas"]["Boarded"] | null;
+            /** @description Admission no. of a child on this trip */
+            student_id: string;
+        };
         Brand: {
             code: string;
             /** @description Where its picture is, on this server. A new logo has a new address. */
@@ -3392,6 +3462,23 @@ export interface components {
             name_hi?: string | null;
             phone?: string | null;
             primary_color: string;
+        };
+        BusAlert: {
+            on: boolean;
+            /** @description Admission no. of my child */
+            student_id: string;
+        };
+        /** @description A stop of a trip */
+        BusStop: {
+            /** @description Such as 07:05, India time */
+            due_at: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: double */
+            lat: number;
+            /** Format: double */
+            lng: number;
+            name: string;
         };
         BusTrip: {
             bus_name: string;
@@ -3408,6 +3495,11 @@ export interface components {
             /** @description The driver may start now */
             open_now: boolean;
             registration_no: string;
+            /**
+             * @description In the order of their times. A parent gets only the stops of the own children. Empty while the
+             *     school does not have bus stops
+             */
+            stops: components["schemas"]["BusStop"][];
             students: components["schemas"]["Rider"][];
             /** @description Such as 06:00, India time */
             track_from: string;
@@ -4498,6 +4590,7 @@ export interface components {
              * @description What it is about, so that the app can lead there: `leave_request` and `leave_taken_back` for
              *     those who decide, `leave_answer`, `substitute`. For the leave of a student `student_leave_request`
              *     and `student_leave_taken_back` for those who decide, `student_leave_answer` for the parents.
+             *     `bus_near` and `bus_on` for the parents who asked for messages about the bus.
              *     Others lead nowhere, such as `manual`
              */
             kind: string;
@@ -6177,8 +6270,17 @@ export interface components {
             is_active: boolean;
         };
         Rider: {
+            /** @description Only for a parent and the own child: the messages about the bus are on */
+            alert?: boolean | null;
+            /** @description While the bus is on its way: ON or NOT_COMING, as the driver tapped. Empty: not on yet */
+            boarding?: string | null;
             name: string;
             name_hi?: string | null;
+            /**
+             * Format: int64
+             * @description Where the child gets on or off, one of `stops`. Empty while it has none
+             */
+            stop_id?: number | null;
             student_id: string;
         };
         Right: {
@@ -6498,6 +6600,10 @@ export interface components {
             on: string;
             /** @description Needed when `may` is WITH_REASON. Up to 300 letters */
             reason?: string | null;
+        };
+        SaveStops: {
+            /** @description All stops of the trip, up to 60. A stop that is not here any more is deleted. */
+            stops: components["schemas"]["StopIn"][];
         };
         SaveSubject: {
             /** @description Up to 20 characters */
@@ -7367,6 +7473,27 @@ export interface components {
              * @description A subject in two sections counts twice
              */
             subjects: number;
+        };
+        StopIn: {
+            /** @description Such as 07:05, India time, within the hours of the trip */
+            due_at: string;
+            /**
+             * Format: int64
+             * @description Empty for a new stop
+             */
+            id?: number | null;
+            /** Format: double */
+            lat: number;
+            /** Format: double */
+            lng: number;
+            /** @description Such as Civil Lines */
+            name: string;
+            /** @description Admission nos. of the children who get on or off here */
+            student_ids: string[];
+        };
+        StopsSaved: {
+            /** @description Admission nos. that are not on this trip. Then nothing was saved. */
+            unknown: string[];
         };
         StudentCard: {
             admission_no: string;
@@ -8681,6 +8808,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TripSaved"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_stops: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveStops"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StopsSaved"];
                 };
             };
             404: {
@@ -10709,6 +10877,35 @@ export interface operations {
             };
         };
     };
+    set_alert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BusAlert"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     my_trips: {
         parameters: {
             query?: never;
@@ -10724,6 +10921,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BusTrip"][];
+                };
+            };
+        };
+    };
+    board: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Boarding"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };

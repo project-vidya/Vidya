@@ -1,6 +1,7 @@
 pub mod attendance;
 pub mod auth;
 pub mod bus;
+pub mod bus_stops;
 pub mod byhand;
 pub mod calendar;
 pub mod class_page;
@@ -295,6 +296,22 @@ fn results_of_families() -> OpenApiRouter<App> {
         new().routes(routes!(class_tests::my_tests)),
     ))
     .layer(Extension(Allowed(Need::Anyone)))
+}
+
+/// Bus stops, who got on, and the message that the bus is near. Each needs the live bus too.
+#[inline(never)]
+fn bus_stop_routes() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    let both = |routes| part_of_both(Module::BusStops, Module::Buses, routes);
+    let office = with(
+        &[ChangeBuses],
+        both(new().routes(routes!(bus_stops::set_stops))),
+    );
+    let driver = both(new().routes(routes!(bus_stops::board)))
+        .layer(Extension(Allowed(Need::Role(Role::Driver))));
+    let parents = both(new().routes(routes!(bus_stops::set_alert)))
+        .layer(Extension(Allowed(Need::Role(Role::Parent))));
+    office.merge(driver).merge(parents)
 }
 
 /// Every route, who may use it, and its module when it has one. A school route without `Allowed` answers 500, never data.
@@ -737,6 +754,7 @@ fn api() -> OpenApiRouter<App> {
         .merge(own_password)
         .merge(everyone)
         .merge(results_of_families())
+        .merge(bus_stop_routes())
         .merge(not_students)
         .merge(parents)
         .merge(driver)

@@ -732,6 +732,27 @@ table!(school bus_students "bus_students" {
     #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
     #[sea_orm(primary_key, auto_increment = false)] student_id: u64,
     #[sea_orm(primary_key, auto_increment = false)] trip_id: u64,
+    stop_id: Option<u64>,
+});
+// Stops of a trip, in the order of their times
+table!(school bus_stops "bus_stops" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, trip_id: u64, name: String, lat: f64, lng: f64, due_at: Time,
+});
+// What the driver tapped for a child on a run: ON or NOT_COMING. No row: not on yet
+table!(school bus_boardings "bus_boardings" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, run_id: u64, student_id: u64, state: String, at: DateTimeUtc, by_user_id: u64,
+});
+// A parent wants the messages about the bus of this child
+table!(school bus_alerts "bus_alerts" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, user_id: u64, student_id: u64,
+});
+// NEAR or ON went to the parents of this child on this run
+table!(school bus_alerts_sent "bus_alerts_sent" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, run_id: u64, student_id: u64, kind: String,
 });
 table!(school bus_runs "bus_runs" {
     #[sea_orm(primary_key)] id: u64,
