@@ -3,6 +3,7 @@
 use crate::{
     auth::Auth,
     byhand::block_leaving,
+    class_subjects,
     db::SchoolDb,
     error::*,
     import::{bare_class, class_key, class_order},
@@ -211,6 +212,8 @@ pub async fn start_year(a: Auth, Path(id): Path<u64>) -> Res<StatusCode> {
     }
     block_leaving(db, &gone).await?;
 
+    // First the subjects of the classes: teachers and lessons are taken only for those
+    class_subjects::take_over(db, old.id, new.id).await?;
     let of = |year| teacher_assignments::Entity::find().filter(Ta::AcademicYearId.eq(year));
     if db.count(of(new.id)).await? == 0 {
         let rows = db.all(of(old.id)).await?;
@@ -218,7 +221,12 @@ pub async fn start_year(a: Auth, Path(id): Path<u64>) -> Res<StatusCode> {
             .filter(teachers::Column::Id.is_in(rows.iter().map(|r| r.teacher_id)));
         let users = db.all(q).await?.into_iter().map(|t| t.user_id).collect();
         let still: HashSet<u64> = teaching(db, users).await?.into_values().collect();
+        let offered = class_subjects::of_sections(db, new.id, None).await?;
         let rows = rows.into_iter().filter(|t| still.contains(&t.teacher_id));
+        let rows = rows.filter(|t| {
+            t.subject_id
+                .is_none_or(|s| offered.contains(&(t.section_id, s)))
+        });
         let rows = rows.map(|t| teacher_assignments::ActiveModel {
             academic_year_id: Set(new.id),
             teacher_id: Set(t.teacher_id),
@@ -374,6 +382,10 @@ pub async fn delete_class(a: Auth, Path(id): Path<u64>) -> Res<StatusCode> {
         a.db.one(classes::Entity::find_by_id(id))
             .await?
             .ok_or(NOT_FOUND)?;
+    // Its subjects go with it
+    use crate::models::class_subjects as its;
+    let q = its::Entity::delete_many().filter(its::Column::ClassId.eq(id));
+    a.db.delete(q).await?;
     // MySQL refuses while a section or anything else needs it: `in_use`
     a.db.delete(classes::Entity::delete_many().filter(classes::Column::Id.eq(id)))
         .await?;
@@ -415,7 +427,7 @@ pub async fn add_section(a: Auth, Path(id): Path<u64>, Json(b): Json<Named>) -> 
     Ok(Json(Made { id: section }))
 }
 
-async fn section(db: &SchoolDb, id: u64) -> Res<sections::Model> {
+pub(crate) async fn section(db: &SchoolDb, id: u64) -> Res<sections::Model> {
     db.one(sections::Entity::find_by_id(id))
         .await?
         .ok_or(NOT_FOUND)
@@ -577,7 +589,7 @@ pub async fn change_subject(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Remove a subject that nobody teaches
+/// Remove a subject that no class has and nobody teaches
 #[utoipa::path(delete, path = "/subjects/{id}", tag = "school set-up", params(("id" = u64, Path)),
     responses((status = 204), (status = 404, body = ApiError), (status = 409, body = ApiError)))]
 pub async fn delete_subject(a: Auth, Path(id): Path<u64>) -> Res<StatusCode> {
@@ -587,7 +599,17 @@ pub async fn delete_subject(a: Auth, Path(id): Path<u64>) -> Res<StatusCode> {
         locked_year(&a.db).await?;
     }
     let old = subject(&a.db, id).await?;
-    // MySQL refuses while a teacher or anything else needs it: `in_use`
+    // A class that has it keeps it, also one of a past year
+    use crate::models::class_subjects as its;
+    let listed = its::Entity::find().filter(its::Column::SubjectId.eq(id));
+    if a.db.count(listed).await? > 0 {
+        return Err(err(StatusCode::CONFLICT, "in_use"));
+    }
+    // What a student once chose counts for nobody when no class has the subject
+    let q =
+        student_subjects::Entity::delete_many().filter(student_subjects::Column::SubjectId.eq(id));
+    a.db.delete(q).await?;
+    // MySQL refuses while a teacher, a lesson or anything else needs it: `in_use`. Then nothing goes
     a.db.delete(subjects::Entity::delete_many().filter(subjects::Column::Id.eq(id)))
         .await?;
     let before = json!({ "name": old.name });
@@ -742,6 +764,10 @@ pub async fn set_section_teachers(
     let q = subjects::Entity::find().filter(subjects::Column::Id.is_in(asked.iter().copied()));
     if db.all(q).await?.len() != asked.len() {
         return Err(NOT_FOUND);
+    }
+    let offered = class_subjects::of_sections(db, year, Some(id)).await?;
+    if !asked.iter().all(|s| offered.contains(&(id, *s))) {
+        return Err(bad("not_in_class"));
     }
     let mut pairs = HashSet::new();
     if !b

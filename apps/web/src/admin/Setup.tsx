@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Pencil, Plus, Trash2, X } from "lucide-react";
+import { BookOpen, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
@@ -12,8 +12,9 @@ import { Empty, FormError, Load } from "@/common/states";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { NativeSelectOption } from "@/components/ui/native-select";
-import { number } from "@/i18n";
+import { localName, number } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { ClassSubjects, useClassSubjects } from "./ClassSubjects";
 import { LookPart } from "./Look";
 import { may, useMe, useReload, uses } from "./session";
 import { YearPart } from "./Year";
@@ -51,9 +52,11 @@ function Classes() {
   const reload = useReload();
   const [open, setOpen] = useState<number | null>(null);
   const [ask, setAsk] = useState<Ask | null>(null);
+  const [subjectsOf, setSubjectsOf] = useState<number | null>(null);
   const q = useQuery({ queryKey: ["admin", "classes"], queryFn: () => get(school.GET("/api/v1/classes")) });
   const shown = q.data?.flatMap((c) => c.sections.map((s) => ({ c, s }))).find((x) => x.s.id === open);
   const done = () => void reload();
+  const withSubjects = q.data?.find((c) => c.id === subjectsOf);
 
   const addClass = () => setAsk({
     title: t("setup.addClass"),
@@ -107,6 +110,7 @@ function Classes() {
                     </button>
                   ))}
                 </div>
+                <Button variant="outline" className="h-11 justify-self-start" onClick={() => setSubjectsOf(c.id)}><BookOpen aria-hidden /> {t("setup.subjects")}<span className="sr-only">, {t("people.class")} {c.name}</span></Button>
                 {changes && (
                   <div className="flex flex-wrap gap-2">
                     <Button variant="outline" className="h-11" onClick={() => addSection(c)}><Plus aria-hidden /> {t("setup.addSection")}</Button>
@@ -127,7 +131,22 @@ function Classes() {
                 <DialogTitle>{t("people.class")} {shown.c.name}-{shown.s.name}</DialogTitle>
                 <DialogDescription>{t("setup.studentsN", { n: number(shown.s.students) })}</DialogDescription>
               </DialogHeader>
-              <Section key={shown.s.id} section={shown.s} changes={changes} onClose={() => setOpen(null)} />
+              <Section
+                key={shown.s.id} classId={shown.c.id} section={shown.s} changes={changes} onClose={() => setOpen(null)}
+                onSubjects={() => { setOpen(null); setSubjectsOf(shown.c.id); }}
+              />
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!withSubjects} onOpenChange={(o) => !o && setSubjectsOf(null)}>
+        <DialogContent>
+          {withSubjects && (
+            <>
+              <DialogHeader>
+                <DialogTitle>{t("setup.subjects")}: {t("people.class")} {withSubjects.name}</DialogTitle>
+              </DialogHeader>
+              <ClassSubjects key={withSubjects.id} classId={withSubjects.id} onClose={() => setSubjectsOf(null)} />
             </>
           )}
         </DialogContent>
@@ -147,7 +166,13 @@ async function allTeachers() {
   }
 }
 
-function Section({ section, changes, onClose }: { section: Schema["SectionRow"]; changes: boolean; onClose: () => void }) {
+function Section({ classId, section, changes, onClose, onSubjects }: {
+  classId: number;
+  section: Schema["SectionRow"];
+  changes: boolean;
+  onClose: () => void;
+  onSubjects: () => void;
+}) {
   const { t } = useTranslation();
   const reload = useReload();
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -155,7 +180,7 @@ function Section({ section, changes, onClose }: { section: Schema["SectionRow"];
   // Never from memory: saving would write old names back
   const q = useQuery({ queryKey: ["admin", "section-teachers", section.id], gcTime: 0, queryFn: () => get(school.GET("/api/v1/sections/{id}/teachers", { params: { path } })) });
   const teachers = useQuery({ queryKey: ["admin", "teachers"], queryFn: allTeachers, enabled: changes });
-  const subjects = useQuery({ queryKey: ["admin", "subjects"], queryFn: () => get(school.GET("/api/v1/subjects")), enabled: changes });
+  const subjects = useClassSubjects(classId, undefined, changes);
 
   const rename = () => setAsk({
     title: t("setup.renameSection"),
@@ -180,7 +205,7 @@ function Section({ section, changes, onClose }: { section: Schema["SectionRow"];
           </dl>
         ) : (
           <Load q={teachers}>
-            {(all) => <Load q={subjects}>{(list) => <Teachers sectionId={section.id} now={d} teachers={all} subjects={list} onDone={onClose} />}</Load>}
+            {(all) => <Load q={subjects}>{(list) => <Teachers sectionId={section.id} now={d} teachers={all} subjects={list} onDone={onClose} onSubjects={onSubjects} />}</Load>}
           </Load>
         )}
       </Load>
@@ -195,12 +220,14 @@ function Section({ section, changes, onClose }: { section: Schema["SectionRow"];
   );
 }
 
-function Teachers({ sectionId, now, teachers, subjects, onDone }: {
+function Teachers({ sectionId, now, teachers, subjects, onDone, onSubjects }: {
   sectionId: number;
   now: Schema["SectionTeachers"];
   teachers: Schema["StaffRow"][];
-  subjects: Schema["SubjectRow"][];
+  /** Those of the class this year */
+  subjects: Schema["ClassSubject"][];
   onDone: () => void;
+  onSubjects: () => void;
 }) {
   const { t } = useTranslation();
   const reload = useReload();
@@ -246,13 +273,17 @@ function Teachers({ sectionId, now, teachers, subjects, onDone }: {
       </SelectField>
       <fieldset className="grid min-w-0 gap-3">
         <legend className="mb-2 font-semibold">{t("setup.subjectTeachers")}</legend>
-        {!subjects.length && <p className="text-muted-foreground">{t("setup.noSubjects")}</p>}
+        {!subjects.length && (
+          <Empty title={t("setup.noClassSubjects")} text={t("setup.noClassSubjectsText")}>
+            <Button type="button" variant="outline" className="mt-3 h-11" onClick={onSubjects}><BookOpen aria-hidden /> {t("setup.openClassSubjects")}</Button>
+          </Empty>
+        )}
         {rows.map((r, i) => (
           <div key={r.key} className="flex items-end gap-2 rounded-xl border p-3">
             <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2">
               <SelectField label={t("setup.subject")} value={r.subject} onChange={(e) => change(r.key, { subject: e.target.value })} required>
                 <NativeSelectOption value="">{t("people.choose")}</NativeSelectOption>
-                {subjects.map((s) => <NativeSelectOption key={s.id} value={s.id}>{s.name}</NativeSelectOption>)}
+                {subjects.map((s) => <NativeSelectOption key={s.subject_id} value={s.subject_id}>{localName(s)}</NativeSelectOption>)}
               </SelectField>
               <SelectField label={t("setup.teacher")} value={r.user} onChange={(e) => change(r.key, { user: e.target.value })} required>
                 <NativeSelectOption value="">{t("people.choose")}</NativeSelectOption>

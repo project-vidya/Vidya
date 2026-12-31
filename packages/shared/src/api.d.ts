@@ -510,6 +510,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/classes/{id}/subjects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The subjects of a class in a school year, by name */
+        get: operations["list_class_subjects"];
+        /**
+         * Say which subjects a class has in a school year. Replaces what was there
+         * @description Where a compulsory subject becomes optional, every student of the class that year goes on with it.
+         *
+         *     409 `in_use`: one that would go has a teacher, a lesson or an assignment in this class that year.
+         *     422 `year_closed`: the school year is over.
+         */
+        put: operations["set_class_subjects"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dashboard": {
         parameters: {
             query?: never;
@@ -1527,6 +1551,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sections/{id}/student-subjects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which optional subjects the students of a section take in a school year */
+        get: operations["list_student_subjects"];
+        /**
+         * Say which optional subjects students of a section take in the current school year
+         * @description 404 also when one of the students is not in the section that year. Then nothing is saved.
+         *     422 `only_this_year`: `year` is not the current one.
+         */
+        put: operations["set_student_subjects"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sections/{id}/teachers": {
         parameters: {
             query?: never;
@@ -2078,7 +2124,7 @@ export interface paths {
         /** Change a subject */
         put: operations["change_subject"];
         post?: never;
-        /** Remove a subject that nobody teaches */
+        /** Remove a subject that no class has and nobody teaches */
         delete: operations["delete_subject"];
         options?: never;
         head?: never;
@@ -2842,6 +2888,14 @@ export interface components {
             id: number;
             name: string;
             sections: components["schemas"]["SectionRow"][];
+        };
+        ClassSubject: {
+            name: string;
+            name_hi?: string | null;
+            /** @description Only the students for whom the office says so take it */
+            optional: boolean;
+            /** Format: int64 */
+            subject_id: number;
         };
         ClassTeacher: {
             name: string;
@@ -4215,6 +4269,20 @@ export interface components {
             remarks?: string | null;
             status?: components["schemas"]["HomeworkCheck"] | null;
         };
+        OneChoice: {
+            /**
+             * Format: int64
+             * @description The student, by `id`
+             */
+            id: number;
+            /** @description All the optional subjects the student takes, up to 100 */
+            subject_ids: number[];
+        };
+        OneClassSubject: {
+            optional: boolean;
+            /** Format: int64 */
+            subject_id: number;
+        };
         /** @description One of several logins with the same mobile number and the same password. */
         OneLogin: {
             name: string;
@@ -5430,6 +5498,15 @@ export interface components {
         SetActive: {
             is_active: boolean;
         };
+        SetClassSubjects: {
+            /** @description Up to 100 */
+            subjects: components["schemas"]["OneClassSubject"][];
+            /**
+             * Format: int64
+             * @description The school year, by `id`
+             */
+            year: number;
+        };
         SetColor: {
             /** @description Such as #7A1F2B, dark enough for white letters */
             color: string;
@@ -5490,6 +5567,15 @@ export interface components {
              */
             section_id?: number | null;
             status: components["schemas"]["StudentStatus"];
+        };
+        SetStudentSubjects: {
+            /** @description Up to 200. Students who are not named keep what they have */
+            students: components["schemas"]["OneChoice"][];
+            /**
+             * Format: int64
+             * @description The school year, by `id`: only the current one
+             */
+            year: number;
         };
         SetSubstitute: {
             /**
@@ -5820,6 +5906,17 @@ export interface components {
             section?: string | null;
             srn?: string | null;
         };
+        StudentChoice: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            name_hi?: string | null;
+            /** Format: int32 */
+            roll_no?: number | null;
+            student_id: string;
+            /** @description The optional subjects of the class that the student takes */
+            subject_ids: number[];
+        };
         StudentCode: {
             /** @description Empty when the student has none, or when it cannot be opened any more: make a new one */
             code?: string | null;
@@ -5942,6 +6039,17 @@ export interface components {
         };
         /** @enum {string} */
         StudentStatus: "ACTIVE" | "LEFT";
+        StudentSubjects: {
+            /** @description Who is in the section that year, by roll number */
+            students: components["schemas"]["StudentChoice"][];
+            /** @description The optional subjects of the class, by name */
+            subjects: components["schemas"]["ClassSubject"][];
+            /**
+             * Format: int64
+             * @description The school year that is shown, by `id`
+             */
+            year_id: number;
+        };
         SubjectRow: {
             code?: string | null;
             /** Format: int64 */
@@ -7384,6 +7492,85 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_class_subjects: {
+        parameters: {
+            query?: {
+                /** @description The school year, by `id`. Empty: the current one */
+                year?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassSubject"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_class_subjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetClassSubjects"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9453,6 +9640,77 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["MoveUp"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_student_subjects: {
+        parameters: {
+            query?: {
+                /** @description The school year, by `id`. Empty: the current one */
+                year?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentSubjects"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_student_subjects: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetStudentSubjects"];
             };
         };
         responses: {

@@ -161,6 +161,26 @@ my vidya_test -e "INSERT INTO student_codes (id, school_id, student_id, code_has
 my vidya_test < apps/api/migrations/0018_login_numbers.sql
 got=$(my vidya_test -e "SELECT COUNT(*), SUM(replaced_at IS NULL), SUM(code_enc IS NOT NULL), SUM(replaced_at = '2026-12-01') FROM student_codes")
 [ "$got" = $'3\t0\t0\t1' ] || { echo "Migration 0018 is wrong about the old codes: $got"; exit 1; }
+# What a class is taught, has in its timetable or was set as an assignment becomes its subject, once. What was taken
+# back does not, and a class teacher is no subject
+my vidya_test < apps/api/migrations/0019_login_with_phone.sql
+my vidya_test <<'SQL'
+SET @year = (SELECT id FROM academic_years WHERE school_id = 1);
+SET @teacher = (SELECT id FROM teachers WHERE school_id = 1 AND user_id = 3);
+INSERT INTO classes (id, school_id, name, sort_order) VALUES (1, 1, '5', 5);
+INSERT INTO sections (id, school_id, class_id, name) VALUES (1, 1, 1, 'A'), (2, 1, 1, 'B');
+INSERT INTO subjects (id, school_id, name) VALUES (1, 1, 'Taught'), (2, 1, 'Lesson'), (3, 1, 'Work'), (4, 1, 'Taken back'), (5, 1, 'Unused');
+INSERT INTO teacher_assignments (school_id, academic_year_id, teacher_id, section_id, subject_id)
+  VALUES (1, @year, @teacher, 1, 1), (1, @year, @teacher, 2, 1), (1, @year, @teacher, 1, NULL);
+INSERT INTO timetable_periods (id, school_id, name, starts_at, ends_at) VALUES (1, 1, '1', '08:00', '09:00');
+INSERT INTO timetable_entries (school_id, academic_year_id, section_id, weekday, period_id, subject_id, teacher_id)
+  VALUES (1, @year, 2, 1, 1, 2, @teacher), (1, @year, 1, 2, 1, 1, @teacher);
+INSERT INTO homework (school_id, academic_year_id, section_id, subject_id, created_by, title, due_on, deleted_at)
+  VALUES (1, @year, 1, 3, 3, 'x', '2026-12-01', NULL), (1, @year, 1, 4, 3, 'x', '2026-12-01', '2026-12-02');
+SQL
+my vidya_test < apps/api/migrations/0020_class_subjects.sql
+got=$(my vidya_test -e "SELECT class_id, subject_id, optional FROM class_subjects ORDER BY class_id, subject_id")
+[ "$got" = $'1\t1\t0\n1\t2\t0\n1\t3\t0' ] || { echo "Migration 0020 is wrong about the subjects of a class: $got"; exit 1; }
 my vidya_test -e "DROP DATABASE vidya_test; CREATE DATABASE vidya_test CHARACTER SET utf8mb4"
 
 cargo run -q --manifest-path apps/api/Cargo.toml --locked -- migrate

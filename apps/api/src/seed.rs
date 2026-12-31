@@ -3,10 +3,11 @@
 use crate::{
     codes::{self, Code},
     crypto,
-    db::{Db, SchoolId},
+    db::{Db, SchoolDb, SchoolId},
     error::Res,
     models::*,
     pay::PartKind,
+    people::current_year,
     staff::is_staff,
     superadmin::{subscribe_to_all, today_in_india, year_of},
 };
@@ -35,6 +36,13 @@ const NUMBERS: [(&str, [&str; 2]); 8] = [
     ("P1001-2", ["100008", "200008"]),
 ];
 const SCHOOLS: [&str; 2] = ["ABC01", "XYZ01"];
+/// What the demo classes have: name and Hindi name
+const SUBJECTS: [(&str, &str); 4] = [
+    ("English", "अंग्रेज़ी"),
+    ("Environmental Studies", "पर्यावरण अध्ययन"),
+    ("Hindi", "हिंदी"),
+    ("Maths", "गणित"),
+];
 
 fn of(all: &[(&str, [&'static str; 2])], school: &str, id: &str) -> Option<&'static str> {
     let place = SCHOOLS.iter().position(|s| *s == school)?;
@@ -58,7 +66,7 @@ pub const SUPER_EMAIL: &str = "owner@example.com";
 pub async fn run(db: &Db, key: &[u8; 32]) -> Res<()> {
     if db.school_by_code("ABC01").await?.is_some() {
         tracing::info!("demo data is already there");
-        return keep_logins(db, key).await;
+        return keep_up(db, key).await;
     }
     let hash = crypto::hash(PASSWORD.into()).await?;
     let p = db.platform().await?;
@@ -112,8 +120,9 @@ pub async fn run(db: &Db, key: &[u8; 32]) -> Res<()> {
 }
 
 /// Demo data from before the logins had numbers and codes of eight signs: `migrate` gave its people
-/// others, and now they get those of the README. Changes nothing the second time.
-async fn keep_logins(db: &Db, key: &[u8; 32]) -> Res<()> {
+/// others, and now they get those of the README. One from before classes had subjects gets them.
+/// Changes nothing the second time.
+async fn keep_up(db: &Db, key: &[u8; 32]) -> Res<()> {
     for school in SCHOOLS {
         let Some(id) = db.school_by_code(school).await?.map(|s| s.id) else {
             continue;
@@ -143,7 +152,35 @@ async fn keep_logins(db: &Db, key: &[u8; 32]) -> Res<()> {
             codes::replace(&db, &[student.id]).await?;
             codes::give_from(&db, key, &[student.id], None, || to.clone()).await?;
         }
+        give_subjects(&db, current_year(&db).await?.id).await?;
         db.commit().await?;
+    }
+    Ok(())
+}
+
+/// Gives every class of a demo school its subjects in this year. Nothing where the school has a
+/// subject already: then somebody has set them up.
+async fn give_subjects(db: &SchoolDb, year: u64) -> Res<()> {
+    if db.one(subjects::Entity::find()).await?.is_some() {
+        return Ok(());
+    }
+    let classes = db.all(classes::Entity::find()).await?;
+    for (name, name_hi) in SUBJECTS {
+        let subject = db
+            .insert(subjects::ActiveModel {
+                name: Set(name.into()),
+                name_hi: Set(Some(name_hi.into())),
+                ..Default::default()
+            })
+            .await?;
+        let rows = classes.iter().map(|c| class_subjects::ActiveModel {
+            academic_year_id: Set(year),
+            class_id: Set(c.id),
+            subject_id: Set(subject),
+            optional: Set(false),
+            ..Default::default()
+        });
+        db.insert_many(rows.collect()).await?;
     }
     Ok(())
 }
@@ -387,5 +424,6 @@ async fn school(
         };
         codes::give_from(&db, key, &[student], None, fixed).await?;
     }
+    give_subjects(&db, year).await?;
     Ok(db.commit().await?)
 }
