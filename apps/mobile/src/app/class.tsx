@@ -59,6 +59,8 @@ function One({ card, data }: { card: ClassCard; data: Schema["MyClasses"] }) {
     [opens(card, "ASSIGNMENTS"), icons.homework, "home.homework", { pathname: "/homework", params: { section: id } }],
     [opens(card, "STUDENTS"), icons.students, "classes.list", { pathname: "/class", params: { id, view: "students" } }],
     [opens(card, "TIMETABLE"), icons.timetable, "home.timetable", { pathname: "/timetable", params: { section: id } }],
+    [opens(card, "CLASS_TESTS"), icons.results, "classTests.title", { pathname: "/class-tests", params: { section: id } }],
+    [opens(card, "TERM_MARKS"), icons.results, "termMarks.title", { pathname: "/term-marks", params: { section: id } }],
     [may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES"), icons.send, "classes.message", { pathname: "/send", params: { section: id } }],
   ] satisfies [boolean, number, string, Href][]).filter(([show]) => show);
   const facts = [

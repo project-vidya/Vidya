@@ -912,6 +912,7 @@ const NEEDS: &[(&str, &[&str])] = &[
             "SEE_MARKS",
             "ENTER_MARKS",
             "LOCK_MARKS",
+            "WRITE_REMARKS",
             "SEE_STAFF_ATTENDANCE",
             "SEE_STAFF_LEAVE",
             "SEE_SALARIES",
@@ -955,6 +956,8 @@ const NEEDS: &[(&str, &[&str])] = &[
     ("LOCK_MARKS", &[]),
     ("CORRECT_MARKS", &["SEE_MARKS", "SEE_STUDENTS"]),
     ("MANAGE_EXAMS", &["SEE_SCHOOL", "SEE_MARKS"]),
+    ("WRITE_REMARKS", &[]),
+    ("PUBLISH_REPORT_CARDS", &["SEE_SCHOOL", "SEE_MARKS"]),
     ("CHANGE_CALENDAR", &[]),
     ("SEE_TIMETABLE", &[]),
     (
@@ -980,6 +983,7 @@ const NEEDS: &[(&str, &[&str])] = &[
             "SEE_MARKS",
             "ENTER_MARKS",
             "LOCK_MARKS",
+            "WRITE_REMARKS",
         ],
     ),
     (
@@ -4090,6 +4094,7 @@ async fn nobody_gets_more_rights_through_somebody_else() {
         "SEE_MARKS",
         "ENTER_MARKS",
         "LOCK_MARKS",
+        "WRITE_REMARKS",
         "SEE_STAFF_LEAVE",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
@@ -4211,7 +4216,7 @@ async fn nobody_gets_more_rights_through_somebody_else() {
     .await;
     assert_eq!(a["errors"], json!([]));
     // It is about what the role may do in this school now
-    for right in ["SEE_LOG", "SEE_TIMETABLE"] {
+    for right in ["SEE_LOG", "SEE_TIMETABLE", "PUBLISH_REPORT_CARDS"] {
         give(&app, &admin, user, right, "SCHOOL").await;
     }
     let a = ok(&app, "POST", "/staff", &office, form("N4", "Principal")).await;
@@ -4244,6 +4249,7 @@ async fn rights_that_rest_today_protect_a_login_too() {
         "SEE_MARKS",
         "ENTER_MARKS",
         "LOCK_MARKS",
+        "WRITE_REMARKS",
         "SEE_STAFF_LEAVE",
         "SEE_TIMETABLE",
     ] {
@@ -4342,6 +4348,7 @@ async fn excel_adds_classes_only_with_the_right_for_it() {
         "SET_HOMEWORK",
         "ENTER_MARKS",
         "LOCK_MARKS",
+        "WRITE_REMARKS",
         "CHANGE_CLASSES",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
@@ -4409,6 +4416,7 @@ async fn a_needed_right_for_some_sections_is_not_enough() {
         "SEE_MARKS",
         "ENTER_MARKS",
         "LOCK_MARKS",
+        "WRITE_REMARKS",
         "SEE_STAFF_ATTENDANCE",
         "SEE_STAFF_LEAVE",
         "SEE_SALARIES",
@@ -5455,6 +5463,7 @@ async fn every_school_begins_with_everything() {
             "SEE_MARKS" | "ENTER_MARKS" | "LOCK_MARKS" | "CORRECT_MARKS" | "MANAGE_EXAMS" => {
                 json!("EXAMS")
             }
+            "WRITE_REMARKS" | "PUBLISH_REPORT_CARDS" => json!("EXAMS"),
             "SEE_TIMETABLE" | "CHANGE_TIMETABLE" => json!("TIMETABLE"),
             "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" => json!("STAFF_ATTENDANCE"),
             "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" => json!("STAFF_LEAVE"),
@@ -19870,14 +19879,15 @@ async fn everybody_who_works_here_starts_from_the_classes() {
     let marks = register_of(a, today(), None, &[(one, "PRESENT"), (two, "ABSENT")]);
     ok(&app, "POST", "/attendance", t2, marks).await;
 
-    let teacher = "STUDENTS ASSIGNMENTS NEW_ASSIGNMENT TIMETABLE";
-    let all = "STUDENTS ATTENDANCE ASSIGNMENTS NEW_ASSIGNMENT TIMETABLE LEAVE";
+    let teacher = "STUDENTS ASSIGNMENTS NEW_ASSIGNMENT TIMETABLE CLASS_TESTS TERM_MARKS";
+    let all =
+        "STUDENTS ATTENDANCE ASSIGNMENTS NEW_ASSIGNMENT TIMETABLE LEAVE CLASS_TESTS TERM_MARKS";
     let of_a = card(&app, t1, a).await;
     assert_eq!(parts(&of_a), teacher);
     assert_eq!(parts(&card(&app, t2, a).await), all);
     assert_eq!(parts(&card(&app, t2, b).await), teacher);
     assert_eq!(parts(&card(&app, admin, a).await), all);
-    let looks = "STUDENTS ATTENDANCE ASSIGNMENTS TIMETABLE LEAVE";
+    let looks = "STUDENTS ATTENDANCE ASSIGNMENTS TIMETABLE LEAVE CLASS_TESTS TERM_MARKS";
     assert_eq!(parts(&card(&app, &principal, b).await), looks);
     assert_eq!(parts(&card(&app, &accountant, a).await), "STUDENTS");
     let week = format!("/me/timetable?section={a}");
@@ -19961,7 +19971,13 @@ async fn everybody_who_works_here_starts_from_the_classes() {
     );
 
     // Whatever is off is not there, and the class still opens
-    for module in ["ATTENDANCE", "ASSIGNMENTS", "TIMETABLE", "CALENDAR"] {
+    for module in [
+        "ATTENDANCE",
+        "ASSIGNMENTS",
+        "TIMETABLE",
+        "CALENDAR",
+        "EXAMS",
+    ] {
         assert_eq!(hide(&app, admin, module, true).await, 204);
     }
     let all = get(&app, "/me/classes", t2).await;
