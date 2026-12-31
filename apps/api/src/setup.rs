@@ -11,6 +11,7 @@ use crate::{
     people::{active_enrolled, current_year},
     rights::Permission,
     staff::roles_now,
+    student_leave::close_waiting,
     substitutes,
     superadmin::{today_in_india, year_of},
     timetable,
@@ -210,6 +211,8 @@ pub async fn start_year(a: Auth, Path(id): Path<u64>) -> Res<StatusCode> {
         }
         gone.extend(ids);
     }
+    // What waits for an answer was about the old year
+    close_waiting(db, None).await?;
     block_leaving(db, &gone).await?;
 
     // First the subjects of the classes: teachers and lessons are taken only for those

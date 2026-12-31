@@ -292,7 +292,8 @@ async fn old_data(db: &SchoolDb, module: Module) -> Res<bool> {
         }
         Module::Attendance => {
             let save = attendance_syncs::Entity::find().limit(1);
-            db.one(save).await?.is_some()
+            let leave = leave_requests::Entity::find().limit(1);
+            db.one(save).await?.is_some() || db.one(leave).await?.is_some()
         }
         Module::Timetable => {
             let lesson = timetable_entries::Entity::find().limit(1);

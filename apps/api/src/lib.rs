@@ -30,6 +30,7 @@ pub mod setup;
 pub mod staff;
 pub mod staff_attendance;
 pub mod staff_leave;
+pub mod student_leave;
 pub mod substitutes;
 pub mod superadmin;
 pub mod timetable;
@@ -165,7 +166,9 @@ fn api() -> OpenApiRouter<App> {
         .routes(routes!(notify::seen))
         .merge(part_of(
             Module::Attendance,
-            new().routes(routes!(attendance::my_month)),
+            new()
+                .routes(routes!(attendance::my_month))
+                .routes(routes!(student_leave::mine)),
         ))
         .merge(part_of(
             Module::Calendar,
@@ -189,6 +192,14 @@ fn api() -> OpenApiRouter<App> {
         .routes(routes!(auth::two_step))
         .merge(part_of(Module::Buses, new().routes(routes!(bus::my_trips))))
         .layer(Extension(Allowed(Need::NotAStudent)));
+    // Only a parent asks for leave of a child, and takes it back
+    let parents = part_of(
+        Module::Attendance,
+        new()
+            .routes(routes!(student_leave::ask))
+            .routes(routes!(student_leave::take_back)),
+    )
+    .layer(Extension(Allowed(Need::Role(Role::Parent))));
     let driver = new()
         // Of no module: it only forgets the place, and a driver on the road must be able to end it
         .routes(routes!(bus::stop))
@@ -302,6 +313,23 @@ fn api() -> OpenApiRouter<App> {
             part_of(
                 Module::Attendance,
                 new().routes(routes!(attendance::take_back)),
+            ),
+        ),
+        with(
+            &[SeeStudentLeave],
+            past_of(
+                Module::Attendance,
+                new().routes(routes!(student_leave::list)),
+            ),
+        ),
+        with(
+            &[DecideStudentLeave],
+            part_of(
+                Module::Attendance,
+                new()
+                    .routes(routes!(student_leave::enter))
+                    .routes(routes!(student_leave::decide))
+                    .routes(routes!(student_leave::cancel)),
             ),
         ),
         with(
@@ -559,6 +587,7 @@ fn api() -> OpenApiRouter<App> {
         .merge(own_password)
         .merge(everyone)
         .merge(not_students)
+        .merge(parents)
         .merge(driver)
         .merge(staff)
         .merge(open)

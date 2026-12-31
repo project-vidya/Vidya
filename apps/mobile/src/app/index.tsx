@@ -13,7 +13,7 @@ import { AllClasses, MyLessons, OwnClasses } from "@/ClassLists";
 import { c } from "@/colors";
 import { icons } from "@/icons";
 import { SchoolMark } from "@/SchoolIcon";
-import { hasPassword, marksClasses, may, seesAttendance, seesHomework, useMe, uses } from "@/session";
+import { hasPassword, marksClasses, may, seesAttendance, seesHomework, seesStudentLeave, useMe, uses } from "@/session";
 import { Thought } from "@/Thought";
 import { TopBar } from "@/TopBar";
 import { Unsent } from "@/Unsent";
@@ -31,7 +31,7 @@ const parts: { key: keyof typeof icons; text?: string; to?: Href; roles: Me["rol
   { key: "timetable", to: "/timetable", roles: ["PARENT", "STUDENT", "TEACHER"], module: "TIMETABLE" },
   { key: "fees", roles: ["PARENT"], module: "FEE_RECORDS" },
   { key: "bus", to: "/bus", roles: ["PARENT"], module: "BUSES" },
-  { key: "leave", roles: ["PARENT", "STUDENT", "TEACHER"], module: "ATTENDANCE" },
+  { key: "leave", to: "/student-leave", roles: ["PARENT", "STUDENT", "TEACHER", "SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT", "DRIVER", "OTHER_STAFF"], module: "ATTENDANCE", who: seesStudentLeave },
   { key: "calendar", to: "/calendar", roles: ["PARENT", "STUDENT", "TEACHER", "DRIVER", "OTHER_STAFF"], module: "CALENDAR" },
   { key: "myDays", to: "/my-days", roles: ["SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT", "TEACHER", "DRIVER", "OTHER_STAFF"], module: "STAFF_ATTENDANCE" },
   { key: "myLeave", to: "/my-leave", roles: ["SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT", "TEACHER", "DRIVER", "OTHER_STAFF"], module: "STAFF_LEAVE" },

@@ -42,6 +42,8 @@ let server: {
   sections: number[];
   /** Days without school */
   closed: string[];
+  /** Children with approved leave */
+  away: number[];
   /** Whom the school lets mark classes */
   marks: number[];
   /** Waits here before it takes a request whose path ends like this */
@@ -90,14 +92,16 @@ function take(b: Save) {
   if (!old && Date.parse(india()) - Date.parse(b.on) > 7 * DAY) return no(422, "day_too_old");
   if ((b.based_on ?? null) !== (old?.version ?? null)) return no(409, "attendance_changed");
   const version = server.taken.size + 100;
-  const marks = Object.fromEntries(b.marks.map((x) => [x.id, x.mark ?? null]));
-  for (const x of b.marks) {
+  const instead = b.marks.filter((x) => x.mark === "ABSENT" && server.away.includes(x.id)).map((x) => x.id);
+  const taken = b.marks.map((x) => ({ id: x.id, mark: instead.includes(x.id) ? "LEAVE" as const : x.mark ?? null }));
+  const marks = Object.fromEntries(taken.map((x) => [x.id, x.mark]));
+  for (const x of taken) {
     if (x.mark === "ABSENT" && old?.marks[x.id] !== "ABSENT") server.messages.push(`${NAMES[x.id]} is absent`);
     if (x.mark !== "ABSENT" && old?.marks[x.id] === "ABSENT") server.messages.push(`${NAMES[x.id]} is corrected`);
   }
   server.taken.set(b.client_id, version);
   server.registers.set(`${b.section_id}:${b.on}`, { version, marks });
-  return json(200, { version, left_out: [] });
+  return json(200, { version, left_out: [], leave_instead: instead });
 }
 
 async function answer(r: Request): Promise<Response> {
@@ -205,7 +209,7 @@ beforeEach(() => {
   phone.tasks = {};
   phone.ids = 0;
   server = {
-    online: true, loses: false, no: null, sections: [5], closed: [], marks: [RAVI, MEERA], hold: null, asked: [], posts: [], stored: [], taken: new Map(), registers: new Map(), messages: [],
+    online: true, loses: false, no: null, sections: [5], closed: [], away: [], marks: [RAVI, MEERA], hold: null, asked: [], posts: [], stored: [], taken: new Map(), registers: new Map(), messages: [],
     refresh: new Map(), access: new Map(), tokens: 0,
   };
   vi.stubGlobal("fetch", (r: Request | string, init?: RequestInit) => answer(typeof r === "string" ? new Request(r, { ...init, signal: null }) : r));
@@ -277,6 +281,17 @@ test("the answer got lost: sent again as the same save, it counts once, and a co
   expect(new Set(server.posts.slice(0, -1).map((x) => x.client_id))).toEqual(new Set(["save-1"]));
   expect(server.posts.at(-1)).toMatchObject({ client_id: "save-2", based_on: 100 });
   expect([server.taken.size, server.messages, queue()]).toEqual([2, ["Asha is absent", "Asha is corrected"], []]);
+});
+
+test("sent as absent without internet although on leave: the phone takes the leave over, and keeps the note until it is seen", async () => {
+  const app = await ready();
+  server.away = [1];
+  await saveOffline(app, { 1: "ABSENT", 2: "PRESENT" });
+  server.online = true;
+  await app.sendWaiting();
+  expect(queue()).toMatchObject([{ state: "left_out", left_out: [], leave_instead: [1], marks: [] }]);
+  expect(app.keptRegister(5, app.today())!.students.map((x) => [x.mark, x.on_leave])).toEqual([["LEAVE", true], ["PRESENT", undefined]]);
+  expect([server.messages, JSON.stringify(queue()).includes("Asha")]).toEqual([[], false]);
 });
 
 test("a save made while one is being sent goes after it, with its version", async () => {

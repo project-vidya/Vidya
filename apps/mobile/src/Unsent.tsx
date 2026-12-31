@@ -32,7 +32,7 @@ export function Unsent() {
   );
 }
 
-/** What waits, what was refused, and whose mark was not taken. `except`: the section and day that the page shows itself. */
+/** What waits, what was refused, and whose mark was not taken as sent. `except`: the section and day that the page shows itself. */
 export function Notes({ except }: { except?: { section_id: number; on: string } }) {
   const { t } = useTranslation();
   const { entries } = useAttendance();
@@ -108,19 +108,29 @@ const Marked = ({ mark, text }: { mark: Mark | null; text: string }) => {
   );
 };
 
+/** Taken, but not as sent */
 function LeftOut({ entry: e }: { entry: Entry }) {
   const { t } = useTranslation();
-  const ids = e.left_out ?? [];
-  const names = keptNames(e.section_id, ids).map((x) => localName(x));
+  const of = { label: e.label, day: dayText(e.on) };
+  const part = (ids: number[] = [], title: string, text: string) => {
+    if (!ids.length) return null;
+    const names = keptNames(e.section_id, ids).map((x) => localName(x));
+    return (
+      <>
+        <View style={s.head}>
+          <CircleAlert size={22} color={c.ink} />
+          <T kind="strong" style={s.fill}>{t(title, of)}</T>
+        </View>
+        <T>{t(text)}</T>
+        {names.map((x, i) => <T key={i} kind="strong">{x}</T>)}
+        {names.length < ids.length && <T kind="strong">{t(names.length ? "attendance.moreChildren" : "attendance.children", { n: number(ids.length - names.length) })}</T>}
+      </>
+    );
+  };
   return (
     <Box style={s.refused}>
-      <View style={s.head}>
-        <CircleAlert size={22} color={c.ink} />
-        <T kind="strong" style={s.fill}>{t("attendance.leftOut", { label: e.label, day: dayText(e.on) })}</T>
-      </View>
-      <T>{t("attendance.leftOutText")}</T>
-      {names.map((x, i) => <T key={i} kind="strong">{x}</T>)}
-      {names.length < ids.length && <T kind="strong">{t(names.length ? "attendance.moreChildren" : "attendance.children", { n: number(ids.length - names.length) })}</T>}
+      {part(e.left_out, "attendance.leftOut", "attendance.leftOutText")}
+      {part(e.leave_instead, "studentLeave.instead", "studentLeave.insteadText")}
       <Remove entry={e} text={t("app.done")} />
     </Box>
   );
