@@ -9,6 +9,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { number, localName } from "@/i18n";
 import { StartClasses } from "./Classes";
 import { may, useMe } from "./session";
+import { TodoToday, hasTodo } from "./Todo";
 
 function Tile({ icon: Icon, label, value, to }: { icon: LucideIcon; label: string; value: number; to?: string }) {
   const inside = (
@@ -22,10 +23,10 @@ function Tile({ icon: Icon, label, value, to }: { icon: LucideIcon; label: strin
   return to ? <Link to={to} className={`${box} transition-colors hover:border-primary`}>{inside}</Link> : <div className={box}>{inside}</div>;
 }
 
-/** The first page: the classes, and for the office what waits and the numbers of the school. */
+/** The first page: what waits for this person today, the classes, and for the office the numbers of the school. */
 export function StartPage() {
   const me = useMe();
-  return may(me, "SEE_SCHOOL") ? <Office /> : <><Heading title={localName(me.school)} /><StartClasses /></>;
+  return may(me, "SEE_SCHOOL") ? <Office /> : <><Heading title={localName(me.school)} />{hasTodo(me) && <TodoToday />}<StartClasses /></>;
 }
 
 function Office() {
@@ -54,6 +55,7 @@ function Office() {
               <CircleAlert className="size-6 shrink-0 text-primary" aria-hidden /> {t("dashboard.limit", { n: number(d.students), max: number(d.student_limit) })}
             </p>
           )}
+          {hasTodo(me) && <TodoToday />}
           {d.students === 0 && adds && (
             <div className="rounded-xl border">
               <Empty title={t("dashboard.empty")} text={t("dashboard.emptyText")}>

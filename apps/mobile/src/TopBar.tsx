@@ -14,6 +14,7 @@ import CalendarMinus from "lucide-react-native/icons/calendar-minus";
 import CalendarOff from "lucide-react-native/icons/calendar-off";
 import ChevronLeft from "lucide-react-native/icons/chevron-left";
 import House from "lucide-react-native/icons/house";
+import Key from "lucide-react-native/icons/key";
 import KeyRound from "lucide-react-native/icons/key-round";
 import ListChecks from "lucide-react-native/icons/list-checks";
 import MenuIcon from "lucide-react-native/icons/menu";
@@ -30,7 +31,7 @@ import type { Me } from "./api";
 import { c } from "./colors";
 import { SchoolIcon } from "./SchoolIcon";
 import { hasPassword, may, seesAttendance, seesBus, seesHomework, seesResults, seesMyDays, seesMyLeave, seesPayslips, seesStudentLeave, seesTimetable, useMe, uses } from "./session";
-import { Comes, IconButton, T, black } from "./ui";
+import { Comes, IconButton, LanguageButton, T, black } from "./ui";
 
 /** All pages of the side menu. A new part of the app gets its line here when it is built. Without `who` it is for everyone. */
 const pages: [to: Href, LucideIcon, text: string, who?: (me: Me) => boolean][] = [
@@ -48,6 +49,7 @@ const pages: [to: Href, LucideIcon, text: string, who?: (me: Me) => boolean][] =
   ["/bus", Bus, "home.bus", seesBus],
   ["/bus-stops", ListChecks, "busStops.driverTitle", (me) => seesBus(me) && uses(me, "BUS_STOPS") && me.roles.includes("DRIVER")],
   ["/send", Send, "notify.write", (me) => may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES")],
+  ["/passwords", Key, "homes.passwords", (me) => may(me, "MANAGE_LOGINS")],
   ["/account", UserRound, "nav.account"],
   ["/password", KeyRound, "account.password", hasPassword],
 ];
@@ -75,6 +77,8 @@ export function TopBar({ look }: { look?: "black" }) {
       {path !== "/" && <IconButton look={look} icon={ChevronLeft} label={t("app.back")} onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />}
       <IconButton look={look} icon={MenuIcon} label={t("app.menu")} onPress={() => setOpen(true)} />
       <View style={s.fill} />
+      {/* On home only: one tap to Hindi and back */}
+      {path === "/" && <LanguageButton />}
       <IconButton look={look} icon={Bell} label={t("nav.notifications")} count={inbox?.unseen} onPress={() => go("/notifications")} />
       <IconButton look={look} icon={UserRound} label={t("nav.account")} onPress={() => go("/account")} />
       <Modal visible={open} transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={close}>

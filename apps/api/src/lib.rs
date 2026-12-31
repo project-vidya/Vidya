@@ -38,6 +38,7 @@ pub mod student_leave;
 pub mod substitutes;
 pub mod superadmin;
 pub mod timetable;
+pub mod todo;
 
 use auth::{Allowed, BeforePasswordChange, Need};
 use axum::{
@@ -657,6 +658,8 @@ fn api() -> OpenApiRouter<App> {
                 .routes(routes!(setup::move_up_plan))
                 .routes(routes!(class_subjects::list_class_subjects)),
         ),
+        // The panel office: what the office still has to do
+        with(&[SeeSchool], new().routes(routes!(todo::setup_checklist))),
         with(
             &[ChangeClasses],
             new()

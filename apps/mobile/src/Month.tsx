@@ -8,7 +8,7 @@ import { useToday } from "./attendance";
 import { c } from "./colors";
 import { Sign } from "./marks";
 import { Dates, MonthGrid, MonthStepper, Who } from "./MonthGrid";
-import { useMe } from "./session";
+import { useChild, useMe } from "./session";
 import { TopBar } from "./TopBar";
 import { Box, ErrorLine, Heading, Loading, Problem, Screen, T, usePull } from "./ui";
 
@@ -20,7 +20,7 @@ const load = (student: number, month?: string) => get(api.GET("/api/v1/me/attend
 export function Month({ top }: { top?: ReactNode }) {
   const { t } = useTranslation();
   const { students } = useMe();
-  const [chosen, setChosen] = useState<number>();
+  const [chosen, setChosen] = useChild();
   const child = students.find((x) => x.id === chosen) ?? students[0];
   return child ? <Child child={child} onChild={setChosen} top={top} /> : (
     <Screen row={<TopBar />} title={t("home.attendance")}>{top}<Box><T>{t("home.noChildren")}</T></Box></Screen>
