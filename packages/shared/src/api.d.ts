@@ -5925,7 +5925,7 @@ export interface components {
              */
             from_date?: string | null;
             kind: components["schemas"]["ConcessionType"];
-            /** @description Such as "Sibling" or "Staff child", up to 300 letters */
+            /** @description Such as "Sibling" or "Staff child", up to 200 letters */
             reason: string;
             /**
              * Format: double
@@ -6778,13 +6778,13 @@ export interface components {
             /** @description Cheque no. or UTR */
             reference?: string | null;
             section_name?: string | null;
-            /**
-             * Format: double
-             * @description Still open after this payment, by today
-             */
-            still_to_pay: number;
             /** Format: int64 */
             student_id: number;
+            /**
+             * Format: double
+             * @description What the student has to pay today: worked out when the receipt is opened, not when it was made
+             */
+            to_pay_today: number;
         };
         ReceiptLine: {
             /**

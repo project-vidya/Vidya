@@ -40,6 +40,7 @@ pub(crate) const AMOUNT_MAX: u64 = 1_000_000;
 /// Letters
 const NAME_MAX: usize = 80;
 pub(crate) const REASON_MAX: usize = 300;
+const CONCESSION_REASON_MAX: usize = 200;
 const GRACE_MAX: u8 = 60;
 /// Students in one save of an optional fee
 const TAKERS_MAX: usize = 1000;
@@ -855,7 +856,12 @@ pub async fn set_takers(a: Auth, Path(id): Path<u64>, Json(b): Json<SetTakers>) 
     let mut wanted: HashMap<u64, Option<Decimal>> = HashMap::new();
     for t in &b.students {
         let e = enrolment_of.get(&t.student_id).ok_or(bad("not_in_class"))?;
-        wanted.insert(*e, t.amount.map(amount).transpose()?);
+        // Its own amount can be nothing, such as free transport for a child of the staff
+        let own = t.amount.map(|x| match x.is_zero() {
+            true => Ok(x),
+            false => amount(x),
+        });
+        wanted.insert(*e, own.transpose()?);
     }
     let today = today_in_india();
     let starts = Ord::max(year.starts_on, Ord::min(today, year.ends_on));
@@ -888,11 +894,13 @@ pub async fn set_takers(a: Auth, Path(id): Path<u64>, Json(b): Json<SetTakers>) 
             None if h.to_date.is_some() => {}
             // Stops: dues made stay, and later ones are not made
             None if billed.contains(&h.enrollment_id) => {
+                let last = Ord::max(today, h.from_date);
                 let q = student_optional_fees::Entity::update_many()
-                    .col_expr(O::ToDate, Expr::value(Some(Ord::max(today, h.from_date))))
+                    .col_expr(O::ToDate, Expr::value(Some(last)))
                     .filter(O::FeeStructureId.eq(id))
                     .filter(key);
                 db.update(q).await?;
+                drop_later_dues(db, id, h.enrollment_id, last).await?;
                 changed += 1;
             }
             None => {
@@ -929,6 +937,38 @@ pub async fn set_takers(a: Auth, Path(id): Path<u64>, Json(b): Json<SetTakers>) 
     .await?;
     a.db.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Who stops an optional fee does not owe its later periods: their dues go, while nobody has paid
+/// anything on them. A due that a payment ever touched stays, as everything about money does.
+async fn drop_later_dues(db: &SchoolDb, fee: u64, enrolment: u64, last: NaiveDate) -> Res<()> {
+    use student_fees::Column as Sf;
+    let q = student_fees::Entity::find()
+        .filter(Sf::FeeStructureId.eq(fee))
+        .filter(Sf::EnrollmentId.eq(enrolment))
+        .filter(Sf::PeriodStart.gt(last))
+        .order_by_asc(Sf::Id)
+        .lock_exclusive();
+    let later = db.all(held_in_order(q)).await?;
+    let ids: Vec<u64> = later
+        .iter()
+        .filter(|r| r.paid.is_zero())
+        .map(|r| r.id)
+        .collect();
+    let q = payment_allocations::Entity::find()
+        .filter(payment_allocations::Column::StudentFeeId.is_in(ids.clone()));
+    let touched: HashSet<u64> = db
+        .all(q)
+        .await?
+        .into_iter()
+        .map(|x| x.student_fee_id)
+        .collect();
+    let gone: Vec<u64> = ids.into_iter().filter(|i| !touched.contains(i)).collect();
+    if !gone.is_empty() {
+        db.delete(student_fees::Entity::delete_many().filter(Sf::Id.is_in(gone)))
+            .await?;
+    }
+    Ok(())
 }
 
 // ── Making the dues ─────────────────────────────────────────────────────────
@@ -1170,7 +1210,7 @@ pub struct NewConcession {
     /// Percent up to 100, or rupees
     #[schema(value_type = f64)]
     value: Decimal,
-    /// Such as "Sibling" or "Staff child", up to 300 letters
+    /// Such as "Sibling" or "Staff child", up to 200 letters
     reason: String,
     /// Empty: from the start of the year
     from_date: Option<NaiveDate>,
@@ -1191,6 +1231,10 @@ pub async fn add_concession(
 ) -> Res<Json<Made>> {
     let db = &a.db;
     let reason = reason_of(&b.reason)?;
+    // The column of 0001 is shorter than other reasons
+    if reason.chars().count() > CONCESSION_REASON_MAX {
+        return Err(bad("reason_too_long"));
+    }
     let fits = match b.kind {
         ConcessionType::Percent => b.value > Decimal::ZERO && b.value <= Decimal::ONE_HUNDRED,
         ConcessionType::Flat => amount(b.value).is_ok(),
@@ -1625,6 +1669,25 @@ pub(crate) async fn section_of(db: &SchoolDb, student: u64) -> Res<Option<String
         .into_iter()
         .find(|s| s.section_id == e.section_id)
         .map(|s| s.label()))
+}
+
+/// The section of each of these students this year, such as 5-A. Two queries for all of them.
+pub(crate) async fn sections_of(db: &SchoolDb, ids: &[u64]) -> Res<HashMap<u64, String>> {
+    use student_enrollments::Column as En;
+    let year = current_year(db).await?;
+    let q = student_enrollments::Entity::find()
+        .filter(En::AcademicYearId.eq(year.id))
+        .filter(En::StudentId.is_in(ids.to_vec()));
+    let enrolled = db.all(q).await?;
+    let names: HashMap<u64, String> = all_sections(db)
+        .await?
+        .into_iter()
+        .map(|s| (s.section_id, s.label()))
+        .collect();
+    Ok(enrolled
+        .into_iter()
+        .filter_map(|e| Some((e.student_id, names.get(&e.section_id)?.clone())))
+        .collect())
 }
 
 /// Everything about the fees of one student

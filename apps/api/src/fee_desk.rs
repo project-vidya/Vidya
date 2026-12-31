@@ -79,9 +79,9 @@ pub struct Receipt {
     pub reference: Option<String>,
     pub received_by: Option<String>,
     pub lines: Vec<ReceiptLine>,
-    /// Still open after this payment, by today
+    /// What the student has to pay today: worked out when the receipt is opened, not when it was made
     #[schema(value_type = f64)]
-    pub still_to_pay: Decimal,
+    pub to_pay_today: Decimal,
     pub cancelled_at: Option<DateTime<Utc>>,
     /// Only for the office
     pub cancel_reason: Option<String>,
@@ -107,14 +107,29 @@ async fn receipt_of(db: &SchoolDb, r: receipts::Model, for_office: bool) -> Res<
         .into_iter()
         .map(|d| (d.row.id, d))
         .collect();
+    // What earlier payments, and their reversals, covered of the same dues
+    let q = payment_allocations::Entity::find()
+        .filter(
+            payment_allocations::Column::StudentFeeId.is_in(parts.iter().map(|x| x.student_fee_id)),
+        )
+        .filter(payment_allocations::Column::PaymentId.lt(p.id));
+    let mut earlier: HashMap<u64, Decimal> = HashMap::new();
+    for x in db.all(q).await? {
+        *earlier.entry(x.student_fee_id).or_default() += x.amount;
+    }
     let mut lines = vec![];
     for x in parts {
         let Some(d) = dues.get(&x.student_fee_id) else {
             continue;
         };
-        // The late fee came first in what this payment covered
-        let before = d.row.amount - d.row.concession;
-        let late = (x.amount - before).max(Decimal::ZERO).min(d.row.fine);
+        // A due is covered fee first, then its late fee: what of this payment lies past the fee
+        let fee = d.row.amount - d.row.concession;
+        let from = earlier
+            .get(&d.row.id)
+            .copied()
+            .unwrap_or_default()
+            .max(Decimal::ZERO);
+        let late = ((from + x.amount).min(fee + d.row.fine) - from.max(fee)).max(Decimal::ZERO);
         lines.push((
             (d.row.due_on, d.row.id),
             ReceiptLine {
@@ -151,7 +166,7 @@ async fn receipt_of(db: &SchoolDb, r: receipts::Model, for_office: bool) -> Res<
         reference: p.reference,
         received_by,
         lines: lines.into_iter().map(|(_, l)| l).collect(),
-        still_to_pay: still,
+        to_pay_today: still,
         cancelled_at: r.cancelled_at,
         cancel_reason: r.cancel_reason.filter(|_| for_office),
         created_at: r.created_at,
@@ -342,7 +357,7 @@ pub async fn take_payment(a: Auth, Json(b): Json<TakePayment>) -> Res<Json<Recei
         return Err(bad("nothing_to_pay"));
     }
     let parts = fee_rules::spread(&owed, money).ok_or(bad("more_than_due"))?;
-    let id = db
+    let made = db
         .insert(payments::ActiveModel {
             student_id: Set(student.id),
             kind: Set(PaymentKind::Payment),
@@ -356,7 +371,14 @@ pub async fn take_payment(a: Auth, Json(b): Json<TakePayment>) -> Res<Json<Recei
             idempotency_key: Set(key),
             ..Default::default()
         })
-        .await?;
+        .await;
+    // The same key for another student at the same moment: it was not waiting on these dues
+    let id = match made {
+        Err(e) if matches!(e.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) => {
+            return Err(err(StatusCode::CONFLICT, "key_used"));
+        }
+        other => other?,
+    };
     let by_id: HashMap<u64, &Due> = dues.iter().map(|d| (d.row.id, d)).collect();
     let mut rows = vec![];
     for (due, take) in &parts {
@@ -376,7 +398,9 @@ pub async fn take_payment(a: Auth, Json(b): Json<TakePayment>) -> Res<Json<Recei
         });
     }
     db.insert_many(rows).await?;
-    let receipt_no = next_receipt_no(db, &year).await?;
+    // The year of the day it was paid, also when that year has just ended
+    let of_day = crate::people::year_on(db, paid_on).await?.unwrap_or(year);
+    let receipt_no = next_receipt_no(db, &of_day).await?;
     db.insert(receipts::ActiveModel {
         payment_id: Set(id),
         receipt_no: Set(receipt_no.clone()),
@@ -480,7 +504,8 @@ pub async fn reverse_payment(
             reference: Set(None),
             note: Set(None),
             received_by: Set(Some(a.user.id)),
-            idempotency_key: Set(format!("reversal-{id}")),
+            // A key that nobody can send: `key_of` takes no colon
+            idempotency_key: Set(format!("reversal:{id}")),
             ..Default::default()
         })
         .await?;
@@ -642,6 +667,8 @@ pub async fn day_payments(a: Auth, Query(q): Query<DayQuery>) -> Res<Json<DayPay
         .into_iter()
         .map(|u| (u.id, u.name))
         .collect();
+    let ids: Vec<u64> = students.keys().copied().collect();
+    let sections = crate::fees::sections_of(db, &ids).await?;
     let mut rows = vec![];
     for p in shown {
         let Some(s) = students.get(&p.student_id) else {
@@ -654,7 +681,7 @@ pub async fn day_payments(a: Auth, Query(q): Query<DayQuery>) -> Res<Json<DayPay
             student_id: s.id,
             admission_no: s.admission_no.clone(),
             name: s.name.clone(),
-            section_name: section_of(db, s.id).await?,
+            section_name: sections.get(&s.id).cloned(),
             amount: p.amount,
             mode: p.mode,
             reference: p.reference.clone(),

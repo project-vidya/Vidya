@@ -23153,7 +23153,7 @@ async fn a_fee_is_billed_once_paid_with_a_receipt_and_reversed_once() {
         .unwrap()
         .to_string();
     assert_eq!(first["receipt_no"], format!("R-{name}-0001"));
-    assert_eq!(first["still_to_pay"], 7200.0);
+    assert_eq!(first["to_pay_today"], 7200.0);
     let used = send(
         &app,
         "POST",
