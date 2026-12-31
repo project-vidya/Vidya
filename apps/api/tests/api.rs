@@ -19640,6 +19640,13 @@ async fn payroll_of_another_school_does_not_exist_here() {
     let extras = |user: u64| format!("/staff/{user}/extras");
     ok(&app, "POST", &extras(user), &xyz, extra.clone()).await;
     approve(&app, &xyz, "2026-10").await;
+    // The own payslip, while the login still works: it ends after the last day, which is in the past once
+    // the year 2027 has begun
+    let mine = get(&app, &format!("/staff/{user}/pay"), &xyz).await["payslips"][0]["id"].clone();
+    assert_eq!(
+        status(&app, &format!("/me/payslips/{mine}"), &x1).await,
+        200
+    );
     leaves(&app, &xyz, user, Some("2026-12-31".parse().unwrap())).await;
     let theirs = get(&app, &format!("/staff/{user}/pay"), &xyz).await;
     let slip = theirs["payslips"][0]["id"].clone();
@@ -19730,10 +19737,7 @@ async fn payroll_of_another_school_does_not_exist_here() {
     )
     .await;
     assert_eq!(get(&app, "/payroll", &abc).await["finals"], json!([]));
-    assert_eq!(
-        status(&app, &format!("/me/payslips/{slip}"), &x1).await,
-        200
-    );
+    assert_eq!(slip, mine);
     assert_eq!(
         status(&app, &format!("/me/payslips/{slip}"), &t1).await,
         404
