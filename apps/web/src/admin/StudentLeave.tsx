@@ -52,8 +52,8 @@ export function StudentLeavePage() {
   const { t } = useTranslation();
   const me = useMe();
   const off = !uses(me, "ATTENDANCE");
-  // Entering and cancelling are for whoever decides for the whole school
-  const office = !off && may(me, "DECIDE_STUDENT_LEAVE", true);
+  // Entering and cancelling are for whoever decides for the whole school, and sees all of it, as the server asks
+  const office = !off && (["DECIDE_STUDENT_LEAVE", "SEE_STUDENT_LEAVE", "SEE_STUDENTS"] as const).every((p) => may(me, p, true));
   const [params, setParams] = useSearchParams();
   const [ask, setAsk] = useState<Ask | null>(null);
   const [shown, setShown] = useState<Row | null>(null);
@@ -92,7 +92,8 @@ export function StudentLeavePage() {
           <Button variant="outline" className="h-11" onClick={showAll}>{t("studentLeave.showAll")}</Button>
         </div>
       )}
-      <Requests off={off} filter={filter} onOpen={setShown} />
+      {/* Another filter starts again on the first page */}
+      <Requests key={`${section}-${student}`} off={off} filter={filter} onOpen={setShown} />
       <AskDialog ask={ask} onClose={() => setAsk(null)} />
       <Dialog open={!!shown} onOpenChange={(o) => !o && setShown(null)}>
         <DialogContent>{shown && <One key={shown.id} row={shown} off={off} office={office} onClose={() => setShown(null)} />}</DialogContent>
