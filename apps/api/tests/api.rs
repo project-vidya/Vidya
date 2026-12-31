@@ -5149,9 +5149,13 @@ async fn a_part_goes_before_its_group_and_that_before_the_plan() {
             false => assert_eq!(a.body["code"], "module_off", "{what}"),
         }
         let page = get(&app, &path, &owner).await;
-        for module in ["TRANSPORT", "BUSES"] {
-            assert_eq!(line(&page, module)["on"], on, "{what}: {module}");
-        }
+        assert_eq!(line(&page, "BUSES")["on"], on, "{what}: BUSES");
+        // The group is on while one of its parts is
+        assert_eq!(
+            line(&page, "TRANSPORT")["on"],
+            on || stops,
+            "{what}: TRANSPORT"
+        );
         (on, stops, page)
     };
     // Of each row: what holds without a switch of the part, with one that gives it, with one that
@@ -5380,7 +5384,8 @@ async fn a_group_is_hidden_and_shown_and_its_parts_stay_as_they_were() {
     assert_eq!(hide("TRANSPORT", false).await, 204);
     let (on, soon, rows) = see(&bus).await;
     assert_eq!((on, soon), (everyday_and(&["BUS_STOPS"]), json!(fees)));
-    assert_eq!(rows, [([no, no], [no, no]), ([yes, no], [yes, no])]);
+    // The group is on through its other part, the stops
+    assert_eq!(rows, [([no, yes], [no, yes]), ([yes, no], [yes, no])]);
     assert_eq!(hide("BUSES", false).await, 204);
     let (on, soon, rows) = see(&bus).await;
     assert_eq!(
@@ -6001,6 +6006,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "ASSIGNMENTS",
             "EXAMS",
             "BUSES",
+            "BUS_STOPS",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -6013,6 +6019,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "ASSIGNMENTS",
             "EXAMS",
             "BUSES",
+            "BUS_STOPS",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -6044,6 +6051,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
     let row = line(&page, "NOTICES");
     assert_eq!((&row["hidden"], &row["on"]), (&json!(true), &json!(false)));
     switch(&app, &owner, id, "BUSES", json!(false)).await;
+    // The stops stay: the group gives them
     assert_eq!(
         on(&abc).await,
         json!([
@@ -6052,6 +6060,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "TIMETABLE",
             "ASSIGNMENTS",
             "EXAMS",
+            "BUS_STOPS",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -6064,6 +6073,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "ASSIGNMENTS",
             "EXAMS",
             "BUSES",
+            "BUS_STOPS",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
