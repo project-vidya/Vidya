@@ -116,6 +116,39 @@
     "start": "Add students from Excel",
     "numbers": "The school in numbers"
   },
+  "office": {
+    "todo": {
+      "title": "To do today",
+      "open": "Open",
+      "more": "and {{n}} more",
+      "nothing": "Nothing waits for you today.",
+      "attendance": "Attendance not marked",
+      "studentLeave": "Leave applications of students: {{n}}",
+      "studentLeaveText": "They wait for your answer.",
+      "staffLeave": "Staff leave waiting: {{n}}",
+      "staffLeaveText": "Approve or refuse each request.",
+      "passwords": "Waiting for a new password: {{n}}",
+      "passwordsText": "Make sure it is really them before you hand over a password."
+    },
+    "checklist": {
+      "title": "Set-up checklist",
+      "done": "Done",
+      "year": "School year",
+      "noYear": "No school year yet",
+      "classes": "Classes",
+      "classesText": "Classes: {{n}}, sections: {{sections}}",
+      "subjects": "Subjects",
+      "subjectsText": "Subjects: {{n}}",
+      "classSubjects": "Subjects of each class",
+      "teachers": "Subject teachers",
+      "timetable": "Timetable",
+      "students": "Students and parents",
+      "of": {
+        "classes": "{{n}} of {{all}} classes",
+        "sections": "{{n}} of {{all}} sections"
+      }
+    }
+  },
   "people": {
     "searchStudents": "Name or admission no.",
     "searchStaff": "Name, staff ID, user ID or phone",
@@ -416,6 +449,7 @@
     "renewedAll": "The new codes are ready. Print the slips and hand them out.",
     "printList": "Print list",
     "printSlips": "Print slips",
+    "printSlip": "Print slip",
     "printed": "Printed on {{date}}",
     "listKeep": "Keep this list locked away. Whoever has a code can log in as that child.",
     "slipDo": "Open the app, choose “Student” and type this code. It may ask for your admission no. too.",

@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { BookOpen, Pencil, Plus, Trash2, X } from "lucide-react";
+import { BookOpen, Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
@@ -31,6 +31,7 @@ export function SetupPage() {
   return (
     <>
       <Heading title={t("nav.setup")} />
+      <Checklist />
       <nav aria-label={t("setup.parts")} className="flex flex-wrap gap-2">
         {parts.map((p) => (
           <Link
@@ -43,6 +44,59 @@ export function SetupPage() {
       </nav>
       {part === "classes" ? <Classes /> : part === "subjects" ? <Subjects /> : part === "year" ? <YearPart /> : <LookPart />}
     </>
+  );
+}
+
+// ── The checklist, in the order a school sets up ────────────────────────────
+
+function Checklist() {
+  const { t } = useTranslation();
+  const me = useMe();
+  const q = useQuery({ queryKey: ["admin", "setup-checklist"], queryFn: () => get(school.GET("/api/v1/setup/checklist")) });
+  const of = (n: number, all: number, what: "classes" | "sections") => t(`office.checklist.of.${what}`, { n: number(n), all: number(all) });
+  return (
+    <section aria-labelledby="checklist" className="grid gap-3 rounded-xl border p-4">
+      <h2 id="checklist" className="text-lg font-bold">{t("office.checklist.title")}</h2>
+      <Load q={q}>
+        {(c) => {
+          const steps = [
+            { key: "year", to: "?part=year", done: !!c.year, text: c.year ?? t("office.checklist.noYear") },
+            { key: "classes", to: "?part=classes", done: c.sections > 0, text: t("office.checklist.classesText", { n: number(c.classes), sections: number(c.sections) }) },
+            { key: "subjects", to: "?part=subjects", done: c.subjects > 0, text: t("office.checklist.subjectsText", { n: number(c.subjects) }) },
+            { key: "classSubjects", to: "?part=classes", done: c.classes > 0 && c.classes_with_subjects === c.classes, text: of(c.classes_with_subjects, c.classes, "classes") },
+            { key: "teachers", to: "?part=classes", done: c.sections > 0 && c.sections_with_teachers === c.sections, text: of(c.sections_with_teachers, c.sections, "sections") },
+            ...(uses(me, "TIMETABLE") && may(me, "SEE_TIMETABLE")
+              ? [{ key: "timetable", to: "/admin/timetable", done: c.sections > 0 && c.sections_with_lessons === c.sections, text: of(c.sections_with_lessons, c.sections, "sections") }]
+              : []),
+            { key: "students", to: may(me, "SEE_STUDENTS") ? "/admin/students" : may(me, "CHANGE_STUDENTS") ? "/admin/import" : undefined, done: c.students > 0, text: t("setup.studentsN", { n: number(c.students) }) },
+          ];
+          const next = steps.find((s) => !s.done)?.key;
+          return (
+            <ol className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+              {steps.map((s, i) => {
+                const inside = (
+                  <>
+                    <span className={cn("grid size-8 shrink-0 place-items-center rounded-full border-2 font-bold tabular-nums", s.done ? "border-black bg-black text-white" : "border-black")}>
+                      {s.done ? <><Check className="size-5" aria-hidden /><span className="sr-only">{t("office.checklist.done")}</span></> : number(i + 1)}
+                    </span>
+                    <span className="grid min-w-0">
+                      <span className="font-semibold break-words">{t(`office.checklist.${s.key}`)}</span>
+                      <span className="text-sm break-words text-muted-foreground">{s.text}</span>
+                    </span>
+                  </>
+                );
+                const box = cn("flex min-h-16 items-center gap-3 rounded-lg border p-3", s.key === next && "border-2 border-primary");
+                return (
+                  <li key={s.key} aria-current={s.key === next ? "step" : undefined}>
+                    {s.to ? <Link to={s.to} className={cn(box, "hover:border-black")}>{inside}</Link> : <div className={box}>{inside}</div>}
+                  </li>
+                );
+              })}
+            </ol>
+          );
+        }}
+      </Load>
+    </section>
   );
 }
 

@@ -2192,6 +2192,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/setup/checklist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The set-up checklist: school year, classes, subjects, subjects of each class, subject teachers,
+         *     timetable, students
+         */
+        get: operations["setup_checklist"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/staff": {
         parameters: {
             query?: never;
@@ -7002,6 +7022,42 @@ export interface components {
             class_teacher?: number | null;
             /** @description Up to 60 */
             subjects: components["schemas"]["SubjectTeacher"][];
+        };
+        SetupChecklist: {
+            /**
+             * Format: int64
+             * @description Classes that have at least one section
+             */
+            classes: number;
+            /**
+             * Format: int64
+             * @description Classes with a section that have their subjects for the current year
+             */
+            classes_with_subjects: number;
+            /** Format: int64 */
+            sections: number;
+            /**
+             * Format: int64
+             * @description Sections with at least one lesson in this year's timetable
+             */
+            sections_with_lessons: number;
+            /**
+             * Format: int64
+             * @description Sections whose class has subjects this year, and each that is not optional a teacher there
+             */
+            sections_with_teachers: number;
+            /**
+             * Format: int64
+             * @description Active students in a section this year
+             */
+            students: number;
+            /**
+             * Format: int64
+             * @description Subjects of the school
+             */
+            subjects: number;
+            /** @description The name of the current school year. Empty: there is none, and every count of a year is 0 */
+            year?: string | null;
         };
         ShareTest: {
             /**
@@ -12740,6 +12796,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    setup_checklist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupChecklist"];
                 };
             };
         };

@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { NativeSelectOption } from "@/components/ui/native-select";
 import { localName, number } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { Paper, Slips } from "./CodeSlip";
 import { may, useMe, type Me } from "./session";
 
 // Whoever has a code can log in as that child, and every look stands in the activity log. So codes
@@ -251,13 +252,8 @@ const COLUMNS = "@3xl:grid @3xl:grid-cols-[3.5rem_minmax(0,1fr)_10rem_11rem_8.5r
 
 // ── On paper ────────────────────────────────────────────────────────────────
 
-/** Never on the screen. `data-print` in index.css hides everything else when printing. */
 function Sheet({ what, rows, title }: { what: "list" | "slips"; rows: Row[]; title?: string }) {
-  return (
-    <div data-print="page" className="hidden bg-white text-black print:block">
-      {what === "list" ? <PaperList rows={rows} title={title} /> : <Slips rows={rows} />}
-    </div>
-  );
+  return <Paper>{what === "list" ? <PaperList rows={rows} title={title} /> : <Slips rows={rows} />}</Paper>;
 }
 
 /** For the teacher's folder. Low rows, so that a class of 40 fits on one page of A4. */
@@ -298,31 +294,6 @@ function PaperList({ rows, title }: { rows: Row[]; title?: string }) {
       <p className="mt-[3mm]">{t("codes.listKeep")}</p>
     </div>
   );
-}
-
-/** Two across, to cut out along the lines. Each pair is a block of its own, which no browser breaks at the page end. */
-function Slips({ rows }: { rows: Row[] }) {
-  const { t } = useTranslation();
-  const me = useMe();
-  const slips = rows.flatMap((r) => (r.code ? [{ ...r.student, code: r.code }] : []));
-  const pairs = Array.from({ length: Math.ceil(slips.length / 2) }, (_, i) => slips.slice(i * 2, i * 2 + 2));
-  return pairs.map((pair) => (
-    <div key={pair[0]!.id} className="grid break-inside-avoid grid-cols-2">
-      {pair.map((s) => (
-        <div key={s.id} className="-mt-px -ml-px flex min-w-0 flex-col border border-dashed border-black p-[4mm] text-[9pt] leading-snug break-words">
-          <p>{localName(me.school)}</p>
-          <p className="text-[12pt] leading-tight font-bold">{s.name}</p>
-          {s.name_hi && <p className="text-[11pt] leading-tight" lang="hi">{s.name_hi}</p>}
-          <p>
-            {[s.class_name && `${t("people.class")} ${classOf(s)}`, s.roll_no != null && `${t("people.roll")} ${s.roll_no}`, `${t("people.studentId")} ${s.student_id}`].filter(Boolean).join(", ")}
-          </p>
-          <p className="my-[3mm] self-start rounded-md border-2 border-black px-[4mm] py-[2.5mm]"><CodeSigns code={s.code} className="text-[24pt]" /></p>
-          <p className="mt-auto">{t("codes.slipDo")}</p>
-          <p>{t("codes.slipKeep")}</p>
-        </div>
-      ))}
-    </div>
-  ));
 }
 
 // ── The ticked students ─────────────────────────────────────────────────────
@@ -380,10 +351,13 @@ export function OneCode({ student }: { student: Student }) {
       <FormError error={show.error} />
       <div className="flex flex-wrap gap-2">
         <ShowButton codes={codes} one />
+        {row?.code && <Button variant="outline" className="h-11" onClick={() => window.print()}><Printer aria-hidden /> {t("codes.printSlip")}</Button>}
         <Button variant="outline" className="h-11" onClick={() => { if (!show.isPending) setAsk(askOne(student, row && !row.made_at)); }}>
           <KeyRound aria-hidden /> {t("codes.new")}
         </Button>
       </div>
+      {/* Ready while the code shows, so that the logo has loaded when somebody prints */}
+      {row?.code && createPortal(<Paper><Slips rows={[row]} /></Paper>, document.body)}
       <AskDialog ask={ask} onClose={() => setAsk(null)} />
     </>
   );
