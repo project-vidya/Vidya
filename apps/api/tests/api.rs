@@ -728,6 +728,7 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("PUT /sections/{id}/teachers", "A", "CHANGE_CLASSES", ""),
     ("GET /sections/{id}/move-up", "ARC", "SEE_SCHOOL", ""),
     ("GET /classes/{id}/subjects", "ARC", "SEE_SCHOOL", ""),
+    ("GET /setup/checklist", "ARC", "SEE_SCHOOL", ""),
     ("PUT /classes/{id}/subjects", "A", "CHANGE_CLASSES", ""),
     (
         "GET /sections/{id}/student-subjects",
@@ -20839,6 +20840,56 @@ async fn the_reason_of_a_leave_reaches_no_log_message_or_student() {
     }
     let inbox = get(&app, "/me/notifications", &child).await.to_string();
     assert!(!inbox.contains("student_leave"), "{inbox}");
+}
+
+// ── The set-up checklist ────────────────────────────────────────────────────
+
+#[tokio::test]
+async fn the_checklist_follows_the_set_up() {
+    use vidya_api::models::Role;
+    let app = app(251).await;
+    let school = "CHK1";
+    let (admin, a, b) = school_with_days(&app, school).await;
+    let check = || get(&app, "/setup/checklist", &admin);
+    let now = check().await;
+    assert!(now["year"].is_string(), "{now}");
+    assert_eq!(
+        (now["classes"].clone(), now["sections"].clone()),
+        (json!(1), json!(2))
+    );
+    for count in [
+        "subjects",
+        "classes_with_subjects",
+        "sections_with_teachers",
+        "sections_with_lessons",
+        "students",
+    ] {
+        assert_eq!(now[count], 0, "{count}: {now}");
+    }
+
+    // The class gets two subjects, and only 5-A a teacher for each
+    let maths = subject_of_nobody(&app, &admin, "Maths").await;
+    let hindi = subject_of_nobody(&app, &admin, "Hindi").await;
+    offer(&app, &admin, &[maths, hindi]).await;
+    let (t1, teacher) = person(&app, school, "T1", Role::Teacher).await;
+    names(&app, &admin, a, &[(maths, t1), (hindi, t1)]).await;
+    names(&app, &admin, b, &[(maths, t1)]).await;
+    let now = check().await;
+    assert_eq!(now["subjects"], 2, "{now}");
+    assert_eq!(now["classes_with_subjects"], 1, "{now}");
+    assert_eq!(now["sections_with_teachers"], 1, "{now}");
+
+    // A lesson in 5-B, and a student in 5-A
+    let p = periods(&app, &admin, DAY).await;
+    set_week(&app, &admin, b, &[lesson(1, p[0], maths, Some(t1))]).await;
+    child(&app, &admin, "1001", "A", ("P1001", "9000000001")).await;
+    let now = check().await;
+    assert_eq!(now["sections_with_lessons"], 1, "{now}");
+    assert_eq!(now["students"], 1, "{now}");
+
+    // A teacher has no checklist
+    let refused = send(&app, "GET", "/setup/checklist", &teacher, None).await;
+    assert_eq!(refused.status, 403, "{}", refused.body);
 }
 
 // ── Subjects of a class ─────────────────────────────────────────────────────

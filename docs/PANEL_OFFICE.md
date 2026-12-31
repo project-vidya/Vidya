@@ -1,0 +1,42 @@
+# Panel office: to-do home, set-up checklist, code slip
+
+Built on 31/12/2026 on the branch `panel-office`, from changes 12, 13, 35 and 48 of the proposed prototype. The Current
+theme and layout of the panel stay as they are. Its screens were not yet checked by the owner.
+
+## To do today (`apps/web/src/admin/Todo.tsx`)
+
+The first page of the panel starts with "To do today": one card for each thing that waits, each with one Open button.
+Below it stay the classes and the numbers of the school.
+
+| Card | Shown to | Count from |
+|---|---|---|
+| Attendance not marked: the sections by name | `SEE_ATTENDANCE`, part Attendance | `GET /attendance` of today: sections without a save and with school today |
+| Leave applications of students | `SEE_STUDENT_LEAVE` and `DECIDE_STUDENT_LEAVE` | `waiting` of `GET /student-leaves`: those this person can answer |
+| Staff leave waiting | `SEE_STAFF_LEAVE` and `DECIDE_STAFF_LEAVE`, part Staff leave | `total` of `GET /staff-leaves?status=PENDING` |
+| Waiting for a new password | `MANAGE_LOGINS` | `total` of `GET /password-requests` |
+
+Every count comes from the route of the page that the card opens, so each person counts only what their rights reach:
+a teacher sees the own sections, and nobody sees a card for a page they cannot open. There is no route of its own.
+A new part adds one hook to `ENTRIES` in `Todo.tsx` (missing term marks with the gradebook, then parents' requests,
+certificates, fee dues, admission enquiries and PTM bookings), and nothing else. A card shows only while something waits;
+with nothing at all the page says so. Whoever has no card at all sees no "To do today".
+
+## Set-up checklist (`GET /setup/checklist`, `apps/api/src/todo.rs`)
+
+On top of School set-up, in the order a school sets up. Each step opens its tab or page; the first that is not done has a
+saffron border. Needs `SEE_SCHOOL`, like School set-up. It only counts and names nobody.
+
+1. School year: the current one.
+2. Classes: classes with a section.
+3. Subjects of the school.
+4. Subjects of each class: classes with subjects in the current year, of all classes with a section.
+5. Subject teachers: sections where every subject of the class has a teacher this year ("2 of 6 sections").
+6. Timetable: sections with at least one lesson this year. Only while the school has the part Timetable.
+7. Students and parents: active students in a section this year.
+
+## Code slip (`apps/web/src/admin/CodeSlip.tsx`)
+
+The slip has the school logo and name, the student's name, class, roll and student ID, the code, how to log in and
+"keep it like a key". It prints for a whole section or the ticked students (Student codes, Print slips) and for one
+student (Students, the student's box, Show code, Print slip). It is drawn only from codes on the screen, never kept or
+loaded by itself, and only for those who may see codes, as before.
