@@ -13395,7 +13395,7 @@ async fn a_teacher_sets_work_only_for_the_own_subjects() {
     assert_eq!(
         page["students"][0],
         json!({ "id": one, "student_id": "1", "name": "Child 1", "name_hi": null, "roll_no": 1,
-            "status": null, "remarks": null })
+            "status": null, "remarks": null, "said_done_at": null })
     );
     stand(&page, &[(one, ""), (two, "")]);
 

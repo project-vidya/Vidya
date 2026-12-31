@@ -58,20 +58,23 @@ function Family({ top }: { top: ReactNode }) {
   const days = byDay(rowsOf(pages.map((p) => p.rows)));
   const seen = new Set(pages.flatMap((p) => p.seen));
   const first = pages[0];
+  // The child it was for, who may not be the one on the screen any more
   const mark = useMutation({
-    mutationFn: (day: string) => get(api.PUT("/api/v1/me/homework/seen", { body: { student: child!.id, day } })),
-    onSettled: () => void client.invalidateQueries({ queryKey: key }),
+    mutationFn: ({ student, day }: { student: number; day: string }) => get(api.PUT("/api/v1/me/homework/seen", { body: { student, day } })),
+    onSettled: (_, __, { student }) => void client.invalidateQueries({ queryKey: ["homework", "mine", student] }),
   });
   const done = useMutation({
-    mutationFn: ({ id, said }: { id: number; said: boolean }) => get(api.PUT("/api/v1/me/homework/{id}/done", { params: { path: { id } }, body: { done: said } })),
-    onSettled: () => void client.invalidateQueries({ queryKey: key }),
+    mutationFn: ({ id, said }: { id: number; said: boolean; student: number }) => get(api.PUT("/api/v1/me/homework/{id}/done", { params: { path: { id } }, body: { done: said } })),
+    onSettled: (_, __, { student }) => void client.invalidateQueries({ queryKey: ["homework", "mine", student] }),
   });
   const notSaved = useNotSaved();
+  // Only what went wrong last, and only for this child
   const failed = mark.error ?? done.error;
+  const choose = (id?: number) => { mark.reset(); done.reset(); setChosen(id); };
   return (
     <Screen row={<TopBar />} title={t("home.homework")} refreshControl={usePull(q.refetch)}>
       {top}
-      {child && <Who child={child} onChoose={setChosen} />}
+      {child && <Who child={child} onChoose={choose} />}
       {!child ? <Box><T>{t("home.noChildren")}</T></Box> : q.isPending ? <Loading /> : !q.data ? <Problem error={q.error} retry={() => void q.refetch()} /> : (
         <>
           <ErrorLine error={q.error} />
@@ -85,9 +88,9 @@ function Family({ top }: { top: ReactNode }) {
           ) : days.map(({ day, rows }) => (
             <View key={day} style={s.part}>
               <Heading>{givenText(day, first!.today)}</Heading>
-              {rows.map((x) => <Item key={x.id} row={x} maySay={!!first?.may_say_done} busy={done.isPending && done.variables.id === x.id} onSay={(said) => done.mutate({ id: x.id, said })} />)}
+              {rows.map((x) => <Item key={x.id} row={x} maySay={!!first?.may_say_done} busy={done.isPending && done.variables.id === x.id} onSay={(said) => { mark.reset(); done.mutate({ id: x.id, said, student: child.id }); }} />)}
               {seen.has(day) ? <T kind="small" color={c.muted}>{t("homework.seenByParent")}</T>
-                : first?.may_mark_seen && <Button kind="quiet" icon={Eye} text={t("homework.markSeen")} busy={mark.isPending && mark.variables === day} onPress={() => mark.mutate(day)} />}
+                : first?.may_mark_seen && <Button kind="quiet" icon={Eye} text={t("homework.markSeen")} busy={mark.isPending && mark.variables.day === day} onPress={() => { done.reset(); mark.mutate({ student: child.id, day }); }} />}
             </View>
           ))}
           {q.hasNextPage && <Button kind="quiet" text={t("app.older")} busy={q.isFetchingNextPage} onPress={() => void q.fetchNextPage()} />}

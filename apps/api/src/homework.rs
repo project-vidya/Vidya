@@ -6,7 +6,7 @@
 use crate::{
     auth::{Auth, my_children, my_students},
     class_subjects::{self, Taken},
-    codes::family_of_each,
+    codes::{family_of_each, parents_of_each},
     db::{Page, SchoolDb, held_in_order},
     error::*,
     models::*,
@@ -1074,9 +1074,13 @@ pub async fn my_homework(a: Auth, Query(q): Query<MyHomeworkQuery>) -> Res<Json<
         true => vec![],
         false => {
             use homework_seen::Column as Seen;
+            // Only by those who are parents of the child now: the office may have taken a wrong one away
+            let parents = parents_of_each(db, &[student]).await?;
+            let parents = parents.get(&student).cloned().unwrap_or_default();
             let q = homework_seen::Entity::find()
                 .filter(Seen::StudentId.eq(student))
-                .filter(Seen::SetOn.is_in(days));
+                .filter(Seen::SetOn.is_in(days))
+                .filter(Seen::UserId.is_in(parents));
             let all = db.all(q).await?.into_iter().map(|s| s.set_on);
             all.collect::<BTreeSet<_>>().into_iter().rev().collect()
         }
@@ -1114,6 +1118,10 @@ pub async fn mark_seen(a: Auth, Json(b): Json<SeenDay>) -> Res<StatusCode> {
         return Err(NOT_FOUND);
     }
     let year = shared_year(db).await?;
+    // Also no day that a date cannot reach in India
+    if !(year.starts_on..=year.ends_on).contains(&b.day) {
+        return Err(NOT_FOUND);
+    }
     // The child, so that two taps at once of the same parent take turns
     let mine = students::Entity::find_by_id(b.student)
         .filter(my_children(&a).await?)
@@ -1161,17 +1169,17 @@ pub async fn say_done(a: Auth, Path(id): Path<u64>, Json(b): Json<SayDone>) -> R
     if !a.roles.contains(&Role::Student) {
         return Err(NOT_FOUND);
     }
-    // The year, then the homework, as for a teacher who checks it: the two take turns
     let year = shared_year(db).await?;
-    let q = of_year(year.id).filter(H::Id.eq(id)).lock_exclusive();
-    let row = db.one(q).await?.ok_or(NOT_FOUND)?;
     let me = students::Entity::find().filter(my_students(&a).await?);
     let me = db.one(me).await?.ok_or(NOT_FOUND)?.id;
-    let (e, _) = of_child(db, year.id, me).await?.ok_or(NOT_FOUND)?;
-    let taken = Taken::of(db, year.id, &[e.id]).await?;
-    if e.section_id != row.section_id || !taken.takes(e.id, e.class_id, row.subject_id) {
+    // Only my own homework, before anything is held
+    let (_, mine) = of_child(db, year.id, me).await?.ok_or(NOT_FOUND)?;
+    if db.one(mine.filter(H::Id.eq(id))).await?.is_none() {
         return Err(NOT_FOUND);
     }
+    // Then the homework, after the year, as for a teacher who checks it: the two take turns
+    let q = of_year(year.id).filter(H::Id.eq(id)).lock_exclusive();
+    db.one(q).await?.ok_or(NOT_FOUND)?;
     let checked = homework_submissions::Entity::find()
         .filter(C::HomeworkId.eq(id))
         .filter(C::StudentId.eq(me))
