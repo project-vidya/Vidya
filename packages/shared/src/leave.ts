@@ -41,6 +41,15 @@ export function leaveRuns(days: Schema["MyLeaveDay"][]) {
   return runs;
 }
 
+// ---- Leave of a student
+
+type AskedForChild = Schema["AskStudentLeave"];
+/** A request keeps its ID as long as it says the same as the one sent before, so that a second try after a lost answer counts once. */
+export function withClientId(last: AskedForChild | undefined, body: Omit<AskedForChild, "client_id">, make: () => string): AskedForChild {
+  const same = last && (["student_id", "from_date", "to_date", "reason"] as const).every((k) => last[k] === body[k]);
+  return { ...body, client_id: same ? last.client_id : make() };
+}
+
 // ---- Who is away
 
 export type AwayDay = Partial<Record<Half, "APPROVED" | "PENDING">>;
@@ -81,8 +90,9 @@ export function byAbsent<L extends Pick<ToCover, "absent" | "covered_by">>(lesso
 
 // ---- Messages
 
-/** What a message is about, where the app has a page for it: leave of others for who decides, the answer to the own one, a lesson to take for somebody, the own payslip. */
-export type About = "LEAVE_REQUEST" | "LEAVE_ANSWER" | "SUBSTITUTE" | "PAYSLIP";
+/** What a message is about, where the app has a page for it: leave of others for who decides, the answer to the own one, a lesson to take for somebody, the own payslip, and the same two for the leave of a student. */
+export type About = "LEAVE_REQUEST" | "LEAVE_ANSWER" | "SUBSTITUTE" | "PAYSLIP" | "STUDENT_LEAVE_REQUEST" | "STUDENT_LEAVE_ANSWER";
 /** By the kind that the server gives them. Every other kind leads nowhere. */
-const ABOUT: Record<string, About | undefined> = { leave_request: "LEAVE_REQUEST", leave_taken_back: "LEAVE_REQUEST", leave_answer: "LEAVE_ANSWER", substitute: "SUBSTITUTE", payslip: "PAYSLIP" };
+const ABOUT: Record<string, About | undefined> = { leave_request: "LEAVE_REQUEST", leave_taken_back: "LEAVE_REQUEST", leave_answer: "LEAVE_ANSWER", substitute: "SUBSTITUTE", payslip: "PAYSLIP",
+  student_leave_request: "STUDENT_LEAVE_REQUEST", student_leave_taken_back: "STUDENT_LEAVE_REQUEST", student_leave_answer: "STUDENT_LEAVE_ANSWER" };
 export const aboutOf = (m: Pick<Schema["InboxRow"], "kind">): About | null => ABOUT[m.kind] ?? null;

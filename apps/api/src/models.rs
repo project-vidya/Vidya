@@ -758,6 +758,15 @@ table!(school staff_leaves "staff_leaves" {
     /// Who approved, refused or cancelled it, the last one
     decided_by: Option<u64>, decided_at: Option<DateTimeUtc>, decision_note: Option<String>,
 });
+// Of a student, whole days only. How many days it has is worked out in `student_leave.rs`
+table!(school leave_requests "leave_requests" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, client_id: String, student_id: u64, from_date: Date, to_date: Date,
+    reason: String, status: LeaveStatus, requested_by: u64, created_at: DateTimeUtc,
+    decided_by: Option<u64>, decided_at: Option<DateTimeUtc>, decision_note: Option<String>,
+    /// Empty although it is cancelled: the server closed it
+    cancelled_by: Option<u64>, cancelled_at: Option<DateTimeUtc>, cancel_note: Option<String>,
+});
 table!(school lesson_substitutes "lesson_substitutes" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, on_date: Date, academic_year_id: u64, section_id: u64, period_id: u64,

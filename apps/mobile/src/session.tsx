@@ -48,6 +48,12 @@ export const marksClasses = (me: Me) => may(me, "MARK_ATTENDANCE") && uses(me, "
 /** Whoever sees classes, and families. */
 export const seesAttendance = (me: Me) => uses(me, "ATTENDANCE") && (may(me, "SEE_ATTENDANCE") || me.roles.some((r) => r === "PARENT" || r === "STUDENT"));
 
+/** Families ask for leave of a child and see what became of it. */
+export const seesChildLeave = (me: Me) => uses(me, "ATTENDANCE") && me.roles.some((r) => r === "PARENT" || r === "STUDENT");
+/** The requests for leave of students. Who answers them, the server says for each one. */
+export const seesStudentRequests = (me: Me) => uses(me, "ATTENDANCE") && may(me, "SEE_STUDENT_LEAVE");
+export const seesStudentLeave = (me: Me) => seesChildLeave(me) || seesStudentRequests(me);
+
 /** Families see the week of the class, teachers their own lessons. */
 export const seesTimetable = (me: Me) => uses(me, "TIMETABLE") && me.roles.some((r) => r === "PARENT" || r === "STUDENT" || r === "TEACHER");
 

@@ -56,6 +56,7 @@ function One({ card, data }: { card: ClassCard; data: Schema["MyClasses"] }) {
   const tiles = ([
     [opens(card, "NEW_ASSIGNMENT"), icons.homework, "homework.new", { pathname: "/homework", params: { form: "new", section: id } }],
     [opens(card, "ATTENDANCE"), icons.attendance, "home.attendance", { pathname: "/attendance", params: { section: id } }],
+    [opens(card, "LEAVE"), icons.leave, "home.leave", { pathname: "/student-leave", params: { view: "staff", section_id: id } }],
     [opens(card, "ASSIGNMENTS"), icons.homework, "home.homework", { pathname: "/homework", params: { section: id } }],
     [opens(card, "STUDENTS"), icons.students, "classes.list", { pathname: "/class", params: { id, view: "students" } }],
     [opens(card, "TIMETABLE"), icons.timetable, "home.timetable", { pathname: "/timetable", params: { section: id } }],

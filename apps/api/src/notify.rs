@@ -365,7 +365,9 @@ pub struct InboxQuery {
 pub struct InboxRow {
     pub id: u64,
     /// What it is about, so that the app can lead there: `leave_request` and `leave_taken_back` for
-    /// those who decide, `leave_answer`, `substitute`. Others lead nowhere, such as `manual`
+    /// those who decide, `leave_answer`, `substitute`. For the leave of a student `student_leave_request`
+    /// and `student_leave_taken_back` for those who decide, `student_leave_answer` for the parents.
+    /// Others lead nowhere, such as `manual`
     pub kind: String,
     pub title: String,
     pub body: String,

@@ -1,4 +1,4 @@
-import { whyClosed } from "@vidya/shared";
+import { startMark, whyClosed } from "@vidya/shared";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ChevronLeft, ChevronRight, Pencil, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -203,14 +203,14 @@ function Tiles({ title, sections, to, line }: { title: string; sections: Section
 
 // ── One section on one day ──────────────────────────────────────────────────
 
-/** What the form starts with. Nobody has marked the day: everybody is present until somebody changes it */
-const startOf = (r: Register, s: Student): Mark => s.mark ?? (r.saved ? null : "PRESENT");
+/** What the form starts with. Nobody has marked the day: everybody is present, or on approved leave, until somebody changes it */
+const startOf = (r: Register, s: Student): Mark => startMark(s, !!r.saved);
 const markOf = (r: Register, marks: Marks, s: Student): Mark => (s.id in marks ? marks[s.id]! : startOf(r, s));
 /** The children for whom these marks are different from what stands there */
 const differing = (r: Register, marks: Marks) => r.students.filter((s) => s.id in marks && marks[s.id] !== startOf(r, s));
 
 /** Said above the register until it is closed or something is saved */
-type Notice = { is: "LEFT_OUT"; names: string[] } | { is: "REFUSED"; title: string; text: string; mine: Marks };
+type Notice = { is: "LEFT_OUT"; names: string[]; instead: string[] } | { is: "REFUSED"; title: string; text: string; mine: Marks };
 type Change = { s: Student; from: Mark; to: Mark };
 
 function SectionDay({ id, on, off, name, back }: { id: number; on: string; off: boolean; name?: Section; back: ReactNode }) {
@@ -329,7 +329,8 @@ function SectionDay({ id, on, off, name, back }: { id: number; on: string; off: 
           await again();
           setDraft(null);
           setCorrecting(false);
-          setNotice(r.left_out.length ? { is: "LEFT_OUT", names: base.students.filter((s) => r.left_out.includes(s.id)).map(who) } : null);
+          const named = (ids: number[]) => base.students.filter((s) => ids.includes(s.id)).map(who);
+          setNotice(r.left_out.length || r.leave_instead.length ? { is: "LEFT_OUT", names: named(r.left_out), instead: named(r.leave_instead) } : null);
         } catch (e) {
           if (e instanceof Failure && LOST.includes(e.code)) setDraft((old) => old && { ...old, lost: true });
           // Midnight has passed since the register was loaded. The next question has the field for it
@@ -365,7 +366,10 @@ function SectionDay({ id, on, off, name, back }: { id: number; on: string; off: 
       {back}
       <h2 ref={heading} tabIndex={-1} className="text-xl font-bold outline-none">{title}</h2>
       {notice?.is === "LEFT_OUT" && (
-        <NoticeBox title={t("attendancePanel.leftOut")} text={t("attendancePanel.leftOutText")} lines={notice.names} onClose={() => setNotice(null)} />
+        <>
+          {notice.names.length > 0 && <NoticeBox title={t("attendancePanel.leftOut")} text={t("attendancePanel.leftOutText")} lines={notice.names} onClose={() => setNotice(null)} />}
+          {notice.instead.length > 0 && <NoticeBox title={t("studentLeave.insteadHere")} text={t("studentLeave.insteadText")} lines={notice.instead} onClose={() => setNotice(null)} />}
+        </>
       )}
       <Load q={q}>
         {(now) => {
@@ -551,6 +555,7 @@ function Children({ students, marks, changed, onMark }: { students: Student[]; m
                 <p className="text-base font-semibold">{localName(s)}</p>
                 <p className="flex flex-wrap gap-x-3 text-sm text-muted-foreground tabular-nums">
                   <span>{s.student_id}</span>
+                  {s.on_leave && <span className="font-semibold text-foreground">{t("studentLeave.approved")}</span>}
                   {s.id in changed && <span className="font-semibold text-foreground">{t("year.notSaved")}</span>}
                 </p>
               </div>
