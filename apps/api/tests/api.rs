@@ -6117,6 +6117,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "TIMETABLE",
             "ASSIGNMENTS",
             "EXAMS",
+            "BUS_STOPS",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
