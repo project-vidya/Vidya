@@ -62,6 +62,10 @@ fn mysql_number(e: &DbErr) -> Option<u16> {
 
 impl From<DbErr> for ApiError {
     fn from(e: DbErr) -> Self {
+        // Nobody is there to read it, and it is no fault of ours
+        if matches!(&e, DbErr::Custom(why) if why == crate::db::CALLER_GONE) {
+            return err(StatusCode::REQUEST_TIMEOUT, "offline");
+        }
         if let Some(SqlErr::UniqueConstraintViolation(_)) = e.sql_err() {
             return err(StatusCode::CONFLICT, "already_exists");
         }
