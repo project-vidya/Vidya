@@ -25,7 +25,7 @@ const loadDashboard = () => get(api.GET("/api/v1/dashboard"));
 const parts: { key: keyof typeof icons; text?: string; to?: Href; roles: Me["roles"]; module?: Me["modules"][number]; who?: (me: Me) => boolean }[] = [
   { key: "bus", text: "trip", to: "/bus", roles: ["DRIVER"], module: "BUSES" },
   { key: "attendance", to: "/attendance", roles: ["PARENT", "STUDENT", "TEACHER"], module: "ATTENDANCE", who: seesAttendance },
-  { key: "results", roles: ["PARENT", "STUDENT", "TEACHER"], module: "EXAMS" },
+  { key: "results", to: "/report-card", roles: ["PARENT", "STUDENT"], module: "EXAMS" },
   { key: "homework", to: "/homework", roles: ["PARENT", "STUDENT", "TEACHER"], module: "ASSIGNMENTS", who: seesHomework },
   { key: "notices", to: "/notifications", roles: ["PARENT", "STUDENT", "TEACHER", "DRIVER", "OTHER_STAFF"] },
   { key: "timetable", to: "/timetable", roles: ["PARENT", "STUDENT", "TEACHER"], module: "TIMETABLE" },

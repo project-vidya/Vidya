@@ -1,7 +1,7 @@
 import type { About } from "@vidya/shared";
 import type { Href } from "expo-router";
 import type { Me } from "./api";
-import { seesChildLeave, seesMyLeave, seesStaffLeave, seesStudentRequests, seesTimetable, worksHere } from "./session";
+import { seesChildLeave, seesMyLeave, seesStaffLeave, seesStudentRequests, seesResults, seesTimetable, worksHere } from "./session";
 
 /** The page a message leads to. Without one, or when this person cannot open it any more, the message itself is all there is. */
 export function pageOf(me: Me, about: About | null): Href | null {
@@ -10,6 +10,7 @@ export function pageOf(me: Me, about: About | null): Href | null {
   if (about === "STUDENT_LEAVE_REQUEST" && seesStudentRequests(me)) return { pathname: "/student-leave", params: { view: "staff" } };
   if (about === "STUDENT_LEAVE_ANSWER" && seesChildLeave(me)) return { pathname: "/student-leave", params: { view: "mine" } };
   if (about === "SUBSTITUTE" && seesTimetable(me)) return "/timetable";
+  if ((about === "REPORT_CARD" || about === "CLASS_TEST") && seesResults(me)) return { pathname: "/report-card", params: { tab: about === "CLASS_TEST" ? "tests" : "card" } };
   // Also while the part is off: what was paid before stays there
   if (about === "PAYSLIP" && worksHere(me)) return "/payslips";
   return null;
