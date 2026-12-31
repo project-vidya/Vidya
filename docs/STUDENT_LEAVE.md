@@ -1,6 +1,6 @@
 # Leave of a student: the plan
 
-Status: **in work** on the branch `student-leave` since 30/12/2026. It is part of phase 4 in [PLAN.md](PLAN.md) and builds on [ATTENDANCE.md](ATTENDANCE.md). You said yes to the plan on 30/12/2026.
+Status: **built** on 31/12/2026 (in work on the branch `student-leave` from 30/12/2026). The screens on the phone and the panel were not yet seen by you. It is part of phase 4 in [PLAN.md](PLAN.md) and builds on [ATTENDANCE.md](ATTENDANCE.md). You said yes to the plan on 30/12/2026.
 
 A parent asks for leave in the app, the class teacher or the office answers, and the attendance knows it by itself. Leave of the staff is something else and is built: [STAFF_LEAVE.md](STAFF_LEAVE.md).
 

@@ -40,6 +40,7 @@
     "staff": "Staff",
     "staffAttendance": "Staff attendance",
     "staffLeave": "Staff leave",
+    "studentLeave": "Student leave",
     "import": "Add from Excel",
     "requests": "Forgot password",
     "audit": "Activity log",
@@ -2635,6 +2636,22 @@
     "inPanel": "Leave that was answered already is in the school panel on a computer. Leave for a family is also entered and cancelled there.",
     "approved": "Leave approved",
     "instead": "Class {{label}}, {{day}}: saved as on leave",
-    "insteadText": "Their leave is approved, so these children are on leave and not absent. Their parents get no message about absence. If one of them did come, mark them present."
+    "insteadText": "Their leave is approved, so these children are on leave and not absent. Their parents get no message about absence. If one of them did come, mark them present.",
+    "panelText": "Parents ask in the school app. The class teacher answers for the own section, and the office for every section.",
+    "noneWaiting": "No request waits for an answer",
+    "noneWaitingText": "Parents ask for leave of their child in the school app. Their requests come here.",
+    "notYours": "Somebody else answers this request: the class teacher of the section, or the office.",
+    "enterText": "For a family that cannot ask in the app. It is approved at once, and the parents get a message.",
+    "who": "For which student?",
+    "search": "Look for a student by name or student ID",
+    "chooseStudent": "Look for the student and choose them from the list",
+    "otherStudent": "Another student",
+    "cancelText": "The parents get a message with the reason. Marks that are there stay: correct them in the attendance if needed.",
+    "cancelHelp": "The parents get it as a message in the app.",
+    "onlyClass": "Only the leave of one class is shown",
+    "onlyStudent": "Only the leave of one student is shown",
+    "showAll": "Show all",
+    "ofStudent": "Leave of this student",
+    "insteadHere": "Saved as on leave"
   }
 }
