@@ -133,8 +133,11 @@ function Alerts({ trip: x }: { trip: Trip }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const set = useMutation({
-    mutationFn: (b: { student_id: string; on: boolean }) => get(api.PUT("/api/v1/me/bus-alerts", { body: b })),
-    onSettled: () => void client.invalidateQueries({ queryKey: ["bus"] }),
+    // Busy until the page has the new state, so that the switch does not jump back for a moment
+    mutationFn: async (b: { student_id: string; on: boolean }) => {
+      await get(api.PUT("/api/v1/me/bus-alerts", { body: b }));
+      await client.refetchQueries({ queryKey: ["bus"], exact: true });
+    },
   });
   if (!uses(useMe(), "BUS_STOPS")) return null;
   const kids = x.students.filter((r) => r.alert != null);

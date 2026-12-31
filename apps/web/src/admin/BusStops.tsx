@@ -4,7 +4,7 @@ import { MapPin, Plus, Trash2 } from "lucide-react";
 import { LngLatBounds, Map as Chart, Marker, NavigationControl, setWorkerUrl } from "maplibre-gl";
 import worker from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { useEffect, useId, useRef, useState, type SyntheticEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type SyntheticEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import { get, school, type Schema } from "@/api";
@@ -54,16 +54,16 @@ export default function StopsForm({ trip, onDone }: { trip: Trip; onDone: () => 
     for (const r of rows) {
       const place = placeOf(r.lat, r.lng);
       if (!place) return setWrong(t("busStops.placeWrong", { name: r.name || t("busStops.unnamed") }));
-      if (r.due < trip.track_from || r.due > trip.track_to) return setWrong(t("busStops.outside", { from: trip.track_from, to: trip.track_to }));
+      if (r.due < trip.track_from || r.due >= trip.track_to) return setWrong(t("busStops.outside", { from: trip.track_from, to: trip.track_to }));
       const student_ids = Object.entries(at).filter(([, key]) => key === r.key).map(([child]) => child);
       stops.push({ id: r.id, name: r.name, lat: place.lat, lng: place.lng, due_at: r.due, student_ids });
     }
     m.mutate({ stops });
   };
-  const placed = rows.flatMap((r) => {
+  const placed = useMemo(() => rows.flatMap((r) => {
     const p = placeOf(r.lat, r.lng);
     return p ? [{ key: r.key, name: r.name || "?", ...p }] : [];
-  });
+  }), [rows]);
   const unknown = m.data?.unknown ?? [];
   return (
     <form onSubmit={submit} className="grid gap-4">
@@ -146,7 +146,8 @@ function StopMap({ stops, picking, onPick }: { stops: { key: string; name: strin
     setChart(m);
     return () => m.remove();
   }, []);
-  const first = useRef(true);
+  // Fitted once to the stops there were when the page opened: later it would fight with the person picking
+  const first = useRef(stops.length > 0);
   useEffect(() => {
     if (!chart) return;
     const markers = stops.map((s, i) => {
@@ -155,7 +156,6 @@ function StopMap({ stops, picking, onPick }: { stops: { key: string; name: strin
       el.textContent = `${i + 1}. ${s.name}`;
       return new Marker({ element: el }).setLngLat([s.lng, s.lat]).addTo(chart);
     });
-    // Only the first time: moving the map at every change would fight with the person picking
     if (first.current && stops.length) {
       first.current = false;
       chart.fitBounds(stops.reduce((a, s) => a.extend([s.lng, s.lat]), new LngLatBounds()), { padding: 60, maxZoom: 15 });

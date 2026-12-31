@@ -1542,6 +1542,7 @@
     "unknown": "Not saved. These children are not on this trip any more: {{ids}}",
     "placeWrong": "Put the stop {{name}} on the map, or type its latitude and longitude.",
     "outside": "The time of each stop must be between {{from}} and {{to}}.",
+    "outsideHours": "Some stops are outside the hours of the trip",
     "mapFailed": "The map could not be loaded. You can still type latitude and longitude.",
     "driverTitle": "Stops and children",
     "onBus": "{{n}} of {{m}} on the bus",

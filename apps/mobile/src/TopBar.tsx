@@ -15,6 +15,7 @@ import CalendarOff from "lucide-react-native/icons/calendar-off";
 import ChevronLeft from "lucide-react-native/icons/chevron-left";
 import House from "lucide-react-native/icons/house";
 import KeyRound from "lucide-react-native/icons/key-round";
+import ListChecks from "lucide-react-native/icons/list-checks";
 import MenuIcon from "lucide-react-native/icons/menu";
 import Send from "lucide-react-native/icons/send";
 import UserRound from "lucide-react-native/icons/user-round";
@@ -45,6 +46,7 @@ const pages: [to: Href, LucideIcon, text: string, who?: (me: Me) => boolean][] =
   ["/my-leave", CalendarOff, "home.myLeave", seesMyLeave],
   ["/payslips", Banknote, "home.payslips", seesPayslips],
   ["/bus", Bus, "home.bus", seesBus],
+  ["/bus-stops", ListChecks, "busStops.driverTitle", (me) => seesBus(me) && uses(me, "BUS_STOPS") && me.roles.includes("DRIVER")],
   ["/send", Send, "notify.write", (me) => may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES")],
   ["/account", UserRound, "nav.account"],
   ["/password", KeyRound, "account.password", hasPassword],

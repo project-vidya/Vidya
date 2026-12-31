@@ -13,7 +13,7 @@ which works only together with `BUSES`.
 | 2 | Where does a child get on? | At one stop of each trip, or none yet. Changing the children of a trip keeps the stop of those who stay |
 | 3 | What does the driver tap? | On the phone, bus page, "Stops and children": each child is a button that goes Not on yet, On the bus, Not coming, and round again. Only on the own trip, after Start and before Stop, inside its hours |
 | 4 | Who gets a message? | Only parents who turned on "Tell me when the bus is near" for their child on the bus page. Nobody else, also not the other parent unless they turn it on too |
-| 5 | Which messages? | "Bus 4 is near Civil Lines" when the bus is about 1 km from the child's stop, and "Asha got on Bus 4" when the driver taps On the bus. Each once per run (one trip on one day, also when the driver stops and starts again). No message for a child marked Not coming, and on the way to school none about the stop once the child is on the bus |
+| 5 | Which messages? | "Bus 4 is near Civil Lines" when the bus is about 1 km from the child's stop, and "Asha got on Bus 4" when the driver taps On the bus. Each once per run and parent (one trip on one day, also when the driver stops and starts again); a parent who turns it on later on the run still hears it. No message for a child marked Not coming, and on the way to school none about the stop once the child is on the bus |
 | 6 | What is kept? | Still only the last place of the bus, forgotten at Stop. The check runs on each new place and keeps only that a message went (`bus_alerts_sent`) |
 
 ## Without push messages
@@ -46,3 +46,6 @@ The distance rule is in `apps/api/src/bus_stops.rs` and `packages/shared/src/bus
 - A message when the child gets off, and when the bus reaches school.
 - How many minutes away the bus is (needs the speed and a road map).
 - A reminder for the driver at the start time.
+- A driver whose own child rides the own trip sees no switch for the messages there.
+- Changing the hours of a trip does not move its stops. The bus page of the panel then says "Some stops are outside the hours of
+  the trip", and no message goes for those stops until their times are changed.

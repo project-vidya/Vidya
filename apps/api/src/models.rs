@@ -749,10 +749,10 @@ table!(school bus_alerts "bus_alerts" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, user_id: u64, student_id: u64,
 });
-// NEAR or ON went to the parents of this child on this run
+// NEAR or ON about this child went to this parent on this run
 table!(school bus_alerts_sent "bus_alerts_sent" {
     #[sea_orm(primary_key)] id: u64,
-    school_id: u64, run_id: u64, student_id: u64, kind: String,
+    school_id: u64, run_id: u64, student_id: u64, user_id: u64, kind: String,
 });
 table!(school bus_runs "bus_runs" {
     #[sea_orm(primary_key)] id: u64,

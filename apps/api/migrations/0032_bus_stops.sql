@@ -37,18 +37,20 @@ CREATE TABLE bus_alerts (
   FOREIGN KEY (school_id, student_id) REFERENCES students (school_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- Each message goes once per run and child: NEAR (the bus is near the stop) or ON (got on). Nothing
--- about where the bus was is kept here
+-- Each message goes once per run, child and parent: NEAR (the bus is near the stop) or ON (got on). A
+-- parent who turns it on later still hears it. Nothing about where the bus was is kept here
 CREATE TABLE bus_alerts_sent (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   school_id BIGINT UNSIGNED NOT NULL,
   run_id BIGINT UNSIGNED NOT NULL,
   student_id BIGINT UNSIGNED NOT NULL,
+  user_id BIGINT UNSIGNED NOT NULL,
   kind ENUM('NEAR','ON') NOT NULL,
   sent_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
   PRIMARY KEY (school_id, id),
   UNIQUE KEY uq_bus_alerts_sent_id (id),
-  UNIQUE KEY uq_bus_alerts_sent (school_id, run_id, student_id, kind),
+  UNIQUE KEY uq_bus_alerts_sent (school_id, run_id, student_id, kind, user_id),
   FOREIGN KEY (school_id, run_id) REFERENCES bus_runs (school_id, id),
-  FOREIGN KEY (school_id, student_id) REFERENCES students (school_id, id)
+  FOREIGN KEY (school_id, student_id) REFERENCES students (school_id, id),
+  FOREIGN KEY (school_id, user_id) REFERENCES users (school_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

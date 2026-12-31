@@ -152,16 +152,23 @@ pub async fn set_stops(
         }
         let due =
             NaiveTime::parse_from_str(s.due_at.trim(), "%H:%M").map_err(|_| bad("hours_wrong"))?;
-        // Outside the hours the bus is not seen, so nobody could hear that it is near
-        if !(trip.track_from..=trip.track_to).contains(&due) {
+        // Outside the hours the bus is not seen, so nobody could hear that it is near. The same
+        // window as `in_hours`, without its end
+        if !(trip.track_from..trip.track_to).contains(&due) {
             return Err(bad("stop_outside_hours"));
         }
         if s.id.is_some_and(|i| !old.contains(&i)) {
             return Err(NOT_FOUND);
         }
         let mut children = vec![];
-        for raw in &s.student_ids {
-            let key = raw.trim().to_uppercase();
+        let mut keys: Vec<String> = s
+            .student_ids
+            .iter()
+            .map(|r| r.trim().to_uppercase())
+            .collect();
+        keys.sort();
+        keys.dedup();
+        for key in keys {
             if key.is_empty() {
                 continue;
             }
@@ -355,8 +362,8 @@ fn text(t: &Text, name: &str, name_hi: &str) -> (String, String) {
     }
 }
 
-/// Tells the parents of these children who asked for it, and notes that this went on this run. A child
-/// whose message went already on this run is left out. The caller holds the run.
+/// Tells the parents of these children who asked for it, and notes that this went on this run. A parent
+/// who heard it already on this run is left out. The caller holds the run.
 async fn send(a: &Auth, run: u64, kind: &'static str, about: Vec<(u64, Text)>) -> Res<()> {
     use bus_alerts_sent::Column as Sent;
     let db = &a.db;
@@ -365,11 +372,20 @@ async fn send(a: &Auth, run: u64, kind: &'static str, about: Vec<(u64, Text)>) -
         .filter(Sent::RunId.eq(run))
         .filter(Sent::Kind.eq(kind))
         .filter(Sent::StudentId.is_in(ids.clone()));
-    let done: HashSet<u64> = db.all(q).await?.into_iter().map(|s| s.student_id).collect();
-    let wanted = asked(db, &ids).await?;
+    let done: HashSet<(u64, u64)> = db
+        .all(q)
+        .await?
+        .into_iter()
+        .map(|s| (s.student_id, s.user_id))
+        .collect();
+    let mut wanted = asked(db, &ids).await?;
+    for (child, to) in wanted.iter_mut() {
+        to.retain(|user| !done.contains(&(*child, *user)));
+    }
+    wanted.retain(|_, to| !to.is_empty());
     let about: Vec<_> = about
         .into_iter()
-        .filter(|(c, _)| !done.contains(c) && wanted.contains_key(c))
+        .filter(|(c, _)| wanted.contains_key(c))
         .collect();
     if about.is_empty() {
         return Ok(());
@@ -405,12 +421,13 @@ async fn send(a: &Auth, run: u64, kind: &'static str, about: Vec<(u64, Text)>) -
             by: None,
             to: to.iter().copied().collect(),
         });
-        sent.push(bus_alerts_sent::ActiveModel {
+        sent.extend(to.iter().map(|user| bus_alerts_sent::ActiveModel {
             run_id: Set(run),
             student_id: Set(*child),
+            user_id: Set(*user),
             kind: Set(kind.into()),
             ..Default::default()
-        });
+        }));
     }
     db.insert_many(sent).await?;
     tell(db, messages).await

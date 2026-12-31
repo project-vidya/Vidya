@@ -2086,6 +2086,15 @@ async fn the_bus_is_near_only_for_parents_who_asked_and_once_a_run() {
     let late = stop("Gate", 29.2, 75.8, "07:20", json!(["1003"]));
     let a = stops(&other, json!({ "stops": [late] })).await;
     assert_eq!(a.body["code"], "stop_outside_hours");
+    let again = stop(
+        "Civil Lines",
+        29.1492,
+        75.7217,
+        "07:05",
+        json!(["1001", " 1001"]),
+    );
+    let a = stops(&id, json!({ "stops": [again] })).await;
+    assert_eq!(a.status, 200, "{}", a.body);
     assert_eq!(stops(&id, both).await.status, 200);
     // Saving the trip again keeps who stands where
     ok(&app, "PUT", &format!("/bus-trips/{id}"), &admin, to_school).await;
@@ -2201,6 +2210,12 @@ async fn the_bus_is_near_only_for_parents_who_asked_and_once_a_run() {
     for (who, what) in [(&father, "bus_near"), (&kavita, "bus_near")] {
         assert!(heard(who, what).await.is_empty());
     }
+    // Her father turns it on now: he still hears it on this run, she not again
+    assert_eq!(alert(&father, "1001", true).await, 204);
+    place(29.1500, 75.7220).await;
+    assert_eq!(heard(&father, "bus_near").await.len(), 1);
+    assert_eq!(heard(&mother, "bus_near").await.len(), 1);
+    assert_eq!(alert(&father, "1001", false).await, 204);
 
     // Getting on: once a run, also after Not coming and back
     assert_eq!(board("1001", json!("ON")).await.status, 204);

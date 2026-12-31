@@ -48,7 +48,11 @@ export function BusesPage() {
     { id: "driver", header: t("bus.driver"), cell: ({ row }) => row.original.driver_name },
     {
       id: "children", header: t("account.children"),
-      cell: ({ row: { original: r } }) => <>{number(r.students.length)}{r.stops.length > 0 && <p className="text-muted-foreground">{t("busStops.count", { n: number(r.stops.length) })}</p>}</>,
+      cell: ({ row: { original: r } }) => <>
+        {number(r.students.length)}
+        {r.stops.length > 0 && <p className="text-muted-foreground">{t("busStops.count", { n: number(r.stops.length) })}</p>}
+        {r.stops.some((x) => x.due_at < r.track_from || x.due_at >= r.track_to) && <p className="font-semibold text-destructive">{t("busStops.outsideHours")}</p>}
+      </>,
     },
     {
       id: "now", header: "",

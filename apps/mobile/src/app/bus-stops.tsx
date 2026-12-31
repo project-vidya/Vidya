@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { api } from "@/api";
 import { c } from "@/colors";
+import { useMe } from "@/session";
 import { TopBar } from "@/TopBar";
 import { Box, ErrorLine, Heading, Loading, Press, Problem, Screen, T, black, usePull } from "@/ui";
 
@@ -18,7 +19,10 @@ export default function BusStopsScreen() {
   const { trip: id } = useLocalSearchParams<{ trip: string }>();
   // The same list as the bus page, so that both show the same taps
   const q = useQuery({ queryKey: [...key, "stops"], queryFn: () => get(api.GET("/api/v1/me/bus-trips")), refetchInterval: 10_000 });
-  const trip = q.data?.find((x) => x.id === Number(id));
+  const me = useMe();
+  // From the side menu without a trip: the own one on its way, else the first own one
+  const mine = q.data?.filter((x) => x.driver_login_id === me.login_id) ?? [];
+  const trip = mine.find((x) => x.id === Number(id)) ?? mine.find((x) => x.live) ?? mine[0];
   return (
     <Screen row={<TopBar />} title={t("busStops.driverTitle")} refreshControl={usePull(q.refetch)}>
       {q.isPending ? <Loading /> : !q.data ? <Problem error={q.error} retry={() => void q.refetch()} /> : !trip ? (
@@ -35,8 +39,9 @@ function Stops({ trip: x, error }: { trip: Trip; error: unknown }) {
   const tap = useMutation({
     mutationFn: ({ child, state }: { child: string; state: Boarding }) =>
       get(api.POST("/api/v1/me/bus-trips/{id}/boarding", { params: { path: { id: x.id } }, body: { student_id: child, state } })),
-    // At once on the screen; the next load says what the server has
-    onMutate: ({ child, state }) => {
+    // At once on the screen; the next load says what the server has. A load under way would undo it
+    onMutate: async ({ child, state }) => {
+      await client.cancelQueries({ queryKey: key });
       client.setQueryData<Trip[]>([...key, "stops"], (all) => all?.map((trip) => trip.id !== x.id ? trip : {
         ...trip, students: trip.students.map((r) => (r.student_id === child ? { ...r, boarding: state } : r)),
       }));
