@@ -20856,6 +20856,48 @@ async fn each_class_has_its_own_gradebook() {
         409,
         "in_use",
     );
+    // A grade that was given stays on the scale
+    let other = json!({ "name": "Nursery", "bands": [{ "min_percent": 50, "grade": "X", "remark": null }, { "min_percent": 0, "grade": "Y", "remark": null }] });
+    refused(
+        &app,
+        "PUT",
+        &format!("/grade-scales/{nursery}"),
+        &admin,
+        other,
+        "in_use",
+    )
+    .await;
+    let b = json!({ "year": year, "grade_scale_id": nine });
+    refused(
+        &app,
+        "PUT",
+        &format!("/classes/{six}/gradebook"),
+        &admin,
+        b,
+        "in_use",
+    )
+    .await;
+    // A subject is whole or in parts, and a part is named once whatever the letters
+    let both = [
+        (maths, "", Some(50)),
+        (maths, "Oral", Some(10)),
+        (art, "", None),
+    ];
+    is(
+        exam_subjects(&app, &admin, half_6, &both).await,
+        422,
+        "parts_wrong",
+    );
+    let twice = [
+        (maths, "", Some(50)),
+        (art, "Drawing", None),
+        (art, "drawing", None),
+    ];
+    is(
+        exam_subjects(&app, &admin, half_6, &twice).await,
+        409,
+        "already_exists",
+    );
 }
 
 /// T1 is class teacher of 5-A, T2 teaches Maths there and Hindi in 5-B.
@@ -21038,6 +21080,13 @@ async fn a_teacher_enters_only_the_own_subject_and_section() {
         .as_u64()
         .unwrap();
     is(state(&t1, "OPEN", v).await, 422, "sheet_locked");
+    // Its subject keeps its parts and marks while it is locked
+    let fewer = [(maths, "", Some(80)), (hindi, "", Some(100))];
+    is(
+        exam_subjects(&app, &admin, exam, &fewer).await,
+        422,
+        "sheet_locked",
+    );
     is(
         enter(&app, &t2, ma, v, &[(one, pm, "51")], None).await,
         422,

@@ -14,7 +14,7 @@ use crate::{
     error::*,
     models::*,
     people::current_year,
-    rights::Permission,
+    rights::{Permission, Reach},
     setup::{Made, locked_year, shared_year},
     timetable::{clock, section_named},
 };
@@ -113,16 +113,23 @@ async fn sections_of(db: &SchoolDb, class: u64) -> Res<Vec<u64>> {
 
 /// The subjects that a class has in a year.
 async fn subjects_of_class(db: &SchoolDb, year: u64, class: u64) -> Res<HashSet<u64>> {
-    let sections: HashSet<u64> = sections_of(db, class).await?.into_iter().collect();
-    let all = class_subjects::of_sections(db, year, None)
-        .await?
-        .into_iter();
-    let own = all.filter(|(section, _)| sections.contains(section));
-    Ok(own.map(|(_, subject)| subject).collect())
+    use crate::models::class_subjects::{Column as Cs, Entity as ClassSubjects};
+    let q = ClassSubjects::find()
+        .filter(Cs::AcademicYearId.eq(year))
+        .filter(Cs::ClassId.eq(class));
+    Ok(db.all(q).await?.into_iter().map(|c| c.subject_id).collect())
+}
+
+/// Sees the marks of the whole school: also of a class that has no section yet.
+fn sees_school(a: &Auth) -> bool {
+    a.rights.reach(Permission::SeeMarks) == Reach::School
 }
 
 /// Whether somebody sees at least one sheet of this class in that year.
 async fn sees_class(a: &Auth, year: u64, class: u64) -> Res<bool> {
+    if sees_school(a) {
+        return Ok(true);
+    }
     let seen = a.subjects(Permission::SeeMarks, year).await?;
     Ok(sections_of(&a.db, class)
         .await?
@@ -348,11 +355,16 @@ pub async fn change_scale(
     let name = name(&b.name, 60)?;
     let bands = checked_bands(b.bands)?;
     let q = gradebooks::Entity::find().filter(G::GradeScaleId.eq(id));
-    for book in db.all(q).await? {
+    let books = db.all(q).await?;
+    for book in &books {
         if year_of(db, book.academic_year_id).await?.closed {
             return Err(bad("year_closed"));
         }
     }
+    // A grade that was given stays on the scale
+    let ids: Vec<u64> = books.iter().map(|b| b.id).collect();
+    let grades: Vec<String> = bands.iter().map(|b| b.grade.clone()).collect();
+    grades_stay(db, &ids, &grades).await?;
     let q = grade_scales::Entity::update_many()
         .col_expr(grade_scales::Column::Name, Expr::value(name.clone()))
         .filter(grade_scales::Column::Id.eq(id));
@@ -468,6 +480,7 @@ pub async fn list_gradebooks(a: Auth, Query(q): Query<YearQuery>) -> Res<Json<Gr
         });
     }
     let seen = a.subjects(Permission::SeeMarks, id).await?;
+    let school_wide = sees_school(&a);
     let all_sections = db.all(sections::Entity::find()).await?;
     let q = classes::Entity::find()
         .order_by_asc(classes::Column::SortOrder)
@@ -479,8 +492,8 @@ pub async fn list_gradebooks(a: Auth, Query(q): Query<YearQuery>) -> Res<Json<Gr
         if book.is_none() && (!c.is_active || year.closed) {
             continue;
         }
-        let own = all_sections.iter().filter(|s| s.class_id == c.id);
-        if !own.clone().any(|s| seen.any(s.id)) {
+        let mut own = all_sections.iter().filter(|s| s.class_id == c.id);
+        if !school_wide && !own.any(|s| seen.any(s.id)) {
             continue;
         }
         classes.push(ClassBook {
@@ -539,6 +552,8 @@ pub async fn set_gradebook(
             if b.grade_scale_id.is_none() && graded_in(db, old.id).await? {
                 return Err(bad("no_grade_scale"));
             }
+            let grades = grades_of(db, b.grade_scale_id).await?;
+            grades_stay(db, &[old.id], &grades).await?;
             let q = gradebooks::Entity::update_many()
                 .col_expr(G::GradeScaleId, Expr::value(b.grade_scale_id))
                 .filter(G::Id.eq(old.id));
@@ -569,6 +584,31 @@ pub async fn set_gradebook(
     .await?;
     a.db.commit().await?;
     Ok(Json(Made { id: book }))
+}
+
+/// The grades stored in these gradebooks.
+async fn grades_stored(db: &SchoolDb, books: &[u64]) -> Res<HashSet<String>> {
+    if books.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let q = exams::Entity::find().filter(exams::Column::GradebookId.is_in(books.to_vec()));
+    let exams: Vec<u64> = db.all(q).await?.into_iter().map(|e| e.id).collect();
+    if exams.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let q = exam_subjects::Entity::find().filter(Es::ExamId.is_in(exams));
+    let parts: Vec<u64> = db.all(q).await?.into_iter().map(|p| p.id).collect();
+    let all = stored(db, &parts).await?.into_values();
+    Ok(all.filter_map(|m| m.grade).collect())
+}
+
+/// 409 `in_use` when a grade stored in these gradebooks is not one of these.
+async fn grades_stay(db: &SchoolDb, books: &[u64], grades: &[String]) -> Res<()> {
+    let mut stored = grades_stored(db, books).await?.into_iter();
+    match stored.any(|g| !grades.contains(&g)) {
+        true => Err(err(StatusCode::CONFLICT, "in_use")),
+        false => Ok(()),
+    }
 }
 
 /// Whether a subject of an exam of this gradebook has only grades.
@@ -876,6 +916,7 @@ pub async fn set_exam_subjects(
     }
     let offered = subjects_of_class(db, year.model.id, book.class_id).await?;
     let mut wanted: BTreeMap<(u64, String), (Option<Decimal>, Option<Decimal>)> = BTreeMap::new();
+    let mut named = HashSet::new();
     for s in b.subjects {
         let part = s.part.split_whitespace().collect::<Vec<_>>().join(" ");
         if part.chars().count() > 40 {
@@ -889,12 +930,19 @@ pub async fn set_exam_subjects(
             (Some(max), Some(pass)) if fits(max, false) && fits(pass, true) && pass <= max => {}
             _ => return Err(bad("max_marks_wrong")),
         }
-        if wanted
-            .insert((s.subject_id, part), (s.max_marks, s.passing_marks))
-            .is_some()
-        {
+        // "Written" and "written" are one part, also for MySQL
+        if !named.insert((s.subject_id, part.to_lowercase())) {
             return Err(err(StatusCode::CONFLICT, "already_exists"));
         }
+        wanted.insert((s.subject_id, part), (s.max_marks, s.passing_marks));
+    }
+    // A subject is whole or in parts, never both
+    let whole = wanted.keys().filter(|(_, part)| part.is_empty());
+    if whole
+        .clone()
+        .any(|(s, _)| wanted.keys().any(|(t, part)| t == s && !part.is_empty()))
+    {
+        return Err(bad("parts_wrong"));
     }
     if book.grade_scale_id.is_none() && wanted.values().any(|(max, _)| max.is_none()) {
         return Err(bad("no_grade_scale"));
@@ -902,6 +950,32 @@ pub async fn set_exam_subjects(
     let old = parts_of(db, id).await?;
     let ids: Vec<u64> = old.iter().map(|p| p.id).collect();
     let used = has_marks(db, &ids).await?;
+    // A sheet that was handed in or locked keeps the parts it was filled in with
+    let of = |subject: u64| {
+        let was = old.iter().filter(|p| p.subject_id == subject);
+        let was: BTreeMap<&str, _> = was
+            .map(|p| (p.part.as_str(), (p.max_marks, p.passing_marks)))
+            .collect();
+        let now = wanted.iter().filter(|((s, _), _)| *s == subject);
+        let now: BTreeMap<&str, _> = now.map(|((_, part), m)| (part.as_str(), *m)).collect();
+        was != now
+    };
+    let subjects: BTreeSet<u64> = old
+        .iter()
+        .map(|p| p.subject_id)
+        .chain(wanted.keys().map(|(s, _)| *s))
+        .collect();
+    let changed: Vec<u64> = subjects.into_iter().filter(|s| of(*s)).collect();
+    if !changed.is_empty() {
+        use gradebook_sheets::Column as Gs;
+        let q = gradebook_sheets::Entity::find()
+            .filter(Gs::ExamId.eq(id))
+            .filter(Gs::SubjectId.is_in(changed.clone()))
+            .filter(Gs::State.ne(SheetState::Open.to_value()));
+        if db.one(q.limit(1)).await?.is_some() {
+            return Err(bad("sheet_locked"));
+        }
+    }
     let mut before = vec![];
     for p in &old {
         before.push(json!([p.subject_id, p.part, p.max_marks, p.passing_marks]));
@@ -951,6 +1025,18 @@ pub async fn set_exam_subjects(
         },
     );
     db.insert_many(rows.collect()).await?;
+    // A subject that is gone takes its sheets along: open ones without marks
+    let gone = changed
+        .iter()
+        .filter(|s| !wanted.keys().any(|(t, _)| t == *s));
+    let gone: Vec<u64> = gone.copied().collect();
+    if !gone.is_empty() {
+        use gradebook_sheets::Column as Gs;
+        let q = gradebook_sheets::Entity::delete_many()
+            .filter(Gs::ExamId.eq(id))
+            .filter(Gs::SubjectId.is_in(gone));
+        db.delete(q).await?;
+    }
     let after: Vec<Value> = wanted
         .iter()
         .map(|((s, part), (max, pass))| json!([s, part, max, pass]))
@@ -1274,7 +1360,8 @@ impl Mark {
     }
 
     /// Refuses what does not fit this part.
-    fn checked(self, part: &exam_subjects::Model, grades: &[String]) -> Res<Self> {
+    /// A grade comes back as the scale writes it.
+    fn checked(mut self, part: &exam_subjects::Model, grades: &[String]) -> Res<Self> {
         let kinds = [
             self.marks.is_some(),
             self.absent,
@@ -1293,10 +1380,14 @@ impl Mark {
                 return Err(bad("marks_too_high"));
             }
         }
-        if let Some(g) = &self.grade
-            && (part.max_marks.is_some() || !grades.contains(g))
-        {
-            return Err(bad("grade_unknown"));
+        if let Some(g) = &self.grade {
+            let mut scale = grades
+                .iter()
+                .filter(|s| s.to_lowercase() == g.trim().to_lowercase());
+            match (part.max_marks, scale.next()) {
+                (None, Some(s)) => self.grade = Some(s.clone()),
+                _ => return Err(bad("grade_unknown")),
+            }
         }
         Ok(self)
     }
@@ -1360,6 +1451,8 @@ struct Held {
     subject: u64,
     parts: Vec<exam_subjects::Model>,
     takers: Vec<Pupil>,
+    /// Student IDs of those in the section who do not take the subject, in small letters
+    others: HashSet<String>,
     row: Option<gradebook_sheets::Model>,
 }
 
@@ -1388,12 +1481,13 @@ impl Held {
         let pupils = pupils(db, &year, section).await?;
         let enrolments: Vec<u64> = pupils.iter().map(|p| p.enrolment).collect();
         let taken = Taken::of(db, y, &enrolments).await?;
-        let takers = pupils
+        let (takers, others): (Vec<Pupil>, Vec<Pupil>) = pupils
             .into_iter()
-            .filter(|p| taken.takes(p.enrolment, p.class_id, subject));
+            .partition(|p| taken.takes(p.enrolment, p.class_id, subject));
         let row = sheet_row(db, exam.id, section, subject).await?;
         Ok(Self {
-            takers: takers.collect(),
+            others: others.iter().map(|p| p.student_id.to_lowercase()).collect(),
+            takers,
             row,
             exam,
             book,
@@ -1602,7 +1696,7 @@ async fn write_marks(
         .as_ref()
         .is_some_and(|r| r.chars().count() > REASON_MAX)
     {
-        return Err(bad("reason_needed"));
+        return Err(bad("reason_too_long"));
     }
     // Who corrects needs a reason; everybody else an open sheet of the own subject
     let shut = match (held.year.closed, held.state()) {
@@ -1629,17 +1723,23 @@ async fn write_marks(
     let grades = grades_of(db, held.book.grade_scale_id).await?;
     let parts: HashMap<u64, &exam_subjects::Model> = held.parts.iter().map(|p| (p.id, p)).collect();
     let takers: HashMap<u64, u64> = held.takers.iter().map(|p| (p.id, p.enrolment)).collect();
+    let ids: Vec<u64> = held.parts.iter().map(|p| p.id).collect();
+    let old = stored(db, &ids).await?;
     let mut asked: BTreeMap<(u64, u64), Mark> = BTreeMap::new();
     for m in wanted {
         let part = parts.get(&m.exam_subject_id).ok_or(NOT_FOUND)?;
         let enrolment = *takers.get(&m.student_id).ok_or(bad("not_taking_subject"))?;
-        let mark = m.mark().checked(part, &grades)?;
+        let mark = m.mark();
+        // What stands there already is no change, also when the rules changed since
+        let same = old.get(&(part.id, enrolment)).map(Mark::of) == Some(mark.clone());
+        let mark = match same {
+            true => mark,
+            false => mark.checked(part, &grades)?,
+        };
         if asked.insert((part.id, enrolment), mark).is_some() {
             return Err(bad("not_understood"));
         }
     }
-    let ids: Vec<u64> = held.parts.iter().map(|p| p.id).collect();
-    let old = stored(db, &ids).await?;
     let changed: Vec<(&(u64, u64), &Mark)> = asked
         .iter()
         .filter(|(key, mark)| old.get(key).map(Mark::of).unwrap_or_default() != **mark)
@@ -1851,8 +1951,13 @@ pub(crate) async fn import(
     let mut seen = HashSet::new();
     let mut wanted = vec![];
     for l in lines {
-        let Some(student) = by_id.get(&l.student_id.trim().to_lowercase()) else {
-            errors.push((l.row, "student_id", "id_unknown"));
+        let id = l.student_id.trim().to_lowercase();
+        let Some(student) = by_id.get(&id) else {
+            let code = match held.others.contains(&id) {
+                true => "not_taking_subject",
+                false => "id_unknown",
+            };
+            errors.push((l.row, "student_id", code));
             continue;
         };
         let wanted_part = l

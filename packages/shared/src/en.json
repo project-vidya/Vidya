@@ -1100,6 +1100,8 @@
     "max_marks_wrong": "Highest marks above 0 and up to 1000, passing marks from 0 up to the highest. Leave both empty for a subject with grades only.",
     "no_grade_scale": "A subject with grades only needs a grade scale. First choose one for the gradebook of the class.",
     "not_taking_subject": "This student does not take this subject, or is not in this section.",
+    "parts_wrong": "A subject has either marks for the whole subject or parts, such as Written and Internal, not both.",
+    "reason_too_long": "The reason is too long: at most 300 letters.",
     "sheet_handed_in": "This sheet was handed in. The class teacher can give it back to you.",
     "sheet_locked": "This sheet is locked. A mark changes only as a correction with a reason.",
     "weight_wrong": "How much the exam counts: a percentage from 0 to 100.",
