@@ -227,34 +227,47 @@ pub(crate) fn work_out(
     let mut totals = vec![(Decimal::ZERO, Decimal::ZERO); weights.len()];
     for (subject, subject_hi, by_exam) in subjects {
         let mut exams = vec![];
-        let (mut weighted, mut weighted_pass, mut weight, mut passing) =
-            (Decimal::ZERO, Decimal::ZERO, Decimal::ZERO, false);
+        // Of each exam where the subject counts: its weight, the share of marks, and the share
+        // needed to pass where it has passing marks
+        let mut counted: Vec<(Decimal, Decimal, Option<Decimal>)> = vec![];
         let mut exam_passed = None;
         for (i, parts) in by_exam.iter().enumerate() {
             let (e, passed, pass) = subject_in_exam(parts, bands);
             if let (Some(m), Some(top)) = (e.marks, e.max_marks) {
                 totals[i].0 += m;
                 totals[i].1 += top;
-                let w = weights[i];
-                weighted += w * m / top;
-                weight += w;
-                if passed.is_some() {
-                    passing = true;
-                    weighted_pass += w * pass / top;
-                }
+                counted.push((weights[i], m / top, passed.map(|_| pass / top)));
             }
             if let Some(p) = passed {
                 exam_passed = Some(exam_passed.unwrap_or(true) && p);
             }
             exams.push(e);
         }
+        // Exams that all weigh nothing: each the same, as for the card
+        if counted.iter().all(|(w, ..)| w.is_zero()) {
+            counted.iter_mut().for_each(|c| c.0 = Decimal::ONE);
+        }
+        let weight: Decimal = counted.iter().map(|(w, ..)| *w).sum();
         let shown = match weight > Decimal::ZERO {
-            true => Some((weighted * Decimal::ONE_HUNDRED / weight).round_dp(2)),
+            true => {
+                let got: Decimal = counted.iter().map(|(w, share, _)| *w * *share).sum();
+                Some((got * Decimal::ONE_HUNDRED / weight).round_dp(2))
+            }
             false => None,
         };
+        // Only the exams with passing marks, each against its own
+        let with_pass = counted
+            .iter()
+            .filter_map(|(w, share, need)| need.map(|n| (*w, *share, n)));
+        let with_pass: Vec<_> = with_pass.collect();
         let passed = match kind {
             CardKind::Exam => exam_passed,
-            CardKind::Year => passing.then(|| weighted >= weighted_pass),
+            CardKind::Year if with_pass.is_empty() => None,
+            CardKind::Year => {
+                let got: Decimal = with_pass.iter().map(|(w, share, _)| *w * *share).sum();
+                let need: Decimal = with_pass.iter().map(|(w, _, n)| *w * *n).sum();
+                Some(got >= need)
+            }
         };
         if passed == Some(false) {
             all_passed = false;
@@ -367,14 +380,16 @@ async fn scope_of(db: &SchoolDb, book: u64, exam: Option<u64>, hold: bool) -> Re
     })
 }
 
-/// Who may look at the cards of a section before and after publishing: the class teacher, and who
-/// publishes or sees every mark of the school.
+/// Who may look at the cards of a section before and after publishing: the class teacher who sees
+/// every subject there, and who publishes or sees every mark of the school.
 async fn sees_cards(a: &Auth, year: u64, section: u64) -> Res<bool> {
     if a.rights.has(Permission::PublishReportCards) || sees_school(a) {
         return Ok(true);
     }
     let own = a.sections(Permission::WriteRemarks, year).await?;
-    Ok(own.has(Some(section)))
+    // A card shows every subject: only with the marks of all of them
+    let marks = a.subjects(Permission::SeeMarks, year).await?;
+    Ok(own.has(Some(section)) && marks.whole(section))
 }
 
 async fn bands_of(db: &SchoolDb, scale: Option<u64>) -> Res<Vec<Band>> {
@@ -1403,6 +1418,40 @@ mod tests {
         assert_eq!(
             (subjects[0].percent, subjects[0].passed),
             (Some(d(20)), Some(false))
+        );
+        // Exams that weigh nothing count the same, and a fail stays a fail
+        let maths = vec![vec![part(
+            "",
+            Some(100),
+            Some(33),
+            mark(Some(5), false, false, None),
+        )]];
+        let all = vec![("Maths".into(), None, maths)];
+        let (subjects, _, _, shown, _, passed) = work_out(CardKind::Year, &[d(0)], all, &bands());
+        assert_eq!(
+            (subjects[0].percent, subjects[0].passed, shown, passed),
+            (Some(d(5)), Some(false), Some(d(5)), false)
+        );
+        // An exam without passing marks does not carry one that was failed
+        let maths = vec![
+            vec![part(
+                "",
+                Some(100),
+                Some(33),
+                mark(Some(10), false, false, None),
+            )],
+            vec![part(
+                "",
+                Some(100),
+                None,
+                mark(Some(50), false, false, None),
+            )],
+        ];
+        let all = vec![("Maths".into(), None, maths)];
+        let (subjects, ..) = work_out(CardKind::Year, &[d(40), d(60)], all, &bands());
+        assert_eq!(
+            (subjects[0].percent, subjects[0].passed),
+            (Some(d(34)), Some(false))
         );
     }
 

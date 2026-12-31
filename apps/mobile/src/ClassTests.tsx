@@ -150,7 +150,7 @@ function Entry({ test: x, reload }: { test: Test; reload: () => void }) {
         <View style={s.bar}>
           {save.isError && <Box><ErrorLine error={notSaved(save.error)} /></Box>}
           <Bar n={filled} text={t("classTests.entered", { n: number(filled), of: number(x.students.length) })}>
-            {marks.length > 0 ? <Button kind="quiet" icon={Check} text={t("classTests.save", { n: number(marks.length) })} busy={save.isPending} onPress={() => !wrong.length && save.mutate()} />
+            {marks.length > 0 || wrong.length > 0 ? <Button kind="quiet" icon={Check} text={t("classTests.save", { n: number(marks.length) })} busy={save.isPending} onPress={() => !wrong.length && save.mutate()} />
               : <Button kind="quiet" icon={Send} text={t("classTests.share")} onPress={() => setAsk("share")} />}
           </Bar>
         </View>

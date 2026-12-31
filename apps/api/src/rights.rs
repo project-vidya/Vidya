@@ -519,6 +519,16 @@ impl Subjects {
         }
     }
 
+    /// For every subject of the section, also one added later.
+    pub fn whole(&self, section: u64) -> bool {
+        match self {
+            Subjects::All => true,
+            Subjects::Only(all) => all
+                .iter()
+                .any(|(s, subject)| *s == section && subject.is_none()),
+        }
+    }
+
     /// For at least one subject.
     pub fn any(&self, section: u64) -> bool {
         match self {

@@ -190,11 +190,13 @@ function Cards({ p, book, section, examId, done, setAsk, setLook, print }: {
 }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<Map<number, string>>(new Map());
-  const changedRemarks = [...draft].filter(([id, text]) => text.trim() !== (p.students.find((s) => s.student_id === id)?.card.remark ?? ""));
+  /** As the server keeps it: spaces folded */
+  const folded = (text: string) => text.split(/\s+/).filter(Boolean).join(" ");
+  const changedRemarks = [...draft].filter(([id, text]) => folded(text) !== (p.students.find((s) => s.student_id === id)?.card.remark ?? ""));
   const remarks = useMutation({
     mutationFn: () => get(school.PUT("/api/v1/gradebooks/{id}/sections/{section}/remarks", {
       params: { path: { id: book, section } },
-      body: { exam_id: examId ?? null, remarks: changedRemarks.map(([student_id, text]) => ({ student_id, remark: text.trim() || null })) },
+      body: { exam_id: examId ?? null, remarks: changedRemarks.map(([student_id, text]) => ({ student_id, remark: folded(text) || null })) },
     })),
     onSuccess: () => { toast.success(t("app.saved")); setDraft(new Map()); done(); },
   });

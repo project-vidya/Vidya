@@ -47,7 +47,7 @@ function Cards({ student, top }: { student: number; top: ReactNode }) {
     enabled: !!open,
     queryFn: () => get(api.GET("/api/v1/me/report-cards/{id}", { params: { path: { id: open! } } })),
   });
-  const pull = usePull(() => Promise.all([q.refetch(), one.refetch()]));
+  const pull = usePull(() => (open ? one.refetch() : q.refetch()));
   if (open) {
     return (
       <Screen row={<TopBar />} title={t("results.title")} refreshControl={pull}>

@@ -22453,6 +22453,9 @@ async fn report_cards_show_only_what_was_published() {
         json!({ "exam_id": exam, "remarks": [{ "student_id": one, "remark": " Works  hard " }] });
     refused(&app, "PUT", &remarks, &t2, r.clone(), "not_found").await;
     ok(&app, "PUT", &remarks, &t1, r).await;
+    // The right to write remarks alone shows no marks of the other subjects
+    give(&app, &admin, u2, "WRITE_REMARKS", "SCHOOL").await;
+    assert_eq!(status(&app, &format!("{path}?exam={exam}"), &t2).await, 404);
     lock_sheet(&app, &admin, ma).await;
     lock_sheet(&app, &admin, hi).await;
     refused(&app, "POST", &path, &t1, b.clone(), "forbidden").await;
