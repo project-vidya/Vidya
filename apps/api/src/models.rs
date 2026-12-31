@@ -288,6 +288,35 @@ pub enum RunStatus {
     Approved,
 }
 
+/// How far the sheet of one subject in one section has come.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SheetState {
+    /// Its teacher fills it in
+    Open,
+    /// By its teacher: the class teacher checks it
+    HandedIn,
+    /// A mark changes only with a reason
+    Locked,
+}
+
 #[derive(
     Clone,
     Copy,
@@ -593,6 +622,45 @@ table!(school timetable_entries "timetable_entries" {
     /// Always named for this subject, section and year in `teacher_assignments`. Empty: nobody yet
     teacher_id: Option<u64>,
     room: Option<String>,
+});
+// ── Gradebook (`gradebook.rs`) ──
+table!(school grade_scales "grade_scales" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, name: String,
+});
+table!(school grade_bands "grade_bands" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] grade_scale_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] min_percent: Decimal,
+    grade: String, remark: Option<String>,
+});
+table!(school gradebooks "gradebooks" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, academic_year_id: u64, class_id: u64, class_name: String,
+    grade_scale_id: Option<u64>,
+});
+table!(school exams "exams" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, academic_year_id: u64, gradebook_id: u64, name: String,
+    name_hi: Option<String>, weight: Decimal, position: u16,
+});
+table!(school exam_subjects "exam_subjects" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, exam_id: u64, class_id: u64, subject_id: u64, part: String,
+    /// None: only a grade
+    max_marks: Option<Decimal>, passing_marks: Option<Decimal>,
+    exam_date: Option<Date>, starts_at: Option<Time>, ends_at: Option<Time>,
+});
+// The working copy. Parents and students never read this table
+table!(school marks "marks" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, exam_subject_id: u64, enrollment_id: u64, marks: Option<Decimal>,
+    is_absent: bool, is_excused: bool, grade: Option<String>, entered_by: u64,
+});
+table!(school gradebook_sheets "gradebook_sheets" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, exam_id: u64, section_id: u64, subject_id: u64, state: SheetState,
+    version: u32, changed_by: u64,
 });
 table!(school homework "homework" {
     #[sea_orm(primary_key)] id: u64,

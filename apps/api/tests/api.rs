@@ -13,7 +13,7 @@ use tower::ServiceExt;
 use vidya_api::{
     Settings, codes,
     db::Db,
-    import::{list_file, staff_file, student_file},
+    import::{list_file, marks_file, staff_file, student_file},
     openapi, router, seed,
 };
 
@@ -615,6 +615,44 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("GET /me/payslips/{id}", "ARCTDO", "", "PAYROLL"),
     ("GET /homework", "ART", "SEE_HOMEWORK", "ASSIGNMENTS"),
     ("GET /homework/{id}", "ART", "SEE_HOMEWORK", "ASSIGNMENTS"),
+    // ── Gradebook ──
+    ("GET /grade-scales", "A", "MANAGE_EXAMS", "EXAMS"),
+    ("POST /grade-scales", "A", "MANAGE_EXAMS", "EXAMS"),
+    ("PUT /grade-scales/{id}", "A", "MANAGE_EXAMS", "EXAMS"),
+    ("GET /gradebooks", "ART", "SEE_MARKS", "EXAMS"),
+    ("GET /gradebooks/{id}", "ART", "SEE_MARKS", "EXAMS"),
+    ("PUT /classes/{id}/gradebook", "A", "MANAGE_EXAMS", "EXAMS"),
+    ("POST /gradebooks/{id}/exams", "A", "MANAGE_EXAMS", "EXAMS"),
+    ("PUT /exams/{id}", "A", "MANAGE_EXAMS", "EXAMS"),
+    ("DELETE /exams/{id}", "A", "MANAGE_EXAMS", "EXAMS"),
+    ("PUT /exams/{id}/subjects", "A", "MANAGE_EXAMS", "EXAMS"),
+    ("PUT /exams/{id}/date-sheet", "A", "MANAGE_EXAMS", "EXAMS"),
+    (
+        "GET /exams/{id}/sections/{section}",
+        "ART",
+        "SEE_MARKS",
+        "EXAMS",
+    ),
+    (
+        "GET /exams/{id}/sections/{section}/subjects/{subject}",
+        "ART",
+        "SEE_MARKS",
+        "EXAMS",
+    ),
+    (
+        "PUT /exams/{id}/sections/{section}/subjects/{subject}",
+        "AT",
+        "ENTER_MARKS|CORRECT_MARKS",
+        "EXAMS",
+    ),
+    (
+        "PUT /exams/{id}/sections/{section}/subjects/{subject}/state",
+        "ART",
+        "ENTER_MARKS|LOCK_MARKS",
+        "EXAMS",
+    ),
+    ("GET /imports/marks/template", "AT", "ENTER_MARKS", "EXAMS"),
+    ("POST /imports/marks", "AT", "ENTER_MARKS", "EXAMS"),
     ("GET /homework/places", "AT", "SET_HOMEWORK", "ASSIGNMENTS"),
     ("POST /homework", "AT", "SET_HOMEWORK", "ASSIGNMENTS"),
     ("PUT /homework/{id}", "AT", "SET_HOMEWORK", "ASSIGNMENTS"),
@@ -777,6 +815,7 @@ const NEEDS: &[(&str, &[&str])] = &[
             "STUDENT_CODES",
             "SEE_ATTENDANCE",
             "SEE_HOMEWORK",
+            "SEE_MARKS",
         ],
     ),
     ("SEE_STAFF", &[]),
@@ -793,6 +832,9 @@ const NEEDS: &[(&str, &[&str])] = &[
             "MARK_ATTENDANCE",
             "SEE_HOMEWORK",
             "SET_HOMEWORK",
+            "SEE_MARKS",
+            "ENTER_MARKS",
+            "LOCK_MARKS",
             "SEE_STAFF_ATTENDANCE",
             "SEE_STAFF_LEAVE",
             "SEE_SALARIES",
@@ -828,6 +870,11 @@ const NEEDS: &[(&str, &[&str])] = &[
     ("APPROVE_PAYROLL", &["SEE_SALARIES", "SEE_STAFF"]),
     ("SEE_HOMEWORK", &[]),
     ("SET_HOMEWORK", &[]),
+    ("SEE_MARKS", &[]),
+    ("ENTER_MARKS", &[]),
+    ("LOCK_MARKS", &[]),
+    ("CORRECT_MARKS", &["SEE_MARKS", "SEE_STUDENTS"]),
+    ("MANAGE_EXAMS", &["SEE_SCHOOL", "SEE_MARKS"]),
     ("CHANGE_CALENDAR", &[]),
     ("SEE_TIMETABLE", &[]),
     (
@@ -848,6 +895,9 @@ const NEEDS: &[(&str, &[&str])] = &[
             "MARK_ATTENDANCE",
             "SEE_HOMEWORK",
             "SET_HOMEWORK",
+            "SEE_MARKS",
+            "ENTER_MARKS",
+            "LOCK_MARKS",
         ],
     ),
     (
@@ -860,6 +910,7 @@ const NEEDS: &[(&str, &[&str])] = &[
             "STUDENT_CODES",
             "SEE_ATTENDANCE",
             "SEE_HOMEWORK",
+            "SEE_MARKS",
         ],
     ),
     ("SEND_NOTIFICATIONS", &[]),
@@ -890,6 +941,8 @@ async fn answer(app: &Router, route: &str, token: &str) -> Answer {
         .replace("{id}", "0")
         .replace("{return_id}", "0")
         .replace("{user_id}", "0")
+        .replace("{section}", "0")
+        .replace("{subject}", "0")
         .replace("{guardian_id}", "0")
         .replace("{role}", "TEACHER")
         .replace("{permission}", "SEE_LOG")
@@ -3925,6 +3978,9 @@ async fn nobody_gets_more_rights_through_somebody_else() {
         "MARK_ATTENDANCE",
         "SEE_HOMEWORK",
         "SET_HOMEWORK",
+        "SEE_MARKS",
+        "ENTER_MARKS",
+        "LOCK_MARKS",
         "SEE_STAFF_LEAVE",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
@@ -4074,6 +4130,9 @@ async fn rights_that_rest_today_protect_a_login_too() {
         "MARK_ATTENDANCE",
         "SEE_HOMEWORK",
         "SET_HOMEWORK",
+        "SEE_MARKS",
+        "ENTER_MARKS",
+        "LOCK_MARKS",
         "SEE_STAFF_LEAVE",
         "SEE_TIMETABLE",
     ] {
@@ -4132,6 +4191,7 @@ async fn excel_adds_classes_only_with_the_right_for_it() {
         "STUDENT_CODES",
         "SEE_ATTENDANCE",
         "SEE_HOMEWORK",
+        "SEE_MARKS",
         "CHANGE_STUDENTS",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
@@ -4167,6 +4227,8 @@ async fn excel_adds_classes_only_with_the_right_for_it() {
         "SEE_SCHOOL",
         "MARK_ATTENDANCE",
         "SET_HOMEWORK",
+        "ENTER_MARKS",
+        "LOCK_MARKS",
         "CHANGE_CLASSES",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
@@ -4229,6 +4291,9 @@ async fn a_needed_right_for_some_sections_is_not_enough() {
         "MARK_ATTENDANCE",
         "SEE_HOMEWORK",
         "SET_HOMEWORK",
+        "SEE_MARKS",
+        "ENTER_MARKS",
+        "LOCK_MARKS",
         "SEE_STAFF_ATTENDANCE",
         "SEE_STAFF_LEAVE",
         "SEE_SALARIES",
@@ -5060,12 +5125,12 @@ async fn what_is_not_built_is_never_on() {
     for (module, on) in [
         ("FEES", true),
         ("ONLINE_PAYMENT", false),
-        ("EXAMS", true),
+        ("STUDY", true),
         ("ADMISSIONS", false),
     ] {
         switch(&app, &owner, school, module, json!(on)).await;
     }
-    assert_eq!(see().await, json!(["EXAMS", "FEE_RECORDS", "FEE_RECEIPTS"]));
+    assert_eq!(see().await, json!(["STUDY", "FEE_RECORDS", "FEE_RECEIPTS"]));
     // Every name at once
     for module in &missing {
         switch(&app, &owner, school, module, json!(true)).await;
@@ -5187,13 +5252,13 @@ async fn every_school_begins_with_everything() {
     let all = everyday_and(&[
         "TIMETABLE",
         "ASSIGNMENTS",
+        "EXAMS",
         "BUSES",
         "STAFF_ATTENDANCE",
         "STAFF_LEAVE",
         "PAYROLL",
     ]);
     let soon = json!([
-        "EXAMS",
         "STUDY",
         "BUS_STOPS",
         "FEE_RECORDS",
@@ -5272,6 +5337,9 @@ async fn every_school_begins_with_everything() {
             "CHANGE_CALENDAR" => json!("CALENDAR"),
             "SEE_BUSES" | "CHANGE_BUSES" => json!("BUSES"),
             "SEE_HOMEWORK" | "SET_HOMEWORK" => json!("ASSIGNMENTS"),
+            "SEE_MARKS" | "ENTER_MARKS" | "LOCK_MARKS" | "CORRECT_MARKS" | "MANAGE_EXAMS" => {
+                json!("EXAMS")
+            }
             "SEE_TIMETABLE" | "CHANGE_TIMETABLE" => json!("TIMETABLE"),
             "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" => json!("STAFF_ATTENDANCE"),
             "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" => json!("STAFF_LEAVE"),
@@ -5549,6 +5617,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "CALENDAR",
             "TIMETABLE",
             "ASSIGNMENTS",
+            "EXAMS",
             "BUSES",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
@@ -5560,6 +5629,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
         everyday_and(&[
             "TIMETABLE",
             "ASSIGNMENTS",
+            "EXAMS",
             "BUSES",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
@@ -5599,6 +5669,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "CALENDAR",
             "TIMETABLE",
             "ASSIGNMENTS",
+            "EXAMS",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -5609,6 +5680,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
         everyday_and(&[
             "TIMETABLE",
             "ASSIGNMENTS",
+            "EXAMS",
             "BUSES",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
@@ -5652,6 +5724,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "CALENDAR",
             "TIMETABLE",
             "ASSIGNMENTS",
+            "EXAMS",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -8194,7 +8267,12 @@ async fn nobody_links_themself_or_somebody_with_more_rights() {
     not_changed(&app, &office, "/parents/separate", separate, more).await;
 
     // The same by hand and from Excel, where the own name and phone are typed
-    for right in ["STUDENT_CODES", "CHANGE_STUDENTS", "CHANGE_STAFF"] {
+    for right in [
+        "STUDENT_CODES",
+        "SEE_MARKS",
+        "CHANGE_STUDENTS",
+        "CHANGE_STAFF",
+    ] {
         give(&app, &admin, user, right, "SCHOOL").await;
     }
     for (id, name, phone) in [
@@ -20412,4 +20490,789 @@ async fn homework_of_an_optional_subject_is_for_those_who_take_it() {
     assert_eq!(seen(&geeta, one).await, ["Poem"]);
     assert_eq!(listed().await, [one, two]);
     assert_eq!(numbers().await, [1, 0, 0, 1]);
+}
+
+// ── Gradebook ───────────────────────────────────────────────────────────────
+
+/// A grade scale with these bands: lowest percentage and grade. Its ID.
+async fn scale(app: &Router, admin: &str, name: &str, bands: &[(u32, &str)]) -> u64 {
+    let bands = bands.iter();
+    let bands =
+        bands.map(|(min, grade)| json!({ "min_percent": min, "grade": grade, "remark": null }));
+    let b = json!({ "name": name, "bands": bands.collect::<Vec<_>>() });
+    ok(app, "POST", "/grade-scales", admin, b).await["id"]
+        .as_u64()
+        .unwrap()
+}
+
+/// A gradebook for the class in the current year with one exam. The exam's ID.
+async fn exam_of(app: &Router, admin: &str, class: u64, scale: Option<u64>, name: &str) -> u64 {
+    let year = year_now(app, admin).await;
+    let path = format!("/classes/{class}/gradebook");
+    let b = json!({ "year": year, "grade_scale_id": scale });
+    let book = ok(app, "PUT", &path, admin, b).await["id"]
+        .as_u64()
+        .unwrap();
+    let path = format!("/gradebooks/{book}/exams");
+    let b = json!({ "name": name, "name_hi": null, "weight": 50 });
+    ok(app, "POST", &path, admin, b).await["id"]
+        .as_u64()
+        .unwrap()
+}
+
+/// Subject, part, highest and passing marks; without highest marks only a grade.
+async fn exam_subjects(
+    app: &Router,
+    admin: &str,
+    exam: u64,
+    all: &[(u64, &str, Option<u32>)],
+) -> Answer {
+    let all = all.iter().map(|(subject, part, max)| {
+        let pass = max.map(|m| m / 3);
+        json!({ "subject_id": subject, "part": part, "max_marks": max, "passing_marks": pass })
+    });
+    let b = json!({ "subjects": all.collect::<Vec<_>>() });
+    send(
+        app,
+        "PUT",
+        &format!("/exams/{exam}/subjects"),
+        admin,
+        Some(b),
+    )
+    .await
+}
+
+fn sheet_path(exam: u64, section: u64, subject: u64) -> String {
+    format!("/exams/{exam}/sections/{section}/subjects/{subject}")
+}
+
+/// Saves marks: student, part and what stands there (a number, AB, EX, a grade, or "" for nothing).
+async fn enter(
+    app: &Router,
+    token: &str,
+    (exam, section, subject): (u64, u64, u64),
+    version: u64,
+    all: &[(u64, u64, &str)],
+    reason: Option<&str>,
+) -> Answer {
+    let all = all.iter().map(|(student, part, mark)| {
+        let mut m = json!({ "student_id": student, "exam_subject_id": part });
+        match *mark {
+            "" => {}
+            "AB" => m["absent"] = json!(true),
+            "EX" => m["excused"] = json!(true),
+            n if n.parse::<f64>().is_ok() => m["marks"] = json!(n.parse::<f64>().unwrap()),
+            g => m["grade"] = json!(g),
+        }
+        m
+    });
+    let b = json!({ "version": version, "marks": all.collect::<Vec<_>>(), "reason": reason });
+    send(
+        app,
+        "PUT",
+        &sheet_path(exam, section, subject),
+        token,
+        Some(b),
+    )
+    .await
+}
+
+/// What stands in a sheet, by student, in the order of the list: part and mark as `enter` takes it.
+fn entered(sheet: &Value) -> Vec<(u64, Vec<(u64, String)>)> {
+    let text = |m: &Value| match () {
+        _ if m["absent"] == true => "AB".to_string(),
+        _ if m["excused"] == true => "EX".to_string(),
+        _ if m["grade"].is_string() => m["grade"].as_str().unwrap().to_string(),
+        _ => m["marks"].as_f64().unwrap().to_string(),
+    };
+    let rows = sheet["students"].as_array().unwrap().iter();
+    let row = |s: &Value| {
+        let marks = s["marks"].as_object().unwrap().iter();
+        let marks = marks.map(|(part, m)| (part.parse().unwrap(), text(m)));
+        (s["id"].as_u64().unwrap(), marks.collect())
+    };
+    rows.map(row).collect()
+}
+
+/// The parts of the subjects of an exam: subject and part name, by ID.
+async fn exam_parts(app: &Router, token: &str, exam: u64) -> BTreeMap<(u64, String), u64> {
+    let mut all = BTreeMap::new();
+    let list = get(app, "/gradebooks", token).await;
+    for class in list["classes"].as_array().unwrap() {
+        let Some(book) = class["gradebook_id"].as_u64() else {
+            continue;
+        };
+        let book = get(app, &format!("/gradebooks/{book}"), token).await;
+        for e in book["exams"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["id"] == exam)
+        {
+            for p in e["subjects"].as_array().unwrap() {
+                let key = (
+                    p["subject_id"].as_u64().unwrap(),
+                    p["part"].as_str().unwrap().into(),
+                );
+                all.insert(key, p["id"].as_u64().unwrap());
+            }
+        }
+    }
+    all
+}
+
+/// The subjects of the page of a section in an exam, by name, with the students who take each and
+/// how many of them have marks.
+async fn page_of(app: &Router, token: &str, exam: u64, section: u64) -> Vec<(String, u64, u64)> {
+    let page = get(app, &format!("/exams/{exam}/sections/{section}"), token).await;
+    let sheets = page["sheets"].as_array().unwrap().iter();
+    let n = |s: &Value, k: &str| s[k].as_u64().unwrap();
+    let row = |s: &Value| {
+        (
+            s["subject"].as_str().unwrap().into(),
+            n(s, "students"),
+            n(s, "entered"),
+        )
+    };
+    sheets.map(row).collect()
+}
+
+/// Class 5 with 5-A and 5-B, class 6 with 6-C.
+#[tokio::test]
+async fn each_class_has_its_own_gradebook() {
+    let app = app(230).await;
+    let school = "GB1";
+    let (admin, [five, six], [a, c]) = school_with_two_classes(&app, school).await;
+    let b = get(&app, "/classes", &admin).await;
+    let five_b = b
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|k| k["name"] == "5")
+        .unwrap()["sections"][1]["id"]
+        .as_u64()
+        .unwrap();
+    let maths = new_subject(&app, &admin, "Maths", "गणित").await;
+    let hindi = new_subject(&app, &admin, "Hindi", "हिंदी").await;
+    let art = subject_of_nobody(&app, &admin, "Art").await;
+    let year = year_now(&app, &admin).await;
+    let path = format!("/classes/{six}/subjects");
+    ok(
+        &app,
+        "PUT",
+        &path,
+        &admin,
+        of_class(year, &[(maths, false), (art, false)]),
+    )
+    .await;
+    pupil(&app, &admin, "1", "A", "Geeta").await;
+    pupil(&app, &admin, "2", "B", "Geeta").await;
+    pupil_of_six(&app, &admin, "3", "Meena").await;
+
+    let nine = scale(
+        &app,
+        &admin,
+        "Nine point",
+        &[(91, "A1"), (81, "A2"), (0, "B1")],
+    )
+    .await;
+    let nursery = scale(&app, &admin, "Nursery", &[(50, "A"), (0, "B")]).await;
+    let bad = json!({ "name": "No zero", "bands": [{ "min_percent": 50, "grade": "A", "remark": null }] });
+    refused(
+        &app,
+        "POST",
+        "/grade-scales",
+        &admin,
+        bad,
+        "grade_bands_wrong",
+    )
+    .await;
+    let half_5 = exam_of(&app, &admin, five, Some(nine), "Half-yearly").await;
+    let half_6 = exam_of(&app, &admin, six, Some(nursery), "Half-yearly").await;
+    let mut five_parts = vec![(maths, "Written", Some(80)), (maths, "Internal", Some(20))];
+    five_parts.push((hindi, "", Some(100)));
+    assert_eq!(
+        exam_subjects(&app, &admin, half_5, &five_parts)
+            .await
+            .status,
+        204
+    );
+    // Hindi is not a subject of class 6, art has only grades
+    is(
+        exam_subjects(&app, &admin, half_6, &[(hindi, "", Some(100))]).await,
+        422,
+        "not_in_class",
+    );
+    let six_parts = [(maths, "", Some(50)), (art, "", None)];
+    assert_eq!(
+        exam_subjects(&app, &admin, half_6, &six_parts).await.status,
+        204
+    );
+    let twice = [(maths, "", Some(50)), (maths, " ", Some(40))];
+    is(
+        exam_subjects(&app, &admin, half_6, &twice).await,
+        409,
+        "already_exists",
+    );
+
+    // Each class has its own rules, and both sections of 5 the same subjects
+    let list = get(&app, "/gradebooks", &admin).await;
+    assert_eq!(list["year_id"], year);
+    assert_eq!(list["closed"], false);
+    let classes = list["classes"].as_array().unwrap();
+    let scales: Vec<_> = classes
+        .iter()
+        .map(|k| (k["class_name"].clone(), k["grade_scale_id"].clone()))
+        .collect();
+    assert_eq!(
+        scales,
+        [(json!("5"), json!(nine)), (json!("6"), json!(nursery))]
+    );
+    let two = |n: u64| (String::from("Hindi"), n, 0);
+    assert_eq!(
+        page_of(&app, &admin, half_5, a).await,
+        [two(1), ("Maths".into(), 1, 0)]
+    );
+    assert_eq!(
+        page_of(&app, &admin, half_5, five_b).await,
+        [two(1), ("Maths".into(), 1, 0)]
+    );
+    assert_eq!(
+        page_of(&app, &admin, half_6, c).await,
+        [("Art".into(), 1, 0), ("Maths".into(), 1, 0)]
+    );
+    assert_eq!(
+        status(&app, &format!("/exams/{half_5}/sections/{c}"), &admin).await,
+        404
+    );
+    let book = get(
+        &app,
+        &format!("/gradebooks/{}", classes[1]["gradebook_id"]),
+        &admin,
+    )
+    .await;
+    assert_eq!(book["grades"], json!(["A", "B"]));
+    assert_eq!(book["sections"], json!([{ "id": c, "name": "C" }]));
+
+    // The date sheet: a day of the year, and an end after the start
+    let p = exam_parts(&app, &admin, half_5).await;
+    let written = p[&(maths, "Written".into())];
+    let day = |d: chrono::NaiveDate, from: &str, to: &str| json!({ "days": [{ "id": written, "exam_date": d, "starts_at": from, "ends_at": to }] });
+    let path = format!("/exams/{half_5}/date-sheet");
+    let far = today() + chrono::Days::new(800);
+    refused(
+        &app,
+        "PUT",
+        &path,
+        &admin,
+        day(far, "09:00", "12:00"),
+        "day_outside_year",
+    )
+    .await;
+    refused(
+        &app,
+        "PUT",
+        &path,
+        &admin,
+        day(today(), "12:00", "09:00"),
+        "exam_times_wrong",
+    )
+    .await;
+    ok(&app, "PUT", &path, &admin, day(today(), "09:00", "12:00")).await;
+    let book = get(
+        &app,
+        &format!("/gradebooks/{}", classes[0]["gradebook_id"]),
+        &admin,
+    )
+    .await;
+    let all = book["exams"][0]["subjects"].as_array().unwrap();
+    let one = all.iter().find(|p| p["id"] == written).unwrap();
+    assert_eq!(
+        (&one["exam_date"], &one["starts_at"], &one["ends_at"]),
+        (&json!(today()), &json!("09:00"), &json!("12:00"))
+    );
+
+    // A grade goes only into a subject with grades, and only one of its scale
+    let (three, _) = (
+        get(&app, "/students?search=3", &admin).await["rows"][0]["id"]
+            .as_u64()
+            .unwrap(),
+        (),
+    );
+    let p6 = exam_parts(&app, &admin, half_6).await;
+    let (art_part, maths_6) = (p6[&(art, String::new())], p6[&(maths, String::new())]);
+    is(
+        enter(
+            &app,
+            &admin,
+            (half_6, c, art),
+            0,
+            &[(three, art_part, "A1")],
+            None,
+        )
+        .await,
+        422,
+        "grade_unknown",
+    );
+    is(
+        enter(
+            &app,
+            &admin,
+            (half_6, c, maths),
+            0,
+            &[(three, maths_6, "A")],
+            None,
+        )
+        .await,
+        422,
+        "grade_unknown",
+    );
+    let saved = enter(
+        &app,
+        &admin,
+        (half_6, c, art),
+        0,
+        &[(three, art_part, "A")],
+        None,
+    )
+    .await;
+    assert_eq!(saved.body["version"], 1);
+    let sheet = get(&app, &sheet_path(half_6, c, art), &admin).await;
+    assert_eq!(entered(&sheet), [(three, vec![(art_part, "A".into())])]);
+    // A subject that has marks keeps its kind
+    is(
+        exam_subjects(
+            &app,
+            &admin,
+            half_6,
+            &[(maths, "", Some(50)), (art, "", Some(10))],
+        )
+        .await,
+        409,
+        "in_use",
+    );
+    is(
+        exam_subjects(&app, &admin, half_6, &[(maths, "", Some(50))]).await,
+        409,
+        "in_use",
+    );
+}
+
+/// T1 is class teacher of 5-A, T2 teaches Maths there and Hindi in 5-B.
+#[tokio::test]
+async fn a_teacher_enters_only_the_own_subject_and_section() {
+    use vidya_api::models::Role;
+    let app = app(231).await;
+    let school = "GB2";
+    let (admin, a, b) = school_with_days(&app, school).await;
+    let maths = new_subject(&app, &admin, "Maths", "गणित").await;
+    let hindi = new_subject(&app, &admin, "Hindi", "हिंदी").await;
+    let (u1, t1) = person(&app, school, "T1", Role::Teacher).await;
+    let (u2, t2) = person(&app, school, "T2", Role::Teacher).await;
+    let (_, principal) = person(&app, school, "PRIN1", Role::Principal).await;
+    let set = async |section: u64, class: Option<u64>, subjects: &[(u64, u64)]| {
+        let subjects = subjects.iter();
+        let subjects = subjects.map(|(s, user)| json!({ "subject_id": s, "user_id": user }));
+        let b = json!({ "class_teacher": class, "subjects": subjects.collect::<Vec<_>>() });
+        ok(
+            &app,
+            "PUT",
+            &format!("/sections/{section}/teachers"),
+            &admin,
+            b,
+        )
+        .await;
+    };
+    set(a, Some(u1), &[(maths, u2)]).await;
+    set(b, None, &[(hindi, u2)]).await;
+    let one = pupil(&app, &admin, "1", "A", "Geeta").await.0;
+    let two = pupil(&app, &admin, "2", "A", "Geeta").await.0;
+    let three = pupil(&app, &admin, "3", "B", "Geeta").await.0;
+    let class = class_id(&app, &admin, "5").await;
+    let exam = exam_of(&app, &admin, class, None, "Half-yearly").await;
+    let all = [(maths, "", Some(100)), (hindi, "", Some(100))];
+    assert_eq!(exam_subjects(&app, &admin, exam, &all).await.status, 204);
+    let p = exam_parts(&app, &admin, exam).await;
+    let (pm, ph) = (p[&(maths, String::new())], p[&(hindi, String::new())]);
+
+    // T2 sees Maths of 5-A and Hindi of 5-B, nothing else
+    assert_eq!(page_of(&app, &t2, exam, a).await, [("Maths".into(), 2, 0)]);
+    assert_eq!(page_of(&app, &t2, exam, b).await, [("Hindi".into(), 1, 0)]);
+    assert_eq!(status(&app, &sheet_path(exam, a, hindi), &t2).await, 404);
+    is(
+        enter(&app, &t2, (exam, a, hindi), 0, &[(one, ph, "50")], None).await,
+        404,
+        "not_found",
+    );
+    is(
+        enter(&app, &t2, (exam, b, maths), 0, &[(three, pm, "50")], None).await,
+        404,
+        "not_found",
+    );
+    // The class teacher sees the whole page, the principal too, without entering
+    let both = [("Hindi".into(), 2, 0), ("Maths".into(), 2, 0)];
+    assert_eq!(page_of(&app, &t1, exam, a).await, both);
+    assert_eq!(page_of(&app, &principal, exam, a).await, both);
+    assert_eq!(
+        status(&app, &format!("/exams/{exam}/sections/{b}"), &t1).await,
+        404
+    );
+    let saved = enter(
+        &app,
+        &principal,
+        (exam, a, maths),
+        0,
+        &[(one, pm, "1")],
+        None,
+    )
+    .await;
+    assert_eq!(saved.status, 403);
+
+    // Marks of a student of the section, up to the highest
+    let ma = (exam, a, maths);
+    is(
+        enter(&app, &t2, ma, 0, &[(one, pm, "101")], None).await,
+        422,
+        "marks_too_high",
+    );
+    is(
+        enter(&app, &t2, ma, 0, &[(one, pm, "A")], None).await,
+        422,
+        "grade_unknown",
+    );
+    is(
+        enter(&app, &t2, ma, 0, &[(three, pm, "50")], None).await,
+        422,
+        "not_taking_subject",
+    );
+    let saved = enter(
+        &app,
+        &t2,
+        ma,
+        0,
+        &[(one, pm, "45.5"), (two, pm, "AB")],
+        None,
+    )
+    .await;
+    assert_eq!(saved.body["version"], 1, "{}", saved.body);
+    // The same again, also with the old version, changes nothing
+    let again = enter(&app, &t2, ma, 0, &[(one, pm, "45.5")], None).await;
+    assert_eq!(again.body["version"], 1);
+    let sheet = get(&app, &sheet_path(exam, a, maths), &t2).await;
+    assert_eq!(
+        entered(&sheet),
+        [
+            (one, vec![(pm, "45.5".into())]),
+            (two, vec![(pm, "AB".into())])
+        ]
+    );
+    assert_eq!(
+        (&sheet["may_enter"], &sheet["may_lock"]),
+        (&json!(true), &json!(false))
+    );
+    assert_eq!(
+        page_of(&app, &t1, exam, a).await,
+        [("Hindi".into(), 2, 0), ("Maths".into(), 2, 2)]
+    );
+
+    // From Excel: only students of the sheet, each once
+    let path =
+        |save: bool| format!("/imports/marks?save={save}&exam={exam}&section={a}&subject={maths}");
+    let file = marks_file(&[
+        vec!["1", "", "50"],
+        vec!["9", "", "10"],
+        vec!["2", "", "EX"],
+    ]);
+    let checked = upload(&app, &path(true), &t2, &file).await;
+    assert_eq!(
+        (
+            checked.body["saved"].clone(),
+            checked.body["errors"][0]["row"].clone()
+        ),
+        (json!(false), json!(3))
+    );
+    let file = marks_file(&[vec!["1", "", "50"], vec!["2", "", "EX"]]);
+    assert_eq!(
+        upload(&app, &path(true), &t2, &file).await.body["saved"],
+        true
+    );
+    let sheet = get(&app, &sheet_path(exam, a, maths), &t2).await;
+    assert_eq!(
+        entered(&sheet),
+        [
+            (one, vec![(pm, "50".into())]),
+            (two, vec![(pm, "EX".into())])
+        ]
+    );
+    let v = sheet["version"].as_u64().unwrap();
+
+    // Handed in, the teacher changes nothing; the class teacher gives it back or locks it
+    let state = async |token: &str, to: &str, version: u64| {
+        let b = json!({ "state": to, "version": version });
+        send(
+            &app,
+            "PUT",
+            &format!("{}/state", sheet_path(exam, a, maths)),
+            token,
+            Some(b),
+        )
+        .await
+    };
+    is(state(&t2, "HANDED_IN", v - 1).await, 409, "marks_changed");
+    let v = state(&t2, "HANDED_IN", v).await.body["version"]
+        .as_u64()
+        .unwrap();
+    is(
+        enter(&app, &t2, ma, v, &[(one, pm, "51")], None).await,
+        422,
+        "sheet_handed_in",
+    );
+    assert_eq!(state(&t2, "LOCKED", v).await.status, 403);
+    let v = state(&t1, "OPEN", v).await.body["version"]
+        .as_u64()
+        .unwrap();
+    let v = state(&t2, "HANDED_IN", v).await.body["version"]
+        .as_u64()
+        .unwrap();
+    let v = state(&t1, "LOCKED", v).await.body["version"]
+        .as_u64()
+        .unwrap();
+    is(state(&t1, "OPEN", v).await, 422, "sheet_locked");
+    is(
+        enter(&app, &t2, ma, v, &[(one, pm, "51")], None).await,
+        422,
+        "sheet_locked",
+    );
+    let file = marks_file(&[vec!["1", "", "51"]]);
+    is(
+        upload(&app, &path(true), &t2, &file).await,
+        422,
+        "sheet_locked",
+    );
+    // Locked: only a correction with a reason, which the log keeps
+    is(
+        enter(&app, &admin, ma, v, &[(one, pm, "51")], None).await,
+        422,
+        "reason_needed",
+    );
+    let fixed = enter(&app, &admin, ma, v, &[(one, pm, "51")], Some("Added wrong")).await;
+    assert_eq!(fixed.status, 200, "{}", fixed.body);
+    let sheet = get(&app, &sheet_path(exam, a, maths), &admin).await;
+    assert_eq!(entered(&sheet)[0], (one, vec![(pm, "51".into())]));
+    assert_eq!(sheet["state"], "LOCKED");
+    let log = get(&app, "/audit-logs", &admin).await.to_string();
+    assert!(
+        log.contains("marks_corrected") && log.contains("Added wrong"),
+        "{log}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_saves_of_a_sheet_at_once_lose_no_mark() {
+    use vidya_api::models::Role;
+    let app = busy_app(232).await;
+    let school = "GB3";
+    let (admin, a, _) = school_with_days(&app, school).await;
+    let maths = new_subject(&app, &admin, "Maths", "").await;
+    let hindi = new_subject(&app, &admin, "Hindi", "").await;
+    let (u1, t1) = person(&app, school, "T1", Role::Teacher).await;
+    let (u2, t2) = person(&app, school, "T2", Role::Teacher).await;
+    names(&app, &admin, a, &[(maths, u1), (hindi, u2)]).await;
+    let one = pupil(&app, &admin, "1", "A", "Geeta").await.0;
+    let two = pupil(&app, &admin, "2", "A", "Geeta").await.0;
+    let class = class_id(&app, &admin, "5").await;
+    let exam = exam_of(&app, &admin, class, None, "Annual").await;
+    let all = [(maths, "", Some(100)), (hindi, "", Some(100))];
+    assert_eq!(exam_subjects(&app, &admin, exam, &all).await.status, 204);
+    let p = exam_parts(&app, &admin, exam).await;
+    let (pm, ph) = (p[&(maths, String::new())], p[&(hindi, String::new())]);
+
+    // Two sheets at once: both are saved
+    let (m, h) = ([(one, pm, "40")], [(one, ph, "60")]);
+    let (x, y) = tokio::join!(
+        enter(&app, &t1, (exam, a, maths), 0, &m, None),
+        enter(&app, &t2, (exam, a, hindi), 0, &h, None),
+    );
+    assert_eq!((x.status.as_u16(), y.status.as_u16()), (200, 200));
+    // One sheet twice at once: the second sees that the first came before it
+    let (m1, m2) = ([(one, pm, "41")], [(two, pm, "70")]);
+    let (x, y) = tokio::join!(
+        enter(&app, &t1, (exam, a, maths), 1, &m1, None),
+        enter(&app, &admin, (exam, a, maths), 1, &m2, None),
+    );
+    let (lost, wanted) = match x.status == 200 {
+        true => (y, (two, "70")),
+        false => (x, (one, "41")),
+    };
+    is(lost, 409, "marks_changed");
+    let sheet = get(&app, &sheet_path(exam, a, maths), &admin).await;
+    let v = sheet["version"].as_u64().unwrap();
+    assert_eq!(v, 2);
+    let again = enter(
+        &app,
+        &admin,
+        (exam, a, maths),
+        v,
+        &[(wanted.0, pm, wanted.1)],
+        None,
+    )
+    .await;
+    assert_eq!(again.status, 200);
+    let sheet = get(&app, &sheet_path(exam, a, maths), &admin).await;
+    assert_eq!(
+        entered(&sheet),
+        [
+            (one, vec![(pm, "41".into())]),
+            (two, vec![(pm, "70".into())])
+        ]
+    );
+}
+
+#[tokio::test]
+async fn an_earlier_year_refuses_every_change_but_a_correction() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, sea_query::Expr};
+    use vidya_api::models::{Role, academic_years};
+    let app = app(233).await;
+    let school = "GB4";
+    let (admin, a, _) = school_with_days(&app, school).await;
+    let maths = new_subject(&app, &admin, "Maths", "").await;
+    let (u2, t2) = person(&app, school, "T2", Role::Teacher).await;
+    names(&app, &admin, a, &[(maths, u2)]).await;
+    let one = pupil(&app, &admin, "1", "A", "Geeta").await.0;
+    let class = class_id(&app, &admin, "5").await;
+    let exam = exam_of(&app, &admin, class, None, "Annual").await;
+    assert_eq!(
+        exam_subjects(&app, &admin, exam, &[(maths, "", Some(100))])
+            .await
+            .status,
+        204
+    );
+    let pm = exam_parts(&app, &admin, exam).await[&(maths, String::new())];
+    let ma = (exam, a, maths);
+    assert_eq!(
+        enter(&app, &t2, ma, 0, &[(one, pm, "40")], None)
+            .await
+            .status,
+        200
+    );
+    let old = year_now(&app, &admin).await;
+    let book = get(&app, "/gradebooks", &admin).await["classes"][0]["gradebook_id"].clone();
+
+    // The next year starts
+    let ends = get(&app, "/years", &admin).await[0]["ends_on"]
+        .as_str()
+        .unwrap()
+        .parse::<chrono::NaiveDate>()
+        .unwrap();
+    let starts = ends + chrono::Days::new(1);
+    new_year(school, starts, starts + chrono::Days::new(364)).await;
+    let db = school_db(school).await;
+    let off = academic_years::Entity::update_many()
+        .col_expr(academic_years::Column::IsCurrent, Expr::value(false))
+        .filter(academic_years::Column::IsCurrent.eq(true));
+    db.update(off).await.unwrap();
+    let on = academic_years::Entity::update_many()
+        .col_expr(academic_years::Column::IsCurrent, Expr::value(true))
+        .filter(academic_years::Column::StartsOn.eq(starts));
+    assert_eq!(db.update(on).await.unwrap(), 1);
+    db.commit().await.unwrap();
+
+    // Everybody who may still looks, with the students of then
+    let list = get(&app, &format!("/gradebooks?year={old}"), &t2).await;
+    assert_eq!(
+        (
+            list["closed"].clone(),
+            list["classes"][0]["gradebook_id"].clone()
+        ),
+        (json!(true), book.clone())
+    );
+    let years = list["years"].as_array().unwrap();
+    assert_eq!((years.len(), years[1]["closed"].clone()), (2, json!(true)));
+    let sheet = get(&app, &sheet_path(exam, a, maths), &t2).await;
+    assert_eq!(entered(&sheet), [(one, vec![(pm, "40".into())])]);
+    assert_eq!(
+        (&sheet["closed"], &sheet["may_enter"]),
+        (&json!(true), &json!(false))
+    );
+
+    // Nobody changes it, except the admin with a reason
+    is(
+        enter(&app, &t2, ma, 1, &[(one, pm, "41")], None).await,
+        422,
+        "year_closed",
+    );
+    is(
+        enter(&app, &admin, ma, 1, &[(one, pm, "41")], None).await,
+        422,
+        "reason_needed",
+    );
+    let b = json!({ "state": "LOCKED", "version": 1 });
+    refused(
+        &app,
+        "PUT",
+        &format!("{}/state", sheet_path(exam, a, maths)),
+        &admin,
+        b,
+        "year_closed",
+    )
+    .await;
+    let b = json!({ "name": "Extra", "name_hi": null, "weight": 10 });
+    refused(
+        &app,
+        "POST",
+        &format!("/gradebooks/{book}/exams"),
+        &admin,
+        b,
+        "year_closed",
+    )
+    .await;
+    is(
+        exam_subjects(&app, &admin, exam, &[(maths, "", Some(50))]).await,
+        422,
+        "year_closed",
+    );
+    let b = json!({ "name": "Annual", "name_hi": null, "weight": 10 });
+    refused(
+        &app,
+        "PUT",
+        &format!("/exams/{exam}"),
+        &admin,
+        b,
+        "year_closed",
+    )
+    .await;
+    refused(
+        &app,
+        "DELETE",
+        &format!("/exams/{exam}"),
+        &admin,
+        json!({}),
+        "year_closed",
+    )
+    .await;
+    let b = json!({ "year": old, "grade_scale_id": null });
+    refused(
+        &app,
+        "PUT",
+        &format!("/classes/{class}/gradebook"),
+        &admin,
+        b,
+        "year_closed",
+    )
+    .await;
+    let fixed = enter(
+        &app,
+        &admin,
+        ma,
+        1,
+        &[(one, pm, "41")],
+        Some("Total was added wrong"),
+    )
+    .await;
+    assert_eq!(fixed.body["version"], 2, "{}", fixed.body);
+    let sheet = get(&app, &sheet_path(exam, a, maths), &admin).await;
+    assert_eq!(entered(&sheet), [(one, vec![(pm, "41".into())])]);
+    // The new year has no gradebook yet
+    let list = get(&app, "/gradebooks", &admin).await;
+    assert_eq!(list["classes"][0]["gradebook_id"], Value::Null);
 }

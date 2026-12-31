@@ -11,6 +11,7 @@ use crate::{
     crypto::{self, FirstPassword},
     db::SchoolDb,
     error::*,
+    gradebook,
     models::*,
     notify::IDS_MAX,
     numbers,
@@ -104,6 +105,13 @@ pub(crate) const STAFF_COLUMNS: &[Column] = &[
     col("password", "Password", false, ""),
 ];
 /// No example row: its ID could belong to a real student, who would then get the message.
+const MARKS_COLUMNS: &[Column] = &[
+    col("student_id", "Student ID", true, "1001"),
+    // Empty for a subject without parts
+    col("part", "Part", false, ""),
+    // A number, AB for absent, EX for excused, or a grade
+    col("mark", "Marks", false, "45"),
+];
 const LIST_COLUMNS: &[Column] = &[col("id", "ID", true, ""), col("name", "Name", false, "")];
 
 #[derive(Clone, Debug, PartialEq, Serialize, ToSchema)]
@@ -1588,6 +1596,73 @@ pub async fn import_staff(
     Ok(Json(out))
 }
 
+// ── Marks of one sheet ──────────────────────────────────────────────────────
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct MarksImportQuery {
+    /// false: only check the file. true: save it.
+    save: bool,
+    /// The exam, the section and the subject of the sheet, by `id`
+    exam: u64,
+    section: u64,
+    subject: u64,
+}
+
+/// Marks of one sheet from Excel: Student ID, Part (empty without parts) and Marks, which can be AB
+/// for absent, EX for excused, or a grade. Only into an open sheet of the current year; an empty
+/// cell takes a mark away
+#[utoipa::path(post, path = "/imports/marks", tag = "excel", params(MarksImportQuery),
+    request_body(content = ImportForm, content_type = "multipart/form-data"),
+    responses((status = 200, body = ImportResult), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
+pub async fn import_marks(
+    State(app): State<App>,
+    a: Auth,
+    Query(q): Query<MarksImportQuery>,
+    form: Multipart,
+) -> Res<Json<ImportResult>> {
+    let (a, sheet, _) = sheet_of(a, &app, form, MARKS_COLUMNS).await?;
+    let cell =
+        |cells: &HashMap<&'static str, String>, key| cells.get(key).cloned().unwrap_or_default();
+    let lines = sheet.rows.iter().map(|(row, cells)| gradebook::MarkLine {
+        row: *row,
+        student_id: cell(cells, "student_id"),
+        part: cell(cells, "part"),
+        mark: cell(cells, "mark"),
+    });
+    let place = (q.exam, q.section, q.subject);
+    let found = gradebook::import(&a, place, lines.collect(), q.save).await?;
+    let cells: HashMap<usize, &HashMap<&'static str, String>> = sheet
+        .rows
+        .iter()
+        .map(|(row, cells)| (*row, cells))
+        .collect();
+    let errors = found.into_iter().map(|(row, key, code)| RowError {
+        row,
+        column: MARKS_COLUMNS
+            .iter()
+            .find(|c| c.key == key)
+            .map_or("", |c| c.title),
+        code,
+        value: cells.get(&row).map(|c| cell(c, key)).unwrap_or_default(),
+    });
+    let mut out = result(&sheet, errors.collect());
+    if !q.save || out.error_count > 0 {
+        return Ok(Json(out));
+    }
+    out.saved = true;
+    a.db.commit().await?;
+    Ok(Json(out))
+}
+
+/// Empty Excel file for the marks of one sheet, with one example row
+#[utoipa::path(get, path = "/imports/marks/template", tag = "excel",
+    responses((status = 200, body = Vec<u8>, content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")))]
+pub async fn marks_template(_a: Auth) -> Res<impl IntoResponse> {
+    template(MARKS_COLUMNS, "marks")
+}
+
 // ── List of people for a notification ───────────────────────────────────────
 
 #[derive(Serialize, ToSchema)]
@@ -1722,6 +1797,9 @@ pub fn student_file(rows: &[Vec<&str>]) -> Vec<u8> {
 }
 pub fn staff_file(rows: &[Vec<&str>]) -> Vec<u8> {
     test_file(STAFF_COLUMNS, rows)
+}
+pub fn marks_file(rows: &[Vec<&str>]) -> Vec<u8> {
+    test_file(MARKS_COLUMNS, rows)
 }
 pub fn list_file(rows: &[Vec<&str>]) -> Vec<u8> {
     test_file(LIST_COLUMNS, rows)

@@ -9,6 +9,7 @@ pub mod codes;
 pub mod crypto;
 pub mod db;
 pub mod error;
+pub mod gradebook;
 pub mod homework;
 pub mod import;
 mod limits;
@@ -420,6 +421,47 @@ fn api() -> OpenApiRouter<App> {
                     .routes(routes!(homework::check)),
             ),
         ),
+        // ── Gradebook ──
+        with(
+            &[SeeMarks],
+            past_of(
+                Module::Exams,
+                new()
+                    .routes(routes!(gradebook::list_gradebooks))
+                    .routes(routes!(gradebook::get_gradebook))
+                    .routes(routes!(gradebook::section_sheets))
+                    .routes(routes!(gradebook::get_sheet)),
+            ),
+        ),
+        with(
+            &[EnterMarks, CorrectMarks],
+            part_of(Module::Exams, new().routes(routes!(gradebook::save_sheet))),
+        ),
+        with(
+            &[EnterMarks, LockMarks],
+            part_of(
+                Module::Exams,
+                new().routes(routes!(gradebook::set_sheet_state)),
+            ),
+        ),
+        with(
+            &[EnterMarks],
+            part_of(Module::Exams, new().routes(routes!(import::marks_template))),
+        ),
+        with(
+            &[ManageExams],
+            part_of(
+                Module::Exams,
+                new()
+                    .routes(routes!(gradebook::list_scales, gradebook::add_scale))
+                    .routes(routes!(gradebook::change_scale))
+                    .routes(routes!(gradebook::set_gradebook))
+                    .routes(routes!(gradebook::add_exam))
+                    .routes(routes!(gradebook::change_exam, gradebook::delete_exam))
+                    .routes(routes!(gradebook::set_exam_subjects))
+                    .routes(routes!(gradebook::set_date_sheet)),
+            ),
+        ),
         with(
             &[ChangeCalendar],
             part_of(
@@ -567,6 +609,10 @@ fn api() -> OpenApiRouter<App> {
         ))
         .merge(file(&[ChangeStudents], routes!(import::import_students)))
         .merge(file(&[ChangeStaff], routes!(import::import_staff)))
+        .merge(part_of(
+            Module::Exams,
+            file(&[EnterMarks], routes!(import::import_marks)),
+        ))
         .merge(file(&[ChangePermissions], routes!(look::set_logo)));
     OpenApiRouter::new().nest("/api/v1", v1)
 }
