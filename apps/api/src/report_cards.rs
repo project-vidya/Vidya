@@ -575,7 +575,7 @@ fn stored_copy(card: &Card) -> serde_json::Value {
     json!({ "card": card, "fingerprint": fingerprint(card) })
 }
 
-fn card_of(stored: &report_cards::Model) -> Res<Card> {
+pub(crate) fn card_of(stored: &report_cards::Model) -> Res<Card> {
     serde_json::from_value(stored.card["card"].clone()).map_err(internal)
 }
 
@@ -1021,6 +1021,39 @@ pub async fn one_card(a: Auth, Path(id): Path<u64>) -> Res<Json<PublishedCard>> 
         published_at: c.published_at,
         reason: c.reason,
     }))
+}
+
+/// The card of a published version, for whoever may read it: with `family`, as `my_card` (only the
+/// latest version of an own child), otherwise as `one_card`. 404 for everybody else. For the PDF in
+/// `files.rs`.
+pub(crate) async fn card_and_access(a: &Auth, id: u64, family: bool) -> Res<Card> {
+    use report_cards::Column as Rc;
+    let db = &a.db;
+    let c = db
+        .one(report_cards::Entity::find_by_id(id))
+        .await?
+        .ok_or(NOT_FOUND)?;
+    if !family {
+        if !sees_cards(a, c.academic_year_id, c.section_id).await? {
+            return Err(NOT_FOUND);
+        }
+        return card_of(&c);
+    }
+    let mine = students::Entity::find()
+        .filter(my_students(a).await?)
+        .filter(students::Column::Id.eq(c.student_id));
+    if db.count(mine).await? == 0 {
+        return Err(NOT_FOUND);
+    }
+    let newer = report_cards::Entity::find()
+        .filter(Rc::EnrollmentId.eq(c.enrollment_id))
+        .filter(Rc::GradebookId.eq(c.gradebook_id))
+        .filter(Rc::ExamId.eq(c.exam_id))
+        .filter(Rc::Version.gt(c.version));
+    if db.count(newer).await? > 0 {
+        return Err(NOT_FOUND);
+    }
+    card_of(&c)
 }
 
 // ── For families ────────────────────────────────────────────────────────────

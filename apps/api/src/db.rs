@@ -176,6 +176,15 @@ impl Db {
         }
     }
 
+    /// The same for a one-time link to a PDF, by the hash of its token (`files.rs`).
+    pub async fn school_of_pdf_link(&self, hash: &str) -> Result<Option<schools::Model>, DbErr> {
+        let q = pdf_links::Entity::find().filter(pdf_links::Column::TokenHash.eq(hash));
+        match q.one(&self.0).await? {
+            Some(link) => self.open_school(link.school_id).await,
+            None => Ok(None),
+        }
+    }
+
     async fn open_school(&self, id: u64) -> Result<Option<schools::Model>, DbErr> {
         schools::Entity::find_by_id(id)
             .filter(schools::Column::Status.eq("ACTIVE"))

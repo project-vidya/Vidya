@@ -10,7 +10,7 @@ Status: **built** on 31/12/2026 (branch `results`). This is step 6 of [PHASE_1_R
 | Who sees it? | The student and linked parents only what is published, of every year. The class teacher the cards of the own section, before and after publishing. The admin and principal all, and they publish |
 | What is published? | A copy. A later mark, class name or logo changes nothing until it is published again |
 | A mistake | Corrected with a reason and published again: the new card says it was corrected, the old version stays for the office |
-| PDF | First a page that prints well. A PDF waits for the file storage of `photos-in-s3` |
+| PDF | First a page that prints well. Since 31/12/2026 also a PDF with the logo, in English or Hindi: [FILES.md](FILES.md) |
 
 ## How it works
 
@@ -32,7 +32,6 @@ The tile "Report card" for parents and students has three tabs: the published ca
 
 ## Left for later
 
-- A PDF of each card, and the logo on it: they need `photos-in-s3`.
 - Attendance on the card, rank in class, signatures as pictures.
 - Publishing a whole class in one step: the panel publishes one section at a time.
 - `published_results` from 0001 was never used and stays empty; it can be dropped with a later migration.
