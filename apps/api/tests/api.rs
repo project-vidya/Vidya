@@ -19542,7 +19542,10 @@ async fn payroll_of_another_school_does_not_exist_here() {
     let extras = |user: u64| format!("/staff/{user}/extras");
     ok(&app, "POST", &extras(user), &xyz, extra.clone()).await;
     approve(&app, &xyz, "2026-10").await;
-    leaves(&app, &xyz, user, Some("2026-12-31".parse().unwrap())).await;
+    // A last day ahead, so that the login still works whatever day the test runs
+    let last = ahead(40);
+    let month = last.format("%Y-%m").to_string();
+    leaves(&app, &xyz, user, Some(last)).await;
     let theirs = get(&app, &format!("/staff/{user}/pay"), &xyz).await;
     let slip = theirs["payslips"][0]["id"].clone();
     let salary = theirs["salaries"][0]["id"].clone();
@@ -19554,11 +19557,11 @@ async fn payroll_of_another_school_does_not_exist_here() {
     let many = json!({ "user_ids": [own, user], "kind": "BONUS", "name": "x", "amount": 5 });
     for (method, path, body) in [
         ("GET", format!("/staff/{user}/pay"), json!({})),
-        ("GET", format!("/payroll/F{user}-2026-12"), json!({})),
+        ("GET", format!("/payroll/F{user}-{month}"), json!({})),
         ("GET", format!("/payroll/2026-10/people/{user}"), json!({})),
         (
             "PUT",
-            format!("/payroll/F{user}-2026-12/check"),
+            format!("/payroll/F{user}-{month}/check"),
             json!({ "version": version }),
         ),
         ("PUT", format!("/staff/{user}/pay-details"), details()),
