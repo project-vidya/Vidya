@@ -4625,7 +4625,13 @@ async fn nobody_gets_more_rights_through_somebody_else() {
     .await;
     assert_eq!(a["errors"], json!([]));
     // It is about what the role may do in this school now
-    for right in ["SEE_LOG", "SEE_TIMETABLE", "PUBLISH_REPORT_CARDS"] {
+    for right in [
+        "SEE_LOG",
+        "SEE_TIMETABLE",
+        "PUBLISH_REPORT_CARDS",
+        "SEE_REQUESTS",
+        "ANSWER_REQUESTS",
+    ] {
         give(&app, &admin, user, right, "SCHOOL").await;
     }
     let a = ok(&app, "POST", "/staff", &office, form("N4", "Principal")).await;
