@@ -357,6 +357,9 @@ pub async fn get_calendar(a: Auth, Query(q): Query<CalendarQuery>) -> Res<Json<S
     let mut years = db.all(all).await?;
     let earlier = a.rights.has(Permission::SeeSchool);
     years.retain(|y| earlier || y.starts_on >= current.starts_on);
+    if let Some((year, _)) = a.preview.as_ref().and_then(|scope| scope.section) {
+        years.retain(|y| y.id == year);
+    }
     let id = q.year.unwrap_or(current.id);
     let year = years.iter().find(|y| y.id == id).ok_or(NOT_FOUND)?;
 

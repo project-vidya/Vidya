@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Linking, StyleSheet, View } from "react-native";
 import { api } from "@/api";
+import type { ViewOnly } from "@/openAs";
 import { server } from "@/server";
 import { c } from "@/colors";
 import { useChild, useMe } from "@/session";
@@ -24,24 +25,32 @@ export default function ReportCard() {
   const [asking, setAsking] = useState<number | undefined>(Number(asked.student) || undefined);
   const chosen = asking ?? picked;
   const setChosen = (id: number) => (setAsking(undefined), setPicked(id));
-  const [tab, setTab] = useState<Tab>(asked.tab === "tests" || asked.tab === "dateSheet" ? asked.tab : "card");
   const child = students.find((x) => x.id === chosen) ?? students[0];
-  const top = (
+  const top = students.length > 1 && (
+    <View style={s.choices} accessibilityRole="radiogroup">
+      {students.map((x) => <Choice key={x.id} text={localName(x)} on={x.id === child?.id} onPress={() => setChosen(x.id)} />)}
+    </View>
+  );
+  if (!child) return <Screen row={<TopBar />} title={t("results.title")}><T>{t("results.none")}</T></Screen>;
+  return <Results student={child.id} top={top} initial={asked.tab === "tests" || asked.tab === "dateSheet" ? asked.tab : "card"} />;
+}
+
+type Page = { student: number; top: ReactNode; preview?: ViewOnly };
+
+/** The same published results when looking as a family, without a PDF or the usual navigation. */
+export function Results({ student, top, preview, initial = "card" }: Page & { initial?: Tab }) {
+  const { t } = useTranslation();
+  const [tab, setTab] = useState<Tab>(initial);
+  const tabs = (
     <>
-      {students.length > 1 && (
-        <View style={s.choices} accessibilityRole="radiogroup">
-          {students.map((x) => <Choice key={x.id} text={localName(x)} on={x.id === child?.id} onPress={() => setChosen(x.id)} />)}
-        </View>
-      )}
+      {top}
       <View style={s.choices} accessibilityRole="tablist">
         {(["card", "dateSheet", "tests"] as const).map((x) => <Choice key={x} text={t(`results.tabs.${x}`)} on={tab === x} onPress={() => setTab(x)} />)}
       </View>
     </>
   );
-  if (!child) return <Screen row={<TopBar />} title={t("results.title")}><T>{t("results.none")}</T></Screen>;
-  if (tab === "dateSheet") return <DateSheet key={child.id} student={child.id} top={top} />;
-  if (tab === "tests") return <Tests key={child.id} student={child.id} top={top} />;
-  return <Cards key={child.id} student={child.id} top={top} />;
+  const Page = tab === "dateSheet" ? DateSheet : tab === "tests" ? Tests : Cards;
+  return <Page key={student} student={student} top={tabs} preview={preview} />;
 }
 
 /** Opens the card as a PDF in the phone's browser, by a link that works once for five minutes. */
@@ -62,32 +71,32 @@ function PdfButton({ id }: { id: number }) {
   );
 }
 
-function Cards({ student, top }: { student: number; top: ReactNode }) {
+function Cards({ student, top, preview }: Page) {
   const { t } = useTranslation();
-  const q = useQuery({ queryKey: ["results", "cards", student], queryFn: () => get(api.GET("/api/v1/me/report-cards", { params: { query: { student } } })) });
+  const q = useQuery({ queryKey: ["results", "cards", student], queryFn: () => get((preview ?? api).GET("/api/v1/me/report-cards", { params: { query: { student } } })) });
   const [open, setOpen] = useState<number>();
   const one = useQuery({
     queryKey: ["results", "card", open],
     enabled: !!open,
-    queryFn: () => get(api.GET("/api/v1/me/report-cards/{id}", { params: { path: { id: open! } } })),
+    queryFn: () => get((preview ?? api).GET("/api/v1/me/report-cards/{id}", { params: { path: { id: open! } } })),
   });
   const pull = usePull(() => (open ? one.refetch() : q.refetch()));
   if (open) {
     return (
-      <Screen row={<TopBar />} title={t("results.title")} refreshControl={pull}>
+      <Screen row={!preview && <TopBar />} title={t("results.title")} refreshControl={pull}>
         <Button kind="quiet" text={t("app.back")} onPress={() => setOpen(undefined)} />
         {one.isPending ? <Loading /> : !one.data ? <Problem error={one.error} retry={() => void one.refetch()} /> : (
           <>
             <T color={c.muted}>{t(one.data.corrected ? "results.corrected" : "results.published", { day: dayText(one.data.published_at.slice(0, 10)) })}</T>
             <CardView card={one.data.card} />
-            <PdfButton id={one.data.id} />
+            {!preview && <PdfButton id={one.data.id} />}
           </>
         )}
       </Screen>
     );
   }
   return (
-    <Screen row={<TopBar />} title={t("results.title")} refreshControl={pull}>
+    <Screen row={!preview && <TopBar />} title={t("results.title")} refreshControl={pull}>
       {top}
       {q.isPending ? <Loading /> : !q.data ? <Problem error={q.error} retry={() => void q.refetch()} /> : q.data.cards.length ? (
         <Rows>
@@ -158,11 +167,11 @@ function CardView({ card }: { card: Card }) {
   );
 }
 
-function DateSheet({ student, top }: { student: number; top: ReactNode }) {
+function DateSheet({ student, top, preview }: Page) {
   const { t } = useTranslation();
-  const q = useQuery({ queryKey: ["results", "dateSheet", student], queryFn: () => get(api.GET("/api/v1/me/date-sheet", { params: { query: { student } } })) });
+  const q = useQuery({ queryKey: ["results", "dateSheet", student], queryFn: () => get((preview ?? api).GET("/api/v1/me/date-sheet", { params: { query: { student } } })) });
   return (
-    <Screen row={<TopBar />} title={t("results.title")} refreshControl={usePull(q.refetch)}>
+    <Screen row={!preview && <TopBar />} title={t("results.title")} refreshControl={usePull(q.refetch)}>
       {top}
       {q.isPending ? <Loading /> : !q.data ? <Problem error={q.error} retry={() => void q.refetch()} /> : q.data.exams.length ? q.data.exams.map((e, i) => (
         <View key={i} style={s.part}>
@@ -187,12 +196,12 @@ function DateSheet({ student, top }: { student: number; top: ReactNode }) {
   );
 }
 
-function Tests({ student, top }: { student: number; top: ReactNode }) {
+function Tests({ student, top, preview }: Page) {
   const { t } = useTranslation();
-  const q = useQuery({ queryKey: ["results", "tests", student], queryFn: () => get(api.GET("/api/v1/me/class-tests", { params: { query: { student } } })) });
+  const q = useQuery({ queryKey: ["results", "tests", student], queryFn: () => get((preview ?? api).GET("/api/v1/me/class-tests", { params: { query: { student } } })) });
   const subject = (x: { subject: string; subject_hi?: string | null }) => localName({ name: x.subject, name_hi: x.subject_hi });
   return (
-    <Screen row={<TopBar />} title={t("results.title")} refreshControl={usePull(q.refetch)}>
+    <Screen row={!preview && <TopBar />} title={t("results.title")} refreshControl={usePull(q.refetch)}>
       {top}
       {q.isPending ? <Loading /> : !q.data ? <Problem error={q.error} retry={() => void q.refetch()} /> : (
         <>

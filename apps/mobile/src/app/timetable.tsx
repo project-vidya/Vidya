@@ -59,7 +59,7 @@ export default function Timetable() {
   );
 }
 
-function Week({ data: loaded, own, picked, pick }: { data: Schema["MyTimetable"]; own: boolean; picked?: number; pick: (weekday: number) => void }) {
+export function Week({ data: loaded, own, picked, pick }: { data: Schema["MyTimetable"]; own: boolean; picked?: number; pick: (weekday: number) => void }) {
   const { t } = useTranslation();
   const [on, clock] = [useToday(), useTime()];
   const data = withCovering(loaded, on);

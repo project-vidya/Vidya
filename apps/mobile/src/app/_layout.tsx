@@ -60,6 +60,9 @@ function Screens() {
         <Stack.Screen name="account" />
         <Stack.Screen name="notifications" />
       </Stack.Protected>
+      <Stack.Protected guard={ready && may(me, "OPEN_AS")}>
+        <Stack.Screen name="open-as" />
+      </Stack.Protected>
       <Stack.Protected guard={ready && hasPassword(me)}>
         <Stack.Screen name="password" />
       </Stack.Protected>

@@ -28,7 +28,24 @@
     "saved": "Saved",
     "change": "Change"
   },
+  "openAs": {
+    "twoStep": "First switch on two-step login in My account on the school panel.",
+    "title": "Open as another user",
+    "info": "Read only for up to 15 minutes. The person or the student’s parents will see your name and reason.",
+    "password": "Your own password",
+    "reason": "Reason for opening",
+    "search": "Student name or admission no.",
+    "start": "Open as {{name}}",
+    "viewing": "Viewing as {{name}}",
+    "stop": "Stop",
+    "ended": "This view has ended.",
+    "empty": "There are no pages you can view here.",
+    "stopFailed": "Closed on this device. The server could not confirm Stop. The session expires within 15 minutes.",
+    "history": "Open as sessions",
+    "auditWho": "{{opener}} viewing as {{target}}"
+  },
   "nav": {
+    "openAsSessions": "Open as sessions",
     "home": "Home",
     "students": "Students",
     "codes": "Student codes",
@@ -986,6 +1003,10 @@
     "ip": "Address",
     "system": "System",
     "action": {
+      "open_as_start": "Started viewing as another user",
+      "open_as_end": "Stopped viewing as another user",
+      "open_as_view": "Viewed a page as another user",
+      "open_as_refused": "Open as request refused",
       "logo_changed": "Changed the logo",
       "logo_removed": "Removed the logo",
       "color_changed": "Changed the colour of the school",
@@ -1247,6 +1268,9 @@
     "back": "Back to schools"
   },
   "error": {
+    "open_as_person_only": "Give this permission to an individual staff member.",
+    "open_as_no_parent": "This student has no parent login that can receive the notice.",
+    "open_as_reason": "Write why you need to open this login, in 500 characters or fewer.",
     "already_reversed": "This payment was reversed already.",
     "concession_wrong": "A concession is a percent from 1 to 100, or an amount in rupees above zero.",
     "due_day_wrong": "The last day to pay is a day from 1 to 28 of the month.",
@@ -2309,6 +2333,10 @@
     }
   },
   "rights": {
+    "OPEN_AS": {
+      "name": "Open as another user",
+      "line": "Preview an eligible school login for support. The school admin grants this right to individual staff members."
+    },
     "title": "Roles and rights",
     "text": "Decide what each role may do. Every change is saved at once.",
     "lookOnly": "You can look, but not change",
