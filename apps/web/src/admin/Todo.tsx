@@ -1,5 +1,5 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { CalendarCheck, CalendarMinus, CalendarOff, CircleCheck, FileBadge, IndianRupee, KeyRound, MessagesSquare, type LucideIcon } from "lucide-react";
+import { CalendarCheck, CalendarMinus, CalendarOff, CircleCheck, FileBadge, IndianRupee, KeyRound, MessagesSquare, UserRoundPlus, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Failure, get, school } from "@/api";
@@ -7,6 +7,7 @@ import { Problem, Spinner } from "@/common/states";
 import { buttonVariants } from "@/components/ui/button";
 import { number } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { useNewEnquiries } from "./Admissions";
 import { loadCertificates } from "./Certificates";
 import { useFeeSummary } from "./Fees";
 import { loadLeaves } from "./leaves";
@@ -126,8 +127,18 @@ function useFeesLate(): Found {
   return { q, thing: n ? { key: "feesLate", icon: IndianRupee, title: t("office.todo.feesLate", { n: number(n) }), text: t("office.todo.feesLateText"), to: "/admin/fees?late=1" } : null };
 }
 
+function useEnquiries(): Found {
+  const { t } = useTranslation();
+  const me = useMe();
+  const q = useNewEnquiries(may(me, "MANAGE_ADMISSIONS") && uses(me, "ENQUIRIES"));
+  if (!q.isEnabled) return { q, thing: null };
+  if (!q.data) return { q };
+  const n = q.data.new;
+  return { q, thing: n ? { key: "enquiries", icon: UserRoundPlus, title: t("office.todo.enquiries", { n: number(n) }), text: t("office.todo.enquiriesText"), to: "/admin/admissions?stage=NEW" } : null };
+}
+
 /** In the order the cards show. Each is a hook, always called in this order */
-const ENTRIES = [useAttendance, useStudentLeave, useStaffLeave, usePasswords, useFeesLate, useParentRequests, useCertificates];
+const ENTRIES = [useAttendance, useStudentLeave, useStaffLeave, usePasswords, useFeesLate, useParentRequests, useCertificates, useEnquiries];
 
 /** Whether this person has any entry at all: else the first page shows no "To do today". */
 export const hasTodo = (me: ReturnType<typeof useMe>) =>
@@ -137,7 +148,8 @@ export const hasTodo = (me: ReturnType<typeof useMe>) =>
   may(me, "MANAGE_LOGINS") ||
   (may(me, "SEE_FEES") && uses(me, "FEE_RECORDS")) ||
   (may(me, "SEE_REQUESTS") && may(me, "ANSWER_REQUESTS") && uses(me, "REQUESTS")) ||
-  (may(me, "ISSUE_CERTIFICATES") && uses(me, "CERTIFICATES"));
+  (may(me, "ISSUE_CERTIFICATES") && uses(me, "CERTIFICATES")) ||
+  (may(me, "MANAGE_ADMISSIONS") && uses(me, "ENQUIRIES"));
 
 export function TodoToday() {
   const { t } = useTranslation();

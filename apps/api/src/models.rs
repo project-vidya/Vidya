@@ -1129,6 +1129,78 @@ table!(school certificate_requests "certificate_requests" {
     academic_year_id: Option<u64>, number: Option<String>, decided_by: Option<u64>,
     decided_at: Option<DateTimeUtc>, note: Option<String>, dues_reason: Option<String>,
 });
+/// Where an admission enquiry stands. Each step is one way, except that a closed one can be opened again
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum EnquiryStage {
+    New,
+    /// The family has seen the school
+    Visited,
+    FormFilled,
+    /// The child is a student now
+    Admitted,
+    /// The family does not come
+    Closed,
+}
+
+/// How the family came to ask
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum EnquirySource {
+    /// At the gate or in the office
+    Visit,
+    Phone,
+    Website,
+    /// Another family told them
+    Referred,
+    Other,
+}
+
+table!(school admission_enquiries "admission_enquiries" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, client_id: String, name: String, name_hi: Option<String>, class_id: u64,
+    academic_year_id: u64, parent_name: String, relation: Option<String>, phone: String,
+    source: EnquirySource, date_of_birth: Option<Date>, gender: Option<String>, notes: Option<String>,
+    stage: EnquiryStage, enquired_on: Date, visited_on: Option<Date>, form_on: Option<Date>,
+    admitted_on: Option<Date>, closed_on: Option<Date>, student_id: Option<u64>, added_by: u64,
+    created_at: DateTimeUtc, updated_at: DateTimeUtc,
+});
 table!(school syllabus_chapters "syllabus_chapters" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, academic_year_id: u64, class_id: u64, subject_id: u64, exam_id: Option<u64>,

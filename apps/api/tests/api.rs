@@ -948,6 +948,38 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
         "STUDY",
     ),
     ("GET /me/syllabus", "ARCTDOPS", "", "STUDY"),
+    ("GET /admissions", "AR", "MANAGE_ADMISSIONS", "ENQUIRIES"),
+    ("POST /admissions", "AR", "MANAGE_ADMISSIONS", "ENQUIRIES"),
+    (
+        "PUT /admissions/{id}",
+        "AR",
+        "MANAGE_ADMISSIONS",
+        "ENQUIRIES",
+    ),
+    (
+        "PUT /admissions/{id}/stage",
+        "AR",
+        "MANAGE_ADMISSIONS",
+        "ENQUIRIES",
+    ),
+    (
+        "PUT /admissions/{id}/form",
+        "AR",
+        "MANAGE_ADMISSIONS",
+        "ADMISSION_FORMS+ENQUIRIES",
+    ),
+    (
+        "GET /admissions/next-number",
+        "AR",
+        "MANAGE_ADMISSIONS",
+        "ENROLMENT+ENQUIRIES",
+    ),
+    (
+        "POST /admissions/{id}/admit",
+        "AR",
+        "MANAGE_ADMISSIONS",
+        "ENROLMENT+ENQUIRIES",
+    ),
     ("GET /years", "ARC", "SEE_SCHOOL", ""),
     ("POST /years", "A", "MANAGE_YEAR", ""),
     ("POST /years/{id}/start", "A", "MANAGE_YEAR", ""),
@@ -1193,6 +1225,7 @@ const NEEDS: &[(&str, &[&str])] = &[
         &["SEE_STUDENTS", "SEE_PRIVATE_DETAILS", "SEE_SCHOOL"],
     ),
     ("CHANGE_SYLLABUS", &["SEE_SCHOOL"]),
+    ("MANAGE_ADMISSIONS", &["SEE_SCHOOL"]),
     ("CHANGE_CALENDAR", &[]),
     ("SEE_TIMETABLE", &[]),
     (
@@ -4714,6 +4747,7 @@ async fn nobody_gets_more_rights_through_somebody_else() {
         "SEE_LIBRARY",
         "MANAGE_LIBRARY",
         "CHANGE_SYLLABUS",
+        "MANAGE_ADMISSIONS",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
     }
@@ -5298,7 +5332,7 @@ async fn the_switch_goes_before_the_plan_and_hiding_only_takes_away() {
 
     // By the plan
     let without = add_plan(&app, &owner, "Small", &[]).await;
-    let with = add_plan(&app, &owner, "Big", &["BUSES", "ADMISSIONS"]).await;
+    let with = add_plan(&app, &owner, "Big", &["BUSES", "ONLINE_PAYMENT"]).await;
     put_on(&app, &owner, school, &without).await;
     assert_eq!(on().await, small);
 
@@ -5740,11 +5774,7 @@ async fn what_is_not_built_is_never_on() {
     let rows = all.as_array().unwrap().iter();
     let missing = rows.filter(|m| m["built"] == false);
     let missing: Vec<&str> = missing.map(|m| m["module"].as_str().unwrap()).collect();
-    assert!(
-        ["ADMISSIONS", "ENROLMENT"]
-            .iter()
-            .all(|m| missing.contains(m))
-    );
+    assert!(missing.contains(&"ONLINE_PAYMENT"));
     let see = async || {
         let me = get(&app, "/me", &admin).await;
         assert_eq!(me["modules"], everyday_and(&[]));
@@ -5762,24 +5792,13 @@ async fn what_is_not_built_is_never_on() {
         );
         me["soon"].clone()
     };
-    // By the plan, a group and a part of another
-    let plan = add_plan(&app, &owner, "Early", &["ADMISSIONS", "ONLINE_PAYMENT"]).await;
+    // By the plan, a part of a group whose other parts are not in it
+    let plan = add_plan(&app, &owner, "Early", &["ONLINE_PAYMENT"]).await;
     put_on(&app, &owner, school, &plan).await;
-    let admissions = ["ENQUIRIES", "ADMISSION_FORMS", "ENROLMENT"];
-    assert_eq!(
-        see().await,
-        json!([&["ONLINE_PAYMENT"], &admissions[..]].concat())
-    );
-    // By a switch: a group without one of its parts, a part alone, and a group taken away
-    for (module, on) in [
-        ("ADMISSIONS", true),
-        ("ENROLMENT", false),
-        ("PTM", true),
-        ("FEES", false),
-    ] {
-        switch(&app, &owner, school, module, json!(on)).await;
-    }
-    assert_eq!(see().await, json!(["PTM", "ENQUIRIES", "ADMISSION_FORMS"]));
+    assert_eq!(see().await, json!(["ONLINE_PAYMENT"]));
+    // By a switch: the part taken away again
+    switch(&app, &owner, school, "ONLINE_PAYMENT", json!(false)).await;
+    assert_eq!(see().await, json!([]));
     // Every name at once
     for module in &missing {
         switch(&app, &owner, school, module, json!(true)).await;
@@ -5910,17 +5929,14 @@ async fn every_school_begins_with_everything() {
         "CERTIFICATES",
         "FEE_RECORDS",
         "FEE_RECEIPTS",
+        "ENQUIRIES",
+        "ADMISSION_FORMS",
+        "ENROLMENT",
         "STAFF_ATTENDANCE",
         "STAFF_LEAVE",
         "PAYROLL",
     ]);
-    let soon = json!([
-        "PTM",
-        "ONLINE_PAYMENT",
-        "ENQUIRIES",
-        "ADMISSION_FORMS",
-        "ENROLMENT",
-    ]);
+    let soon = json!(["PTM", "ONLINE_PAYMENT"]);
     let see = async |token: &str| {
         let me = get(&app, "/me", token).await;
         assert_eq!((&me["modules"], &me["soon"]), (&all, &soon));
@@ -6005,6 +6021,7 @@ async fn every_school_begins_with_everything() {
             "SEE_LIBRARY" | "MANAGE_LIBRARY" => json!("LIBRARY"),
             "ISSUE_CERTIFICATES" => json!("CERTIFICATES"),
             "CHANGE_SYLLABUS" => json!("STUDY"),
+            "MANAGE_ADMISSIONS" => json!("ENQUIRIES"),
             _ => Value::Null,
         };
         assert_eq!(p["module"], module, "{p}");
@@ -6290,6 +6307,9 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "CERTIFICATES",
             "FEE_RECORDS",
             "FEE_RECEIPTS",
+            "ENQUIRIES",
+            "ADMISSION_FORMS",
+            "ENROLMENT",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -6309,6 +6329,9 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "CERTIFICATES",
             "FEE_RECORDS",
             "FEE_RECEIPTS",
+            "ENQUIRIES",
+            "ADMISSION_FORMS",
+            "ENROLMENT",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -6356,6 +6379,9 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "CERTIFICATES",
             "FEE_RECORDS",
             "FEE_RECEIPTS",
+            "ENQUIRIES",
+            "ADMISSION_FORMS",
+            "ENROLMENT",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -6375,6 +6401,9 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "CERTIFICATES",
             "FEE_RECORDS",
             "FEE_RECEIPTS",
+            "ENQUIRIES",
+            "ADMISSION_FORMS",
+            "ENROLMENT",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -6425,6 +6454,9 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "CERTIFICATES",
             "FEE_RECORDS",
             "FEE_RECEIPTS",
+            "ENQUIRIES",
+            "ADMISSION_FORMS",
+            "ENROLMENT",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -26234,4 +26266,314 @@ async fn open_as_rechecks_the_teachers_sections_permission_and_both_logins() {
     let preview = token_of(&send(&app, "POST", &open, &admin, Some(open_reason())).await);
     ok(&app, "POST", "/auth/logout-all", &admin, json!({})).await;
     assert_eq!(status(&app, "/me", &preview).await, 401);
+}
+
+// ── Admissions ──────────────────────────────────────────────────────────────
+
+/// An enquiry for class 5 in the current year, or the year given. Its `id`.
+async fn enquiry(
+    app: &Router,
+    token: &str,
+    name: &str,
+    phone: &str,
+    year: Option<&Value>,
+) -> Value {
+    let classes = get(app, "/classes", token).await;
+    let five = classes[0]["id"].clone();
+    let years = get(app, "/admissions", token).await["years"].clone();
+    let year = year.cloned().unwrap_or(years[0]["id"].clone());
+    let b = json!({ "client_id": uuid(), "name": name, "class_id": five, "academic_year_id": year,
+        "parent_name": format!("Parent of {name}"), "phone": phone, "source": "PHONE",
+        "notes": "wants the bus" });
+    ok(app, "POST", "/admissions", token, b).await["id"].clone()
+}
+
+/// The student form the office sends to admit, as the panel fills it from the enquiry.
+fn admitted_as(id: &str, name: &str, phone: &str) -> Value {
+    json!({ "id": id, "name": name, "class": "5", "section": "A", "parent": format!("Parent of {name}"),
+        "relation": "Mother", "phone": phone })
+}
+
+async fn stage_of(app: &Router, token: &str, view: &str, id: &Value) -> Value {
+    let rows = get(app, &format!("/admissions?view={view}"), token).await["rows"].clone();
+    let rows = rows.as_array().unwrap().clone();
+    rows.into_iter()
+        .find(|r| r["id"] == *id)
+        .unwrap_or(Value::Null)
+}
+
+#[tokio::test]
+async fn an_enquiry_becomes_a_student_once() {
+    use vidya_api::models::Role;
+    let app = app(93).await;
+    let code = "ADM1";
+    let (admin, _, _) = school_with_sections(&app, code).await;
+    let (_, principal) = person(&app, code, "PRIN1", Role::Principal).await;
+    let (_, teacher) = person(&app, code, "T1", Role::Teacher).await;
+    assert_eq!(status(&app, "/admissions", &teacher).await, 403);
+    let years = get(&app, "/admissions", &admin).await["years"].clone();
+    assert_eq!(years.as_array().unwrap().len(), 1, "no next year yet");
+    assert_eq!(years[0]["is_current"], true);
+
+    // The same enquiry sent twice counts once; a wrong phone is refused
+    let classes = get(&app, "/classes", &admin).await;
+    let b = json!({ "client_id": uuid(), "name": "Asha", "class_id": classes[0]["id"],
+        "academic_year_id": years[0]["id"], "parent_name": "Meena", "phone": "12345",
+        "source": "VISIT" });
+    refused(&app, "POST", "/admissions", &admin, b, "phone_wrong").await;
+    let b = json!({ "client_id": uuid(), "name": "Asha", "class_id": classes[0]["id"],
+        "academic_year_id": years[0]["id"], "parent_name": "Meena", "phone": "9811111111",
+        "source": "VISIT", "notes": "wants the bus" });
+    let id = ok(&app, "POST", "/admissions", &principal, b.clone()).await["id"].clone();
+    let again = ok(&app, "POST", "/admissions", &admin, b.clone()).await["id"].clone();
+    assert_eq!(again, id);
+    let mut other = b.clone();
+    other["name"] = json!("Bina");
+    let a = send(&app, "POST", "/admissions", &admin, Some(other)).await;
+    assert_eq!(
+        (a.status.as_u16(), &a.body["code"]),
+        (409, &json!("already_exists"))
+    );
+    let list = get(&app, "/admissions", &admin).await;
+    assert_eq!(
+        (&list["total"], &list["new"], &list["open"]),
+        (&json!(1), &json!(1), &json!(1))
+    );
+    let row = &list["rows"][0];
+    assert_eq!(
+        (&row["stage"], &row["class_name"]),
+        (&json!("NEW"), &json!("5"))
+    );
+    assert_eq!(row["notes"], "wants the bus");
+
+    // The steps, one way; closing and opening again keeps how far it had come
+    let step = format!("/admissions/{id}/stage");
+    let form = format!("/admissions/{id}/form");
+    ok(&app, "PUT", &step, &admin, json!({ "to": "VISITED" })).await;
+    ok(&app, "PUT", &step, &admin, json!({ "to": "VISITED" })).await;
+    let filled = json!({ "date_of_birth": "2020-05-01", "gender": "FEMALE", "relation": "Mother" });
+    ok(&app, "PUT", &form, &admin, filled).await;
+    refused(
+        &app,
+        "PUT",
+        &step,
+        &admin,
+        json!({ "to": "VISITED" }),
+        "stage_wrong",
+    )
+    .await;
+    ok(&app, "PUT", &step, &admin, json!({ "to": "CLOSED" })).await;
+    assert_eq!(stage_of(&app, &admin, "OPEN", &id).await, Value::Null);
+    assert_eq!(
+        stage_of(&app, &admin, "CLOSED", &id).await["stage"],
+        "CLOSED"
+    );
+    let admit = format!("/admissions/{id}/admit");
+    let b = admitted_as("2026/045", "Asha", "9811111111");
+    refused(&app, "POST", &admit, &admin, b.clone(), "stage_wrong").await;
+    ok(&app, "PUT", &step, &admin, json!({ "to": "OPEN" })).await;
+    let row = stage_of(&app, &admin, "OPEN", &id).await;
+    assert_eq!(
+        (&row["stage"], &row["gender"]),
+        (&json!("FORM_FILLED"), &json!("FEMALE"))
+    );
+    assert_eq!(row["relation"], "MOTHER");
+
+    // Admitting needs the right to add students for the whole school too
+    assert_eq!(
+        send(&app, "POST", &admit, &principal, Some(b.clone()))
+            .await
+            .status,
+        403
+    );
+    // A form with a mistake saves nothing, and the enquiry stays
+    let mut wrong = b.clone();
+    wrong["class"] = json!("9");
+    let a = ok(&app, "POST", &admit, &admin, wrong).await;
+    assert_eq!(a["errors"][0]["field"], "class");
+    assert_eq!(
+        stage_of(&app, &admin, "OPEN", &id).await["stage"],
+        "FORM_FILLED"
+    );
+    let a = ok(&app, "POST", &admit, &admin, b.clone()).await;
+    assert_eq!(a["errors"], json!([]));
+    assert_eq!(a["code"]["student"]["student_id"], "2026/045");
+    assert!(a["code"]["code"].is_string(), "the code slip");
+    assert_eq!(
+        a["logins"].as_array().unwrap().len(),
+        1,
+        "the parent's first password"
+    );
+    let row = stage_of(&app, &admin, "ADMITTED", &id).await;
+    assert_eq!(row["student"]["admission_no"], "2026/045");
+    assert_eq!(get(&app, "/admissions", &admin).await["open"], 0);
+    // The next number follows the last one
+    let next = get(&app, "/admissions/next-number", &admin).await;
+    assert_eq!(next["admission_no"], "2026/046");
+
+    // Twice is once: with the same number, or with another
+    let again = send(&app, "POST", &admit, &admin, Some(b)).await;
+    assert_eq!(
+        (again.status.as_u16(), &again.body["code"]),
+        (409, &json!("already_admitted"))
+    );
+    let other = admitted_as("2026/046", "Asha", "9811111111");
+    let again = send(&app, "POST", &admit, &admin, Some(other)).await;
+    assert_eq!(again.status, 409);
+    let found = get(&app, "/students?search=Asha", &admin).await;
+    assert_eq!(found["total"], 1);
+    refused(&app, "PUT", &form, &admin, json!({}), "already_admitted").await;
+    refused(
+        &app,
+        "PUT",
+        &step,
+        &admin,
+        json!({ "to": "CLOSED" }),
+        "already_admitted",
+    )
+    .await;
+
+    // A parent who is here already is linked only with the office's yes
+    let second = enquiry(&app, &admin, "Bina", "9811111111", None).await;
+    let admit = format!("/admissions/{second}/admit");
+    let mut b = admitted_as("2026/046", "Bina", "9811111111");
+    b["parent"] = json!("Parent of Asha");
+    let a = ok(&app, "POST", &admit, &admin, b.clone()).await;
+    assert_eq!(a["same"].as_array().unwrap().len(), 1, "{a}");
+    assert_eq!(
+        stage_of(&app, &admin, "OPEN", &second).await["stage"],
+        "NEW"
+    );
+    b["parent_is"] = json!(format!("known:{}", a["same"][0]["user_id"]));
+    let a = ok(&app, "POST", &admit, &admin, b).await;
+    assert_eq!(
+        (&a["errors"], &a["logins"]),
+        (&json!([]), &json!([])),
+        "the parent has a login"
+    );
+    assert_eq!(
+        stage_of(&app, &admin, "ADMITTED", &second).await["student"]["admission_no"],
+        "2026/046"
+    );
+}
+
+#[tokio::test]
+async fn an_enquiry_of_one_school_is_never_seen_by_another() {
+    let app = app(94).await;
+    let (one, _, _) = school_with_sections(&app, "ADM2").await;
+    let (two, _, _) = school_with_sections(&app, "ADM3").await;
+    let id = enquiry(&app, &one, "Chetan", "9822222222", None).await;
+    let list = get(&app, "/admissions", &two).await;
+    assert_eq!(
+        (&list["total"], &list["new"], &list["open"]),
+        (&json!(0), &json!(0), &json!(0))
+    );
+    for view in ["OPEN", "ADMITTED", "CLOSED"] {
+        let path = format!("/admissions?view={view}");
+        assert_eq!(get(&app, &path, &two).await["total"], 0);
+    }
+    let classes = get(&app, "/classes", &two).await;
+    let years = get(&app, "/admissions", &two).await["years"].clone();
+    let b = json!({ "name": "Chetan", "class_id": classes[0]["id"], "academic_year_id": years[0]["id"],
+        "parent_name": "X", "phone": "9822222222", "source": "OTHER" });
+    for (method, path, body) in [
+        ("PUT", format!("/admissions/{id}"), b),
+        (
+            "PUT",
+            format!("/admissions/{id}/stage"),
+            json!({ "to": "CLOSED" }),
+        ),
+        ("PUT", format!("/admissions/{id}/form"), json!({})),
+        (
+            "POST",
+            format!("/admissions/{id}/admit"),
+            admitted_as("9", "Chetan", "9822222222"),
+        ),
+    ] {
+        let a = send(&app, method, &path, &two, Some(body)).await;
+        assert_eq!(a.status, 404, "{method} {path}");
+    }
+    // Nor a class or a year of the other school
+    let b = json!({ "client_id": uuid(), "name": "Chetan", "class_id": get(&app, "/classes", &one).await[0]["id"],
+        "academic_year_id": years[0]["id"], "parent_name": "X", "phone": "9822222222", "source": "OTHER" });
+    assert_eq!(
+        send(&app, "POST", "/admissions", &two, Some(b))
+            .await
+            .status,
+        404
+    );
+    assert_eq!(stage_of(&app, &one, "OPEN", &id).await["stage"], "NEW");
+}
+
+#[tokio::test]
+async fn a_child_admitted_for_the_next_year_holds_up_nothing() {
+    let app = app(95).await;
+    let (admin, a, _) = school_with_sections(&app, "ADM4").await;
+    let (old, _, _) = pupil(&app, &admin, "1", "A", "Geeta").await;
+    let next = ok(&app, "POST", "/years", &admin, json!({})).await["id"].clone();
+    let years = get(&app, "/admissions", &admin).await["years"].clone();
+    assert_eq!(years[1]["id"], next);
+    let id = enquiry(&app, &admin, "Dev", "9833333333", Some(&next)).await;
+    let admit = format!("/admissions/{id}/admit");
+    let a2 = ok(
+        &app,
+        "POST",
+        &admit,
+        &admin,
+        admitted_as("2", "Dev", "9833333333"),
+    )
+    .await;
+    assert_eq!(a2["errors"], json!([]));
+    // In the school without a class this year, and nothing to decide for it
+    let found = get(&app, "/students?search=Dev", &admin).await;
+    assert_eq!(found["rows"][0]["class_name"], Value::Null, "{found}");
+    assert_eq!(get(&app, "/years", &admin).await[0]["not_moved"], 1);
+    let start = format!("/years/{next}/start");
+    refused(
+        &app,
+        "POST",
+        &start,
+        &admin,
+        json!({}),
+        "students_not_moved",
+    )
+    .await;
+    let up = format!("/sections/{a}/move-up");
+    let plan = json!({ "students": [{ "id": old, "outcome": "REPEATED", "section_id": a }] });
+    ok(&app, "PUT", &up, &admin, plan).await;
+    assert_eq!(get(&app, "/years", &admin).await[0]["not_moved"], 0);
+    ok(&app, "POST", &start, &admin, json!({})).await;
+    let found = get(&app, "/students?search=Dev", &admin).await;
+    assert_eq!(found["rows"][0]["class_name"], "5");
+    // An enquiry for a year that is over is not admitted into it
+    let years = get(&app, "/admissions", &admin).await["years"].clone();
+    assert_eq!(years.as_array().unwrap().len(), 1);
+    assert_eq!(years[0]["id"], next);
+}
+
+#[tokio::test]
+async fn a_child_admitted_for_the_next_year_is_not_billed_before_it() {
+    let app = app(96).await;
+    let owner = owner(&app, "admissions@vidya.test").await;
+    let code = "ADM5";
+    let t = new_school(&app, code).await;
+    let class = json!({ "name": "5", "sections": ["A"] });
+    ok(&app, "POST", "/classes", &t, class).await;
+    add_student(&app, &t, "1", "5", ("Geeta", "9111111104")).await;
+    let next = ok(&app, "POST", "/years", &t, json!({})).await["id"].clone();
+    let id = enquiry(&app, &t, "Esha", "9844444444", Some(&next)).await;
+    let admit = format!("/admissions/{id}/admit");
+    let a = ok(
+        &app,
+        "POST",
+        &admit,
+        &t,
+        admitted_as("2", "Esha", "9844444444"),
+    )
+    .await;
+    assert_eq!(a["errors"], json!([]));
+    added_long_ago(code).await;
+    let make = json!({ "month": this_month() });
+    ok(&app, "POST", "/super/billing/bills", &owner, make).await;
+    assert_eq!(bill_row(&app, &owner, code).await["bill"]["students"], 1);
 }

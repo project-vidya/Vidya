@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 type Part = Schema["MyModule"];
 
 /** The page that still shows what is left of a part. Only parts that leave something have one. */
-const PAGE: Partial<Record<Module, string>> = { ATTENDANCE: "/admin/attendance", TIMETABLE: "/admin/timetable", ASSIGNMENTS: "/admin/homework", NOTICES: "/admin/notifications", BUSES: "/admin/buses", STAFF_ATTENDANCE: "/admin/staff-attendance", STAFF_LEAVE: "/admin/staff-leave", PAYROLL: "/admin/payroll", REQUESTS: "/admin/parent-requests", CERTIFICATES: "/admin/certificates", STUDY: "/admin/syllabus" };
+const PAGE: Partial<Record<Module, string>> = { ATTENDANCE: "/admin/attendance", TIMETABLE: "/admin/timetable", ASSIGNMENTS: "/admin/homework", NOTICES: "/admin/notifications", BUSES: "/admin/buses", STAFF_ATTENDANCE: "/admin/staff-attendance", STAFF_LEAVE: "/admin/staff-leave", PAYROLL: "/admin/payroll", REQUESTS: "/admin/parent-requests", CERTIFICATES: "/admin/certificates", STUDY: "/admin/syllabus", ENQUIRIES: "/admin/admissions" };
 
 /** What the school has, in groups with their parts. What it does not have is never named here, unless it left something to look at. */
 export function PlanPage() {
