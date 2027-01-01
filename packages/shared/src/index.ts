@@ -11,6 +11,7 @@ export * from "./homework";
 export * from "./gradebook";
 export * from "./leave";
 export * from "./payroll";
+export * from "./ptm";
 export * from "./results";
 export * from "./staff";
 export * from "./text";

@@ -78,12 +78,12 @@ See [Syllabus](SYLLABUS.md), which currently specifies chapter lists and read ac
 
 ### Support and school setup
 
-- [ ] Define and implement PTM meeting scheduling after choosing who creates slots, who books, capacity, cancellation and reminder behavior.
+- [x] PTM meetings with booking, built on the branch `ptm` with the wave 3 defaults: see [PTM](PTM.md). Reminders wait for a job runner; the owner's screen check is open.
 - [ ] Define and implement the admission form and applicant-to-student workflow, including required fields and status transitions.
 - [ ] Define and implement UDISE+ export against the required current school/year format and validation rules.
 - [ ] Finish school branding review and specify the paid study-content scope, licensing and plan price before building content distribution.
 
-Family requests and certificates are merged; PTM is the remaining documented part of Support. Library implementation is already active above. The tracker does not mark the admission or UDISE+ items ready for coding until their missing field/workflow requirements are written down. See [Plan](PLAN.md), [Requests](REQUESTS.md), [Syllabus](SYLLABUS.md) and [Legal questions](LEGAL_TO_CONFIRM.md).
+Family requests, certificates and PTM are built. Library implementation is already active above. The tracker does not mark the admission or UDISE+ items ready for coding until their missing field/workflow requirements are written down. See [Plan](PLAN.md), [Requests](REQUESTS.md), [Syllabus](SYLLABUS.md) and [Legal questions](LEGAL_TO_CONFIRM.md).
 
 ## Phase inventory
 

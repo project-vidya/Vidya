@@ -41,7 +41,7 @@ const parts: { key: keyof typeof icons; text?: string; to?: Href; roles: Me["rol
   { key: "payslips", to: "/payslips", roles: ["SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT", "TEACHER", "DRIVER", "OTHER_STAFF"], module: "PAYROLL" },
   { key: "complaints", text: "writeSchool", to: "/requests", roles: ["PARENT"], module: "REQUESTS" },
   { key: "certificates", to: "/certificates", roles: ["PARENT"], module: "CERTIFICATES" },
-  { key: "meetings", roles: ["PARENT", "TEACHER"] },
+  { key: "meetings", to: "/ptm", roles: ["PARENT"], module: "PTM" },
 ];
 
 /** Whoever starts from the classes has these parts in them and in the side menu. The tiles stay for what somebody is besides that. */

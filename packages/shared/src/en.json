@@ -3708,7 +3708,9 @@
     "noClass": "{{name}} has no class this year.",
     "cancelledLine": "This PTM was cancelled.",
     "noRight": "You cannot set up a PTM for this class.",
-    "setupLine": "Pick a day and times for the parents of your class"
+    "setupLine": "Pick a day and times for the parents of your class",
+    "earlier": "15 minutes earlier",
+    "later": "15 minutes later"
   },
   "openAs": {
     "twoStep": "First switch on two-step login in My account on the school panel.",
