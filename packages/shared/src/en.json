@@ -1441,7 +1441,10 @@
     "bill_mode_wrong": "Online payment of Vidya bills is not built. Mark it paid as cash, cheque, UPI or bank transfer.",
     "no_admin": "This school has no admin who can log in, so nobody would get the message.",
     "picture_wrong": "This is no photo we can read. Choose a JPEG, PNG or WebP.",
-    "storage_down": "Photos cannot be saved or shown just now. Please try again in a few minutes."
+    "storage_down": "Photos cannot be saved or shown just now. Please try again in a few minutes.",
+    "month_first_day": "The bills of a month can be made from its 2nd day on, when every student of the 1st is known.",
+    "month_too_old": "Bills can be made only for this month or the month before.",
+    "paid_before_month": "The bill's month had not begun on this day."
   },
   "fees": {
     "tab": {
@@ -1649,7 +1652,7 @@
     "month": "Month",
     "make": "Make bills for {{month}}",
     "makeTitle": "Make the bills for {{month}}?",
-    "makeText": "Each school that is billed gets one bill, for the students it had on 1 {{month}}. A school that has its bill already keeps it as it is. A school on trial is not billed.",
+    "makeText": "Each school that is billed gets one bill, for the students it had on 1 {{month}}. A school that has its bill already keeps it as it is. A school on trial is not billed. A bill cannot be taken back.",
     "made": "New bills: {{made}}. Already there: {{already}}. Without students: {{none}}.",
     "bills": "Bills",
     "total": "Billed",

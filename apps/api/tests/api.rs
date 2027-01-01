@@ -24236,24 +24236,36 @@ async fn concessions_optional_fees_and_reminders_follow_their_rules() {
 
 // ── Vidya's own bill ────────────────────────────────────────────────────────
 
-/// The first day of this month in India, as the API writes it.
+/// The first day of the month the test bills, as the API writes it: this month, or on its 1st, when
+/// this month cannot be billed yet, the month before.
 fn this_month() -> String {
     use chrono::Datelike;
     let today = vidya_api::superadmin::today_in_india();
-    today.with_day(1).unwrap().to_string()
+    let first = today.with_day(1).unwrap();
+    match today == first {
+        true => first - chrono::Months::new(1),
+        false => first,
+    }
+    .to_string()
 }
 
-/// Students added long ago, so that they count on the first of this month. Past the API.
+/// The school and its students added long ago, so that they count on the first of that month. Past
+/// the API.
 async fn added_long_ago(code: &str) {
     use sea_orm::ConnectionTrait;
     let school = school_id(code).await;
     let c = sea_orm::Database::connect(std::env::var("DATABASE_URL").unwrap())
         .await
         .unwrap();
-    let sql = format!(
-        "UPDATE students SET created_at = created_at - INTERVAL 40 DAY WHERE school_id = {school}"
-    );
-    c.execute_unprepared(&sql).await.unwrap();
+    for (table, column) in [
+        ("students", "created_at"),
+        ("subscriptions", "period_start"),
+    ] {
+        let sql = format!(
+            "UPDATE {table} SET {column} = {column} - INTERVAL 40 DAY WHERE school_id = {school}"
+        );
+        c.execute_unprepared(&sql).await.unwrap();
+    }
 }
 
 /// This school's row on the billing page of this month.
@@ -24274,11 +24286,10 @@ async fn vidya_bills_are_made_once_a_month_for_the_students_on_the_first() {
     add_student(&app, &t, "1", "5", ("Geeta", "9111111101")).await;
     add_student(&app, &t, "2", "5", ("Rita", "9111111102")).await;
     added_long_ago("BILL1").await;
-    // Added today: not there on the first, unless today is the first
+    // Added today: not there on the first
     add_student(&app, &t, "3", "5", ("Sita", "9111111103")).await;
     let empty = new_school(&app, "BILL2").await;
     let month = this_month();
-    let today_is_first = vidya_api::superadmin::today_in_india().to_string() == month;
 
     // A school's login is refused on every route of the owner
     for (method, path) in [
@@ -24295,18 +24306,21 @@ async fn vidya_bills_are_made_once_a_month_for_the_students_on_the_first() {
     let b = json!({ "month": format!("{}02", &month[..8]) });
     let a = send(&app, "POST", "/super/billing/bills", &owner, Some(b)).await;
     assert_eq!(a.body["code"], "month_wrong");
-    let next =
-        chrono::NaiveDate::parse_from_str(&month, "%Y-%m-%d").unwrap() + chrono::Months::new(1);
+    let today = vidya_api::superadmin::today_in_india();
+    let next = chrono::Datelike::with_day(&today, 1).unwrap() + chrono::Months::new(1);
     let b = json!({ "month": next.to_string() });
     let a = send(&app, "POST", "/super/billing/bills", &owner, Some(b)).await;
     assert_eq!(a.body["code"], "month_ahead");
+    let b = json!({ "month": "2020-01-01" });
+    let a = send(&app, "POST", "/super/billing/bills", &owner, Some(b)).await;
+    assert_eq!(a.body["code"], "month_too_old");
 
     assert_eq!(bill_row(&app, &owner, "BILL1").await["bill"], Value::Null);
     let make = json!({ "month": month });
     ok(&app, "POST", "/super/billing/bills", &owner, make.clone()).await;
     let row = bill_row(&app, &owner, "BILL1").await;
     let bill = row["bill"].clone();
-    let students = if today_is_first { 3 } else { 2 };
+    let students = 2;
     assert_eq!(bill["students"], students, "{row}");
     assert_eq!(bill["price_per_student"], 20.0);
     assert_eq!(bill["total"], json!(20.0 * f64::from(students)));
@@ -24361,7 +24375,6 @@ async fn vidya_bills_are_made_once_a_month_for_the_students_on_the_first() {
 
     // Paid by hand, outside the app
     let paid = format!("/super/billing/bills/{id}/paid");
-    let today = vidya_api::superadmin::today_in_india();
     for (b, code) in [
         (
             json!({ "paid_on": today, "mode": "UPI" }),
@@ -24374,6 +24387,10 @@ async fn vidya_bills_are_made_once_a_month_for_the_students_on_the_first() {
         (
             json!({ "paid_on": today.succ_opt(), "mode": "CASH" }),
             "day_ahead",
+        ),
+        (
+            json!({ "paid_on": "2020-01-05", "mode": "CASH" }),
+            "paid_before_month",
         ),
     ] {
         let a = send(&app, "PUT", &paid, &owner, Some(b)).await;

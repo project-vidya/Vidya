@@ -11,12 +11,12 @@ A bill here is only a record: no money moves through the app, and nothing is sen
 | 1 | Price | ₹20 for one student and month (`billing::PRICE`). A price agreed with one school stands in `subscriptions.price` and wins; there is no screen to set it yet |
 | 2 | Tax | 0 % until you set it (`billing::TAX_PERCENT`, [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md) point 7) |
 | 3 | Who is billed | Schools that are open, on a subscription that is running (ACTIVE or GRACE). A trial, a suspended or a cancelled school is not billed, and neither is a school with no student on the 1st |
-| 4 | Students counted | Those of the school on the 1st of the month in India: added by the end of that day and not left before it |
-| 5 | Making bills | You press **Make bills for <month>** on the Billing page, once the month has begun. One bill per school and month. Pressing it again adds only what is missing (a school added since) and changes no bill |
+| 4 | Students counted | Those of the school on the 1st of the month in India: added by the end of that day and not left before it. Whether one has left is read as it stands today: a student who left before the 1st and came back later in the month counts |
+| 5 | Making bills | You press **Make bills for <month>** on the Billing page, for this month from its 2nd day on (so that every student of the 1st counts), or for the month before. Older months are refused: they would be billed by today's plans and prices. One bill per school and month. Pressing it again adds only what is missing (a school added since) and changes no bill |
 | 6 | Number | `VID-2027-01-00012`: the month and the school's number. No counter, because each school has one bill a month |
 | 7 | Due | On the 15th of the month, and never sooner than 7 days after the bill was made. Late from the day after |
 | 8 | Send invoice | A message in the app to the school's admins that the bill of the month is ready, with its number. It names no amount: that stands only on the panel. It can be sent again as a reminder while the bill is not paid |
-| 9 | Mark paid | By hand, when the money has come outside the app: the day, cash, cheque, UPI or bank transfer, and the cheque number or UTR (not for cash). It cannot be taken back on the panel yet |
+| 9 | Mark paid | By hand, when the money has come outside the app: the day (not before the bill's month), cash, cheque, UPI or bank transfer, and the cheque number or UTR (not for cash). It cannot be taken back on the panel yet |
 | 10 | The school | Admin, principal and accountant (right See school) see the school's own bills under **Vidya bill**, newest first |
 | 11 | Add a school | As in the prototype: name, code, board, district, the office head's name, mobile and staff ID, and the plan. The mobile is kept as a contact only. The first login number and password show once on the screen: nothing is sent by SMS, so you give them to the office head. The school's office then goes through its own set-up checklist |
 
