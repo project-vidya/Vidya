@@ -185,17 +185,45 @@ async fn student(db: &SchoolDb, id: u64) -> Res<students::Model> {
     db.one(q).await?.ok_or(NOT_FOUND)
 }
 
-/// A student has one TC. Whatever else waits for it, one of a kind at a time.
-async fn check_new(db: &SchoolDb, student: u64, kind: CertificateKind) -> Res<()> {
-    let q = certificate_requests::Entity::find()
-        .filter(Ce::StudentId.eq(student))
-        .filter(Ce::Kind.eq(CertificateKind::Tc))
-        .filter(Ce::State.eq(CertificateState::Issued));
-    if db.count(q).await? > 0 {
-        return Err(bad("tc_issued"));
+/// Whether an issued TC still stands: the student has not come back since.
+async fn has_tc(db: &SchoolDb, student: &students::Model) -> Res<bool> {
+    if student.status == "ACTIVE" {
+        return Ok(false);
     }
     let q = certificate_requests::Entity::find()
-        .filter(Ce::StudentId.eq(student))
+        .filter(Ce::StudentId.eq(student.id))
+        .filter(Ce::Kind.eq(CertificateKind::Tc))
+        .filter(Ce::State.eq(CertificateState::Issued));
+    Ok(db.count(q).await? > 0)
+}
+
+/// What can be issued for this student now. A Bonafide says that the student is here; a character
+/// certificate and a TC are also for one who has left or passed out, the TC once.
+async fn kinds_for(db: &SchoolDb, student: &students::Model) -> Res<Vec<CertificateKind>> {
+    let here = student.status == "ACTIVE";
+    let tc = !has_tc(db, student).await?;
+    let all = [
+        (CertificateKind::Bonafide, here),
+        (CertificateKind::Character, true),
+        (CertificateKind::Tc, tc),
+    ];
+    Ok(all
+        .into_iter()
+        .filter(|(_, ok)| *ok)
+        .map(|(k, _)| k)
+        .collect())
+}
+
+/// The rules for a new certificate of this kind: it can be issued, and none of its kind waits.
+async fn check_new(db: &SchoolDb, student: &students::Model, kind: CertificateKind) -> Res<()> {
+    if !kinds_for(db, student).await?.contains(&kind) {
+        return Err(bad(match kind {
+            CertificateKind::Tc => "tc_issued",
+            _ => "student_gone",
+        }));
+    }
+    let q = certificate_requests::Entity::find()
+        .filter(Ce::StudentId.eq(student.id))
         .filter(Ce::Kind.eq(kind))
         .filter(Ce::State.eq(CertificateState::Waiting));
     if db.count(q).await? > 0 {
@@ -204,14 +232,17 @@ async fn check_new(db: &SchoolDb, student: u64, kind: CertificateKind) -> Res<()
     Ok(())
 }
 
-/// What waits for a student who leaves gets no answer any more.
-pub(crate) async fn close_waiting(db: &SchoolDb, student: u64) -> Res<()> {
-    let q = certificate_requests::Entity::update_many()
-        .col_expr(Ce::State, Expr::value(CertificateState::Cancelled))
-        .col_expr(Ce::DecidedAt, Expr::value(Utc::now().trunc_subsecs(3)))
-        .filter(Ce::StudentId.eq(student))
-        .filter(Ce::State.eq(CertificateState::Waiting));
-    db.update(q).await?;
+/// A Bonafide that waits for a student who leaves gets no answer any more: it says the student is here.
+pub(crate) async fn close_waiting(db: &SchoolDb, students: &[u64]) -> Res<()> {
+    for part in students.chunks(1000) {
+        let q = certificate_requests::Entity::update_many()
+            .col_expr(Ce::State, Expr::value(CertificateState::Cancelled))
+            .col_expr(Ce::DecidedAt, Expr::value(Utc::now().trunc_subsecs(3)))
+            .filter(Ce::StudentId.is_in(part.to_vec()))
+            .filter(Ce::Kind.eq(CertificateKind::Bonafide))
+            .filter(Ce::State.eq(CertificateState::Waiting));
+        db.update(q).await?;
+    }
     Ok(())
 }
 
@@ -287,17 +318,11 @@ async fn issue_now(
     let db = &a.db;
     may_issue(a, c.kind)?;
     let pupil = student(db, c.student_id).await?;
-    if c.kind == CertificateKind::Tc {
-        let q = certificate_requests::Entity::find()
-            .filter(Ce::StudentId.eq(c.student_id))
-            .filter(Ce::Kind.eq(CertificateKind::Tc))
-            .filter(Ce::State.eq(CertificateState::Issued));
-        if db.count(q).await? > 0 {
-            return Err(bad("tc_issued"));
-        }
-    } else if pupil.status != "ACTIVE" {
-        // Bonafide and character are for who is here now
-        return Err(bad("student_gone"));
+    if !kinds_for(db, &pupil).await?.contains(&c.kind) {
+        return Err(bad(match c.kind {
+            CertificateKind::Tc => "tc_issued",
+            _ => "student_gone",
+        }));
     }
     let open = c.kind == CertificateKind::Tc && fees_open(db, c.student_id).await?;
     c.dues_reason = dues_reason_of(open, dues_reason)?;
@@ -339,8 +364,15 @@ async fn issue_now(
             db.update(q).await?;
         }
     }
+    let mut to = to;
     if c.kind == CertificateKind::Tc && pupil.status == "ACTIVE" {
         leaves(a, year, &pupil).await?;
+        // A parent whose login was blocked with it cannot open the app to read it
+        let q = users::Entity::find()
+            .filter(users::Column::Id.is_in(to.clone()))
+            .filter(users::Column::IsActive.eq(true));
+        let open: Vec<u64> = db.all(q).await?.into_iter().map(|u| u.id).collect();
+        to.retain(|id| open.contains(id));
     }
     if !to.is_empty() {
         let (title, body) = said_text(c.kind, true, &pupil);
@@ -390,10 +422,7 @@ pub async fn ask(a: Auth, Json(b): Json<NewCertificate>) -> Res<Json<Made>> {
     if let Some(id) = sent_before(db, &client_id, a.user.id, &b).await? {
         return Ok(Json(Made { id }));
     }
-    if child.status != "ACTIVE" {
-        return Err(NOT_FOUND);
-    }
-    check_new(db, child.id, b.kind).await?;
+    check_new(db, &child, b.kind).await?;
     let mut c = draft(&a, client_id, &b, purpose);
     c.id = db
         .insert(certificate_requests::ActiveModel {
@@ -456,8 +485,8 @@ pub struct ChildCertificates {
     pub id: u64,
     pub name: String,
     pub name_hi: Option<String>,
-    /// False for a child who has left
-    pub may_ask: bool,
+    /// What can be asked for now: a child who has left gets no Bonafide, and a TC once
+    pub kinds: Vec<CertificateKind>,
     /// The newest first
     pub certificates: Vec<FamilyCertificate>,
 }
@@ -475,10 +504,14 @@ pub async fn mine(a: Auth) -> Res<Json<Vec<ChildCertificates>>> {
         .filter(Ce::StudentId.is_in(own.iter().map(|s| s.id)))
         .order_by_desc(Ce::Id);
     let all = db.all(q).await?;
-    let children = own.into_iter().map(|s| {
+    let mut kinds = vec![];
+    for s in &own {
+        kinds.push(kinds_for(db, s).await?);
+    }
+    let children = own.into_iter().zip(kinds).map(|(s, kinds)| {
         let of_child = all.iter().filter(|c| c.student_id == s.id);
         ChildCertificates {
-            may_ask: s.status == "ACTIVE",
+            kinds,
             certificates: of_child
                 .map(|c| FamilyCertificate {
                     id: c.id,
@@ -591,6 +624,7 @@ pub async fn refuse(
     let note = typed(&b.note, NOTE_MAX, "note_needed")?;
     let q = certificate_requests::Entity::find_by_id(id).lock_exclusive();
     let before = db.one(q).await?.ok_or(NOT_FOUND)?;
+    may_issue(&a, before.kind)?;
     if before.state != CertificateState::Waiting || version(&before) != b.version {
         return Err(changed_meanwhile());
     }

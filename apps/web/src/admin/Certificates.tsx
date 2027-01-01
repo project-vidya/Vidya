@@ -195,7 +195,7 @@ function One({ row: r, off, onPrint, onClose }: { row: Row; off: boolean; onPrin
       {page.data?.fees_open && <p className="rounded-xl bg-black p-4 font-semibold text-white">{t("desk.feesOpen", { name })}</p>}
       <div className="flex flex-wrap gap-2">
         {waits && (r.kind !== "TC" || issuesTc(me)) && <Button className="h-11" disabled={r.kind === "TC" && page.isPending} onClick={askIssue}><FileBadge aria-hidden /> {t("desk.issue")}</Button>}
-        {waits && <Button variant="outline" className="h-11" onClick={askRefuse}><X aria-hidden /> {t("desk.refuse")}</Button>}
+        {waits && (r.kind !== "TC" || issuesTc(me)) && <Button variant="outline" className="h-11" onClick={askRefuse}><X aria-hidden /> {t("desk.refuse")}</Button>}
         {r.state === "ISSUED" && <Button variant="outline" className="h-11" onClick={() => void onPrint(r.id)}><Printer aria-hidden /> {t("desk.print")}</Button>}
       </div>
       <AskDialog ask={ask} onClose={() => setAsk(null)} />

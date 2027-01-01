@@ -4477,6 +4477,7 @@ async fn nobody_gets_more_rights_through_somebody_else() {
         "LOCK_MARKS",
         "WRITE_REMARKS",
         "SEE_STAFF_LEAVE",
+        "SEE_REQUESTS",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
     }
@@ -4633,6 +4634,7 @@ async fn rights_that_rest_today_protect_a_login_too() {
         "WRITE_REMARKS",
         "SEE_STAFF_LEAVE",
         "SEE_TIMETABLE",
+        "SEE_REQUESTS",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
     }
@@ -5882,6 +5884,8 @@ async fn every_school_begins_with_everything() {
             "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" => json!("ATTENDANCE"),
             "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" => json!("ATTENDANCE"),
             "SEE_FEES" | "COLLECT_FEES" | "MANAGE_FEES" => json!("FEE_RECORDS"),
+            "SEE_REQUESTS" | "ANSWER_REQUESTS" => json!("REQUESTS"),
+            "ISSUE_CERTIFICATES" => json!("CERTIFICATES"),
             _ => Value::Null,
         };
         assert_eq!(p["module"], module, "{p}");
@@ -5944,6 +5948,7 @@ async fn the_owner_makes_plans_and_both_logs_show_it() {
             "EVERYDAY",
             "LMS",
             "TRANSPORT",
+            "SUPPORT",
             "FEES",
             "ADMISSIONS",
             "STAFF"
@@ -8795,8 +8800,14 @@ async fn nobody_links_themself_or_somebody_with_more_rights() {
     let (user_id, principal) = (json!(user), json!(principal));
     not_changed(&app, &office, &path, link(&kamla["user_id"]), "forbidden").await;
     give(&app, &admin, user, "LINK_PARENTS", "SCHOOL").await;
-    // A parent sees the attendance and the assignments, and this one would get a parent's password
-    for right in ["SEE_ATTENDANCE", "SEE_STUDENT_LEAVE", "SEE_HOMEWORK"] {
+    // A parent sees the attendance, the assignments and the own requests, and this one would get a
+    // parent's password
+    for right in [
+        "SEE_ATTENDANCE",
+        "SEE_STUDENT_LEAVE",
+        "SEE_HOMEWORK",
+        "SEE_REQUESTS",
+    ] {
         not_changed(&app, &office, &path, link(&kamla["user_id"]), "forbidden").await;
         give(&app, &admin, user, right, "SCHOOL").await;
     }
@@ -10148,6 +10159,7 @@ async fn a_change_of_links_waits_for_what_is_going_on() {
         "SEE_ATTENDANCE",
         "SEE_STUDENT_LEAVE",
         "SEE_HOMEWORK",
+        "SEE_REQUESTS",
         "LINK_PARENTS",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
@@ -20850,7 +20862,7 @@ async fn parents_write_to_the_school_and_read_its_answer() {
     // The log says what happened, never what was written
     let log = whole_log(s.school).await;
     assert!(log.contains("request_written") && log.contains("request_answered"));
-    for words in [PRIVATE, "call the driver", "spoken", "again"] {
+    for words in [PRIVATE, "call the driver", "spoken", "It happened"] {
         assert!(!log.contains(words), "{words}");
     }
 }
@@ -21105,9 +21117,22 @@ async fn a_tc_is_issued_once_and_the_student_leaves() {
     // One TC for a student, whoever asks
     let tc = wants(s.three, "TC", "again");
     refused(&app, "POST", "/certificates", &s.admin, tc, "tc_issued").await;
-    // A child who has left gets no other certificate
-    let b = wants(s.three, "CHARACTER", "for the new school");
+    // A child who has left gets no Bonafide, but a character certificate
+    let b = wants(s.three, "BONAFIDE", "for the bank");
     refused(&app, "POST", "/certificates", &s.admin, b, "student_gone").await;
+    let b = wants(s.three, "CHARACTER", "for the new school");
+    let made = ok(&app, "POST", "/certificates", &s.admin, b).await;
+    let row = certificate_row(&app, &s.admin, &made["id"]).await;
+    assert_eq!(row["number"], format!("CC-{year}-001"));
+    // Back at the school, the child can get a Bonafide and later a TC again
+    let path = format!("/students/{}/status", s.three);
+    let b = json!({ "status": "ACTIVE" });
+    assert_eq!(
+        send(&app, "PUT", &path, &s.admin, Some(b)).await.status,
+        204
+    );
+    let b = wants(s.three, "BONAFIDE", "for the bank");
+    ok(&app, "POST", "/certificates", &s.admin, b).await;
 
     // The office makes one from the list of students; it prints the child and the school
     let made = ok(
@@ -21129,8 +21154,9 @@ async fn a_tc_is_issued_once_and_the_student_leaves() {
     assert!(page["left_on"].is_string(), "{page}");
     let student = get(&app, &format!("/students/{}", s.one), &s.admin).await;
     assert_eq!(student["status"], "LEFT");
-    // The family of another child is still there
-    assert_eq!(get(&app, mine, &s.kamla).await[0]["may_ask"], true);
+    // The family of another child is still there, and may ask for everything
+    let kinds = &get(&app, mine, &s.kamla).await[0]["kinds"];
+    assert_eq!(kinds, &json!(["BONAFIDE", "CHARACTER", "TC"]));
 }
 
 // ── Leave of a student ──────────────────────────────────────────────────────

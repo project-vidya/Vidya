@@ -44,12 +44,12 @@ function Mine() {
       {q.isPending ? <Loading /> : !d ? <Problem error={q.error} retry={() => void q.refetch()} /> : (
         <>
           <ErrorLine error={q.error} />
-          {me.modules.includes("CERTIFICATES") && d.some((x) => x.may_ask) && <Button icon={Plus} text={t("desk.ask")} onPress={() => router.push({ pathname: "/certificates", params: { form: "new" } })} />}
+          {me.modules.includes("CERTIFICATES") && d.some((x) => x.kinds.length > 0) && <Button icon={Plus} text={t("desk.ask")} onPress={() => router.push({ pathname: "/certificates", params: { form: "new" } })} />}
           {!d.length && <Box><T>{t("home.noChildren")}</T></Box>}
           {d.map((child) => (
             <View key={child.id} style={s.part}>
               <Heading>{localName(child)}</Heading>
-              {!child.may_ask && <T color={c.muted}>{t("desk.childLeft", { name: localName(child) })}</T>}
+              {!child.kinds.includes("BONAFIDE") && <T color={c.muted}>{t("desk.childLeft", { name: localName(child) })}</T>}
               {child.certificates.length ? child.certificates.map((x) => <Certificate key={x.id} x={x} onBack={() => setBack(x)} />) : <T>{t("desk.noCertificates")}</T>}
             </View>
           ))}
@@ -92,14 +92,17 @@ function AskForm() {
 function Form({ all }: { all: Child[] }) {
   const { t } = useTranslation();
   const client = useQueryClient();
-  const children = all.filter((x) => x.may_ask);
+  const children = all.filter((x) => x.kinds.length > 0);
   const [chosen, setChild] = useState<number | undefined>();
-  const [kind, setKind] = useState<Kind>("BONAFIDE");
+  const [chosenKind, setKind] = useState<Kind>("BONAFIDE");
   const [purpose, setPurpose] = useState("");
   const [missing, setMissing] = useState(false);
   const sent = useRef<{ student_id: number; kind: Kind; purpose: string; client_id: string }>(undefined);
   // Where there is only one, nobody has to choose
   const child = children.length === 1 ? children[0] : children.find((x) => x.id === chosen);
+  // A child who has left gets no Bonafide, and a TC only once
+  const kinds = KINDS.filter((k) => !child || child.kinds.includes(k));
+  const kind = kinds.includes(chosenKind) ? chosenKind : kinds[0]!;
   const m = useMutation({
     mutationFn: () => {
       // A lost answer and a second press are one request on the server
@@ -125,7 +128,7 @@ function Form({ all }: { all: Child[] }) {
       <Box>
         <T kind="small" style={s.strong}>{t("desk.which")}</T>
         <View style={s.choices} accessibilityRole="radiogroup">
-          {KINDS.map((k) => <Choice key={k} text={t(`desk.certKind.${k}`)} on={kind === k} onPress={() => edit(setKind)(k)} />)}
+          {kinds.map((k) => <Choice key={k} text={t(`desk.certKind.${k}`)} on={kind === k} onPress={() => edit(setKind)(k)} />)}
         </View>
         {kind === "TC" && <T kind="strong">{t("desk.tcWarning")}</T>}
       </Box>

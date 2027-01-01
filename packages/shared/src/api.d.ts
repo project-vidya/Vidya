@@ -2548,7 +2548,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** What parents wrote to the school, those that wait first, then the newest */
+        /** What parents wrote to the school, the newest first */
         get: operations["list_parent_requests"];
         put?: never;
         post?: never;
@@ -4337,8 +4337,8 @@ export interface components {
             certificates: components["schemas"]["FamilyCertificate"][];
             /** Format: int64 */
             id: number;
-            /** @description False for a child who has left */
-            may_ask: boolean;
+            /** @description What can be asked for now: a child who has left gets no Bonafide, and a TC once */
+            kinds: components["schemas"]["CertificateKind"][];
             name: string;
             name_hi?: string | null;
         };

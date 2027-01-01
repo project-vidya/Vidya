@@ -62,3 +62,14 @@ CREATE TABLE syllabus_chapters (
   FOREIGN KEY (school_id, subject_id) REFERENCES subjects (school_id, id),
   FOREIGN KEY (school_id, exam_id) REFERENCES exams (school_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Whoever gives new passwords or links parents sees with it what a parent's login shows, now also what the
+-- parent wrote to the school. Whoever has one of these rights gets what it needs, as in 0021 and 0027
+INSERT INTO access_role_permissions (school_id, access_role_id, permission, reach)
+  SELECT DISTINCT school_id, access_role_id, 'SEE_REQUESTS', 'SCHOOL' FROM access_role_permissions
+  WHERE permission IN ('MANAGE_LOGINS', 'LINK_PARENTS') AND reach = 'SCHOOL';
+INSERT INTO user_permissions (school_id, user_id, permission, reach, ends_on, given_by, given_at)
+  SELECT school_id, user_id, 'SEE_REQUESTS', 'SCHOOL', IF(COUNT(ends_on) < COUNT(*), NULL, MAX(ends_on)), MIN(given_by), MAX(given_at)
+  FROM user_permissions
+  WHERE permission IN ('MANAGE_LOGINS', 'LINK_PARENTS') AND reach = 'SCHOOL'
+  GROUP BY school_id, user_id;

@@ -11,7 +11,7 @@
 
 use crate::{
     attendance::uuid,
-    auth::{Auth, my_children, share_users},
+    auth::{Auth, lock_users, my_children, share_users},
     codes::parents_of_each,
     db::{Page, SchoolDb},
     error::*,
@@ -42,7 +42,7 @@ const NEW_PER_DAY: u64 = 10;
 
 // ── A student as the office sees it ─────────────────────────────────────────
 
-#[derive(Serialize, ToSchema)]
+#[derive(Clone, Serialize, ToSchema)]
 pub struct DeskStudent {
     pub id: u64,
     /// The student ID of the school
@@ -222,6 +222,8 @@ pub async fn write(a: Auth, Json(b): Json<NewParentRequest>) -> Res<Json<Made>> 
         let mine = students::Entity::find_by_id(student).filter(my_children(&a).await?);
         db.one(mine).await?.ok_or(NOT_FOUND)?;
     }
+    // Held, so that the same request twice at once is counted once, and the day's limit holds
+    lock_users(db, vec![a.user.id]).await?;
     let q = complaints::Entity::find().filter(C::ClientId.eq(&client_id));
     if let Some(r) = db.one(q).await? {
         let same = (r.raised_by, r.student_id, r.category, &r.message)
@@ -432,7 +434,7 @@ const PREVIEW: usize = 140;
 
 fn rows(
     all: Vec<Request>,
-    students: &mut HashMap<u64, DeskStudent>,
+    students: &HashMap<u64, DeskStudent>,
     users: &HashMap<u64, users::Model>,
     replies: &HashMap<u64, u64>,
 ) -> Vec<ParentRequestRow> {
@@ -442,7 +444,7 @@ fn rows(
             id: r.id,
             kind: r.category,
             status: r.status,
-            student: r.student_id.and_then(|s| students.remove(&s)),
+            student: r.student_id.and_then(|s| students.get(&s).cloned()),
             written_by: by.map(|u| u.name.clone()).unwrap_or_default(),
             written_by_id: by.map(|u| u.login_id.clone()).unwrap_or_default(),
             message: crate::notify::cut(&r.message, PREVIEW),
@@ -454,7 +456,7 @@ fn rows(
     shown.collect()
 }
 
-/// What parents wrote to the school, those that wait first, then the newest
+/// What parents wrote to the school, the newest first
 #[utoipa::path(get, operation_id = "list_parent_requests", path = "/requests", tag = "requests", params(RequestsQuery),
     responses((status = 200, body = ParentRequests)))]
 pub async fn list(a: Auth, Query(q): Query<RequestsQuery>) -> Res<Json<ParentRequests>> {
@@ -476,7 +478,7 @@ pub async fn list(a: Auth, Query(q): Query<RequestsQuery>) -> Res<Json<ParentReq
     let waiting = complaints::Entity::find().filter(C::Status.eq(RequestStatus::Waiting));
     let waiting = db.count(waiting).await?;
     let ids: Vec<u64> = page.rows.iter().filter_map(|r| r.student_id).collect();
-    let mut students = desk_students(db, &ids).await?;
+    let students = desk_students(db, &ids).await?;
     let users = names_of(db, page.rows.iter().map(|r| r.raised_by)).await?;
     let q = complaint_replies::Entity::find()
         .filter(Rp::ComplaintId.is_in(page.rows.iter().map(|r| r.id)));
@@ -485,7 +487,7 @@ pub async fn list(a: Auth, Query(q): Query<RequestsQuery>) -> Res<Json<ParentReq
         *replies.entry(r.complaint_id).or_insert(0) += 1;
     }
     Ok(Json(ParentRequests {
-        rows: rows(page.rows, &mut students, &users, &replies),
+        rows: rows(page.rows, &students, &users, &replies),
         total: page.total,
         waiting,
     }))
@@ -523,13 +525,13 @@ pub async fn one(a: Auth, Path(id): Path<u64>) -> Res<Json<OneParentRequest>> {
         .filter(Rp::ComplaintId.eq(id))
         .order_by_asc(Rp::Id);
     let replies = db.all(q).await?;
-    let mut students = desk_students(db, &r.student_id.into_iter().collect::<Vec<_>>()).await?;
+    let students = desk_students(db, &r.student_id.into_iter().collect::<Vec<_>>()).await?;
     let named = replies.iter().map(|x| x.user_id).chain([r.raised_by]);
     let users = names_of(db, named).await?;
     let message = r.message.clone();
     let count = HashMap::from([(r.id, replies.len() as u64)]);
     let raised_by = r.raised_by;
-    let row = rows(vec![r], &mut students, &users, &count).remove(0);
+    let row = rows(vec![r], &students, &users, &count).remove(0);
     let replies = replies.into_iter().map(|x| OfficeReply {
         from_family: x.user_id == raised_by,
         internal: x.is_internal,

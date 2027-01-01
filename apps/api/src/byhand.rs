@@ -728,7 +728,7 @@ pub(crate) async fn leaves(
     db.update(q).await?;
     set_outcome(db, year, old.id, "LEFT").await?;
     close_waiting(db, Some(old.id)).await?;
-    certificates::close_waiting(db, old.id).await?;
+    certificates::close_waiting(db, &[old.id]).await?;
     block_leaving(db, &[old.id]).await?;
     let (before, after) = (
         json!({ "status": old.status, "left_on": old.left_on }),
