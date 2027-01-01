@@ -89,3 +89,18 @@ test("a response arriving after logout schedules nothing", async () => {
   expect(state.schedule).not.toHaveBeenCalled();
   expect(state.pending).toEqual([]);
 });
+
+test("a due alarm survives delayed delivery and is not recreated after delivery", async () => {
+  const at = Date.now();
+  state.rows = [upcoming()];
+  await syncBusReminders(true);
+  vi.spyOn(Date, "now").mockReturnValue(at + 90_000);
+  state.pending[0]!.content.body = "A reminder in the previous language";
+  await syncBusReminders(true);
+  expect(state.cancel).not.toHaveBeenCalled();
+  expect(state.schedule).toHaveBeenCalledTimes(1);
+  expect(state.pending).toHaveLength(1);
+  state.pending = [];
+  await syncBusReminders(true);
+  expect(state.schedule).toHaveBeenCalledTimes(1);
+});

@@ -56,17 +56,19 @@ export async function syncBusReminders(enabled?: boolean) {
   }
   await change(async () => {
     if (ended !== login.ended || version !== revision) return;
-    const now = Date.now();
+    // The server retains an unstarted trip through its tracking window. Keep an existing
+    // inexact alarm after its due time; it may still be waiting for Android delivery.
     const wanted = new Map(rows.flatMap((row) => {
       const at = Date.parse(row.at);
-      if (!(at > now)) return [];
+      if (!Number.isFinite(at)) return [];
       const request = reminderRequest(row, at);
       return [[request.identifier, request] as const];
     }));
     for (const old of await Notifications.getAllScheduledNotificationsAsync()) {
       if (!isBusReminder(old.identifier)) continue;
       const next = wanted.get(old.identifier);
-      if (next && next.content.title === old.content.title && next.content.body === old.content.body) {
+      const alreadyDue = next && next.trigger.date <= Date.now();
+      if (next && (alreadyDue || (next.content.title === old.content.title && next.content.body === old.content.body))) {
         wanted.delete(old.identifier);
       } else await Notifications.cancelScheduledNotificationAsync(old.identifier);
     }

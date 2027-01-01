@@ -61,3 +61,5 @@ The distance rule is in `apps/api/src/bus_stops.rs` and `packages/shared/src/bus
 - A driver whose own child rides the own trip sees no switch for the messages there.
 - Changing the hours of a trip does not move its stops. The bus page of the panel then says "Some stops are outside the hours of
   the trip", and no message goes for those stops until their times are changed.
+
+A pending reminder that is already due stays eligible until the tracking window ends, so a delayed Android alarm can still appear. After delivery, synchronization does not schedule the same past start again.

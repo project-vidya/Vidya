@@ -54,20 +54,21 @@ fn reminder_times(
     now: NaiveDateTime,
     weekdays: u8,
     from: NaiveTime,
+    to: NaiveTime,
     started_today: bool,
 ) -> impl Iterator<Item = DateTime<Utc>> {
     (0..=REMINDER_DAYS).filter_map(move |days| {
         let day = now.date() + TimeDelta::days(days);
         let at = day.and_time(from);
         (runs_on(day, weekdays)
-            && at > now
+            && (at > now || (days == 0 && now.time() < to))
             && at <= now + TimeDelta::days(REMINDER_DAYS)
             && (days != 0 || !started_today))
             .then(|| (at - INDIA_OFFSET).and_utc())
     })
 }
 
-/// Future starts of the driver's own active trips, to schedule on the phone.
+/// Starts of the driver's active trips. Today's unstarted trip remains until its tracking window ends.
 #[utoipa::path(get, path = "/me/bus-reminders", tag = "bus", responses((status = 200, body = [BusReminder])))]
 pub async fn my_reminders(a: Auth) -> Res<Json<Vec<BusReminder>>> {
     let now = now_in_india();
@@ -105,7 +106,13 @@ pub async fn my_reminders(a: Auth) -> Res<Json<Vec<BusReminder>>> {
         let Some(name) = buses.get(&t.bus_id) else {
             continue;
         };
-        for at in reminder_times(now, t.weekdays, t.track_from, started.contains(&t.id)) {
+        for at in reminder_times(
+            now,
+            t.weekdays,
+            t.track_from,
+            t.track_to,
+            started.contains(&t.id),
+        ) {
             rows.push(BusReminder {
                 trip_id: t.id,
                 bus_name: name.clone(),
@@ -706,6 +713,7 @@ mod tests {
                 at(now),
                 days,
                 NaiveTime::from_hms_opt(5, 0, 0).unwrap(),
+                NaiveTime::from_hms_opt(6, 0, 0).unwrap(),
                 started,
             )
             .map(|d| d.format("%Y-%m-%d %H:%M").to_string())
@@ -714,7 +722,11 @@ mod tests {
         // A Sunday start at 05:00 in India falls on Saturday in UTC.
         assert_eq!(times("2026-12-27 04:59", 64, false), ["2026-12-26 23:30"]);
         assert!(times("2026-12-27 04:59", 64, true).is_empty());
-        assert_eq!(times("2026-12-27 05:00", 64, false), ["2027-01-02 23:30"]);
+        assert_eq!(
+            times("2026-12-27 05:00", 64, false),
+            ["2026-12-26 23:30", "2027-01-02 23:30"]
+        );
         assert_eq!(times("2026-12-27 04:59", 65, true), ["2026-12-27 23:30"]);
+        assert_eq!(times("2026-12-27 06:00", 64, false), ["2027-01-02 23:30"]);
     }
 }
