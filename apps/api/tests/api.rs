@@ -815,6 +815,19 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("POST /me/bus-trips/{id}/start", "D", "", "BUSES"),
     ("POST /me/bus-trips/{id}/stop", "D", "", ""),
     ("POST /me/bus-trips/{id}/place", "D", "", "BUSES"),
+    (
+        "PUT /bus-trips/{id}/stops",
+        "A",
+        "CHANGE_BUSES",
+        "BUS_STOPS+BUSES",
+    ),
+    (
+        "POST /me/bus-trips/{id}/boarding",
+        "D",
+        "",
+        "BUS_STOPS+BUSES",
+    ),
+    ("PUT /me/bus-alerts", "P", "", "BUS_STOPS+BUSES"),
     ("GET /years", "ARC", "SEE_SCHOOL", ""),
     ("POST /years", "A", "MANAGE_YEAR", ""),
     ("POST /years/{id}/start", "A", "MANAGE_YEAR", ""),
@@ -2045,6 +2058,247 @@ async fn only_the_right_people_see_the_bus() {
         "one was taken off the bus"
     );
     assert_eq!(left[0]["student_id"], "1001");
+}
+
+#[tokio::test]
+async fn the_bus_is_near_only_for_parents_who_asked_and_once_a_run() {
+    let app = app(252).await;
+    let admin = login(&app, "ABC01", "ADMIN1").await;
+    let trip = |plate: &str, way: &str, ids: Value, to: &str| {
+        json!({ "bus_name": "Bus 4", "registration_no": plate, "direction": way,
+            "driver_login_id": "D1", "weekdays": 127, "track_from": "00:00", "track_to": to,
+            "is_active": true, "student_ids": ids })
+    };
+    let to_school = trip("HR39A1", "PICKUP", json!(["1001", "1002"]), "23:59");
+    let id = ok(&app, "POST", "/bus-trips", &admin, to_school.clone()).await["id"].clone();
+    // Riya rides another bus, which is open only a minute after midnight
+    let other = trip("HR39A2", "DROP", json!(["1003"]), "00:01");
+    let other = ok(&app, "POST", "/bus-trips", &admin, other).await["id"].clone();
+
+    // The office puts the stops on the map, and each child at one
+    let stops = async |trip: &Value, b: Value| {
+        let path = format!("/bus-trips/{trip}/stops");
+        send(&app, "PUT", &path, &admin, Some(b)).await
+    };
+    let stop = |name: &str, lat: f64, lng: f64, due: &str, ids: Value| json!({ "id": null, "name": name, "lat": lat, "lng": lng, "due_at": due, "student_ids": ids });
+    let civil = stop("Civil Lines", 29.1492, 75.7217, "07:05", json!(["1001"]));
+    let model = stop("Model Town", 29.2000, 75.8000, "07:20", json!(["1002"]));
+    let both = json!({ "stops": [civil.clone(), model.clone()] });
+    let riya = stop("Civil Lines", 29.1492, 75.7217, "07:05", json!(["1003"]));
+    let a = stops(&id, json!({ "stops": [riya] })).await;
+    assert_eq!(
+        a.body,
+        json!({ "unknown": ["1003"] }),
+        "she is not on this bus"
+    );
+    let twice = stop("Model Town", 29.2, 75.8, "07:20", json!(["1001"]));
+    let a = stops(&id, json!({ "stops": [civil.clone(), twice] })).await;
+    assert_eq!(a.body["code"], "stop_twice");
+    let a = stops(
+        &id,
+        json!({ "stops": [stop(" ", 29.2, 75.8, "07:20", json!([]))] }),
+    )
+    .await;
+    assert_eq!(a.body["code"], "stop_name_wrong");
+    let a = stops(
+        &id,
+        json!({ "stops": [stop("Gate", 0.0, 0.0, "07:20", json!([]))] }),
+    )
+    .await;
+    assert_eq!(a.body["code"], "stop_place_wrong");
+    let late = stop("Gate", 29.2, 75.8, "07:20", json!(["1003"]));
+    let a = stops(&other, json!({ "stops": [late] })).await;
+    assert_eq!(a.body["code"], "stop_outside_hours");
+    let again = stop(
+        "Civil Lines",
+        29.1492,
+        75.7217,
+        "07:05",
+        json!(["1001", " 1001"]),
+    );
+    let a = stops(&id, json!({ "stops": [again] })).await;
+    assert_eq!(a.status, 200, "{}", a.body);
+    assert_eq!(stops(&id, both).await.status, 200);
+    // Saving the trip again keeps who stands where
+    ok(&app, "PUT", &format!("/bus-trips/{id}"), &admin, to_school).await;
+    let all = get(&app, "/bus-trips", &admin).await;
+    let mine = all
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == id)
+        .unwrap();
+    let names: Vec<_> = mine["stops"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| &s["name"])
+        .collect();
+    assert_eq!(names, ["Civil Lines", "Model Town"]);
+    let at = |t: &Value, who: &str| {
+        let kids = t["students"].as_array().unwrap();
+        kids.iter()
+            .find(|k| k["student_id"] == who)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(at(mine, "1001")["stop_id"], mine["stops"][0]["id"]);
+    assert_eq!(at(mine, "1002")["stop_id"], mine["stops"][1]["id"]);
+
+    // Asha's mother and Riya's mother ask for the messages, Asha's father does not
+    let mother = login(&app, "ABC01", "P1001").await;
+    let father = login(&app, "ABC01", "P1001-2").await;
+    let kavita = login(&app, "ABC01", "T1").await;
+    let alert = async |who: &str, child: &str, on: bool| {
+        let b = json!({ "student_id": child, "on": on });
+        send(&app, "PUT", "/me/bus-alerts", who, Some(b))
+            .await
+            .status
+    };
+    assert_eq!(alert(&mother, "1001", true).await, 204);
+    assert_eq!(
+        alert(&mother, "1001", true).await,
+        204,
+        "twice is no mistake"
+    );
+    assert_eq!(alert(&kavita, "1003", true).await, 204);
+    assert_eq!(alert(&mother, "1003", true).await, 404, "not her child");
+    assert_eq!(alert(&father, "1001", false).await, 204);
+    let asha = login(&app, "ABC01", "1001").await;
+    assert_eq!(
+        alert(&asha, "1001", true).await,
+        403,
+        "a student has no bus"
+    );
+
+    // What each sees: only the own children and their stops
+    let trip_of = async |who: &str| {
+        let all = get(&app, "/me/bus-trips", who).await;
+        all.as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == id)
+            .cloned()
+    };
+    let hers = trip_of(&mother).await.unwrap();
+    assert_eq!(hers["stops"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        (
+            at(&hers, "1001")["alert"].clone(),
+            at(&hers, "1002")["alert"].clone()
+        ),
+        (json!(true), json!(false))
+    );
+    let his = trip_of(&father).await.unwrap();
+    assert_eq!(his["students"].as_array().unwrap().len(), 1);
+    assert_eq!(his["stops"].as_array().unwrap().len(), 1);
+    assert_eq!(at(&his, "1001")["alert"], false);
+    assert_eq!(trip_of(&kavita).await, None, "Riya is on the other bus");
+
+    let driver = login(&app, "ABC01", "D1").await;
+    let act = async |who: &str, what: &str, b: Value| {
+        let path = format!("/me/bus-trips/{id}/{what}");
+        send(&app, "POST", &path, who, Some(b)).await
+    };
+    let board = async |child: &str, state: Value| {
+        let b = json!({ "student_id": child, "state": state });
+        act(&driver, "boarding", b).await
+    };
+    let place = async |lat: f64, lng: f64| {
+        let a = act(&driver, "place", json!({ "lat": lat, "lng": lng })).await;
+        assert_eq!(a.status, 204, "{}", a.body);
+    };
+    let heard = async |who: &str, kind: &str| {
+        let i = get(&app, "/me/notifications", who).await;
+        let rows = i["rows"].as_array().unwrap().clone();
+        rows.into_iter()
+            .filter(|r| r["kind"] == kind)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        board("1001", json!("ON")).await.body["code"],
+        "bus_not_started"
+    );
+    assert_eq!(act(&driver, "start", json!({})).await.status, 204);
+
+    // Far away nothing, near the stop once, however often the phone says so
+    place(29.30, 75.90).await;
+    assert!(heard(&mother, "bus_near").await.is_empty());
+    place(29.1500, 75.7220).await;
+    place(29.1495, 75.7218).await;
+    let near = heard(&mother, "bus_near").await;
+    assert_eq!(near.len(), 1);
+    assert!(near[0]["title"].as_str().unwrap().contains("Civil Lines"));
+    assert!(near[0]["body"].as_str().unwrap().contains("Asha"));
+    for (who, what) in [(&father, "bus_near"), (&kavita, "bus_near")] {
+        assert!(heard(who, what).await.is_empty());
+    }
+    // Her father turns it on now: he still hears it on this run, she not again
+    assert_eq!(alert(&father, "1001", true).await, 204);
+    place(29.1500, 75.7220).await;
+    assert_eq!(heard(&father, "bus_near").await.len(), 1);
+    assert_eq!(heard(&mother, "bus_near").await.len(), 1);
+    assert_eq!(alert(&father, "1001", false).await, 204);
+
+    // Getting on: once a run, also after Not coming and back
+    assert_eq!(board("1001", json!("ON")).await.status, 204);
+    assert_eq!(board("1001", json!("NOT_COMING")).await.status, 204);
+    assert_eq!(board("1001", json!("ON")).await.status, 204);
+    assert_eq!(board("1002", json!("NOT_COMING")).await.status, 204);
+    assert_eq!(board("1002", Value::Null).await.status, 204);
+    let on = heard(&mother, "bus_on").await;
+    assert_eq!(on.len(), 1);
+    assert!(on[0]["title"].as_str().unwrap().contains("got on Bus 4"));
+    assert!(heard(&father, "bus_on").await.is_empty());
+    assert_eq!(
+        board("1003", json!("ON")).await.status,
+        404,
+        "not on this bus"
+    );
+    let other_driver = login(&app, "XYZ01", "D1").await;
+    let path = format!("/me/bus-trips/{id}/boarding");
+    let b = json!({ "student_id": "1001", "state": "ON" });
+    assert_eq!(
+        send(&app, "POST", &path, &other_driver, Some(b))
+            .await
+            .status,
+        404
+    );
+    let seen = trip_of(&driver).await.unwrap();
+    assert_eq!(
+        (
+            at(&seen, "1001")["boarding"].clone(),
+            at(&seen, "1002")["boarding"].clone()
+        ),
+        (json!("ON"), Value::Null)
+    );
+    assert_eq!(
+        at(&seen, "1001")["alert"],
+        Value::Null,
+        "the driver does not see who asked"
+    );
+
+    // Stopped: the place is gone as before, and nothing is tapped. Started again it is the same run
+    assert_eq!(act(&driver, "stop", json!({})).await.status, 204);
+    assert_eq!(trip_of(&mother).await.unwrap()["live"], Value::Null);
+    assert_eq!(
+        board("1001", json!("ON")).await.body["code"],
+        "bus_not_started"
+    );
+    assert_eq!(act(&driver, "start", json!({})).await.status, 204);
+    place(29.1500, 75.7220).await;
+    assert_eq!(board("1001", json!("ON")).await.status, 204);
+    assert_eq!(heard(&mother, "bus_near").await.len(), 1);
+    assert_eq!(heard(&mother, "bus_on").await.len(), 1);
+
+    // Outside the hours nothing is tapped
+    let mut closed = trip("HR39A1", "PICKUP", json!(["1001", "1002"]), "00:01");
+    closed["track_to"] = json!("00:01");
+    ok(&app, "PUT", &format!("/bus-trips/{id}"), &admin, closed).await;
+    assert_eq!(
+        board("1001", json!("ON")).await.body["code"],
+        "bus_outside_hours"
+    );
 }
 
 #[tokio::test]
@@ -4910,16 +5164,20 @@ async fn a_part_goes_before_its_group_and_that_before_the_plan() {
     let see = async |what: &str| {
         let me = get(&app, "/me", &admin).await;
         let has = |list: &str, module: &str| me[list].as_array().unwrap().contains(&json!(module));
-        let (on, stops) = (has("modules", "BUSES"), has("soon", "BUS_STOPS"));
+        let (on, stops) = (has("modules", "BUSES"), has("modules", "BUS_STOPS"));
         let a = send(&app, "GET", "/bus-trips", &admin, None).await;
         match on {
             true => assert_eq!(a.status, 200, "{what}: {}", a.body),
             false => assert_eq!(a.body["code"], "module_off", "{what}"),
         }
         let page = get(&app, &path, &owner).await;
-        for module in ["TRANSPORT", "BUSES"] {
-            assert_eq!(line(&page, module)["on"], on, "{what}: {module}");
-        }
+        assert_eq!(line(&page, "BUSES")["on"], on, "{what}: BUSES");
+        // The group is on while one of its parts is
+        assert_eq!(
+            line(&page, "TRANSPORT")["on"],
+            on || stops,
+            "{what}: TRANSPORT"
+        );
         (on, stops, page)
     };
     // Of each row: what holds without a switch of the part, with one that gives it, with one that
@@ -5126,7 +5384,6 @@ async fn a_group_is_hidden_and_shown_and_its_parts_stay_as_they_were() {
     let (yes, no) = (true, false);
     let bus = ["TRANSPORT", "BUSES"];
     let fees = ["FEE_RECORDS", "FEE_RECEIPTS", "ONLINE_PAYMENT"];
-    let stops_and_fees = json!([&["BUS_STOPS"], &fees[..]].concat());
 
     // The whole group, twice: no mistake, and one line in the log
     assert_eq!(hide("TRANSPORT", true).await, 204);
@@ -5148,20 +5405,24 @@ async fn a_group_is_hidden_and_shown_and_its_parts_stay_as_they_were() {
     assert_eq!(hide("TRANSPORT", false).await, 204);
     assert_eq!(hide("TRANSPORT", false).await, 204);
     let (on, soon, rows) = see(&bus).await;
-    assert_eq!((on, soon), (everyday_and(&[]), stops_and_fees.clone()));
-    assert_eq!(rows, [([no, no], [no, no]), ([yes, no], [yes, no])]);
+    assert_eq!((on, soon), (everyday_and(&["BUS_STOPS"]), json!(fees)));
+    // The group is on through its other part, the stops
+    assert_eq!(rows, [([no, yes], [no, yes]), ([yes, no], [yes, no])]);
     assert_eq!(hide("BUSES", false).await, 204);
     let (on, soon, rows) = see(&bus).await;
-    assert_eq!((on, soon), (everyday_and(&["BUSES"]), stops_and_fees));
+    assert_eq!(
+        (on, soon),
+        (everyday_and(&["BUSES", "BUS_STOPS"]), json!(fees))
+    );
     assert_eq!(rows, [([no, yes], [no, yes]); 2]);
 
     // The same with what is in every plan
     assert_eq!(hide("NOTICES", true).await, 204);
     assert_eq!(hide("EVERYDAY", true).await, 204);
-    assert_eq!(see(&bus).await.0, json!(["BUSES"]));
+    assert_eq!(see(&bus).await.0, json!(["BUSES", "BUS_STOPS"]));
     assert_eq!(hide("EVERYDAY", false).await, 204);
     let (on, _, rows) = see(&["EVERYDAY", "NOTICES"]).await;
-    assert_eq!(on, json!(["ATTENDANCE", "CALENDAR", "BUSES"]));
+    assert_eq!(on, json!(["ATTENDANCE", "CALENDAR", "BUSES", "BUS_STOPS"]));
     assert_eq!(rows, [([no, yes], [no, yes]), ([yes, no], [yes, no])]);
 
     // Nothing of it bought, or nothing of it built
@@ -5400,13 +5661,13 @@ async fn every_school_begins_with_everything() {
         "ASSIGNMENTS",
         "EXAMS",
         "BUSES",
+        "BUS_STOPS",
         "STAFF_ATTENDANCE",
         "STAFF_LEAVE",
         "PAYROLL",
     ]);
     let soon = json!([
         "STUDY",
-        "BUS_STOPS",
         "FEE_RECORDS",
         "FEE_RECEIPTS",
         "ONLINE_PAYMENT",
@@ -5767,6 +6028,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "ASSIGNMENTS",
             "EXAMS",
             "BUSES",
+            "BUS_STOPS",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -5779,6 +6041,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "ASSIGNMENTS",
             "EXAMS",
             "BUSES",
+            "BUS_STOPS",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -5810,6 +6073,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
     let row = line(&page, "NOTICES");
     assert_eq!((&row["hidden"], &row["on"]), (&json!(true), &json!(false)));
     switch(&app, &owner, id, "BUSES", json!(false)).await;
+    // The stops stay: the group gives them
     assert_eq!(
         on(&abc).await,
         json!([
@@ -5818,6 +6082,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "TIMETABLE",
             "ASSIGNMENTS",
             "EXAMS",
+            "BUS_STOPS",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -5830,6 +6095,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "ASSIGNMENTS",
             "EXAMS",
             "BUSES",
+            "BUS_STOPS",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -5873,6 +6139,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "TIMETABLE",
             "ASSIGNMENTS",
             "EXAMS",
+            "BUS_STOPS",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -19564,7 +19831,10 @@ async fn payroll_of_another_school_does_not_exist_here() {
     let extras = |user: u64| format!("/staff/{user}/extras");
     ok(&app, "POST", &extras(user), &xyz, extra.clone()).await;
     approve(&app, &xyz, "2026-10").await;
-    leaves(&app, &xyz, user, Some("2026-12-31".parse().unwrap())).await;
+    // A last day ahead, so that the login still works whatever day the test runs
+    let last = ahead(40);
+    let month = last.format("%Y-%m").to_string();
+    leaves(&app, &xyz, user, Some(last)).await;
     let theirs = get(&app, &format!("/staff/{user}/pay"), &xyz).await;
     let slip = theirs["payslips"][0]["id"].clone();
     let salary = theirs["salaries"][0]["id"].clone();
@@ -19576,11 +19846,11 @@ async fn payroll_of_another_school_does_not_exist_here() {
     let many = json!({ "user_ids": [own, user], "kind": "BONUS", "name": "x", "amount": 5 });
     for (method, path, body) in [
         ("GET", format!("/staff/{user}/pay"), json!({})),
-        ("GET", format!("/payroll/F{user}-2026-12"), json!({})),
+        ("GET", format!("/payroll/F{user}-{month}"), json!({})),
         ("GET", format!("/payroll/2026-10/people/{user}"), json!({})),
         (
             "PUT",
-            format!("/payroll/F{user}-2026-12/check"),
+            format!("/payroll/F{user}-{month}/check"),
             json!({ "version": version }),
         ),
         ("PUT", format!("/staff/{user}/pay-details"), details()),
