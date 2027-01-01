@@ -35,7 +35,7 @@ The first line replaces the decision of 25/12/2026, "ID and password for everybo
 | --- | --- | --- | --- |
 | 1 | [Student code](#1-students-log-in-with-a-code) | **Built**: a code only, message to the parents at each new phone | Nothing |
 | 2 | [Parents linked to students](#2-parents-and-staff-as-today-parents-linked-to-students) | **Built**: several parents, add, join, separate, remove, a yes or no before each upload | Nothing |
-| 3 | [Open as another user](#3-open-as-another-user) | Nothing | All of it. Comes last |
+| 3 | [Open as another user](#3-open-as-another-user) | Read-only web and phone previews, session controls, audit and notices on `open-as` | Merge and manual screen review |
 | 4 | [Permission switches](#4-permissions-as-switches) | **Built**: switches for each role and person, teachers open only their classes | Own roles of a school, later |
 | 5 | [Modules by plan](#5-modules-by-plan) | **Built**: plans, extras for one school, hiding | Names and prices of your plans |
 | 6 | [Gradebook per class](#6-a-gradebook-for-each-class) | Empty tables | Subjects per class, screens |
@@ -159,9 +159,9 @@ Each student has a random code such as `K7M4XP` and types only that, in the scho
 
 **What it does.** Somebody in the office sees the system exactly as a parent, student or colleague sees it, to help them: "my child's marks are missing". Without asking for their password or code.
 
-**Postponed on 28/12/2026: the last step.** Its rules below are put to you again before any code.
+**Step 7 is implemented on `open-as`.** Merge and manual screen review are pending. The owner approved the four access decisions listed below.
 
-This is the most sensitive part of the redesign, because one person acts under the name of another, with children's data. **You decided that it exists and that it needs a permission. All rules below are proposals.**
+This is the most sensitive part of the redesign, because one person acts under the name of another, with children's data. The feature requires its own permission.
 
 **Who may do it, and as whom**
 
@@ -201,7 +201,9 @@ Nobody can open: a school admin, the principal, themselves, a blocked login, or 
 - The person is told by a message in the app: who, when, how long and why. For a student the parents are told.
 - Admin and principal see a list of all openings. The opener cannot change or delete it.
 
-**What exists today.** Nothing. The activity log has one `user_id`, so it cannot say who acted as whom. Super Admin can give a school admin a new password, and that stands only in the Super Admin log, not in the school's.
+**Preview coverage.** The school panel opens a staff preview from the staff profile and shows the available classes, calendar and timetable. On the phone, staff can find eligible student, parent and staff logins. The phone preview includes permitted attendance, homework, exam schedules, class tests and report cards, plus classes, calendar and timetable. Staff who still need to set their first password cannot be previewed. A student must have a parent login that can receive the notice.
+
+The server allows only the listed GET routes, with both users' access checked on every request. The preview keeps its own in-memory token and clears the view at Stop or expiry. The school admin and principal can see preview history in the school panel, and the activity log records both people.
 
 **What has to change**
 
@@ -528,17 +530,17 @@ Each step is a pull request of its own, with its tests, that you check. Migratio
 
 ## Answers to the open decisions
 
-On 28/12/2026 you said to start, with the recommendations below. Numbers 4 to 7 belong to "open as", which comes last: they are put to you again before that step.
+On 28/12/2026 you said to start, with the recommendations below. The owner confirmed decisions 4 through 7 before step 7 started.
 
 | # | Question | Answer |
 | --- | --- | --- |
 | 1 | Code with 6 signs, or 8? | 6, together with the rule that the student ID is asked too after many wrong tries |
 | 2 | Who may look up codes? | The office for all, class teachers for their own section. "Support" is the school's office, not your own team. The parents get a message when a code is used on a new phone |
 | 3 | What does a student login not show? | Fees, address, parents' details, the live bus and the driver's phone. These only for parents |
-| 4 | "Open as": only looking, or also acting? | Later. Recommended: only looking |
-| 5 | Can only staff get the "open as" permission, and never an admin or principal be opened? | Later. Recommended: yes to both |
-| 6 | Is the person told that somebody opened their login? | Later. Recommended: yes, always. For students the parents |
-| 7 | May you as Super Admin open a user of a school? | Later. Recommended: not in the first version |
+| 4 | "Open as": only looking, or also acting? | Read-only |
+| 5 | Can only staff get the "open as" permission, and never an admin or principal be opened? | Yes to both |
+| 6 | Is the person told that somebody opened their login? | Yes, always. Notify the parents when the target is a student |
+| 7 | May you as Super Admin open a user of a school? | School users only in the first version |
 | 8 | May schools make their own roles, such as "Receptionist"? | Later. Ready-made roles first, with the database prepared, so that nothing has to be redone |
 | 9 | Which modules are in every plan? | Base, attendance, notices and calendar. All other groups are for higher plans or extras |
 | 10 | One gradebook for the class with a page for each section, or one for each section? | One for the class, so that all sections are measured the same way |
