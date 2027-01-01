@@ -116,6 +116,9 @@ pub enum Permission {
     IssueCertificates,
     /// The chapters of each subject for each exam of a class. Staff of the class and families read it without
     ChangeSyllabus,
+    /// Admission enquiries, from the first call to the form. Admitting a child needs `ChangeStudents` too,
+    /// which `admissions.rs` asks for
+    ManageAdmissions,
     /// Holidays, events, and the weekly days off
     ChangeCalendar,
     /// Of every section and every teacher. A teacher sees the own week without it
@@ -299,6 +302,8 @@ impl Permission {
             ManageLibrary => &[SeeLibrary],
             // Classes, subjects and exams are chosen from a list
             ChangeSyllabus => &[SeeSchool],
+            // An enquiry is for a class chosen from a list
+            ManageAdmissions => &[SeeSchool],
             // A payment is taken for a student found in a list
             CollectFees => &[SeeFees, SeeStudents],
             // Fees are set for the classes of a year, concessions for a student
@@ -325,6 +330,7 @@ impl Permission {
             SeeRequests | AnswerRequests => Some(Module::Requests),
             IssueCertificates => Some(Module::Certificates),
             ChangeSyllabus => Some(Module::Study),
+            ManageAdmissions => Some(Module::Enquiries),
             SeeFees | CollectFees | ManageFees => Some(Module::FeeRecords),
             SeeLibrary | ManageLibrary => Some(Module::Library),
             _ => None,
@@ -349,7 +355,7 @@ fn start(role: Role, permission: Permission) -> Reach {
             Role::Principal,
             SeeLog | SeeAttendance | SeeStudentLeave | SeeHomework | SeeTimetable | SeeStaffLeave
             | SeeMarks | LockMarks | PublishReportCards | SeeFees | SeeRequests | AnswerRequests
-            | SeeLibrary | ManageLibrary | ChangeSyllabus,
+            | SeeLibrary | ManageLibrary | ChangeSyllabus | ManageAdmissions,
         ) => Reach::School,
         (
             Role::Principal | Role::Accountant,

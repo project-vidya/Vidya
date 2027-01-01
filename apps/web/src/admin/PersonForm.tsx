@@ -110,17 +110,22 @@ export function EditStudent({ id, onCancel, onSaved }: { id: number; onCancel: (
   return <Load q={q}>{(s) => <StudentForm student={s} onCancel={onCancel} onSaved={onSaved} />}</Load>;
 }
 
-/** Without `student`: a new one, with the parent. */
-export function StudentForm({ student, onCancel, onSaved }: { student?: Schema["StudentDetail"]; onCancel: () => void; onSaved: Saved }) {
+/** What a new student's form starts with, such as an admission enquiry. */
+type Start = Partial<Record<"id" | "name" | "name_hi" | "class" | "dob" | "gender" | "parent" | "relation" | "phone", string>>;
+
+/** Without `student`: a new one, with the parent, sent to `send` where it is not the plain list of students. */
+export function StudentForm({ student, start, send, onCancel, onSaved }: {
+  student?: Schema["StudentDetail"]; start?: Start; send?: (body: Schema["StudentForm"]) => Promise<Schema["Saved"]>; onCancel: () => void; onSaved: Saved;
+}) {
   const { t } = useTranslation();
   const classes = useQuery({ queryKey: ["admin", "classes"], queryFn: () => get(school.GET("/api/v1/classes")) });
-  const [cls, setCls] = useState(student?.class_name ?? "");
+  const [cls, setCls] = useState(student?.class_name ?? start?.class ?? "");
   /** Who is here already with the name and phone of the parent. The form waits behind this question */
   const [same, setSame] = useState<Person[]>([]);
   const { m, form, wrong } = useSave<Schema["StudentForm"] | Schema["StudentChange"]>(
-    (body) => get(student
-      ? school.PUT("/api/v1/students/{id}", { params: { path: { id: student.id } }, body: body as Schema["StudentChange"] })
-      : school.POST("/api/v1/students", { body })),
+    (body) => student
+      ? get(school.PUT("/api/v1/students/{id}", { params: { path: { id: student.id } }, body: body as Schema["StudentChange"] }))
+      : send ? send(body as Schema["StudentForm"]) : get(school.POST("/api/v1/students", { body })),
     onSaved,
     setSame,
   );
@@ -154,9 +159,9 @@ export function StudentForm({ student, onCancel, onSaved }: { student?: Schema["
             <form ref={form} onSubmit={submit} className={asking ? "hidden" : "grid gap-4"}>
               <p className="text-sm text-muted-foreground">{t("people.mustFill")}</p>
               <div className="grid gap-4 sm:grid-cols-2">
-                {!student && <Field label={must("people.studentId")} help={t("codes.idHelp")} name="id" maxLength={30} autoCapitalize="characters" required error={wrong("id")} />}
-                <Field label={must("people.name")} name="name" defaultValue={student?.name} maxLength={100} required error={wrong("name")} />
-                <Field label={t("people.nameHi")} name="name_hi" lang="hi" defaultValue={student?.name_hi ?? ""} maxLength={100} error={wrong("name_hi")} />
+                {!student && <Field label={must("people.studentId")} help={t("codes.idHelp")} name="id" defaultValue={start?.id} maxLength={30} autoCapitalize="characters" required error={wrong("id")} />}
+                <Field label={must("people.name")} name="name" defaultValue={student?.name ?? start?.name} maxLength={100} required error={wrong("name")} />
+                <Field label={t("people.nameHi")} name="name_hi" lang="hi" defaultValue={student?.name_hi ?? start?.name_hi ?? ""} maxLength={100} error={wrong("name_hi")} />
                 <SelectField label={needsClass ? must("people.class") : t("people.class")} name="class" value={cls} onChange={(e) => setCls(e.target.value)} required={needsClass} error={wrong("class")}>
                   <NativeSelectOption value="">{t("people.choose")}</NativeSelectOption>
                   {open.map((c) => <NativeSelectOption key={c.id} value={c.name}>{c.name}</NativeSelectOption>)}
@@ -165,8 +170,8 @@ export function StudentForm({ student, onCancel, onSaved }: { student?: Schema["
                   {sections.map((s) => <NativeSelectOption key={s.id} value={s.name}>{s.name}</NativeSelectOption>)}
                 </SelectField>
                 <Field label={t("people.roll")} name="roll" inputMode="numeric" defaultValue={student?.roll_no ?? ""} maxLength={5} error={wrong("roll")} />
-                <Field label={t("people.dob")} name="dob" type="date" min="1930-01-01" max={today()} defaultValue={student?.dob ?? ""} error={wrong("dob")} />
-                <SelectField label={t("people.gender")} name="gender" defaultValue={student?.gender ?? ""} error={wrong("gender")}>
+                <Field label={t("people.dob")} name="dob" type="date" min="1930-01-01" max={today()} defaultValue={student?.dob ?? start?.dob ?? ""} error={wrong("dob")} />
+                <SelectField label={t("people.gender")} name="gender" defaultValue={student?.gender ?? start?.gender ?? ""} error={wrong("gender")}>
                   <NativeSelectOption value="">{t("people.choose")}</NativeSelectOption>
                   {["FEMALE", "MALE", "OTHER"].map((g) => <NativeSelectOption key={g} value={g}>{t(`gender.${g}`)}</NativeSelectOption>)}
                 </SelectField>
@@ -186,9 +191,9 @@ export function StudentForm({ student, onCancel, onSaved }: { student?: Schema["
                 ))
               ) : (
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label={must("people.parentName")} name="parent" maxLength={100} required error={wrong("parent")} />
-                  <Relation name="relation" error={wrong("relation")} />
-                  <Field label={t("people.phone")} help={t("people.phoneHelp")} name="phone" type="tel" maxLength={16} error={wrong("phone")} />
+                  <Field label={must("people.parentName")} name="parent" defaultValue={start?.parent} maxLength={100} required error={wrong("parent")} />
+                  <Relation name="relation" value={start?.relation} error={wrong("relation")} />
+                  <Field label={t("people.phone")} help={t("people.phoneHelp")} name="phone" type="tel" defaultValue={start?.phone} maxLength={16} error={wrong("phone")} />
                 </div>
               )}
               <div className="grid gap-4 sm:grid-cols-2">

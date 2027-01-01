@@ -250,17 +250,33 @@ pub async fn add_student(
     a: Auth,
     Json(b): Json<StudentForm>,
 ) -> Res<Json<Saved>> {
+    let year = locked_year(&a.db).await?.id;
+    let (saved, added) = add_one(&app, &a, year, &b).await?;
+    if added.is_some() {
+        a.db.commit().await?;
+    }
+    Ok(Json(saved))
+}
+
+/// One student with the parent into this year, with what the office sees then, and the new student's
+/// `id`. Without an `id` nothing was saved: the answer says what is wrong, or asks who the parent is.
+/// Whoever calls it holds the current year first, and commits.
+pub(crate) async fn add_one(
+    app: &App,
+    a: &Auth,
+    year: u64,
+    b: &StudentForm,
+) -> Res<(Saved, Option<u64>)> {
     let db = &a.db;
-    let year = locked_year(db).await?.id;
     let parent_is = b.parent_is.as_deref();
     let known = parent_is.and_then(known_id);
     lock_users(db, known.into_iter().collect()).await?;
-    let sheet = one_row(STUDENT_COLUMNS, &b, &[])?;
-    let checked = check_against_school(&a, year, &sheet, None).await?;
+    let sheet = one_row(STUDENT_COLUMNS, b, &[])?;
+    let checked = check_against_school(a, year, &sheet, None).await?;
     let mut errors = by_field(STUDENT_COLUMNS, &checked.errors);
     errors.extend(unknown_class(&checked));
     let Some(s) = checked.new.first().filter(|_| errors.is_empty()) else {
-        return refused(errors);
+        return Ok((refused(errors)?.0, None));
     };
     let mut matches = checked.matches();
     let same = matches.next();
@@ -270,15 +286,16 @@ pub async fn add_student(
     }
     let (parents, unanswered) = checked.parents(|_| parent_is);
     if let Some(same) = same.filter(|_| unanswered > 0) {
-        return Ok(Json(Saved {
+        let asked = Saved {
             errors: vec![],
             same: same.known.clone(),
             logins: vec![],
             code: None,
-        }));
+        };
+        return Ok((asked, None));
     }
     let SavedStudents { parents, .. } =
-        save_students(&a, &app.data_key, year, &checked, parents).await?;
+        save_students(a, &app.data_key, year, &checked, parents).await?;
     let q = students::Entity::find().filter(students::Column::AdmissionNo.eq(s.id.clone()));
     let id = db.one(q).await?.ok_or(NOT_FOUND)?.id;
 
@@ -298,13 +315,13 @@ pub async fn add_student(
         Some(after),
     )
     .await?;
-    a.db.commit().await?;
-    Ok(Json(Saved {
+    let saved = Saved {
         errors: vec![],
         same: vec![],
         logins,
         code,
-    }))
+    };
+    Ok((saved, Some(id)))
 }
 
 #[derive(Serialize, ToSchema)]
