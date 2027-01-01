@@ -892,6 +892,14 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
         "ISSUE_CERTIFICATES",
         "CERTIFICATES",
     ),
+    ("GET /classes/{id}/syllabus", "ARCTDO", "", "STUDY"),
+    (
+        "PUT /classes/{id}/syllabus",
+        "AR",
+        "CHANGE_SYLLABUS",
+        "STUDY",
+    ),
+    ("GET /me/syllabus", "ARCTDOPS", "", "STUDY"),
     ("GET /years", "ARC", "SEE_SCHOOL", ""),
     ("POST /years", "A", "MANAGE_YEAR", ""),
     ("POST /years/{id}/start", "A", "MANAGE_YEAR", ""),
@@ -1132,6 +1140,7 @@ const NEEDS: &[(&str, &[&str])] = &[
         "ISSUE_CERTIFICATES",
         &["SEE_STUDENTS", "SEE_PRIVATE_DETAILS", "SEE_SCHOOL"],
     ),
+    ("CHANGE_SYLLABUS", &["SEE_SCHOOL"]),
     ("CHANGE_CALENDAR", &[]),
     ("SEE_TIMETABLE", &[]),
     (
@@ -4640,6 +4649,7 @@ async fn nobody_gets_more_rights_through_somebody_else() {
         "PUBLISH_REPORT_CARDS",
         "SEE_REQUESTS",
         "ANSWER_REQUESTS",
+        "CHANGE_SYLLABUS",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
     }
@@ -5697,15 +5707,12 @@ async fn what_is_not_built_is_never_on() {
     for (module, on) in [
         ("ADMISSIONS", true),
         ("ENROLMENT", false),
-        ("STUDY", true),
+        ("PTM", true),
         ("FEES", false),
     ] {
         switch(&app, &owner, school, module, json!(on)).await;
     }
-    assert_eq!(
-        see().await,
-        json!(["STUDY", "ENQUIRIES", "ADMISSION_FORMS"])
-    );
+    assert_eq!(see().await, json!(["PTM", "ENQUIRIES", "ADMISSION_FORMS"]));
     // Every name at once
     for module in &missing {
         switch(&app, &owner, school, module, json!(true)).await;
@@ -5828,6 +5835,7 @@ async fn every_school_begins_with_everything() {
         "TIMETABLE",
         "ASSIGNMENTS",
         "EXAMS",
+        "STUDY",
         "BUSES",
         "BUS_STOPS",
         "REQUESTS",
@@ -5839,7 +5847,6 @@ async fn every_school_begins_with_everything() {
         "PAYROLL",
     ]);
     let soon = json!([
-        "STUDY",
         "PTM",
         "ONLINE_PAYMENT",
         "ENQUIRIES",
@@ -5928,6 +5935,7 @@ async fn every_school_begins_with_everything() {
             "SEE_FEES" | "COLLECT_FEES" | "MANAGE_FEES" => json!("FEE_RECORDS"),
             "SEE_REQUESTS" | "ANSWER_REQUESTS" => json!("REQUESTS"),
             "ISSUE_CERTIFICATES" => json!("CERTIFICATES"),
+            "CHANGE_SYLLABUS" => json!("STUDY"),
             _ => Value::Null,
         };
         assert_eq!(p["module"], module, "{p}");
@@ -6005,7 +6013,10 @@ async fn the_owner_makes_plans_and_both_logs_show_it() {
     // Retired: its schools keep it, others do not get it
     let active = format!("{path}/active");
     ok(&app, "PUT", &active, &owner, retire).await;
-    assert_eq!(get(&app, "/me", &admin).await["modules"], everyday_and(&[]));
+    assert_eq!(
+        get(&app, "/me", &admin).await["modules"],
+        everyday_and(&["STUDY"])
+    );
     put_on(&app, &owner, school, &id).await; // already there
     let abc = format!("/super/schools/{}/plan", school_id("ABC01").await);
     let to = json!({ "plan_id": id });
@@ -6202,6 +6213,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "TIMETABLE",
             "ASSIGNMENTS",
             "EXAMS",
+            "STUDY",
             "BUSES",
             "BUS_STOPS",
             "REQUESTS",
@@ -6219,6 +6231,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "TIMETABLE",
             "ASSIGNMENTS",
             "EXAMS",
+            "STUDY",
             "BUSES",
             "BUS_STOPS",
             "REQUESTS",
@@ -6265,6 +6278,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "TIMETABLE",
             "ASSIGNMENTS",
             "EXAMS",
+            "STUDY",
             "BUS_STOPS",
             "REQUESTS",
             "CERTIFICATES",
@@ -6281,6 +6295,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "TIMETABLE",
             "ASSIGNMENTS",
             "EXAMS",
+            "STUDY",
             "BUSES",
             "BUS_STOPS",
             "REQUESTS",
@@ -6330,6 +6345,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "TIMETABLE",
             "ASSIGNMENTS",
             "EXAMS",
+            "STUDY",
             "BUS_STOPS",
             "REQUESTS",
             "CERTIFICATES",
@@ -21199,6 +21215,194 @@ async fn a_tc_is_issued_once_and_the_student_leaves() {
     // The family of another child is still there, and may ask for everything
     let kinds = &get(&app, mine, &s.kamla).await[0]["kinds"];
     assert_eq!(kinds, &json!(["BONAFIDE", "CHARACTER", "TC"]));
+}
+
+// ── The syllabus ────────────────────────────────────────────────────────────
+
+fn chapters(subject: u64, exam: Option<u64>, titles: &[&str], version: &Value) -> Value {
+    let all: Vec<_> = titles
+        .iter()
+        .map(|t| json!({ "title": t, "title_hi": null }))
+        .collect();
+    json!({ "subject_id": subject, "exam_id": exam, "chapters": all, "version": version })
+}
+
+/// The chapters of each subject and list, as a family or the office sees them.
+fn titles_of(syllabus: &Value) -> Vec<(String, Value, Vec<String>)> {
+    let mut all = vec![];
+    for s in syllabus["subjects"].as_array().unwrap() {
+        for l in s["lists"].as_array().unwrap() {
+            let titles = l["chapters"].as_array().unwrap().iter();
+            let titles = titles.map(|c| c["title"].as_str().unwrap().to_string());
+            all.push((
+                s["name"].as_str().unwrap().to_string(),
+                l["exam_id"].clone(),
+                titles.collect(),
+            ));
+        }
+    }
+    all
+}
+
+#[tokio::test]
+async fn families_read_the_syllabus_of_their_own_class() {
+    use vidya_api::models::Role;
+    let app = app(24).await;
+    let s = Homes::new(&app, "DESK4").await;
+    let (_, accountant) = person(&app, s.school, "ACC1", Role::Accountant).await;
+    // Homes has Maths already
+    let maths = get(&app, "/subjects", &s.admin).await[0]["id"]
+        .as_u64()
+        .unwrap();
+    let sanskrit = subject_of_nobody(&app, &s.admin, "Sanskrit").await;
+    let year = year_now(&app, &s.admin).await;
+    let classes = get(&app, "/classes", &s.admin).await;
+    let five = classes[0]["id"].as_u64().unwrap();
+    let path = format!("/classes/{five}/subjects");
+    ok(
+        &app,
+        "PUT",
+        &path,
+        &s.admin,
+        of_class(year, &[(maths, false), (sanskrit, true)]),
+    )
+    .await;
+    // Child 1 takes Sanskrit, child 2 does not
+    let b = json!({ "year": year, "students": [{ "id": s.one, "subject_ids": [sanskrit] }] });
+    ok(
+        &app,
+        "PUT",
+        &format!("/sections/{}/student-subjects", s.a),
+        &s.admin,
+        b,
+    )
+    .await;
+    let half = exam_of(&app, &s.admin, five, None, "Half-yearly").await;
+    // Another class with its own syllabus
+    let six = ok(
+        &app,
+        "POST",
+        "/classes",
+        &s.admin,
+        json!({ "name": "6", "sections": ["A"] }),
+    )
+    .await["id"]
+        .as_u64()
+        .unwrap();
+    let path = format!("/classes/{six}/subjects");
+    ok(
+        &app,
+        "PUT",
+        &path,
+        &s.admin,
+        of_class(year, &[(maths, false)]),
+    )
+    .await;
+
+    let of = |class: u64| format!("/classes/{class}/syllabus");
+    let version = get(&app, &of(five), &s.admin).await["version"].clone();
+    let b = chapters(maths, Some(half), &["Numbers", "Fractions"], &version);
+    let saved = ok(&app, "PUT", &of(five), &s.admin, b.clone()).await;
+    // The old version is refused: somebody changed it in the meantime
+    is(
+        send(&app, "PUT", &of(five), &s.admin, Some(b)).await,
+        409,
+        "syllabus_changed",
+    );
+    let b = chapters(sanskrit, None, &["Alphabet"], &saved["version"]);
+    let saved = ok(&app, "PUT", &of(five), &s.admin, b).await;
+    let version = get(&app, &of(six), &s.admin).await["version"].clone();
+    ok(
+        &app,
+        "PUT",
+        &of(six),
+        &s.admin,
+        chapters(maths, None, &["Algebra"], &version),
+    )
+    .await;
+    // Only a subject of the class, only an exam of its gradebook, only with a name
+    refused(
+        &app,
+        "PUT",
+        &of(six),
+        &s.admin,
+        chapters(sanskrit, None, &["X"], &saved["version"]),
+        "not_in_class",
+    )
+    .await;
+    let b = chapters(
+        maths,
+        Some(half),
+        &["X"],
+        &get(&app, &of(six), &s.admin).await["version"],
+    );
+    is(
+        send(&app, "PUT", &of(six), &s.admin, Some(b)).await,
+        404,
+        "not_found",
+    );
+    let b = chapters(
+        maths,
+        None,
+        &[" "],
+        &get(&app, &of(six), &s.admin).await["version"],
+    );
+    refused(&app, "PUT", &of(six), &s.admin, b, "chapter_needed").await;
+
+    let page = get(&app, &of(five), &s.admin).await;
+    assert_eq!(page["exams"][0]["name"], "Half-yearly");
+    assert_eq!(page["may_change"], true);
+    let numbers = (
+        "Maths".to_string(),
+        json!(half),
+        vec!["Numbers".to_string(), "Fractions".to_string()],
+    );
+    let alphabet = (
+        "Sanskrit".to_string(),
+        Value::Null,
+        vec!["Alphabet".to_string()],
+    );
+    assert_eq!(titles_of(&page), [numbers.clone(), alphabet.clone()]);
+
+    // A family sees only its own child's class, and only what the child takes
+    let mine = get(&app, "/me/syllabus", &s.geeta).await;
+    assert_eq!(mine.as_array().unwrap().len(), 1);
+    assert_eq!(titles_of(&mine[0]), [numbers.clone(), alphabet]);
+    let hers = get(&app, "/me/syllabus", &s.kamla).await;
+    assert_eq!(titles_of(&hers[0]), std::slice::from_ref(&numbers));
+    let other = get(
+        &app,
+        &format!("/me/syllabus?student_id={}", s.one),
+        &s.kamla,
+    )
+    .await;
+    assert_eq!(other, json!([]));
+    let child = token_of(&try_code(&app, s.school, code_text(&s.code), json!({})).await);
+    assert_eq!(
+        titles_of(&get(&app, "/me/syllabus", &child).await[0]).len(),
+        2
+    );
+    // A teacher of the class reads it and cannot change it; staff of no class of it see nothing
+    let page = get(&app, &of(five), &s.t1).await;
+    assert_eq!(
+        (titles_of(&page).len(), &page["may_change"]),
+        (2, &json!(false))
+    );
+    let b = chapters(maths, None, &["Y"], &page["version"]);
+    is(
+        send(&app, "PUT", &of(five), &s.t1, Some(b)).await,
+        403,
+        "forbidden",
+    );
+    is(
+        send(&app, "GET", &of(six), &s.t1, None).await,
+        404,
+        "not_found",
+    );
+    // Who sees the whole school reads every class
+    assert_eq!(status(&app, &of(six), &accountant).await, 200);
+    assert!(whole_log(s.school).await.contains("syllabus_saved"));
+    assert!(!whole_log(s.school).await.contains("Fractions"));
 }
 
 // ── Leave of a student ──────────────────────────────────────────────────────

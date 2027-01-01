@@ -15,7 +15,8 @@ The owner authorized continuing the remaining application tasks. Active work is 
 | In review | Homework photo attachments, teacher uploads and family viewing | PR #42, `homework-photos` |
 | In review | Driver trip start reminder | PR #43, `bus-start-reminder` |
 | In progress | Per-school monthly billing price | `school-billing-price` |
-| Existing work | Subject syllabus and exam chapters | PR #44, `syllabus` |
+| In progress | Library catalog, lending, returns and own-family loans | `school-library` |
+| Merged | Subject syllabus and exam chapters | PR #44 |
 | Merged | Family requests, certificates and transfer certificates | PR #39 |
 | Needs account setup for delivery testing | Firebase push and payment-provider integrations | Demo mode selected by the owner; provider configuration pending |
 
@@ -39,7 +40,7 @@ The owner authorized continuing the remaining application tasks. Active work is 
 | 4. Every day | Main features built | Homework files, notices, Firebase push, and remaining home integrations. See [ASSIGNMENTS.md](ASSIGNMENTS.md), [PHONE_HOMES.md](PHONE_HOMES.md). |
 | 5. Buses | Live tracking and stops built | Driver start-time reminder; Firebase push remains part of notifications. See [BUS_STOPS.md](BUS_STOPS.md). |
 | 6. Money | Fee records and platform billing built | Online payments, autopay, and settlement. Platform billing also has open work for per-school pricing, corrections, cancellations, invoice PDFs and SMS. See [FEES.md](FEES.md), [BILLING.md](BILLING.md). |
-| 7. Support | Not started | Family requests and certificates are merged through PR #39. Meetings remain pending. |
+| 7. Support | Requests and certificates built | Family requests and certificates are merged through PR #39. Meetings remain pending. |
 | 8. More | Staff attendance, leave and payroll built | Admission form, library and UDISE+ export. Transfer certificates are merged through PR #39. See [STAFF_ATTENDANCE.md](STAFF_ATTENDANCE.md), [STAFF_LEAVE.md](STAFF_LEAVE.md), [PAYROLL.md](PAYROLL.md). |
 | 9. Launch | Not started | Production server, backups, security and load checks, app ID and store upload. See [RESOURCES.md](RESOURCES.md) and [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md). |
 
@@ -54,4 +55,4 @@ These features are documented as built, while their screens are explicitly marke
 
 ## Recommended next task
 
-Complete homework photos and the driver reminder, review their acceptance checks, and open pull requests. Review step 7 on the school panel and Android before marking its manual checklist complete. The [phase inventory](#phase-inventory) lists the remaining application work.
+Merge the verified homework photos and driver reminder pull requests, then finish school billing prices and the library. Review step 7 on the school panel and Android before marking its manual checklist complete. The [phase inventory](#phase-inventory) lists the remaining application work.

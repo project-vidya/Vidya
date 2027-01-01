@@ -110,6 +110,8 @@ pub enum Permission {
     AnswerRequests,
     /// Bonafide and character certificates, and the transfer certificate, with which a student leaves
     IssueCertificates,
+    /// The chapters of each subject for each exam of a class. Staff of the class and families read it without
+    ChangeSyllabus,
     /// Holidays, events, and the weekly days off
     ChangeCalendar,
     /// Of every section and every teacher. A teacher sees the own week without it
@@ -288,6 +290,8 @@ impl Permission {
             // A certificate prints the details of the student. The TC, which ends the student's place,
             // needs `ChangeStudents` too, which `certificates.rs` asks for
             IssueCertificates => &[SeeStudents, SeePrivateDetails, SeeSchool],
+            // Classes, subjects and exams are chosen from a list
+            ChangeSyllabus => &[SeeSchool],
             // A payment is taken for a student found in a list
             CollectFees => &[SeeFees, SeeStudents],
             // Fees are set for the classes of a year, concessions for a student
@@ -313,6 +317,7 @@ impl Permission {
             WriteRemarks | PublishReportCards => Some(Module::Exams),
             SeeRequests | AnswerRequests => Some(Module::Requests),
             IssueCertificates => Some(Module::Certificates),
+            ChangeSyllabus => Some(Module::Study),
             SeeFees | CollectFees | ManageFees => Some(Module::FeeRecords),
             _ => None,
         }
@@ -335,7 +340,8 @@ fn start(role: Role, permission: Permission) -> Reach {
         (
             Role::Principal,
             SeeLog | SeeAttendance | SeeStudentLeave | SeeHomework | SeeTimetable | SeeStaffLeave
-            | SeeMarks | LockMarks | PublishReportCards | SeeFees | SeeRequests | AnswerRequests,
+            | SeeMarks | LockMarks | PublishReportCards | SeeFees | SeeRequests | AnswerRequests
+            | ChangeSyllabus,
         ) => Reach::School,
         (
             Role::Principal | Role::Accountant,

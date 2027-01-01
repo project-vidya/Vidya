@@ -1,6 +1,6 @@
 import { startsFromClasses } from "@vidya/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Award, Banknote, ReceiptIndianRupee, IndianRupee, Bell, Bus, CalendarCheck, CalendarDays, CalendarMinus, CalendarOff, FileBadge, FileSpreadsheet, FileText, GraduationCap, History, IdCard, KeyRound, Layers, LayoutDashboard, MessagesSquare, NotebookPen, School, ShieldCheck, Table2, UserRound, UserRoundCheck, UserRoundPen, UsersRound } from "lucide-react";
+import { Award, Banknote, ReceiptIndianRupee, IndianRupee, Bell, Bus, CalendarCheck, CalendarDays, CalendarMinus, CalendarOff, FileBadge, FileSpreadsheet, FileText, GraduationCap, History, IdCard, KeyRound, Layers, LayoutDashboard, ListOrdered, MessagesSquare, NotebookPen, School, ShieldCheck, Table2, UserRound, UserRoundCheck, UserRoundPen, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes } from "react-router";
 import { get, school } from "@/api";
@@ -33,6 +33,7 @@ import { SetupPage } from "./Setup";
 import { StaffAttendancePage } from "./StaffAttendance";
 import { StaffLeavePage } from "./StaffLeave";
 import { StudentLeavePage, loadStudentLeaves } from "./StudentLeave";
+import { SyllabusPage } from "./Syllabus";
 import { SubstitutesPage } from "./Substitutes";
 import { loadLeaves } from "./leaves";
 import { TimetablePage } from "./Timetable";
@@ -66,6 +67,7 @@ function Panel() {
     { show: may(me, "SEE_TIMETABLE"), path: "substitutes", icon: UserRoundPen, text: "substitutes", page: <SubstitutesPage />, module: "STAFF_LEAVE" as const, also: "TIMETABLE" as const },
     { show: may(me, "SEE_HOMEWORK"), path: "homework", icon: NotebookPen, text: "homework", page: <HomeworkPage />, module: "ASSIGNMENTS" as const },
     { show: may(me, "SEE_MARKS"), path: "gradebook", icon: Award, text: "gradebook", page: <GradebookPage />, module: "EXAMS" as const },
+    { show: may(me, "SEE_SCHOOL") || may(me, "SEE_STUDENTS"), path: "syllabus", icon: ListOrdered, text: "syllabus", page: <SyllabusPage />, module: "STUDY" as const },
     { show: may(me, "WRITE_REMARKS") || may(me, "PUBLISH_REPORT_CARDS"), path: "report-cards", icon: FileText, text: "reportCards", page: <ReportCardsPage />, module: "EXAMS" as const },
     { show: may(me, "SEE_REQUESTS"), path: "parent-requests", icon: MessagesSquare, text: "parentRequests", page: <ParentRequestsPage />, module: "REQUESTS" as const, count: requests.data?.waiting },
     { show: may(me, "ISSUE_CERTIFICATES"), path: "certificates", icon: FileBadge, text: "certificates", page: <CertificatesPage />, module: "CERTIFICATES" as const, count: certificates.data?.waiting },

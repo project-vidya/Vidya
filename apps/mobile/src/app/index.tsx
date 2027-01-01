@@ -27,6 +27,7 @@ const parts: { key: keyof typeof icons; text?: string; to?: Href; roles: Me["rol
   { key: "bus", text: "trip", to: "/bus", roles: ["DRIVER"], module: "BUSES" },
   { key: "attendance", to: "/attendance", roles: ["PARENT", "STUDENT", "TEACHER"], module: "ATTENDANCE", who: seesAttendance },
   { key: "results", to: "/report-card", roles: ["PARENT", "STUDENT"], module: "EXAMS" },
+  { key: "syllabus", to: "/syllabus", roles: ["PARENT", "STUDENT"], module: "STUDY" },
   { key: "homework", to: "/homework", roles: ["PARENT", "STUDENT", "TEACHER"], module: "ASSIGNMENTS", who: seesHomework },
   { key: "notices", to: "/notifications", roles: ["PARENT", "STUDENT", "TEACHER", "DRIVER", "OTHER_STAFF"] },
   { key: "timetable", to: "/timetable", roles: ["PARENT", "STUDENT", "TEACHER"], module: "TIMETABLE" },
