@@ -77,8 +77,7 @@ fn this_month() -> NaiveDate {
     today.with_day(1).unwrap_or(today)
 }
 
-/// A month is named by its first day, and can be billed once it has begun. 422 `month_wrong`,
-/// `month_ahead`.
+/// A month is named by its first day. 422 `month_wrong`, `month_ahead`.
 fn month_of(first: NaiveDate) -> Res<(NaiveDate, NaiveDate)> {
     if first.day() != 1 {
         return Err(bad("month_wrong"));
@@ -87,6 +86,21 @@ fn month_of(first: NaiveDate) -> Res<(NaiveDate, NaiveDate)> {
         return Err(bad("month_ahead"));
     }
     let last = first + Months::new(1) - TimeDelta::days(1);
+    Ok((first, last))
+}
+
+/// Bills are made for this month once its 1st is over, so that every student of that day counts, or
+/// for the month before. An older month would be billed by today's plans and prices, and a bill cannot
+/// be taken back. 422 `month_wrong`, `month_ahead`, `month_first_day`, `month_too_old`.
+fn month_to_bill(first: NaiveDate, today: NaiveDate) -> Res<(NaiveDate, NaiveDate)> {
+    let (first, last) = month_of(first)?;
+    let now = today.with_day(1).unwrap_or(today);
+    if first == now && today == first {
+        return Err(bad("month_first_day"));
+    }
+    if first < now - Months::new(1) {
+        return Err(bad("month_too_old"));
+    }
     Ok((first, last))
 }
 
@@ -274,7 +288,8 @@ pub async fn billing(a: SuperAuth, Query(q): Query<BillingQuery>) -> Res<Json<Bi
             .await?;
     let ids: Vec<u64> = page.rows.iter().map(|r| r.school_id).collect();
     let students = a.db.students_by_school(ids.clone()).await?;
-    let all = a.db.all(bills_of_month(first)).await?;
+    let all = bills_of_month(first).filter(subscription_invoices::Column::Status.ne("VOID"));
+    let all = a.db.all(all).await?;
     let mut totals = MonthTotals {
         bills: all.len() as u64,
         total: Decimal::ZERO,
@@ -329,13 +344,14 @@ pub struct BillsMade {
 }
 
 /// Make the bills of a month, one for each school that is billed. Made a second time, it adds only
-/// those that are missing and changes none. 422 `month_wrong`, `month_ahead`
+/// those that are missing and changes none. 422 `month_wrong`, `month_ahead`, `month_first_day`,
+/// `month_too_old`
 #[utoipa::path(post, path = "/super/billing/bills", tag = "super admin",
     responses((status = 200, body = BillsMade), (status = 422, body = ApiError)))]
 pub async fn make_bills(a: SuperAuth, Json(b): Json<MakeBills>) -> Res<Json<BillsMade>> {
     use {schools::Column as S, subscriptions::Column as Sub};
-    let (first, last) = month_of(b.month)?;
     let today = today_in_india();
+    let (first, last) = month_to_bill(b.month, today)?;
     // Held, so that two who make bills, or one who moves a school to another plan, take turns
     let subscriptions = subscriptions::Entity::find()
         .filter(Sub::Status.is_in(BILLED))
@@ -505,7 +521,8 @@ pub struct MarkBillPaid {
 }
 
 /// Mark a bill paid, by hand: the money came outside the app. The same a second time changes
-/// nothing. 422 `bill_mode_wrong`, `reference_needed`, `too_long`, `day_ahead`, `bill_paid`
+/// nothing. 422 `bill_mode_wrong`, `reference_needed`, `too_long`, `day_ahead`, `paid_before_month`,
+/// `bill_paid`
 #[utoipa::path(put, path = "/super/billing/bills/{id}/paid", tag = "super admin", params(("id" = u64, Path)),
     responses((status = 204), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn mark_bill_paid(
@@ -532,6 +549,9 @@ pub async fn mark_bill_paid(
         return Err(bad("day_ahead"));
     }
     let bill = held_bill(&a.db, id).await?;
+    if bill.period_start.is_some_and(|first| b.paid_on < first) {
+        return Err(bad("paid_before_month"));
+    }
     if bill.status == "PAID" {
         // Twice is no mistake, another payment is
         let same = bill.paid_on == Some(b.paid_on)
@@ -616,5 +636,18 @@ mod tests {
         assert_eq!((first, last), (day(2024, 2, 1), day(2024, 2, 29)));
         let next = this_month() + Months::new(1);
         assert_eq!(month_of(next).unwrap_err().code, "month_ahead");
+    }
+
+    #[test]
+    fn only_this_month_after_its_first_day_or_the_month_before() {
+        let code = |first, today| {
+            month_to_bill(first, today)
+                .map(|_| "")
+                .unwrap_or_else(|e| e.code)
+        };
+        assert_eq!(code(day(2026, 12, 1), day(2026, 12, 1)), "month_first_day");
+        assert_eq!(code(day(2026, 12, 1), day(2026, 12, 2)), "");
+        assert_eq!(code(day(2026, 11, 1), day(2026, 12, 1)), "");
+        assert_eq!(code(day(2026, 10, 1), day(2026, 12, 31)), "month_too_old");
     }
 }
