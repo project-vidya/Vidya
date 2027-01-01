@@ -1668,6 +1668,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/bus-reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Starts of the driver's active trips. Today's unstarted trip remains until its tracking window ends. */
+        get: operations["my_reminders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/bus-trips": {
         parameters: {
             query?: never;
@@ -4506,6 +4523,17 @@ export interface components {
             on: boolean;
             /** @description Admission no. of my child */
             student_id: string;
+        };
+        BusReminder: {
+            /**
+             * Format: date-time
+             * @description The scheduled start, in UTC
+             */
+            at: string;
+            bus_name: string;
+            direction: string;
+            /** Format: int64 */
+            trip_id: number;
         };
         /** @description A stop of a trip */
         BusStop: {
@@ -14009,6 +14037,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    my_reminders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusReminder"][];
                 };
             };
         };

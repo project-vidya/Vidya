@@ -1924,6 +1924,8 @@
     "settings": "Open settings",
     "running": "The bus is on the way",
     "runningText": "Parents and the school can see this bus.",
+    "reminder": "Time to start your bus trip",
+    "reminderText": "{{bus}} · {{direction}}. Open the app to start the trip.",
     "noMine": "No bus here",
     "noMineText": "The school office decides who rides on which bus.",
     "hours": "{{from}} to {{to}}",
