@@ -1,5 +1,5 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { CalendarCheck, CalendarMinus, CalendarOff, CircleCheck, KeyRound, type LucideIcon } from "lucide-react";
+import { CalendarCheck, CalendarMinus, CalendarOff, CircleCheck, FileBadge, KeyRound, MessagesSquare, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Failure, get, school } from "@/api";
@@ -7,7 +7,9 @@ import { Problem, Spinner } from "@/common/states";
 import { buttonVariants } from "@/components/ui/button";
 import { number } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { loadCertificates } from "./Certificates";
 import { loadLeaves } from "./leaves";
+import { loadRequests } from "./ParentRequests";
 import { loadStudentLeaves } from "./StudentLeave";
 import { may, useMe, uses } from "./session";
 
@@ -85,15 +87,45 @@ function usePasswords(): Found {
   return { q, thing: n ? { key: "passwords", icon: KeyRound, title: t("office.todo.passwords", { n: number(n) }), text: t("office.todo.passwordsText"), to: "/admin/requests" } : null };
 }
 
+function useParentRequests(): Found {
+  const { t } = useTranslation();
+  const me = useMe();
+  const q = useQuery({
+    queryKey: ["admin", "parent-requests", "waiting"],
+    queryFn: () => loadRequests(false, { status: "WAITING", size: 1 }),
+    enabled: may(me, "SEE_REQUESTS") && may(me, "ANSWER_REQUESTS") && uses(me, "REQUESTS"),
+  });
+  if (!q.isEnabled) return { q, thing: null };
+  if (!q.data) return { q };
+  const n = q.data.waiting;
+  return { q, thing: n ? { key: "requests", icon: MessagesSquare, title: t("office.todo.requests", { n: number(n) }), text: t("office.todo.requestsText"), to: "/admin/parent-requests" } : null };
+}
+
+function useCertificates(): Found {
+  const { t } = useTranslation();
+  const me = useMe();
+  const q = useQuery({
+    queryKey: ["admin", "certificates", "waiting"],
+    queryFn: () => loadCertificates(false, { state: "WAITING", size: 1 }),
+    enabled: may(me, "ISSUE_CERTIFICATES") && uses(me, "CERTIFICATES"),
+  });
+  if (!q.isEnabled) return { q, thing: null };
+  if (!q.data) return { q };
+  const n = q.data.waiting;
+  return { q, thing: n ? { key: "certificates", icon: FileBadge, title: t("office.todo.certificates", { n: number(n) }), text: t("office.todo.certificatesText"), to: "/admin/certificates" } : null };
+}
+
 /** In the order the cards show. Each is a hook, always called in this order */
-const ENTRIES = [useAttendance, useStudentLeave, useStaffLeave, usePasswords];
+const ENTRIES = [useAttendance, useStudentLeave, useStaffLeave, usePasswords, useParentRequests, useCertificates];
 
 /** Whether this person has any entry at all: else the first page shows no "To do today". */
 export const hasTodo = (me: ReturnType<typeof useMe>) =>
   (may(me, "SEE_ATTENDANCE") && uses(me, "ATTENDANCE")) ||
   (may(me, "DECIDE_STUDENT_LEAVE") && may(me, "SEE_STUDENT_LEAVE") && uses(me, "ATTENDANCE")) ||
   (may(me, "DECIDE_STAFF_LEAVE") && may(me, "SEE_STAFF_LEAVE") && uses(me, "STAFF_LEAVE")) ||
-  may(me, "MANAGE_LOGINS");
+  may(me, "MANAGE_LOGINS") ||
+  (may(me, "SEE_REQUESTS") && may(me, "ANSWER_REQUESTS") && uses(me, "REQUESTS")) ||
+  (may(me, "ISSUE_CERTIFICATES") && uses(me, "CERTIFICATES"));
 
 export function TodoToday() {
   const { t } = useTranslation();

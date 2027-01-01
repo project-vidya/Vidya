@@ -1,4 +1,4 @@
-import { errorText, get, glance, hasOwnWeek, homeBlocks, localName, number, rolesAs, splitTiles, todayLast, homeAs, usesBoth, type HomeBlock } from "@vidya/shared";
+import { answersRequests, errorText, get, glance, hasOwnWeek, homeBlocks, localName, number, rolesAs, splitTiles, todayLast, homeAs, usesBoth, type HomeBlock } from "@vidya/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, type Href } from "expo-router";
 import KeyRound from "lucide-react-native/icons/key-round";
@@ -37,8 +37,9 @@ const parts: { key: keyof typeof icons; text?: string; to?: Href; roles: Me["rol
   { key: "myDays", to: "/my-days", roles: ["SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT", "TEACHER", "DRIVER", "OTHER_STAFF"], module: "STAFF_ATTENDANCE" },
   { key: "myLeave", to: "/my-leave", roles: ["SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT", "TEACHER", "DRIVER", "OTHER_STAFF"], module: "STAFF_LEAVE" },
   { key: "payslips", to: "/payslips", roles: ["SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT", "TEACHER", "DRIVER", "OTHER_STAFF"], module: "PAYROLL" },
+  { key: "complaints", text: "writeSchool", to: "/requests", roles: ["PARENT"], module: "REQUESTS" },
+  { key: "certificates", to: "/certificates", roles: ["PARENT"], module: "CERTIFICATES" },
   { key: "meetings", roles: ["PARENT", "TEACHER"] },
-  { key: "complaints", roles: ["PARENT", "STUDENT"] },
 ];
 
 /** Whoever starts from the classes has these parts in them and in the side menu. The tiles stay for what somebody is besides that. */
@@ -212,6 +213,8 @@ function School({ classes }: { classes?: Schema["ClassCard"][] }) {
   const today = useToday();
   const leave = seesStaffLeave(me);
   const decides = leave && may(me, "DECIDE_STAFF_LEAVE");
+  const answers = answersRequests(me);
+  const requests = useQuery({ queryKey: ["requests", "waiting"], queryFn: () => get(api.GET("/api/v1/requests", { params: { query: { status: "WAITING", size: 1 } } })), enabled: answers });
   const count = (query: { status: "APPROVED" | "PENDING"; from?: string; to?: string }) => get(api.GET("/api/v1/staff-leaves", { params: { query: { ...query, size: 1 } } })).then((x) => x.total);
   const away = useQuery({ queryKey: ["staffLeave", "away", today], queryFn: () => count({ status: "APPROVED", from: today, to: today }), enabled: leave });
   const waiting = useQuery({ queryKey: ["staffLeave", "waiting"], queryFn: () => count({ status: "PENDING" }), enabled: decides });
@@ -232,11 +235,12 @@ function School({ classes }: { classes?: Schema["ClassCard"][] }) {
           </View>
         </Rise>
       )}
-      {decides && (
+      {(decides || answers) && (
         <Rise at={2} style={s.part}>
           <Heading>{t("homes.waiting")}</Heading>
-          {waiting.data ? <Card icon={icons.myLeave} text={t("homes.staffLeave", { n: number(waiting.data) })} onPress={() => router.push({ pathname: "/my-leave", params: { view: "staff" } })} />
-            : waiting.data === 0 ? <Box><T color={c.muted}>{t("homes.nothingWaiting")}</T></Box> : null}
+          {!!waiting.data && <Card icon={icons.myLeave} text={t("homes.staffLeave", { n: number(waiting.data) })} onPress={() => router.push({ pathname: "/my-leave", params: { view: "staff" } })} />}
+          {!!requests.data?.waiting && <Card icon={icons.complaints} text={t("homes.requests", { n: number(requests.data.waiting) })} onPress={() => router.push({ pathname: "/requests", params: { view: "staff" } })} />}
+          {(!decides || waiting.data === 0) && (!answers || requests.data?.waiting === 0) && <Box><T color={c.muted}>{t("homes.nothingWaiting")}</T></Box>}
         </Rise>
       )}
     </>

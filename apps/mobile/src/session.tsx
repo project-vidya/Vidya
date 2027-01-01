@@ -54,6 +54,14 @@ export const seesChildLeave = (me: Me) => uses(me, "ATTENDANCE") && me.roles.som
 export const seesStudentRequests = (me: Me) => uses(me, "ATTENDANCE") && may(me, "SEE_STUDENT_LEAVE");
 export const seesStudentLeave = (me: Me) => seesChildLeave(me) || seesStudentRequests(me);
 
+/** Parents write to the school and read its answers. */
+export const seesOwnRequests = (me: Me) => me.roles.includes("PARENT") && uses(me, "REQUESTS");
+/** The requests of all parents, for the office. */
+export const seesParentRequests = (me: Me) => may(me, "SEE_REQUESTS") && uses(me, "REQUESTS");
+export const seesRequests = (me: Me) => seesOwnRequests(me) || seesParentRequests(me);
+/** Parents ask for certificates of their children. */
+export const seesCertificates = (me: Me) => me.roles.includes("PARENT") && uses(me, "CERTIFICATES");
+
 /** Families see the week of the class, teachers their own lessons. */
 export const seesTimetable = (me: Me) => uses(me, "TIMETABLE") && me.roles.some((r) => r === "PARENT" || r === "STUDENT" || r === "TEACHER");
 

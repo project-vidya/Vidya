@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { Bell, CalendarClock, CalendarMinus, KeyRound, Pencil, Plus, UserCheck, UserMinus } from "lucide-react";
+import { Bell, CalendarClock, CalendarMinus, FileBadge, KeyRound, Pencil, Plus, UserCheck, UserMinus } from "lucide-react";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useSearchParams } from "react-router";
@@ -18,6 +18,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { number, when } from "@/i18n";
 import { ReasonField } from "./Attendance";
+import { issuesTc, useIssueTc } from "./Certificates";
 import { OneCode, PickedCodes, seesCode, seesCodes } from "./Codes";
 import { LeaveDays } from "./LeaveDays";
 import { give, LoginCard, LoginState } from "./LoginCard";
@@ -126,6 +127,7 @@ export function StudentsPage() {
   const done = () => { setPicked(new Map()); void reload(); };
   const shown = rows.find((r) => r.id === open);
   const close = () => { setOpen(null); setEditing(false); };
+  const issueTc = useIssueTc();
   const setStatus = (s: Student, status: Schema["StudentStatus"]) => setAsk({
     title: t(status === "LEFT" ? "people.leftAsk" : "people.backAsk", { name: s.name }),
     text: t(status === "LEFT" ? "people.leftText" : "people.backText"),
@@ -233,6 +235,9 @@ export function StudentsPage() {
                   <Button variant="outline" className="h-11" onClick={() => setStatus(shown, left ? "ACTIVE" : "LEFT")}>
                     {left ? <UserCheck aria-hidden /> : <UserMinus aria-hidden />} {t(left ? "people.hasReturned" : "people.hasLeft")}
                   </Button>
+                  {!left && issuesTc(me) && (
+                    <Button variant="outline" className="h-11" onClick={() => setAsk(issueTc(shown, close))}><FileBadge aria-hidden /> {t("desk.issueTc")}</Button>
+                  )}
                 </div>
               )}
               <AskDialog ask={ask} onClose={() => setAsk(null)} />

@@ -2,6 +2,7 @@ export * from "./attendance";
 export * from "./bus";
 export * from "./calendar";
 export * from "./classes";
+export * from "./desk";
 export * from "./client";
 export * from "./groups";
 export * from "./home";

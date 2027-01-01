@@ -188,7 +188,7 @@ async fn add_reply(
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct NewRequest {
+pub struct NewParentRequest {
     /// A UUID made for this request. The same one again changes nothing
     client_id: String,
     kind: RequestKind,
@@ -214,7 +214,7 @@ async fn my_request(a: &Auth, id: u64) -> Res<Request> {
 /// Nobody gets a message: the request waits in the office's list and on its to-do list.
 #[utoipa::path(post, operation_id = "write_request", path = "/me/requests", tag = "requests",
     responses((status = 200, body = Made), (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError)))]
-pub async fn write(a: Auth, Json(b): Json<NewRequest>) -> Res<Json<Made>> {
+pub async fn write(a: Auth, Json(b): Json<NewParentRequest>) -> Res<Json<Made>> {
     let db = &a.db;
     let client_id = uuid(&b.client_id)?;
     let message = typed(&b.message, MESSAGE_MAX, "empty_message")?;
@@ -388,7 +388,7 @@ pub async fn mine(a: Auth, Query(q): Query<MyRequestsQuery>) -> Res<Json<Page<My
 // ── The office ──────────────────────────────────────────────────────────────
 
 #[derive(Serialize, ToSchema)]
-pub struct RequestRow {
+pub struct ParentRequestRow {
     pub id: u64,
     pub kind: RequestKind,
     pub status: RequestStatus,
@@ -407,8 +407,8 @@ pub struct RequestRow {
 }
 
 #[derive(Serialize, ToSchema)]
-pub struct Requests {
-    pub rows: Vec<RequestRow>,
+pub struct ParentRequests {
+    pub rows: Vec<ParentRequestRow>,
     pub total: u64,
     /// How many wait for the school, whatever is filtered
     pub waiting: u64,
@@ -435,10 +435,10 @@ fn rows(
     students: &mut HashMap<u64, DeskStudent>,
     users: &HashMap<u64, users::Model>,
     replies: &HashMap<u64, u64>,
-) -> Vec<RequestRow> {
+) -> Vec<ParentRequestRow> {
     let shown = all.into_iter().map(|r| {
         let by = users.get(&r.raised_by);
-        RequestRow {
+        ParentRequestRow {
             id: r.id,
             kind: r.category,
             status: r.status,
@@ -455,9 +455,9 @@ fn rows(
 }
 
 /// What parents wrote to the school, those that wait first, then the newest
-#[utoipa::path(get, operation_id = "list_requests", path = "/requests", tag = "requests", params(RequestsQuery),
-    responses((status = 200, body = Requests)))]
-pub async fn list(a: Auth, Query(q): Query<RequestsQuery>) -> Res<Json<Requests>> {
+#[utoipa::path(get, operation_id = "list_parent_requests", path = "/requests", tag = "requests", params(RequestsQuery),
+    responses((status = 200, body = ParentRequests)))]
+pub async fn list(a: Auth, Query(q): Query<RequestsQuery>) -> Res<Json<ParentRequests>> {
     let db = &a.db;
     let mut find = complaints::Entity::find();
     if let Some(status) = q.status {
@@ -484,7 +484,7 @@ pub async fn list(a: Auth, Query(q): Query<RequestsQuery>) -> Res<Json<Requests>
     for r in db.all(q).await? {
         *replies.entry(r.complaint_id).or_insert(0) += 1;
     }
-    Ok(Json(Requests {
+    Ok(Json(ParentRequests {
         rows: rows(page.rows, &mut students, &users, &replies),
         total: page.total,
         waiting,
@@ -503,9 +503,9 @@ pub struct OfficeReply {
 }
 
 #[derive(Serialize, ToSchema)]
-pub struct OneRequest {
+pub struct OneParentRequest {
     #[serde(flatten)]
-    pub row: RequestRow,
+    pub row: ParentRequestRow,
     /// All of it
     pub message: String,
     /// The oldest first, with the notes of the office
@@ -513,9 +513,9 @@ pub struct OneRequest {
 }
 
 /// One request with everything written about it
-#[utoipa::path(get, operation_id = "one_request", path = "/requests/{id}", tag = "requests", params(("id" = u64, Path)),
-    responses((status = 200, body = OneRequest), (status = 404, body = ApiError)))]
-pub async fn one(a: Auth, Path(id): Path<u64>) -> Res<Json<OneRequest>> {
+#[utoipa::path(get, operation_id = "one_parent_request", path = "/requests/{id}", tag = "requests", params(("id" = u64, Path)),
+    responses((status = 200, body = OneParentRequest), (status = 404, body = ApiError)))]
+pub async fn one(a: Auth, Path(id): Path<u64>) -> Res<Json<OneParentRequest>> {
     let db = &a.db;
     let q = complaints::Entity::find_by_id(id);
     let r = db.one(q).await?.ok_or(NOT_FOUND)?;
@@ -540,7 +540,7 @@ pub async fn one(a: Auth, Path(id): Path<u64>) -> Res<Json<OneRequest>> {
         message: x.message,
         created_at: x.created_at,
     });
-    Ok(Json(OneRequest {
+    Ok(Json(OneParentRequest {
         row,
         message,
         replies: replies.collect(),
@@ -549,7 +549,7 @@ pub async fn one(a: Auth, Path(id): Path<u64>) -> Res<Json<OneRequest>> {
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct Answer {
+pub struct RequestAnswer {
     /// Up to 1000 letters
     message: String,
     /// A note that stays in the office. The family never sees it and hears nothing of it
@@ -562,7 +562,7 @@ pub struct Answer {
 /// An answer marks the request as answered, and the parent gets a message that there is one.
 #[utoipa::path(post, operation_id = "answer_request", path = "/requests/{id}/replies", tag = "requests", params(("id" = u64, Path)),
     responses((status = 204), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
-pub async fn answer(a: Auth, Path(id): Path<u64>, Json(b): Json<Answer>) -> Res<StatusCode> {
+pub async fn answer(a: Auth, Path(id): Path<u64>, Json(b): Json<RequestAnswer>) -> Res<StatusCode> {
     let db = &a.db;
     let message = typed(&b.message, MESSAGE_MAX, "empty_message")?;
     let before = held(db, id).await?;

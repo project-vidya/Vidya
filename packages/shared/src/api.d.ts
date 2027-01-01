@@ -2251,7 +2251,7 @@ export interface paths {
             cookie?: never;
         };
         /** What parents wrote to the school, those that wait first, then the newest */
-        get: operations["list_requests"];
+        get: operations["list_parent_requests"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2268,7 +2268,7 @@ export interface paths {
             cookie?: never;
         };
         /** One request with everything written about it */
-        get: operations["one_request"];
+        get: operations["one_parent_request"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3601,12 +3601,6 @@ export interface components {
             note?: string | null;
             /** @description In cash */
             returns: components["schemas"]["AdvanceReturn"][];
-        };
-        Answer: {
-            /** @description A note that stays in the office. The family never sees it and hears nothing of it */
-            internal?: boolean;
-            /** @description Up to 1000 letters */
-            message: string;
         };
         /** @description The app and the web panel turn `code` into Hindi or English text. */
         ApiError: {
@@ -5837,6 +5831,18 @@ export interface components {
             /** @description Up to 150 letters */
             title: string;
         };
+        NewParentRequest: {
+            /** @description A UUID made for this request. The same one again changes nothing */
+            client_id: string;
+            kind: components["schemas"]["RequestKind"];
+            /** @description Up to 1000 letters */
+            message: string;
+            /**
+             * Format: int64
+             * @description The child it is about, by `id`. Empty: about nobody alone
+             */
+            student_id?: number | null;
+        };
         NewPassword: {
             login_id: string;
             /** @description What this person logs in with */
@@ -5850,18 +5856,6 @@ export interface components {
         NewPhone: {
             /** @description Keep it on the phone, also after logging out, and send it with every student login. */
             phone: string;
-        };
-        NewRequest: {
-            /** @description A UUID made for this request. The same one again changes nothing */
-            client_id: string;
-            kind: components["schemas"]["RequestKind"];
-            /** @description Up to 1000 letters */
-            message: string;
-            /**
-             * Format: int64
-             * @description The child it is about, by `id`. Empty: about nobody alone
-             */
-            student_id?: number | null;
         };
         NewReturn: {
             /**
@@ -6010,6 +6004,12 @@ export interface components {
             id: number;
             mark?: components["schemas"]["Mark"] | null;
         };
+        OneParentRequest: components["schemas"]["ParentRequestRow"] & {
+            /** @description All of it */
+            message: string;
+            /** @description The oldest first, with the notes of the office */
+            replies: components["schemas"]["OfficeReply"][];
+        };
         OnePart: {
             /**
              * Format: double
@@ -6031,12 +6031,6 @@ export interface components {
              * @description The student, by `id`
              */
             student_id: number;
-        };
-        OneRequest: components["schemas"]["RequestRow"] & {
-            /** @description All of it */
-            message: string;
-            /** @description The oldest first, with the notes of the office */
-            replies: components["schemas"]["OfficeReply"][];
         };
         OneTestMark: {
             absent?: boolean;
@@ -6323,6 +6317,38 @@ export interface components {
             name: string;
             /** @description Such as Father or Mother */
             relation: string;
+        };
+        ParentRequestRow: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["RequestKind"];
+            /** @description The first words of what the parent wrote */
+            message: string;
+            /**
+             * Format: int64
+             * @description Answers, notes and what the parent wrote again
+             */
+            replies: number;
+            status: components["schemas"]["RequestStatus"];
+            student?: components["schemas"]["DeskStudent"] | null;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description The parent who wrote it */
+            written_by: string;
+            /** @description The parent's login ID, such as P1001 */
+            written_by_id: string;
+        };
+        ParentRequests: {
+            rows: components["schemas"]["ParentRequestRow"][];
+            /** Format: int64 */
+            total: number;
+            /**
+             * Format: int64
+             * @description How many wait for the school, whatever is filtered
+             */
+            waiting: number;
         };
         ParentRow: {
             first_contact: boolean;
@@ -6728,6 +6754,12 @@ export interface components {
             from_school: boolean;
             message: string;
         };
+        RequestAnswer: {
+            /** @description A note that stays in the office. The family never sees it and hears nothing of it */
+            internal?: boolean;
+            /** @description Up to 1000 letters */
+            message: string;
+        };
         /**
          * @description What a parent writes to the school about
          * @enum {string}
@@ -6750,16 +6782,6 @@ export interface components {
          * @enum {string}
          */
         RequestStatus: "WAITING" | "ANSWERED" | "CLOSED";
-        Requests: {
-            rows: components["schemas"]["RequestRow"][];
-            /** Format: int64 */
-            total: number;
-            /**
-             * Format: int64
-             * @description How many wait for the school, whatever is filtered
-             */
-            waiting: number;
-        };
         ResetPasswords: {
             /** @description Up to 200 at a time. */
             user_ids: number[];
@@ -12353,7 +12375,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["NewRequest"];
+                "application/json": components["schemas"]["NewParentRequest"];
             };
         };
         responses: {
@@ -13442,7 +13464,7 @@ export interface operations {
             };
         };
     };
-    list_requests: {
+    list_parent_requests: {
         parameters: {
             query?: {
                 /** @description Empty: all of them */
@@ -13464,12 +13486,12 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Requests"];
+                    "application/json": components["schemas"]["ParentRequests"];
                 };
             };
         };
     };
-    one_request: {
+    one_parent_request: {
         parameters: {
             query?: never;
             header?: never;
@@ -13485,7 +13507,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["OneRequest"];
+                    "application/json": components["schemas"]["OneParentRequest"];
                 };
             };
             404: {
@@ -13509,7 +13531,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Answer"];
+                "application/json": components["schemas"]["RequestAnswer"];
             };
         };
         responses: {

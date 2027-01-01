@@ -1,6 +1,6 @@
 import { startsFromClasses } from "@vidya/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Award, Banknote, Bell, Bus, CalendarCheck, CalendarDays, CalendarMinus, CalendarOff, FileSpreadsheet, FileText, GraduationCap, History, IdCard, KeyRound, Layers, LayoutDashboard, NotebookPen, School, ShieldCheck, Table2, UserRound, UserRoundCheck, UserRoundPen, UsersRound } from "lucide-react";
+import { Award, Banknote, Bell, Bus, CalendarCheck, CalendarDays, CalendarMinus, CalendarOff, FileBadge, FileSpreadsheet, FileText, GraduationCap, History, IdCard, KeyRound, Layers, LayoutDashboard, MessagesSquare, NotebookPen, School, ShieldCheck, Table2, UserRound, UserRoundCheck, UserRoundPen, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes } from "react-router";
 import { get, school } from "@/api";
@@ -12,6 +12,7 @@ import { AccountPage } from "./Account";
 import { AttendancePage } from "./Attendance";
 import { BusesPage } from "./Buses";
 import { CalendarPage } from "./Calendar";
+import { CertificatesPage, loadCertificates } from "./Certificates";
 import { ClassPage } from "./Classes";
 import { CodesPage, seesCodes } from "./Codes";
 import { StartPage } from "./Dashboard";
@@ -20,6 +21,7 @@ import { ReportCardsPage } from "./ReportCards";
 import { HomeworkPage } from "./Homework";
 import { ImportPage } from "./Import";
 import { NotificationsPage } from "./Notifications";
+import { ParentRequestsPage, loadRequests } from "./ParentRequests";
 import { StaffPage, StudentsPage } from "./People";
 import { PayrollPages } from "./Payroll";
 import { PlanPage } from "./Plan";
@@ -47,6 +49,8 @@ function Panel() {
   const seesStudentLeave = may(me, "SEE_STUDENT_LEAVE") && uses(me, "ATTENDANCE");
   const students = useQuery({ queryKey: ["admin", "student-leave", "waiting"], queryFn: () => loadStudentLeaves(false, { status: "PENDING", size: 1 }), enabled: seesStudentLeave });
   // The server checks every one of these again. A part that is off has no line in the menu, but its page still opens to look at what is there
+  const requests = useQuery({ queryKey: ["admin", "parent-requests", "waiting"], queryFn: () => loadRequests(false, { status: "WAITING", size: 1 }), enabled: may(me, "SEE_REQUESTS") && uses(me, "REQUESTS") });
+  const certificates = useQuery({ queryKey: ["admin", "certificates", "waiting"], queryFn: () => loadCertificates(false, { state: "WAITING", size: 1 }), enabled: may(me, "ISSUE_CERTIFICATES") && uses(me, "CERTIFICATES") });
   const work = [
     { show: startsFromClasses(me), path: "", icon: LayoutDashboard, text: "home", page: <StartPage /> },
     { show: may(me, "SEE_STUDENTS"), path: "students", icon: GraduationCap, text: "students", page: <StudentsPage /> },
@@ -60,6 +64,8 @@ function Panel() {
     { show: may(me, "SEE_HOMEWORK"), path: "homework", icon: NotebookPen, text: "homework", page: <HomeworkPage />, module: "ASSIGNMENTS" as const },
     { show: may(me, "SEE_MARKS"), path: "gradebook", icon: Award, text: "gradebook", page: <GradebookPage />, module: "EXAMS" as const },
     { show: may(me, "WRITE_REMARKS") || may(me, "PUBLISH_REPORT_CARDS"), path: "report-cards", icon: FileText, text: "reportCards", page: <ReportCardsPage />, module: "EXAMS" as const },
+    { show: may(me, "SEE_REQUESTS"), path: "parent-requests", icon: MessagesSquare, text: "parentRequests", page: <ParentRequestsPage />, module: "REQUESTS" as const, count: requests.data?.waiting },
+    { show: may(me, "ISSUE_CERTIFICATES"), path: "certificates", icon: FileBadge, text: "certificates", page: <CertificatesPage />, module: "CERTIFICATES" as const, count: certificates.data?.waiting },
     { show: may(me, "SEE_STAFF"), path: "staff", icon: UsersRound, text: "staff", page: <StaffPage /> },
     { show: may(me, "SEE_STAFF_ATTENDANCE"), path: "staff-attendance", icon: UserRoundCheck, text: "staffAttendance", page: <StaffAttendancePage />, module: "STAFF_ATTENDANCE" as const },
     { show: may(me, "SEE_STAFF_LEAVE"), path: "staff-leave", icon: CalendarOff, text: "staffLeave", page: <StaffLeavePage />, module: "STAFF_LEAVE" as const, count: waiting.data?.total },

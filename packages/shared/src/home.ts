@@ -63,6 +63,9 @@ export function homeBlocks(me: Me, use: Use): HomeBlock[] {
   return blocks.filter((x) => x !== false);
 }
 
+/** Whoever answers parents sees how many of their requests wait, in "Waiting for you". */
+export const answersRequests = (me: Me) => has(me, "SEE_REQUESTS") && has(me, "ANSWER_REQUESTS") && me.modules.includes("REQUESTS");
+
 // ---- Tiles
 
 /** So many stand on home, the rest under More. */

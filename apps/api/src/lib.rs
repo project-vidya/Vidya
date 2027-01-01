@@ -317,12 +317,21 @@ fn bus_stop_routes() -> OpenApiRouter<App> {
     office.merge(driver).merge(parents)
 }
 
-/// The family desk: parents' requests, certificates and the TC. Families read what they have also while
-/// a part is off; they write only while it is on.
+/// The family desk: parents' requests, certificates and the TC, in functions of their own as the gradebook.
+/// Families read what they have also while a part is off; they write only while it is on.
 #[inline(never)]
 fn family_desk_routes() -> OpenApiRouter<App> {
+    OpenApiRouter::new()
+        .merge(requests_of_families())
+        .merge(certificates_of_families())
+        .merge(requests_of_office())
+        .merge(certificates_of_office())
+}
+
+#[inline(never)]
+fn requests_of_families() -> OpenApiRouter<App> {
     let new = OpenApiRouter::new;
-    let parents = past_of(Module::Requests, new().routes(routes!(requests::mine)))
+    past_of(Module::Requests, new().routes(routes!(requests::mine)))
         .merge(part_of(
             Module::Requests,
             new()
@@ -330,17 +339,28 @@ fn family_desk_routes() -> OpenApiRouter<App> {
                 .routes(routes!(requests::write_again))
                 .routes(routes!(requests::close_mine)),
         ))
-        .merge(past_of(
-            Module::Certificates,
-            new().routes(routes!(certificates::mine)),
-        ))
-        .merge(part_of(
-            Module::Certificates,
-            new()
-                .routes(routes!(certificates::ask))
-                .routes(routes!(certificates::take_back)),
-        ))
-        .layer(Extension(Allowed(Need::Role(Role::Parent))));
+        .layer(Extension(Allowed(Need::Role(Role::Parent))))
+}
+
+#[inline(never)]
+fn certificates_of_families() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    past_of(
+        Module::Certificates,
+        new().routes(routes!(certificates::mine)),
+    )
+    .merge(part_of(
+        Module::Certificates,
+        new()
+            .routes(routes!(certificates::ask))
+            .routes(routes!(certificates::take_back)),
+    ))
+    .layer(Extension(Allowed(Need::Role(Role::Parent))))
+}
+
+#[inline(never)]
+fn requests_of_office() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
     let seen = with(
         &[SeeRequests],
         past_of(
@@ -359,7 +379,13 @@ fn family_desk_routes() -> OpenApiRouter<App> {
                 .routes(routes!(requests::set_request_status)),
         ),
     );
-    let certificates = with(
+    seen.merge(answered)
+}
+
+#[inline(never)]
+fn certificates_of_office() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    let seen = with(
         &[IssueCertificates],
         past_of(
             Module::Certificates,
@@ -367,8 +393,8 @@ fn family_desk_routes() -> OpenApiRouter<App> {
                 .routes(routes!(certificates::list))
                 .routes(routes!(certificates::one)),
         ),
-    )
-    .merge(with(
+    );
+    let issued = with(
         &[IssueCertificates],
         part_of(
             Module::Certificates,
@@ -377,8 +403,8 @@ fn family_desk_routes() -> OpenApiRouter<App> {
                 .routes(routes!(certificates::issue))
                 .routes(routes!(certificates::refuse)),
         ),
-    ));
-    parents.merge(seen).merge(answered).merge(certificates)
+    );
+    seen.merge(issued)
 }
 
 /// Every route, who may use it, and its module when it has one. A school route without `Allowed` answers 500, never data.
