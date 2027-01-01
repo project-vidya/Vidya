@@ -73,12 +73,32 @@ pub(crate) async fn next_year(
     Ok(db.one(q.limit(1)).await?)
 }
 
-/// Present students for whom nothing is decided, those without a class this year among them.
-async fn not_moved(db: &SchoolDb, year: u64) -> Res<u64> {
+/// Present students for whom nothing is decided, those without a class this year among them. A child
+/// admitted from an enquiry for the next year has a class there and nothing to decide here.
+async fn not_moved(db: &SchoolDb, year: &academic_years::Model) -> Res<u64> {
     let present = students::Entity::find().filter(students::Column::Status.eq("ACTIVE"));
-    let decided = active_enrolled(year).filter(En::Outcome.ne("STUDYING"));
+    let decided = active_enrolled(year.id).filter(En::Outcome.ne("STUDYING"));
     let present = db.count(present).await?;
-    Ok(present.saturating_sub(db.count(decided).await?))
+    let mut later = 0;
+    if let Some(next) = next_year(db, year).await? {
+        use admission_enquiries::Column as E;
+        let q = admission_enquiries::Entity::find()
+            .filter(E::AcademicYearId.eq(next.id))
+            .filter(E::StudentId.is_not_null());
+        let admitted: Vec<u64> = db
+            .all(q)
+            .await?
+            .iter()
+            .filter_map(|e| e.student_id)
+            .collect();
+        if !admitted.is_empty() {
+            let here = active_enrolled(year.id).filter(En::StudentId.is_in(admitted.clone()));
+            let there = active_enrolled(next.id).filter(En::StudentId.is_in(admitted));
+            later = db.count(there).await?.saturating_sub(db.count(here).await?);
+        }
+    }
+    let decided = db.count(decided).await? + later;
+    Ok(present.saturating_sub(decided))
 }
 
 #[derive(Serialize, ToSchema)]
@@ -119,7 +139,7 @@ pub async fn list_years(a: Auth) -> Res<Json<Vec<YearRow>>> {
         rows.push(YearRow {
             students: counts.get(&y.id).map_or(0, |n| *n as u64),
             not_moved: match y.is_current {
-                true => not_moved(&a.db, y.id).await?,
+                true => not_moved(&a.db, &y).await?,
                 false => 0,
             },
             id: y.id,
@@ -180,7 +200,7 @@ pub async fn start_year(a: Auth, Path(id): Path<u64>) -> Res<StatusCode> {
     if next_year(db, &old).await?.map(|y| y.id) != Some(new.id) {
         return Err(bad("year_order"));
     }
-    if not_moved(db, old.id).await? > 0 {
+    if not_moved(db, &old).await? > 0 {
         return Err(bad("students_not_moved"));
     }
     // Clear the old one first: a school has one current year

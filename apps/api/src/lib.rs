@@ -1,3 +1,4 @@
+pub mod admissions;
 pub mod attendance;
 pub mod auth;
 pub mod billing;
@@ -545,6 +546,38 @@ fn certificates_of_office() -> OpenApiRouter<App> {
     seen.merge(issued)
 }
 
+/// Admissions, in a function of its own as the gradebook. The list also shows while the part is off;
+/// the steps are of the parts Enquiries, AdmissionForms and Enrolment. Admitting asks for
+/// `ChangeStudents` too, in `admissions.rs`.
+#[inline(never)]
+fn admissions_routes() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    let seen = past_of(Module::Enquiries, new().routes(routes!(admissions::list)));
+    let asked = part_of(
+        Module::Enquiries,
+        new()
+            .routes(routes!(admissions::add))
+            .routes(routes!(admissions::change))
+            .routes(routes!(admissions::step)),
+    );
+    let form = part_of_both(
+        Module::AdmissionForms,
+        Module::Enquiries,
+        new().routes(routes!(admissions::form)),
+    );
+    let admit = part_of_both(
+        Module::Enrolment,
+        Module::Enquiries,
+        new()
+            .routes(routes!(admissions::next_number))
+            .routes(routes!(admissions::admit)),
+    );
+    with(
+        &[ManageAdmissions],
+        seen.merge(asked).merge(form).merge(admit),
+    )
+}
+
 /// The syllabus of a class: the office changes it, staff of the class and families read it.
 #[inline(never)]
 fn syllabus_routes() -> OpenApiRouter<App> {
@@ -1029,6 +1062,7 @@ fn api() -> OpenApiRouter<App> {
         .merge(bus_stop_routes())
         .merge(family_desk_routes())
         .merge(syllabus_routes())
+        .merge(admissions_routes())
         .merge(billing_routes())
         .merge(not_students)
         .merge(parents)

@@ -62,7 +62,8 @@
     "vidyaBill": "Vidya bill",
     "parentRequests": "Parents' requests",
     "certificates": "Certificates and TC",
-    "syllabus": "Syllabus"
+    "syllabus": "Syllabus",
+    "admissions": "Admissions"
   },
   "login": {
     "title": "Log in",
@@ -141,7 +142,9 @@
       "requests": "Parents' requests waiting: {{n}}",
       "requestsText": "Answer each one, or close it when nothing more is needed.",
       "certificates": "Certificates asked for: {{n}}",
-      "certificatesText": "Issue them, or say why not."
+      "certificatesText": "Issue them, or say why not.",
+      "enquiries": "New admission enquiries: {{n}}",
+      "enquiriesText": "Families who asked about a place. Take the next step with each."
     },
     "checklist": {
       "title": "Set-up checklist",
@@ -978,6 +981,72 @@
     "asked": "Asked on",
     "check": "Make sure it is really them before you hand over a password."
   },
+  "admissions": {
+    "text": "Every family who asks about a place comes here, whether they call, come to the gate or write. Take each one a step further as the family comes closer.",
+    "add": "Add enquiry",
+    "show": "Show",
+    "view": {
+      "OPEN": "Open enquiries",
+      "ADMITTED": "Admitted",
+      "CLOSED": "Not coming"
+    },
+    "stageLabel": "Stage",
+    "stage": {
+      "NEW": "New enquiry",
+      "VISITED": "Visited the school",
+      "FORM_FILLED": "Form filled",
+      "ADMITTED": "Admitted",
+      "CLOSED": "Not coming"
+    },
+    "next": {
+      "NEW": "Visited the school",
+      "VISITED": "Form filled"
+    },
+    "admit": "Admit",
+    "formChange": "Change the form",
+    "close": "Not coming",
+    "openAgain": "Open again",
+    "counts": "Open: {{open}}. New, with no step yet: {{new}}.",
+    "none": {
+      "OPEN": "No open enquiries",
+      "ADMITTED": "Nobody has been admitted from an enquiry yet",
+      "CLOSED": "No enquiry is closed"
+    },
+    "noneText": "Add an enquiry when a family calls or comes to the gate.",
+    "child": "Child",
+    "childName": "Name of the child",
+    "classWanted": "Class wanted",
+    "asked": "Asked on",
+    "year": "School year",
+    "thisYear": "{{year}}, this year",
+    "nextYear": "{{year}}, next year",
+    "phoneHelp": "The parent's mobile number, 10 digits.",
+    "source": "How they came",
+    "sources": {
+      "VISIT": "At the school",
+      "PHONE": "Phone call",
+      "WEBSITE": "Website",
+      "REFERRED": "Another family told them",
+      "OTHER": "Other"
+    },
+    "notes": "Notes of the office",
+    "notesHelp": "Only the office sees them. Up to 500 letters.",
+    "editTitle": "Enquiry about {{name}}",
+    "formText": "What the family told you. The child gets a place only when you admit.",
+    "visitedAsk": "Has the family of {{name}} visited the school?",
+    "visitedSaid": "Marked as visited",
+    "closeAsk": "Is {{name}} not coming?",
+    "closeText": "The enquiry leaves the open list. You can open it again later.",
+    "closed": "Closed",
+    "openAsk": "Open the enquiry about {{name}} again?",
+    "opened": "Opened again",
+    "formTitle": "Admission form of {{name}}",
+    "formFilledText": "What the form says. It fills the student form when you admit.",
+    "formSaid": "The form is noted",
+    "admitTitle": "Admit {{name}}",
+    "admitText": "The student form, filled from the enquiry. Check it and the admission no. The child joins in {{year}}.",
+    "admitted": "{{name}} is added to class {{class}}. The admission no. and the student's code slip are ready to print."
+  },
   "audit": {
     "none": "Nothing yet",
     "when": "When",
@@ -1482,7 +1551,9 @@
     "syllabus_changed": "Somebody else has changed the syllabus of this class in the meantime. Open it again.",
     "open_as_person_only": "Give this permission to an individual staff member.",
     "open_as_no_parent": "This student has no parent login that can receive the notice.",
-    "open_as_reason": "Write why you need to open this login, in 500 characters or fewer."
+    "open_as_reason": "Write why you need to open this login, in 500 characters or fewer.",
+    "already_admitted": "This child has been admitted already.",
+    "stage_wrong": "This step does not fit where the enquiry stands now. Load the page again."
   },
   "fees": {
     "tab": {
@@ -2151,15 +2222,18 @@
     },
     "ENQUIRIES": {
       "name": "Enquiries",
-      "line": "Families who ask about a place at the school."
+      "line": "Families who ask about a place at the school.",
+      "off": "New enquiries cannot be added or taken a step further. What is there stays, and the office can still read it."
     },
     "ADMISSION_FORMS": {
       "name": "Admission forms",
-      "line": "The form that a family fills in for a new student."
+      "line": "The form that a family fills in for a new student.",
+      "off": "There is no step Form filled. The office admits straight after the visit."
     },
     "ENROLMENT": {
       "name": "Applicant to student",
-      "line": "An applicant with a place becomes a student, without typing everything again."
+      "line": "An applicant with a place becomes a student, without typing everything again.",
+      "off": "Nobody can be admitted from an enquiry. Students are still added by hand or from Excel."
     },
     "STAFF": {
       "name": "Staff",
@@ -2556,6 +2630,10 @@
     "CHANGE_SYLLABUS": {
       "name": "Change the syllabus",
       "line": "The chapters of each subject for each exam of every class. Staff of the class and families read it without this right."
+    },
+    "MANAGE_ADMISSIONS": {
+      "name": "Manage admissions",
+      "line": "Admission enquiries, from the first call to the form. Admitting a child needs Change students for the whole school too."
     }
   },
   "attendance": {
