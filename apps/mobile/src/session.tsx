@@ -65,6 +65,10 @@ export const seesHomework = (me: Me) => uses(me, "ASSIGNMENTS") && (may(me, "SEE
 
 /** Report cards, the date sheet and class test results of the own children, or of oneself as a student. */
 export const seesResults = (me: Me) => uses(me, "EXAMS") && me.roles.some((r) => r === "PARENT" || r === "STUDENT");
+/** A parent sees the fees of the own children. A student's own login never does. */
+export const seesFees = (me: Me) => uses(me, "FEE_RECORDS") && me.roles.includes("PARENT");
+/** Who takes payments and reminds parents */
+export const seesFeeDesk = (me: Me) => uses(me, "FEE_RECORDS") && may(me, "COLLECT_FEES");
 
 // ---- What somebody has chosen on home. Every page follows it until logout, and the next person starts fresh
 
