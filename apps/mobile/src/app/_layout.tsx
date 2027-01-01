@@ -13,7 +13,7 @@ import { startAlerts } from "@/alerts";
 import { useSending } from "@/attendance";
 import { isBusReminder, syncBusReminders } from "@/busReminders";
 import { pageOf } from "@/messages";
-import { SessionProvider, hasPassword, may, seesAnyWeek, seesAttendance, seesBus, seesChildLeave, seesFeeDesk, seesFees, seesHomework, seesResults, seesMyDays, seesMyLeave, seesTimetable, useSession, uses, worksHere } from "@/session";
+import { SessionProvider, hasPassword, may, seesAnyWeek, seesAttendance, seesBus, seesChildLeave, seesFeeDesk, seesFees, seesHomework, seesResults, seesMyDays, seesMyLeave, seesParentRequests, seesTimetable, useSession, uses, worksHere } from "@/session";
 import { c } from "@/colors";
 
 void SplashScreen.preventAutoHideAsync();
@@ -134,6 +134,13 @@ function Screens() {
       </Stack.Protected>
       <Stack.Protected guard={ready && may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES")}>
         <Stack.Screen name="send" />
+      </Stack.Protected>
+      {/* Both also while the part is off: a parent still reads what was answered or issued */}
+      <Stack.Protected guard={ready && (me.roles.includes("PARENT") || seesParentRequests(me))}>
+        <Stack.Screen name="requests" />
+      </Stack.Protected>
+      <Stack.Protected guard={ready && me.roles.includes("PARENT")}>
+        <Stack.Screen name="certificates" />
       </Stack.Protected>
       <Stack.Protected guard={ready && may(me, "MANAGE_LOGINS")}>
         <Stack.Screen name="passwords" />

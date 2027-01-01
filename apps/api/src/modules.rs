@@ -61,6 +61,14 @@ pub enum Module {
     Buses,
     /// Stops, and the message that the bus is near
     BusStops,
+    /// Where families and the school meet outside the class
+    Support,
+    /// Parents write to the school and read its answer
+    Requests,
+    /// Bonafide, character and transfer certificates
+    Certificates,
+    /// Parent-teacher meetings
+    Ptm,
     Fees,
     FeeRecords,
     FeeReceipts,
@@ -81,10 +89,11 @@ impl Module {
     pub fn group(self) -> Option<Module> {
         use Module::*;
         match self {
-            Everyday | Lms | Transport | Fees | Admissions | Staff => None,
+            Everyday | Lms | Transport | Support | Fees | Admissions | Staff => None,
             Attendance | Notices | Calendar => Some(Everyday),
             Timetable | Assignments | Exams | Study => Some(Lms),
             Buses | BusStops => Some(Transport),
+            Requests | Certificates | Ptm => Some(Support),
             FeeRecords | FeeReceipts | OnlinePayment => Some(Fees),
             Enquiries | AdmissionForms | Enrolment => Some(Admissions),
             StaffAttendance | StaffLeave | Payroll => Some(Staff),
@@ -135,6 +144,8 @@ impl Module {
                     | Exams
                     | Buses
                     | BusStops
+                    | Requests
+                    | Certificates
                     | StaffAttendance
                     | StaffLeave
                     | Payroll
@@ -320,6 +331,14 @@ async fn old_data(db: &SchoolDb, module: Module) -> Res<bool> {
         Module::Payroll => {
             let run = payroll_runs::Entity::find().limit(1);
             db.one(run).await?.is_some()
+        }
+        Module::Requests => {
+            let written = complaints::Entity::find().limit(1);
+            db.one(written).await?.is_some()
+        }
+        Module::Certificates => {
+            let asked = certificate_requests::Entity::find().limit(1);
+            db.one(asked).await?.is_some()
         }
         Module::FeeRecords => {
             let due = student_fees::Entity::find().limit(1);
