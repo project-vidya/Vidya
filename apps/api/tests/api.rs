@@ -862,6 +862,33 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
         "BUS_STOPS+BUSES",
     ),
     ("PUT /me/bus-alerts", "P", "", "BUS_STOPS+BUSES"),
+    ("GET /library/copies", "AR", "SEE_LIBRARY", "LIBRARY"),
+    ("POST /library/copies", "AR", "MANAGE_LIBRARY", "LIBRARY"),
+    (
+        "PUT /library/copies/{id}",
+        "AR",
+        "MANAGE_LIBRARY",
+        "LIBRARY",
+    ),
+    (
+        "GET /library/copies/{id}/loans",
+        "AR",
+        "SEE_LIBRARY",
+        "LIBRARY",
+    ),
+    (
+        "POST /library/copies/{id}/loans",
+        "AR",
+        "MANAGE_LIBRARY",
+        "LIBRARY",
+    ),
+    (
+        "PUT /library/loans/{id}/return",
+        "AR",
+        "MANAGE_LIBRARY",
+        "LIBRARY",
+    ),
+    ("GET /me/library", "ARCTDOPS", "", "LIBRARY"),
     ("GET /me/requests", "P", "", "REQUESTS"),
     ("POST /me/requests", "P", "", "REQUESTS"),
     ("POST /me/requests/{id}/replies", "P", "", "REQUESTS"),
@@ -1108,6 +1135,7 @@ const NEEDS: &[(&str, &[&str])] = &[
             "SEE_SALARIES",
             "SEE_FEES",
             "SEE_REQUESTS",
+            "SEE_LIBRARY",
         ],
     ),
     (
@@ -1122,6 +1150,7 @@ const NEEDS: &[(&str, &[&str])] = &[
             "SEE_HOMEWORK",
             "SEE_FEES",
             "SEE_REQUESTS",
+            "SEE_LIBRARY",
         ],
     ),
     ("STUDENT_CODES", &[]),
@@ -1155,6 +1184,8 @@ const NEEDS: &[(&str, &[&str])] = &[
     ("SEE_FEES", &[]),
     ("COLLECT_FEES", &["SEE_FEES", "SEE_STUDENTS"]),
     ("MANAGE_FEES", &["SEE_FEES", "SEE_SCHOOL", "SEE_STUDENTS"]),
+    ("SEE_LIBRARY", &[]),
+    ("MANAGE_LIBRARY", &["SEE_LIBRARY"]),
     ("SEE_REQUESTS", &[]),
     ("ANSWER_REQUESTS", &["SEE_REQUESTS"]),
     (
@@ -4553,6 +4584,7 @@ async fn nobody_gets_more_rights_through_somebody_else() {
         "WRITE_REMARKS",
         "SEE_STAFF_LEAVE",
         "SEE_REQUESTS",
+        "SEE_LIBRARY",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
     }
@@ -4679,6 +4711,8 @@ async fn nobody_gets_more_rights_through_somebody_else() {
         "PUBLISH_REPORT_CARDS",
         "SEE_REQUESTS",
         "ANSWER_REQUESTS",
+        "SEE_LIBRARY",
+        "MANAGE_LIBRARY",
         "CHANGE_SYLLABUS",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
@@ -4717,6 +4751,7 @@ async fn rights_that_rest_today_protect_a_login_too() {
         "SEE_STAFF_LEAVE",
         "SEE_TIMETABLE",
         "SEE_REQUESTS",
+        "SEE_LIBRARY",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
     }
@@ -4896,6 +4931,8 @@ async fn a_needed_right_for_some_sections_is_not_enough() {
     give(&app, &admin, teacher, "SEE_STUDENTS", "TAUGHT").await;
     assert_eq!(status(&app, "/password-requests", &t).await, 403);
     give(&app, &admin, teacher, "SEE_STUDENTS", "SCHOOL").await;
+    assert_eq!(status(&app, "/password-requests", &t).await, 403);
+    give(&app, &admin, teacher, "SEE_LIBRARY", "SCHOOL").await;
     assert_eq!(status(&app, "/password-requests", &t).await, 200);
 }
 
@@ -5650,7 +5687,7 @@ async fn a_plan_names_whole_groups_and_single_parts() {
     let app = app(58).await;
     let owner = owner(&app, "modules11@example.com").await;
     let edited = add_plan(&app, &owner, "Tidy", &[]).await;
-    let lms = ["TIMETABLE", "ASSIGNMENTS", "EXAMS", "STUDY"];
+    let lms = ["TIMETABLE", "ASSIGNMENTS", "EXAMS", "LIBRARY", "STUDY"];
     for (i, (named, kept)) in [
         // Every part is the group, also when it is named too
         (&lms[..], &["LMS"][..]),
@@ -5865,6 +5902,7 @@ async fn every_school_begins_with_everything() {
         "TIMETABLE",
         "ASSIGNMENTS",
         "EXAMS",
+        "LIBRARY",
         "STUDY",
         "BUSES",
         "BUS_STOPS",
@@ -5964,6 +6002,7 @@ async fn every_school_begins_with_everything() {
             "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" => json!("ATTENDANCE"),
             "SEE_FEES" | "COLLECT_FEES" | "MANAGE_FEES" => json!("FEE_RECORDS"),
             "SEE_REQUESTS" | "ANSWER_REQUESTS" => json!("REQUESTS"),
+            "SEE_LIBRARY" | "MANAGE_LIBRARY" => json!("LIBRARY"),
             "ISSUE_CERTIFICATES" => json!("CERTIFICATES"),
             "CHANGE_SYLLABUS" => json!("STUDY"),
             _ => Value::Null,
@@ -6243,6 +6282,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "TIMETABLE",
             "ASSIGNMENTS",
             "EXAMS",
+            "LIBRARY",
             "STUDY",
             "BUSES",
             "BUS_STOPS",
@@ -6261,6 +6301,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "TIMETABLE",
             "ASSIGNMENTS",
             "EXAMS",
+            "LIBRARY",
             "STUDY",
             "BUSES",
             "BUS_STOPS",
@@ -6308,6 +6349,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "TIMETABLE",
             "ASSIGNMENTS",
             "EXAMS",
+            "LIBRARY",
             "STUDY",
             "BUS_STOPS",
             "REQUESTS",
@@ -6325,6 +6367,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "TIMETABLE",
             "ASSIGNMENTS",
             "EXAMS",
+            "LIBRARY",
             "STUDY",
             "BUSES",
             "BUS_STOPS",
@@ -6375,6 +6418,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "TIMETABLE",
             "ASSIGNMENTS",
             "EXAMS",
+            "LIBRARY",
             "STUDY",
             "BUS_STOPS",
             "REQUESTS",
@@ -8888,13 +8932,14 @@ async fn nobody_links_themself_or_somebody_with_more_rights() {
     let (user_id, principal) = (json!(user), json!(principal));
     not_changed(&app, &office, &path, link(&kamla["user_id"]), "forbidden").await;
     give(&app, &admin, user, "LINK_PARENTS", "SCHOOL").await;
-    // A parent sees the attendance, the assignments and the own requests, and this one would get a
-    // parent's password
+    // A parent sees attendance, homework, library loans and the own requests. This one would get
+    // a parent's password.
     for right in [
         "SEE_ATTENDANCE",
         "SEE_STUDENT_LEAVE",
         "SEE_HOMEWORK",
         "SEE_REQUESTS",
+        "SEE_LIBRARY",
     ] {
         not_changed(&app, &office, &path, link(&kamla["user_id"]), "forbidden").await;
         give(&app, &admin, user, right, "SCHOOL").await;
@@ -10248,6 +10293,7 @@ async fn a_change_of_links_waits_for_what_is_going_on() {
         "SEE_STUDENT_LEAVE",
         "SEE_HOMEWORK",
         "SEE_REQUESTS",
+        "SEE_LIBRARY",
         "LINK_PARENTS",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
@@ -25464,6 +25510,309 @@ async fn a_new_school_keeps_the_office_head_phone() {
     let head = db.one(head).await.unwrap().unwrap();
     assert_eq!(head.phone.as_deref(), Some("9876543210"));
     assert!(head.must_change_password);
+}
+
+// ── Library ─────────────────────────────────────────────────────────────────
+
+fn copy_form(number: &str, title: &str) -> Value {
+    json!({ "accession_no": number, "title": title, "author": "Author" })
+}
+
+async fn add_copy(app: &Router, admin: &str, number: &str, title: &str) -> u64 {
+    ok(
+        app,
+        "POST",
+        "/library/copies",
+        admin,
+        copy_form(number, title),
+    )
+    .await["id"]
+        .as_u64()
+        .unwrap()
+}
+
+fn library_issue_form(student: u64) -> Value {
+    json!({ "client_id": uuid(), "student_id": student, "due_on": ahead(14) })
+}
+
+#[tokio::test]
+async fn library_serializes_checkouts_and_returns_the_exact_loan() {
+    let app = busy_app(241).await;
+    let h = Homes::new(&app, "LIB1").await;
+    let copy = add_copy(&app, &h.admin, "0007", "The Blue Hills").await;
+    let loans = format!("/library/copies/{copy}/loans");
+    let first = library_issue_form(h.one);
+    let second = library_issue_form(h.two);
+    let checkout = async |body: Value| send(&app, "POST", &loans, &h.admin, Some(body)).await;
+    let (a, b) = tokio::join!(checkout(first.clone()), checkout(second.clone()));
+    let (issued, refused, retry) = if a.status == 200 {
+        (a, b, first)
+    } else {
+        (b, a, second)
+    };
+    assert_eq!(issued.status, 200, "{}", issued.body);
+    is(refused, 409, "library_already_issued");
+    let old = issued.body["id"].as_u64().unwrap();
+    assert_eq!(checkout(retry.clone()).await.body["id"], old);
+
+    let old_return = format!("/library/loans/{old}/return");
+    let back = async || send(&app, "PUT", &old_return, &h.admin, None).await;
+    let (one, two) = tokio::join!(back(), back());
+    assert_eq!((one.status, two.status), (StatusCode::OK, StatusCode::OK));
+    let new = checkout(library_issue_form(h.three)).await;
+    assert_eq!(new.status, 200, "{}", new.body);
+    assert_ne!(new.body["id"], old);
+    assert_eq!(back().await.status, 200);
+    assert_eq!(checkout(retry).await.body["id"], old);
+    let data = get(&app, &loans, &h.admin).await;
+    assert_eq!(data["total"], 2);
+    assert_eq!(data["rows"][0]["id"], new.body["id"]);
+    assert_eq!(data["rows"][0]["returned_on"], Value::Null);
+    assert_eq!(data["rows"][1]["id"], old);
+    assert_eq!(data["rows"][1]["returned_on"], json!(today()));
+
+    let log = whole_log(h.school).await;
+    assert_eq!(log.matches("library_copy_returned").count(), 1);
+}
+
+#[tokio::test]
+async fn library_catalog_searches_and_filters_individual_copies() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, sea_query::Expr};
+    use vidya_api::models::library_loans as L;
+
+    let app = app(242).await;
+    let h = Homes::new(&app, "LIB2").await;
+    let available = add_copy(&app, &h.admin, "A-001", "कहानी").await;
+    let on_loan = add_copy(&app, &h.admin, "A-002", "कहानी").await;
+    let overdue = add_copy(&app, &h.admin, "A-003", "Another book").await;
+
+    is(
+        send(
+            &app,
+            "POST",
+            "/library/copies",
+            &h.admin,
+            Some(copy_form("a-001", "Duplicate")),
+        )
+        .await,
+        409,
+        "already_exists",
+    );
+    let changed = format!("/library/copies/{available}");
+    ok(
+        &app,
+        "PUT",
+        &changed,
+        &h.admin,
+        copy_form("A-001", "Updated कहानी"),
+    )
+    .await;
+    let audit = get(&app, "/audit-logs", &h.admin).await;
+    let edit = audit
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["action"] == "library_copy_edited")
+        .unwrap();
+    assert_eq!(edit["after_data"], json!({ "fields": ["title"] }));
+    let due_before_today = with(library_issue_form(h.one), "due_on", json!(days_ago(1)));
+    let path = format!("/library/copies/{on_loan}/loans");
+    is(
+        send(&app, "POST", &path, &h.admin, Some(due_before_today)).await,
+        422,
+        "library_bad_due",
+    );
+    let due_today = with(library_issue_form(h.one), "due_on", json!(today()));
+    ok(&app, "POST", &path, &h.admin, due_today).await;
+    let path = format!("/library/copies/{overdue}/loans");
+    let id = ok(&app, "POST", &path, &h.admin, library_issue_form(h.two)).await["id"]
+        .as_u64()
+        .unwrap();
+    let db = school_db(h.school).await;
+    let q = L::Entity::update_many()
+        .filter(L::Column::Id.eq(id))
+        .col_expr(L::Column::IssuedOn, Expr::value(days_ago(2)))
+        .col_expr(L::Column::DueOn, Expr::value(days_ago(1)));
+    assert_eq!(db.update(q).await.unwrap(), 1);
+    db.commit().await.unwrap();
+
+    let page = async |query: &str| get(&app, &format!("/library/copies?{query}"), &h.admin).await;
+    assert_eq!(page("status=AVAILABLE").await["rows"][0]["id"], available);
+    assert_eq!(page("status=ON_LOAN").await["total"], 2);
+    let late = page("status=OVERDUE").await;
+    assert_eq!(late["total"], 1);
+    assert_eq!(late["rows"][0]["id"], overdue);
+    assert_eq!(late["today"], json!(today()));
+    let found = page("search=%E0%A4%95%E0%A4%B9%E0%A4%BE%E0%A4%A8%E0%A5%80&size=1&page=2").await;
+    assert_eq!(found["total"], 2);
+    assert_eq!(found["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(page("search=%25").await["total"], 0);
+}
+
+#[tokio::test]
+async fn library_limits_student_details_to_the_borrowers_staff_already_see() {
+    use sea_orm::Set;
+    use vidya_api::models::{Role, students};
+
+    let app = app(243).await;
+    let h = Homes::new(&app, "LIB3").await;
+    let foreign = Homes::new(&app, "LIB3X").await;
+    let copy = add_copy(&app, &h.admin, "A5", "River").await;
+    let foreign_copy = add_copy(&app, &foreign.admin, "A5", "Another school").await;
+    let path = format!("/library/copies/{copy}/loans");
+    let foreign_path = format!("/library/copies/{foreign_copy}/loans");
+    let (clerk, clerk_token) = person(&app, h.school, "LIBCLERK", Role::OtherStaff).await;
+    let db = school_db(h.school).await;
+    let not_enrolled = db
+        .insert(students::ActiveModel {
+            admission_no: Set("S4".into()),
+            name: Set("Child without an enrolment".into()),
+            status: Set("ACTIVE".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    db.commit().await.unwrap();
+    is(
+        send(
+            &app,
+            "POST",
+            &path,
+            &h.admin,
+            Some(library_issue_form(not_enrolled)),
+        )
+        .await,
+        404,
+        "not_found",
+    );
+
+    assert_eq!(status(&app, "/library/copies", &h.t1).await, 403);
+    give(&app, &h.admin, clerk, "SEE_LIBRARY", "SCHOOL").await;
+    give(&app, &h.admin, clerk, "MANAGE_LIBRARY", "SCHOOL").await;
+    assert_eq!(status(&app, "/students", &clerk_token).await, 403);
+    is(
+        send(
+            &app,
+            "POST",
+            &path,
+            &clerk_token,
+            Some(library_issue_form(h.one)),
+        )
+        .await,
+        403,
+        "forbidden",
+    );
+    assert_eq!(status(&app, &foreign_path, &h.admin).await, 404);
+    is(
+        send(
+            &app,
+            "POST",
+            &path,
+            &h.admin,
+            Some(library_issue_form(foreign.one)),
+        )
+        .await,
+        404,
+        "not_found",
+    );
+
+    give(&app, &h.admin, h.u1, "SEE_LIBRARY", "SCHOOL").await;
+    give(&app, &h.admin, h.u1, "MANAGE_LIBRARY", "SCHOOL").await;
+    is(
+        send(
+            &app,
+            "POST",
+            &path,
+            &h.t1,
+            Some(library_issue_form(h.three)),
+        )
+        .await,
+        404,
+        "not_found",
+    );
+    let loan = ok(&app, "POST", &path, &h.t1, library_issue_form(h.one)).await["id"].clone();
+    assert_eq!(
+        get(&app, &path, &h.t1).await["rows"][0]["borrower"]["student_id"],
+        "1"
+    );
+    assert_eq!(
+        get(&app, &path, &clerk_token).await["rows"][0]["borrower"],
+        Value::Null
+    );
+
+    let back = format!("/library/loans/{loan}/return");
+    is(
+        send(&app, "PUT", &back, &foreign.admin, None).await,
+        404,
+        "not_found",
+    );
+    let leaves = format!("/students/{}/status", h.one);
+    ok(&app, "PUT", &leaves, &h.admin, json!({ "status": "LEFT" })).await;
+    assert_eq!(
+        send(&app, "PUT", &back, &clerk_token, None).await.status,
+        200
+    );
+    is(
+        send(
+            &app,
+            "POST",
+            &path,
+            &h.admin,
+            Some(library_issue_form(h.one)),
+        )
+        .await,
+        404,
+        "not_found",
+    );
+    assert_eq!(
+        get(&app, &path, &h.admin).await["rows"][0]["returned_on"],
+        json!(today())
+    );
+}
+
+#[tokio::test]
+async fn library_family_sees_only_own_loans_while_the_module_is_on() {
+    let app = app(244).await;
+    let h = Homes::new(&app, "LIB4").await;
+    let copy = add_copy(&app, &h.admin, "14", "River").await;
+    let path = format!("/library/copies/{copy}/loans");
+    let loan = ok(&app, "POST", &path, &h.admin, library_issue_form(h.one)).await["id"].clone();
+    let student = token_of(&try_code(&app, h.school, code_text(&h.code), one_phone()).await);
+    let mine = format!("/me/library?student={}", h.one);
+    for token in [&h.geeta, &student] {
+        let view = get(&app, &mine, token).await;
+        assert_eq!(view["total"], 1);
+        assert_eq!(view["rows"][0]["title"], "River");
+        assert_eq!(view["rows"][0]["returned_on"], Value::Null);
+        assert!(view["rows"][0].get("borrower").is_none());
+        assert!(view["rows"][0].get("issued_by").is_none());
+        assert_eq!(status(&app, "/library/copies", token).await, 403);
+        assert_eq!(
+            status(&app, &format!("/me/library?student={}", h.two), token).await,
+            404
+        );
+    }
+    assert_eq!(status(&app, &mine, &h.kamla).await, 404);
+    let back = format!("/library/loans/{loan}/return");
+    assert_eq!(send(&app, "PUT", &back, &h.admin, None).await.status, 200);
+    assert_eq!(
+        get(&app, &mine, &h.geeta).await["rows"][0]["returned_on"],
+        json!(today())
+    );
+    assert_eq!(hide(&app, &h.admin, "LIBRARY", true).await, 204);
+    for (path, token) in [
+        ("/library/copies", &h.admin),
+        (&mine, &h.geeta),
+        (&mine, &student),
+    ] {
+        is(
+            send(&app, "GET", path, token, None).await,
+            403,
+            "module_off",
+        );
+    }
+    assert_eq!(hide(&app, &h.admin, "LIBRARY", false).await, 204);
+    assert_eq!(get(&app, &mine, &h.geeta).await["total"], 1);
 }
 
 #[tokio::test]

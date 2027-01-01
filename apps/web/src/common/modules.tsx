@@ -1,6 +1,6 @@
 import {
   Award, Banknote, Bell, BellRing, BookOpen, Bus, CalendarCheck, CalendarDays, CalendarOff, CircleAlert, ClipboardList, Clock, DoorOpen, FileBadge, GraduationCap, Handshake,
-  IndianRupee, LifeBuoy, MapPinned, MessagesSquare, MessageCircleQuestionMark, NotebookPen, Receipt, ReceiptIndianRupee, Smartphone, Sun, UserRoundCheck, UserRoundPlus, UsersRound,
+  IndianRupee, LibraryBig, LifeBuoy, MapPinned, MessagesSquare, MessageCircleQuestionMark, NotebookPen, Receipt, ReceiptIndianRupee, Smartphone, Sun, UserRoundCheck, UserRoundPlus, UsersRound,
   type LucideIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -21,6 +21,7 @@ export const MODULE_ICON: Record<Module, LucideIcon> = {
   TIMETABLE: Clock,
   ASSIGNMENTS: NotebookPen,
   EXAMS: Award,
+  LIBRARY: LibraryBig,
   STUDY: BookOpen,
   TRANSPORT: Bus,
   BUSES: MapPinned,
