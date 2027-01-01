@@ -852,6 +852,11 @@ table!(school homework "homework" {
     /// Taken back: gone for everybody
     deleted_at: Option<DateTimeUtc>,
 });
+table!(school homework_files "homework_files" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] homework_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] file_id: u64,
+});
 table!(school homework_submissions "homework_submissions" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, homework_id: u64, student_id: u64, status: HomeworkCheck,

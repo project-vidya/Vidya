@@ -70,6 +70,7 @@ const config: ExpoConfig = {
       ios: { fonts: [...Object.keys(fonts).map(poppins), amita] },
     }],
     // The phone itself looks for new messages, so no Google or Apple push service is needed
+    ["expo-image-picker", { photosPermission: "Choose photos to attach to homework.", cameraPermission: false, microphonePermission: false }],
     ["expo-notifications", { icon: `${folder}/mark.png`, color: "#0A0C11", enableRemoteNotifications: false }],
     "expo-background-task",
     // For the bus driver only, while a trip runs. "While using the app" is enough, the phone shows it all the time

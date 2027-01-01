@@ -12,6 +12,7 @@ import { Empty, FormError, Load } from "@/common/states";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { NativeSelectOption } from "@/components/ui/native-select";
+import { HomeworkPhotos } from "./HomeworkPhotos";
 import { useMe, useReload, uses } from "./session";
 
 type Places = Schema["HomeworkPlaces"];
@@ -118,10 +119,19 @@ function Form({ d }: { d: Places }) {
     mutationFn: async (f: FormData) => {
       try {
         const body = { ...readFields(f), subject_id: subject, sections: picked, tell };
+        const files = f.getAll("file").filter((x): x is File => x instanceof File && x.size > 0);
+        if (files.length) {
+          const upload = new FormData();
+          upload.set("homework", JSON.stringify(body));
+          files.forEach((file) => upload.append("file", file));
+          return await get(school.POST("/api/v1/homework/photos", {
+            body: { homework: "", file: [] }, bodySerializer: () => upload,
+          }));
+        }
         return await get(school.POST("/api/v1/homework", { body }));
       } catch (e) {
         // The first try has arrived after all, only its answer was lost
-        if (lost.current && e instanceof Failure && e.code === "homework_exists") return null;
+        if (lost.current && !f.getAll("file").some((file) => file instanceof File && file.size > 0) && e instanceof Failure && e.code === "homework_exists") return null;
         lost.current = isLost(e);
         throw e;
       }
@@ -187,6 +197,7 @@ function Form({ d }: { d: Places }) {
         )}
       </fieldset>
       <Fields today={d.today} max={d.year_ends_on} classes={sections.filter((s) => picked.includes(s.section_id)).map((s) => s.class_name)} />
+      <HomeworkPhotos photoIds={[]} canEdit />
       <div className="grid gap-1.5 rounded-lg border border-input p-3">
         <label className="flex min-h-11 cursor-pointer items-center gap-3 font-semibold">
           <input type="checkbox" className="size-5 shrink-0 accent-primary" aria-describedby="tell-help" checked={tell} onChange={(e) => setTell(e.target.checked)} /> {t("homeworkPanel.tell")}

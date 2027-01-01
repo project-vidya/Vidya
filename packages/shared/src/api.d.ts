@@ -1322,6 +1322,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/homework/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give homework with up to three photos, in one save for all selected sections. */
+        post: operations["set_with_photos"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/homework/places": {
         parameters: {
             query?: never;
@@ -1372,6 +1389,40 @@ export interface paths {
          *     is saved.
          */
         put: operations["check"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homework/{id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change one homework, attaching new photos. To remove photos without adding any, use the JSON edit. */
+        put: operations["change_with_photos"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homework/{id}/photos/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A picture in a section's homework. The same rights as for the homework itself. */
+        get: operations["photo"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1610,6 +1661,23 @@ export interface paths {
          *     Without push messages a closed app may show them late.
          */
         put: operations["set_alert"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/bus-reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Starts of the driver's active trips. Today's unstarted trip remains until its tracking window ends. */
+        get: operations["my_reminders"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1896,6 +1964,23 @@ export interface paths {
          *     counts. 404 for homework of another section or of a subject I do not take, and for a parent.
          */
         put: operations["say_done"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/homework/{id}/photos/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A picture in the chosen child's diary. Check today's enrolment and optional subjects each time. */
+        get: operations["my_photo"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -4456,6 +4541,17 @@ export interface components {
             /** @description Admission no. of my child */
             student_id: string;
         };
+        BusReminder: {
+            /**
+             * Format: date-time
+             * @description The scheduled start, in UTC
+             */
+            at: string;
+            bus_name: string;
+            direction: string;
+            /** Format: int64 */
+            trip_id: number;
+        };
         /** @description A stop of a trip */
         BusStop: {
             /** @description Such as 07:05, India time */
@@ -4711,6 +4807,8 @@ export interface components {
              * @description From today to the end of the school year. The day that stands there now may be over
              */
             due_on: string;
+            /** @description Only photos of this homework can be removed. Omit to keep all of them. */
+            remove_photos?: number[];
             /** @description Up to 150 letters */
             title: string;
             /** @description Of what was changed. 409 `homework_changed` when it is not the newest */
@@ -5815,6 +5913,12 @@ export interface components {
              */
             students: components["schemas"]["HomeworkStudent"][];
         };
+        HomeworkPhotoForm: {
+            /** @description Repeat this field for each JPEG, PNG or WebP. Up to 5 MiB for the whole form. */
+            file: string[];
+            /** @description JSON: SetHomework when giving homework, ChangeHomework when editing it. */
+            homework: string;
+        };
         HomeworkPlaces: {
             /** @description In the order of the classes, only those where I may set work */
             sections: components["schemas"]["HomeworkSection"][];
@@ -5854,6 +5958,8 @@ export interface components {
             may_change: boolean;
             /** Format: int64 */
             not_done: number;
+            /** @description In the order attached. Open each through the homework. */
+            photo_ids: number[];
             /** Format: int64 */
             redo: number;
             /** Format: int64 */
@@ -5864,7 +5970,7 @@ export interface components {
             /** Format: int64 */
             subject_id: number;
             title: string;
-            /** @description Of title, text and last day. To send back with a change */
+            /** @description Of title, text, last day and photos. To send back with a change */
             version: string;
             /**
              * Format: int64
@@ -7236,6 +7342,8 @@ export interface components {
                 may_change: boolean;
                 /** Format: int64 */
                 not_done: number;
+                /** @description In the order attached. Open each through the homework. */
+                photo_ids: number[];
                 /** Format: int64 */
                 redo: number;
                 /** Format: int64 */
@@ -7246,7 +7354,7 @@ export interface components {
                 /** Format: int64 */
                 subject_id: number;
                 title: string;
-                /** @description Of title, text and last day. To send back with a change */
+                /** @description Of title, text, last day and photos. To send back with a change */
                 version: string;
                 /**
                  * Format: int64
@@ -7276,6 +7384,8 @@ export interface components {
                 given_on: string;
                 /** Format: int64 */
                 id: number;
+                /** @description In the order attached. Open each through this child's diary. */
+                photo_ids: number[];
                 remarks?: string | null;
                 /**
                  * Format: date-time
@@ -13226,6 +13336,61 @@ export interface operations {
             };
         };
     };
+    set_with_photos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["HomeworkPhotoForm"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeworkSet"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     places: {
         parameters: {
             query?: never;
@@ -13378,6 +13543,105 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    change_with_photos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["HomeworkPhotoForm"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                file_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": number[];
+                };
+            };
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13797,6 +14061,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    my_reminders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusReminder"][];
                 };
             };
         };
@@ -14282,6 +14565,52 @@ export interface operations {
                 };
             };
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    my_photo: {
+        parameters: {
+            query: {
+                student: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+                file_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": number[];
+                };
+            };
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

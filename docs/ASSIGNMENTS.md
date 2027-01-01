@@ -67,7 +67,11 @@ The prototype's change 3 and 40: families read homework as a daily diary.
 4. The class teacher may set and check every subject of the own section.
 5. A new school year begins empty. The old homework stays in the database.
 
-Not in this version: photos and PDFs (the file storage on the branch `photos-in-s3` is not finished), handing in by the student, and a reminder before the last day.
+Homework photos are being added on `homework-photos`. A teacher can attach up to three JPEG, PNG or WebP photos when giving or editing homework. The combined multipart request has a 5 MiB limit. The private storage removes image metadata and converts the whole page to WebP, preserving its proportions. Families and students view photos only for their own assigned homework. Staff access follows the existing class and subject permissions.
+
+The existing JSON routes keep photos unless an edit explicitly removes them. Photos shared by homework in several sections keep their remaining links when removed from one section. A withdrawn assignment hides its photos. The phone uses the gallery picker and requires a rebuilt Android development client. The development setup uses the same local private storage as the existing photo feature.
+
+PDF attachments, student hand-ins and reminders before the due date remain pending.
 
 **Done when** (each has a test)
 

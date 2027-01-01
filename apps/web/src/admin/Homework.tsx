@@ -1,3 +1,4 @@
+import { HomeworkPhotos } from "./HomeworkPhotos";
 import { allChecks, allDone, changedChecks, checkOf, dayText, textParts, weekdayText, type CheckDraft, type HomeworkCheck, type HomeworkStudent, type OneCheck } from "@vidya/shared";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, CheckCheck, Pencil, Plus, Undo2 } from "lucide-react";
@@ -178,6 +179,7 @@ function Newer({ d }: { d: Detail }) {
       <p className="font-bold">{now.title}</p>
       {now.body && <p className="whitespace-pre-line">{now.body}</p>}
       <p>{t("homeworkPanel.dueOn")}: {weekdayText(now.due_on)} {dayText(now.due_on)}</p>
+      <HomeworkPhotos homework={now.id} photoIds={now.photo_ids} canEdit={false} />
     </div>
   );
 }
@@ -232,22 +234,42 @@ function Assignment({ d }: { d: Detail }) {
   const askChange = () => {
     // The newest that this person was shown
     let seen = d.version;
-    setAsk({
-      title: t("homeworkPanel.changeAsk"), text: t("homeworkPanel.changeText"),
-      fields: <><Newer d={d} /><Fields d={d} today={today()} classes={[d.class_name]} /></>,
-      run: async (f) => {
+    const fields = (now: Detail, conflict = false) => (
+      <>
+        <Newer d={d} />
+        <Fields d={d} today={today()} classes={[d.class_name]} />
+        {conflict && <p role="alert">{t("homework.photoConflict")}</p>}
+        <HomeworkPhotos key={now.version} homework={d.id} photoIds={now.photo_ids} canEdit />
+      </>
+    );
+    const run: Ask["run"] = async (f) => {
         try {
-          await get(school.PUT("/api/v1/homework/{id}", { params: { path: { id: d.id } }, body: { ...readFields(f), version: seen } }));
+          const body = { ...readFields(f), version: seen, remove_photos: f.getAll("remove_photos").map(Number) };
+          const files = f.getAll("file").filter((file): file is File => file instanceof File && file.size > 0);
+          if (files.length) {
+            const upload = new FormData();
+            upload.set("homework", JSON.stringify(body));
+            files.forEach((file) => upload.append("file", file));
+            await get(school.PUT("/api/v1/homework/{id}/photos", {
+              params: { path: { id: d.id } }, body: { homework: "", file: [] }, bodySerializer: () => upload,
+            }));
+          } else {
+            await get(school.PUT("/api/v1/homework/{id}", { params: { path: { id: d.id } }, body }));
+          }
         } catch (e) {
           if (e instanceof Failure && e.code === "homework_changed") {
             const now = await load(d.id);
             client.setQueryData(keyOf(d.id), now);
             seen = now.version;
+            setAsk((current) => current?.run === run ? { ...current, fields: fields(now, true) } : current);
           }
           throw e;
         }
         await reload();
-      },
+    };
+    setAsk({
+      title: t("homeworkPanel.changeAsk"), text: t("homeworkPanel.changeText"),
+      fields: fields(d), run,
     });
   };
   const askTakeBack = () => setAsk({
@@ -278,6 +300,7 @@ function Assignment({ d }: { d: Detail }) {
           </div>
         )}
       </div>
+      <HomeworkPhotos homework={d.id} photoIds={d.photo_ids} canEdit={false} />
       <div className="grid gap-1">
         <p className="tabular-nums">{t("homeworkPanel.dueOn")}: <b>{weekdayText(d.due_on)} {dayText(d.due_on)}</b></p>
         {noSchool && <Note>{noSchool}</Note>}

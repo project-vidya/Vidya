@@ -1484,7 +1484,8 @@
     "syllabus_changed": "Somebody else has changed the syllabus of this class in the meantime. Open it again.",
     "open_as_person_only": "Give this permission to an individual staff member.",
     "open_as_no_parent": "This student has no parent login that can receive the notice.",
-    "open_as_reason": "Write why you need to open this login, in 500 characters or fewer."
+    "open_as_reason": "Write why you need to open this login, in 500 characters or fewer.",
+    "homework_photo_limit": "Attach up to three photos with a combined upload size under 5 MB."
   },
   "fees": {
     "tab": {
@@ -1931,6 +1932,8 @@
     "settings": "Open settings",
     "running": "The bus is on the way",
     "runningText": "Parents and the school can see this bus.",
+    "reminder": "Time to start your bus trip",
+    "reminderText": "{{bus}} · {{direction}}. Open the app to start the trip.",
     "noMine": "No bus here",
     "noMineText": "The school office decides who rides on which bus.",
     "hours": "{{from}} to {{to}}",
@@ -2786,6 +2789,7 @@
     "lessonsInPanel": "Who takes them is chosen in the school panel on a computer, under “Substitute teachers”."
   },
   "homework": {
+    "photoConflict": "The homework changed. Review the current photos and select any new photos again before saving.",
     "today": "Today",
     "tomorrow": "Tomorrow",
     "due": "Last day: {{day}}",
@@ -2836,6 +2840,14 @@
     "children": "Children",
     "noChildren": "There are no students in this class yet.",
     "hidden": "You cannot see the students of this class.",
+    "photos": "Homework photos",
+    "addPhotos": "Add photos",
+    "removePhoto": "Remove photo {{n}}",
+    "keepPhoto": "Keep photo {{n}}",
+    "photoAlt": "Homework photo {{n}}",
+    "photoHelp": "Up to 3 JPEG, PNG or WebP photos, 5 MB total.",
+    "photoCount": "{{n}} of {{max}} photos",
+    "photoWillBeRemoved": "Removed when you save",
     "other": "Check and remark for {{name}}",
     "remark": "Remark",
     "remarkHelp": "The family of this child sees it.",
