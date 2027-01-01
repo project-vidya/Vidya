@@ -715,6 +715,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/concessions/{id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** End a concession */
+        post: operations["end_concession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dashboard": {
         parameters: {
             query?: never;
@@ -853,6 +870,247 @@ export interface paths {
          *     a mark above the new highest. 422 `no_grade_scale`: only a grade, and the gradebook has no scale.
          */
         put: operations["set_exam_subjects"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fee-dues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who has something to pay now, with filters
+         * @description A student is in it when a due whose day has come is open. Its amount has the late fee of today.
+         */
+        get: operations["list_dues"];
+        put?: never;
+        /**
+         * Make the dues of a year
+         * @description For every fee of every class, each period of the year, and every student of the class who has not
+         *     left: optional fees only for who takes them, and a period that was over before a student came is
+         *     left out. Only what is missing is added, so pressing it again after a new student or a new fee adds
+         *     just that.
+         *
+         *     422 `year_closed`.
+         */
+        post: operations["make_dues"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fee-heads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The fee heads of the school, such as Tuition or Transport */
+        get: operations["list_fee_heads"];
+        put?: never;
+        /**
+         * Add a fee head
+         * @description 409 `already_exists` for a name the school has. 422 `name_wrong`.
+         */
+        post: operations["add_fee_head"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fee-heads/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change a fee head */
+        put: operations["change_fee_head"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fee-payments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What was received on a day, with the receipts */
+        get: operations["day_payments"];
+        put?: never;
+        /**
+         * Take a payment at the fee desk
+         * @description It covers the oldest open due first, each with its late fee on the day it was paid, and gets the
+         *     next receipt number. The parents get a message with the receipt number, never the amount. Sent again
+         *     with the same `idempotency_key`, it records nothing and answers the same receipt.
+         *
+         *     422 `amount_wrong`, `more_than_due`, `nothing_to_pay`, `mode_wrong`, `reference_needed`,
+         *     `key_wrong`, `day_ahead`, `day_too_old`, `too_long`; 409 `key_used` for a key of another payment.
+         */
+        post: operations["take_payment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fee-payments/{id}/reverse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reverse a payment entered by mistake
+         * @description Adds the same amount below zero, takes it off the dues it covered, and cancels the receipt. The
+         *     payment and its receipt stay, and a payment is reversed at most once. The parents get a message that
+         *     the receipt was cancelled, without the reason.
+         *
+         *     422 `already_reversed`, `reason_needed`, `reason_too_long`.
+         */
+        post: operations["reverse_payment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fee-receipts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One receipt, also a cancelled one */
+        get: operations["get_receipt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fee-reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remind parents of the fees
+         * @description A message in the app to the parents of each child with something due now or within 7 days: it names
+         *     the child and the last day, never an amount. A parent gets at most one a day; one with two children
+         *     gets one message for both.
+         *
+         *     422 `nobody_to_send`, `too_many_rows`.
+         */
+        post: operations["remind"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fee-structures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The fees of each class in a year */
+        get: operations["list_class_fees"];
+        /**
+         * Set the fee of a class for a year
+         * @description A fee is one head for one class in one year. Once dues are made of it, its cycle, amount and due day
+         *     stay as they are (`fee_has_dues`): give a concession instead. The late fee can always change: it is
+         *     worked out each time.
+         *
+         *     422 `amount_wrong`, `due_day_wrong`, `fine_wrong`, `year_closed`, `fee_has_dues`.
+         */
+        put: operations["set_class_fee"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fee-structures/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove the fee of a class
+         * @description Only while no dues are made of it: 422 `fee_has_dues`.
+         */
+        delete: operations["delete_class_fee"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fee-structures/{id}/students": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who takes an optional fee */
+        get: operations["list_takers"];
+        /**
+         * Who takes an optional fee, such as transport
+         * @description 422 `not_optional` for a fee that every student pays, `not_in_class` for a student of another class.
+         */
+        put: operations["set_takers"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fees/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fees taken today, what is still due, and the families past a last day */
+        get: operations["fee_summary"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1517,6 +1775,46 @@ export interface paths {
          *     year. No marks
          */
         get: operations["my_date_sheet"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/fee-receipts/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One receipt of a child of mine
+         * @description 404 for a receipt of another child.
+         */
+        get: operations["my_receipt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/fees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The fees of a child of mine: what is open, and the receipts
+         * @description Only for parents: a student's own login never sees fees.
+         */
+        get: operations["my_fees"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3005,6 +3303,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/students/{id}/concessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a concession to a student, in the current year
+         * @description It holds for every due of the year from its first day on, made or made later, that nobody has paid
+         *     anything on yet. Who approved it is the one who enters it.
+         *
+         *     422 `concession_wrong`, `reason_needed`, `reason_too_long`.
+         */
+        post: operations["add_concession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/students/{id}/fees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Everything about the fees of one student */
+        get: operations["student_fees"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/students/{id}/parents": {
         parameters: {
             query?: never;
@@ -3966,6 +4304,12 @@ export interface components {
              */
             waiting: number;
         };
+        ChangeFeeHead: {
+            /** @description A head that is off gets no new fees. Its dues stay */
+            is_active: boolean;
+            name: string;
+            name_hi?: string | null;
+        };
         ChangeHomework: {
             /** @description Up to 2000 letters. It can hold links */
             body?: string | null;
@@ -4088,6 +4432,49 @@ export interface components {
             students?: number | null;
             /** @description What I teach here, by name */
             subjects: components["schemas"]["HomeworkSubject"][];
+        };
+        ClassFee: {
+            /** Format: double */
+            amount: number;
+            /** Format: int64 */
+            class_id: number;
+            class_name: string;
+            cycle: components["schemas"]["FeeCycle"];
+            /** Format: int32 */
+            due_day: number;
+            /**
+             * Format: int64
+             * @description Dues made of it. Then its cycle, amount and due day stay as they are
+             */
+            dues: number;
+            /** Format: int64 */
+            fee_head_id: number;
+            /** Format: double */
+            fine_amount: number;
+            /** Format: double */
+            fine_cap?: number | null;
+            fine_type: components["schemas"]["FineType"];
+            /** Format: int32 */
+            grace_days: number;
+            head: string;
+            head_hi?: string | null;
+            /** Format: int64 */
+            id: number;
+            is_optional: boolean;
+            /**
+             * Format: int64
+             * @description Of an optional fee: the students who take it
+             */
+            takers: number;
+        };
+        ClassFees: {
+            /** @description Students of the year for whom "Make dues" would still add something */
+            dues_missing: boolean;
+            /** @description By class, then head */
+            fees: components["schemas"]["ClassFee"][];
+            year: string;
+            /** Format: int64 */
+            year_id: number;
         };
         /**
          * @description A part of a class that this person can open
@@ -4224,6 +4611,22 @@ export interface components {
             subject_hi?: string | null;
             topic: string;
         };
+        ConcessionRow: {
+            /** Format: int64 */
+            fee_head_id?: number | null;
+            /** Format: date */
+            from_date: string;
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["ConcessionType"];
+            reason: string;
+            /** Format: date */
+            to_date?: string | null;
+            /** Format: double */
+            value: number;
+        };
+        /** @enum {string} */
+        ConcessionType: "PERCENT" | "FLAT";
         /** @description How often there is each mark */
         Counts: {
             /** Format: int32 */
@@ -4335,6 +4738,44 @@ export interface components {
             about: components["schemas"]["LeaveAbout"][];
             half?: components["schemas"]["Half"] | null;
         };
+        DayPayment: {
+            admission_no: string;
+            /** Format: double */
+            amount: number;
+            cancelled: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["PaymentKind"];
+            mode: components["schemas"]["PaymentMode"];
+            name: string;
+            /** Format: int64 */
+            receipt_id?: number | null;
+            receipt_no?: string | null;
+            received_by?: string | null;
+            reference?: string | null;
+            section_name?: string | null;
+            /** Format: int64 */
+            student_id: number;
+        };
+        DayPayments: {
+            /** @description By how it came, of the whole day */
+            by_mode: {
+                [key: string]: number;
+            };
+            /** Format: date */
+            day: string;
+            /** @description The newest first */
+            rows: components["schemas"]["DayPayment"][];
+            /**
+             * Format: double
+             * @description Of the whole day, reversals taken off
+             */
+            taken: number;
+            /** Format: int64 */
+            total: number;
+        };
         DaySection: {
             class_name: string;
             closed?: components["schemas"]["Closed"] | null;
@@ -4377,6 +4818,81 @@ export interface components {
         };
         /** @enum {string} */
         Direction: "PICKUP" | "DROP";
+        DueStudent: {
+            admission_no: string;
+            name: string;
+            name_hi?: string | null;
+            /** @description The parents were reminded today */
+            reminded_today: boolean;
+            /** Format: int32 */
+            roll_no?: number | null;
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            /** Format: int64 */
+            student_id: number;
+            to_pay: components["schemas"]["ToPay"];
+        };
+        DueView: {
+            /** Format: double */
+            amount: number;
+            /** Format: double */
+            concession: number;
+            cycle: components["schemas"]["FeeCycle"];
+            /** Format: date */
+            due_on: string;
+            /** Format: int64 */
+            fee_head_id: number;
+            fine_type: components["schemas"]["FineType"];
+            head: string;
+            head_hi?: string | null;
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: date
+             * @description The last day without a late fee: the due day and the grace days
+             */
+            last_day: string;
+            /** @description Past the last day and not paid */
+            late: boolean;
+            /**
+             * Format: double
+             * @description The late fee today, in `to_pay`
+             */
+            late_fee: number;
+            /**
+             * Format: double
+             * @description The late fee that is added the day after `last_day`, while nothing of it is paid
+             */
+            late_fee_after: number;
+            /** Format: double */
+            paid: number;
+            /**
+             * Format: date
+             * @description The first day of the month, quarter or year it is for
+             */
+            period_start: string;
+            /**
+             * Format: double
+             * @description What is left today, the late fee included
+             */
+            to_pay: number;
+        };
+        DuesList: {
+            rows: components["schemas"]["DueStudent"][];
+            /**
+             * Format: double
+             * @description Of all rows, not only this page
+             */
+            to_pay: number;
+            /** Format: int64 */
+            total: number;
+        };
+        DuesMade: {
+            /** @description New dues. Made again, only what is missing is added */
+            made: number;
+            students: number;
+        };
         /** @description What was earned and cut in this tax year before Vidya, or at another employer */
         EarnedBefore: {
             /**
@@ -4427,6 +4943,13 @@ export interface components {
             pf: number;
             /** Format: double */
             welfare: number;
+        };
+        EndConcession: {
+            /**
+             * Format: date
+             * @description The last day it holds. Dues of later periods that nobody has paid on yet lose it
+             */
+            to_date: string;
         };
         EnterLeave: {
             /** Format: date */
@@ -4586,6 +5109,44 @@ export interface components {
             /** @description Up to 1000 letters */
             message: string;
         };
+        /**
+         * @description How often a fee is billed in a school year
+         * @enum {string}
+         */
+        FeeCycle: "MONTHLY" | "QUARTERLY" | "HALF_YEARLY" | "YEARLY" | "ONE_TIME";
+        FeeHead: {
+            /** Format: int64 */
+            id: number;
+            is_active: boolean;
+            /** @description Only for the students ticked, such as transport */
+            is_optional: boolean;
+            name: string;
+            name_hi?: string | null;
+        };
+        FeeSummary: {
+            /**
+             * Format: int64
+             * @description Families with something past its last day. Brothers and sisters count once
+             */
+            families_late: number;
+            /**
+             * Format: int64
+             * @description Receipts of today
+             */
+            receipts_today: number;
+            /**
+             * Format: double
+             * @description Of every due whose day has come, the late fees of today included
+             */
+            still_due: number;
+            /** Format: int64 */
+            students_late: number;
+            /**
+             * Format: double
+             * @description Payments of today, less what was reversed today
+             */
+            taken_today: number;
+        };
         FieldError: {
             code: string;
             /** @description The key of the import column, such as `roll` */
@@ -4630,6 +5191,11 @@ export interface components {
             /** Format: int64 */
             user_id: number;
         };
+        /**
+         * @description The late fee after the last day and the grace days
+         * @enum {string}
+         */
+        FineType: "NONE" | "FLAT" | "PER_DAY";
         /** @description What became of the lessons whose teacher did not fit any more, and of those that waited for one. */
         Fitted: {
             /** @description Got the new teacher of the subject */
@@ -5264,6 +5830,10 @@ export interface components {
             /** Format: int64 */
             id: number;
         };
+        MakeDues: {
+            /** Format: int64 */
+            year_id: number;
+        };
         ManyExtras: {
             /**
              * Format: double
@@ -5490,6 +6060,17 @@ export interface components {
             /** Format: date */
             on: string;
         };
+        MyFees: {
+            /** @description What is open, the oldest first, also of later months */
+            dues: components["schemas"]["DueView"][];
+            name: string;
+            name_hi?: string | null;
+            /** @description The newest first */
+            receipts: components["schemas"]["MyReceipt"][];
+            /** Format: int64 */
+            student_id: number;
+            to_pay: components["schemas"]["ToPay"];
+        };
         MyHomework: {
             /** @description I am a parent of the child and may mark a day as seen */
             may_mark_seen: boolean;
@@ -5622,6 +6203,17 @@ export interface components {
              * @description Without those who have left
              */
             students: number;
+        };
+        MyReceipt: {
+            /** Format: double */
+            amount: number;
+            cancelled: boolean;
+            /** Format: int64 */
+            id: number;
+            mode: components["schemas"]["PaymentMode"];
+            /** Format: date */
+            paid_on: string;
+            receipt_no: string;
         };
         MyReportCard: {
             card: components["schemas"]["Card"];
@@ -5796,6 +6388,26 @@ export interface components {
             /** @description Up to 150 letters, such as Fractions */
             topic: string;
         };
+        NewConcession: {
+            /**
+             * Format: int64
+             * @description Empty: every fee
+             */
+            fee_head_id?: number | null;
+            /**
+             * Format: date
+             * @description Empty: from the start of the year
+             */
+            from_date?: string | null;
+            kind: components["schemas"]["ConcessionType"];
+            /** @description Such as "Sibling" or "Staff child", up to 200 letters */
+            reason: string;
+            /**
+             * Format: double
+             * @description Percent up to 100, or rupees
+             */
+            value: number;
+        };
         NewExam: {
             /** @description Up to 80 letters, such as Half-yearly */
             name: string;
@@ -5817,6 +6429,13 @@ export interface components {
             month: string;
             /** @description As it stands on the payslip, up to 60 letters */
             name: string;
+        };
+        NewFeeHead: {
+            /** @description Only for the students ticked. It cannot be changed later */
+            is_optional?: boolean;
+            /** @description Up to 80 letters, once in the school */
+            name: string;
+            name_hi?: string | null;
         };
         NewGradeScale: {
             /** @description Up to 20, one of them from 0 */
@@ -6423,6 +7042,31 @@ export interface components {
             /** @enum {string} */
             kind: "ADVANCE_LEFT";
         };
+        /** @enum {string} */
+        PaymentKind: "PAYMENT" | "REVERSAL" | "REFUND";
+        /**
+         * @description How the money came. `Online` only through the payment company, not built
+         * @enum {string}
+         */
+        PaymentMode: "CASH" | "CHEQUE" | "UPI" | "BANK" | "ONLINE";
+        PaymentRow: {
+            /** Format: double */
+            amount: number;
+            /** @description The receipt was cancelled: the payment was reversed */
+            cancelled: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["PaymentKind"];
+            mode: components["schemas"]["PaymentMode"];
+            /** Format: date */
+            paid_on: string;
+            /** Format: int64 */
+            receipt_id?: number | null;
+            receipt_no?: string | null;
+            reference?: string | null;
+        };
         PayrollOverview: {
             /** @description Final settlements that are not finished: not approved, or not marked as paid */
             finals: components["schemas"]["FinalLine"][];
@@ -6467,7 +7111,7 @@ export interface components {
             starts_at: string;
         };
         /** @enum {string} */
-        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "SEE_MARKS" | "ENTER_MARKS" | "LOCK_MARKS" | "CORRECT_MARKS" | "MANAGE_EXAMS" | "WRITE_REMARKS" | "PUBLISH_REPORT_CARDS" | "SEE_REQUESTS" | "ANSWER_REQUESTS" | "ISSUE_CERTIFICATES" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
+        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "SEE_MARKS" | "ENTER_MARKS" | "LOCK_MARKS" | "CORRECT_MARKS" | "MANAGE_EXAMS" | "WRITE_REMARKS" | "PUBLISH_REPORT_CARDS" | "SEE_FEES" | "COLLECT_FEES" | "MANAGE_FEES" | "SEE_REQUESTS" | "ANSWER_REQUESTS" | "ISSUE_CERTIFICATES" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
         PermissionInfo: {
             /** @description Cannot be given to anybody but a school admin */
             admin_only: boolean;
@@ -6673,6 +7317,56 @@ export interface components {
          * @enum {string}
          */
         Reach: "NONE" | "CLASS" | "TAUGHT" | "SCHOOL";
+        Receipt: {
+            admission_no: string;
+            /** Format: double */
+            amount: number;
+            /** @description Only for the office */
+            cancel_reason?: string | null;
+            /** Format: date-time */
+            cancelled_at?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            id: number;
+            lines: components["schemas"]["ReceiptLine"][];
+            mode: components["schemas"]["PaymentMode"];
+            name: string;
+            name_hi?: string | null;
+            /** Format: date */
+            paid_on: string;
+            /** Format: int64 */
+            payment_id: number;
+            receipt_no: string;
+            received_by?: string | null;
+            /** @description Cheque no. or UTR */
+            reference?: string | null;
+            section_name?: string | null;
+            /** Format: int64 */
+            student_id: number;
+            /**
+             * Format: double
+             * @description What the student has to pay today: worked out when the receipt is opened, not when it was made
+             */
+            to_pay_today: number;
+        };
+        ReceiptLine: {
+            /**
+             * Format: double
+             * @description What of this payment went to it, its late fee included
+             */
+            amount: number;
+            cycle: components["schemas"]["FeeCycle"];
+            head: string;
+            head_hi?: string | null;
+            /**
+             * Format: double
+             * @description The late fee of it that this payment covered
+             */
+            late_fee: number;
+            /** Format: date */
+            period_start: string;
+        };
         Recipient: {
             login_id: string;
             /** @description As the school knows this person, so that the sender can compare. */
@@ -6737,6 +7431,21 @@ export interface components {
             roll_no?: number | null;
             student_id: string;
         };
+        Remind: {
+            /** @description Everybody with a due past its last day */
+            late?: boolean;
+            /** @description These students. Empty with `late`: everybody past a last day */
+            student_ids?: number[];
+        };
+        Reminded: {
+            /** @description Their parents were reminded today already */
+            already: number;
+            /** @description Nothing due now or within 7 days, or no parent with a login */
+            left_out: number;
+            /** @description Parents who got a message */
+            parents: number;
+            students: number;
+        };
         RemoveParent: {
             /** @description Up to 300 letters */
             reason: string;
@@ -6788,6 +7497,10 @@ export interface components {
         };
         RetirePlan: {
             is_active: boolean;
+        };
+        Reverse: {
+            /** @description Why, up to 300 letters. It stays with the receipt for the office, and goes into no message */
+            reason: string;
         };
         Rider: {
             /** @description Only for a parent and the own child: the messages about the bus are on */
@@ -7479,6 +8192,38 @@ export interface components {
         SetActive: {
             is_active: boolean;
         };
+        SetClassFee: {
+            /** Format: double */
+            amount: number;
+            /** Format: int64 */
+            class_id: number;
+            cycle: components["schemas"]["FeeCycle"];
+            /**
+             * Format: int32
+             * @description 1 to 28: the last day to pay in each month of the cycle
+             */
+            due_day: number;
+            /** Format: int64 */
+            fee_head_id: number;
+            /**
+             * Format: double
+             * @description The late fee once (FLAT) or for each day (PER_DAY). 0 with NONE
+             */
+            fine_amount?: number;
+            /**
+             * Format: double
+             * @description Of PER_DAY: the most. Empty: no end
+             */
+            fine_cap?: number | null;
+            fine_type: components["schemas"]["FineType"];
+            /**
+             * Format: int32
+             * @description Days after the last day before the late fee begins, up to 60
+             */
+            grace_days?: number;
+            /** Format: int64 */
+            year_id: number;
+        };
         SetClassSubjects: {
             /** @description Up to 100 */
             subjects: components["schemas"]["OneClassSubject"][];
@@ -7625,6 +8370,13 @@ export interface components {
             on?: boolean | null;
             /** @description Up to 300 letters. The school can read it in its log */
             reason?: string | null;
+        };
+        SetTakers: {
+            /**
+             * @description Everybody who takes it from now on. Who is left out stops: from today, or at once when no
+             *     dues were made for them
+             */
+            students: components["schemas"]["TakerIn"][];
         };
         SetTeachers: {
             /** Format: int64 */
@@ -8144,6 +8896,21 @@ export interface components {
             status: string;
             student_id: string;
         };
+        StudentFees: {
+            admission_no: string;
+            /** @description Of the current year */
+            concessions: components["schemas"]["ConcessionRow"][];
+            /** @description Every due, the oldest first, also those paid */
+            dues: components["schemas"]["DueView"][];
+            name: string;
+            name_hi?: string | null;
+            /** @description The newest first */
+            payments: components["schemas"]["PaymentRow"][];
+            section_name?: string | null;
+            /** Format: int64 */
+            student_id: number;
+            to_pay: components["schemas"]["ToPay"];
+        };
         /** @description The columns of the student Excel file */
         StudentForm: {
             address?: string | null;
@@ -8386,6 +9153,50 @@ export interface components {
             /** Format: int64 */
             section_id: number;
         };
+        TakePayment: {
+            /** Format: double */
+            amount: number;
+            /** @description Made by the app or panel for each payment, 8 to 100 letters: the same one again records nothing */
+            idempotency_key: string;
+            /** @description CASH, CHEQUE, UPI or BANK: received outside the app */
+            mode: components["schemas"]["PaymentMode"];
+            note?: string | null;
+            /**
+             * Format: date
+             * @description Empty: today. Up to 60 days back
+             */
+            paid_on?: string | null;
+            /** @description Cheque no. or UTR, needed for all but cash */
+            reference?: string | null;
+            /** Format: int64 */
+            student_id: number;
+        };
+        Taker: {
+            admission_no: string;
+            /**
+             * Format: double
+             * @description Another amount for this student, such as transport by distance. Empty: the fee's own
+             */
+            amount?: number | null;
+            name: string;
+            name_hi?: string | null;
+            section_name: string;
+            /** Format: int64 */
+            student_id: number;
+            takes: boolean;
+        };
+        TakerIn: {
+            /** Format: double */
+            amount?: number | null;
+            /** Format: int64 */
+            student_id: number;
+        };
+        Takers: {
+            /** Format: int64 */
+            fee_id: number;
+            /** @description The students of the class in the year, by section and name */
+            students: components["schemas"]["Taker"][];
+        };
         /** @enum {string} */
         TaxBy: "AUTO" | "FIXED";
         /** @description The new regime */
@@ -8470,6 +9281,38 @@ export interface components {
             sections: components["schemas"]["SectionLessons"][];
             /** @description Who teaches here now and has an open login, and whoever still has lessons, by name */
             teachers: components["schemas"]["TeacherLessons"][];
+        };
+        /** @description What a student has to pay: now, and the next due after today. */
+        ToPay: {
+            /**
+             * Format: double
+             * @description Of every due that is open, also those of later months
+             */
+            all: number;
+            /**
+             * Format: date
+             * @description The earliest last day of what is due now
+             */
+            last_day?: string | null;
+            /** @description Something due now is past its last day */
+            late: boolean;
+            /**
+             * Format: double
+             * @description The late fee in it
+             */
+            late_fee: number;
+            /** Format: double */
+            next_amount?: number | null;
+            /**
+             * Format: date
+             * @description The next due after today
+             */
+            next_on?: string | null;
+            /**
+             * Format: double
+             * @description Of every due whose day has come, the late fee included
+             */
+            now: number;
         };
         /** @description A lesson of today */
         TodayLesson: {
@@ -10305,6 +11148,45 @@ export interface operations {
             };
         };
     };
+    end_concession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EndConcession"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     dashboard: {
         parameters: {
             query?: never;
@@ -10659,6 +11541,549 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_dues: {
+        parameters: {
+            query?: {
+                /** @description Empty: the current year */
+                year_id?: number;
+                class_id?: number;
+                section_id?: number;
+                /** @description Only who is past a last day */
+                late?: boolean;
+                /** @description Name or admission no. */
+                q?: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuesList"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    make_dues: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MakeDues"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuesMade"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_fee_heads: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeeHead"][];
+                };
+            };
+        };
+    };
+    add_fee_head: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewFeeHead"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    change_fee_head: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeFeeHead"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    day_payments: {
+        parameters: {
+            query?: {
+                /** @description Empty: today */
+                day?: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DayPayments"];
+                };
+            };
+        };
+    };
+    take_payment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TakePayment"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    reverse_payment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Reverse"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    get_receipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    remind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Remind"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Reminded"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_class_fees: {
+        parameters: {
+            query?: {
+                /** @description Empty: the current year */
+                year_id?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassFees"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_class_fee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetClassFee"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    delete_class_fee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_takers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Takers"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_takers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetTakers"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    fee_summary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeeSummary"];
                 };
             };
         };
@@ -11981,6 +13406,65 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MyDateSheet"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    my_receipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    my_fees: {
+        parameters: {
+            query?: {
+                /** @description The child, by `id`. Needed with more than one child */
+                student?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyFees"];
                 };
             };
             404: {
@@ -15431,6 +16915,76 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    add_concession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewConcession"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    student_fees: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentFees"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -1,6 +1,6 @@
 import { startsFromClasses } from "@vidya/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Award, Banknote, Bell, Bus, CalendarCheck, CalendarDays, CalendarMinus, CalendarOff, FileBadge, FileSpreadsheet, FileText, GraduationCap, History, IdCard, KeyRound, Layers, LayoutDashboard, MessagesSquare, NotebookPen, School, ShieldCheck, Table2, UserRound, UserRoundCheck, UserRoundPen, UsersRound } from "lucide-react";
+import { Award, Banknote, Bell, Bus, CalendarCheck, CalendarDays, CalendarMinus, CalendarOff, FileBadge, FileSpreadsheet, FileText, GraduationCap, History, IdCard, IndianRupee, KeyRound, Layers, LayoutDashboard, MessagesSquare, NotebookPen, School, ShieldCheck, Table2, UserRound, UserRoundCheck, UserRoundPen, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes } from "react-router";
 import { get, school } from "@/api";
@@ -16,6 +16,7 @@ import { CertificatesPage, loadCertificates } from "./Certificates";
 import { ClassPage } from "./Classes";
 import { CodesPage, seesCodes } from "./Codes";
 import { StartPage } from "./Dashboard";
+import { FeesPages } from "./Fees";
 import { GradebookPage } from "./Gradebook";
 import { ReportCardsPage } from "./ReportCards";
 import { HomeworkPage } from "./Homework";
@@ -66,6 +67,7 @@ function Panel() {
     { show: may(me, "WRITE_REMARKS") || may(me, "PUBLISH_REPORT_CARDS"), path: "report-cards", icon: FileText, text: "reportCards", page: <ReportCardsPage />, module: "EXAMS" as const },
     { show: may(me, "SEE_REQUESTS"), path: "parent-requests", icon: MessagesSquare, text: "parentRequests", page: <ParentRequestsPage />, module: "REQUESTS" as const, count: requests.data?.waiting },
     { show: may(me, "ISSUE_CERTIFICATES"), path: "certificates", icon: FileBadge, text: "certificates", page: <CertificatesPage />, module: "CERTIFICATES" as const, count: certificates.data?.waiting },
+    { show: may(me, "SEE_FEES"), path: "fees", icon: IndianRupee, text: "fees", page: <FeesPages />, module: "FEE_RECORDS" as const, deep: true },
     { show: may(me, "SEE_STAFF"), path: "staff", icon: UsersRound, text: "staff", page: <StaffPage /> },
     { show: may(me, "SEE_STAFF_ATTENDANCE"), path: "staff-attendance", icon: UserRoundCheck, text: "staffAttendance", page: <StaffAttendancePage />, module: "STAFF_ATTENDANCE" as const },
     { show: may(me, "SEE_STAFF_LEAVE"), path: "staff-leave", icon: CalendarOff, text: "staffLeave", page: <StaffLeavePage />, module: "STAFF_LEAVE" as const, count: waiting.data?.total },

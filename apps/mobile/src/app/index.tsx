@@ -1,4 +1,4 @@
-import { answersRequests, errorText, get, glance, hasOwnWeek, homeBlocks, localName, number, rolesAs, splitTiles, todayLast, homeAs, usesBoth, type HomeBlock } from "@vidya/shared";
+import { answersRequests, errorText, get, glance, rupees, hasOwnWeek, homeBlocks, localName, number, rolesAs, splitTiles, todayLast, homeAs, usesBoth, type HomeBlock } from "@vidya/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { router, type Href } from "expo-router";
 import KeyRound from "lucide-react-native/icons/key-round";
@@ -30,7 +30,8 @@ const parts: { key: keyof typeof icons; text?: string; to?: Href; roles: Me["rol
   { key: "homework", to: "/homework", roles: ["PARENT", "STUDENT", "TEACHER"], module: "ASSIGNMENTS", who: seesHomework },
   { key: "notices", to: "/notifications", roles: ["PARENT", "STUDENT", "TEACHER", "DRIVER", "OTHER_STAFF"] },
   { key: "timetable", to: "/timetable", roles: ["PARENT", "STUDENT", "TEACHER"], module: "TIMETABLE" },
-  { key: "fees", roles: ["PARENT"], module: "FEE_RECORDS" },
+  { key: "fees", to: "/fees", roles: ["PARENT"], module: "FEE_RECORDS" },
+  { key: "fees", text: "feeDesk", to: "/fee-desk", roles: ["SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT", "TEACHER", "OTHER_STAFF"], module: "FEE_RECORDS", who: (me) => may(me, "COLLECT_FEES") },
   { key: "bus", to: "/bus", roles: ["PARENT"], module: "BUSES" },
   { key: "leave", to: "/student-leave", roles: ["PARENT", "STUDENT", "TEACHER", "SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT", "DRIVER", "OTHER_STAFF"], module: "ATTENDANCE", who: seesStudentLeave },
   { key: "calendar", to: "/calendar", roles: ["PARENT", "STUDENT", "TEACHER", "DRIVER", "OTHER_STAFF"], module: "CALENDAR" },
@@ -247,14 +248,31 @@ function School({ classes }: { classes?: Schema["ClassCard"][] }) {
   );
 }
 
-/** Until the school keeps its fees here there is nothing to sum up. */
+/** The fees of the day, for who sees them: taken today, still due, and the families past a last day, which open the fee desk. */
 function Fees() {
   const { t } = useTranslation();
+  const me = useMe();
+  const sees = may(me, "SEE_FEES") && uses(me, "FEE_RECORDS");
+  const desk = may(me, "COLLECT_FEES") && uses(me, "FEE_RECORDS");
+  const q = useQuery({ queryKey: ["fees", "summary"], queryFn: () => get(api.GET("/api/v1/fees/summary")), enabled: sees });
+  if (!sees) return null;
+  const d = q.data;
   return (
-    <View style={s.part}>
+    <Rise at={1} style={s.part}>
       <Heading>{t("homes.fees")}</Heading>
-      <Box><T color={c.muted}>{t("homes.feesSoon")}</T></Box>
-    </View>
+      {q.isPending ? <ActivityIndicator color={c.ink} /> : !d ? <ErrorLine error={q.error} /> : (
+        <>
+          <View style={[black, s.glance]}>
+            <Shine />
+            <T kind="small" color={c.line}>{t("homes.glance")}</T>
+            <T kind="heading" color={c.white}>{t("fees.takenTodayLine", { amount: rupees(d.taken_today) })}</T>
+            <T kind="strong" color={c.white}>{t("fees.stillDueLine", { amount: rupees(d.still_due) })}</T>
+            <T kind="strong" color={c.white}>{t("fees.familiesLateLine", { n: number(d.families_late) })}</T>
+          </View>
+          {desk && <Card icon={icons.fees} text={t("homes.fees")} small={d.families_late ? t("fees.familiesLateLine", { n: number(d.families_late) }) : undefined} onPress={() => router.push("/fee-desk")} />}
+        </>
+      )}
+    </Rise>
   );
 }
 

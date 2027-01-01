@@ -98,6 +98,12 @@ pub enum Permission {
     WriteRemarks,
     /// Look at the report cards of a class before they go out, publish them, and publish a corrected one
     PublishReportCards,
+    /// What each student has to pay, what was paid, and the receipts
+    SeeFees,
+    /// Take payments at the fee desk with a receipt, and remind parents
+    CollectFees,
+    /// Fees of each class, making the dues, concessions, and reversing a payment
+    ManageFees,
     /// What parents wrote to the school, the answers and the notes of the office
     SeeRequests,
     /// Answer parents, write a note that stays in the office, and close a request
@@ -214,11 +220,12 @@ impl Permission {
                 SeeStaffAttendance,
                 SeeStaffLeave,
                 SeeSalaries,
+                SeeFees,
                 SeeRequests,
             ],
             // Whoever adds a parent gets the first password, and so sees what a parent sees, also the
-            // attendance, the homework and what the parent wrote to the school. The search also finds
-            // people who work here
+            // attendance, the homework, the fees and what the parent wrote to the school. The search also
+            // finds people who work here
             LinkParents => &[
                 SeeStudents,
                 SeeParentPhones,
@@ -227,6 +234,7 @@ impl Permission {
                 SeeAttendance,
                 SeeStudentLeave,
                 SeeHomework,
+                SeeFees,
                 SeeRequests,
             ],
             // Naming a teacher gives that teacher rights for the section
@@ -278,6 +286,10 @@ impl Permission {
             // A certificate prints the details of the student. The TC, which ends the student's place,
             // needs `ChangeStudents` too, which `certificates.rs` asks for
             IssueCertificates => &[SeeStudents, SeePrivateDetails, SeeSchool],
+            // A payment is taken for a student found in a list
+            CollectFees => &[SeeFees, SeeStudents],
+            // Fees are set for the classes of a year, concessions for a student
+            ManageFees => &[SeeFees, SeeSchool, SeeStudents],
             _ => &[],
         }
     }
@@ -299,6 +311,7 @@ impl Permission {
             WriteRemarks | PublishReportCards => Some(Module::Exams),
             SeeRequests | AnswerRequests => Some(Module::Requests),
             IssueCertificates => Some(Module::Certificates),
+            SeeFees | CollectFees | ManageFees => Some(Module::FeeRecords),
             _ => None,
         }
     }
@@ -320,7 +333,7 @@ fn start(role: Role, permission: Permission) -> Reach {
         (
             Role::Principal,
             SeeLog | SeeAttendance | SeeStudentLeave | SeeHomework | SeeTimetable | SeeStaffLeave
-            | SeeMarks | LockMarks | PublishReportCards | SeeRequests | AnswerRequests,
+            | SeeMarks | LockMarks | PublishReportCards | SeeFees | SeeRequests | AnswerRequests,
         ) => Reach::School,
         (
             Role::Principal | Role::Accountant,
@@ -328,6 +341,7 @@ fn start(role: Role, permission: Permission) -> Reach {
             | SeeStaffAttendance,
         ) => Reach::School,
         (Role::Accountant, SeeSalaries | PreparePayroll) => Reach::School,
+        (Role::Accountant, SeeFees | CollectFees | ManageFees) => Reach::School,
         (Role::Teacher, SeeStudents | SeeHomework | SetHomework | SeeMarks | EnterMarks) => {
             Reach::Taught
         }

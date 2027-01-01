@@ -17,11 +17,14 @@ use crate::{
     codes::parents_of_each,
     db::{Page, SchoolDb},
     error::*,
+    fees,
     models::*,
+    modules::{Module, Modules},
     notify::{About, TITLE_MAX, cut_both, tell},
     people::current_year,
     requests::{DeskStudent, desk_students, names_of, typed},
     setup::{Made, locked_year, shared_year},
+    superadmin::today_in_india,
     timetable::{all_sections, version_of},
 };
 use axum::{
@@ -84,10 +87,22 @@ async fn next_number(
 
 // ── Fees ────────────────────────────────────────────────────────────────────
 
-/// Whether the school keeps its fees in Vidya and the student still has something to pay. Without
-/// the fee records nothing is known, and so nothing is owed.
-async fn fees_open(_db: &SchoolDb, _student: u64) -> Res<bool> {
-    Ok(false)
+/// Whether the school keeps its fees in Vidya and the student still has something to pay now, the late
+/// fee included. Dues that come later do not count: the student leaves before them. Without the fee
+/// records nothing is known, and so nothing is owed.
+async fn fees_open(db: &SchoolDb, student: u64) -> Res<bool> {
+    if !Modules::load(db).await?.on(Module::FeeRecords) {
+        return Ok(false);
+    }
+    let today = today_in_india();
+    let q = student_fees::Entity::find()
+        .filter(student_fees::Column::StudentId.eq(student))
+        .filter(student_fees::Column::DueOn.lte(today))
+        .filter(fees::open());
+    let dues = fees::dues_of(db, q).await?;
+    Ok(dues
+        .iter()
+        .any(|d| d.owed(today) > rust_decimal::Decimal::ZERO))
 }
 
 // ── What is said about it ───────────────────────────────────────────────────

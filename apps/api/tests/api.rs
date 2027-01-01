@@ -923,6 +923,68 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
         "CHANGE_PERMISSIONS",
         "",
     ),
+    // Fees
+    ("GET /fee-heads", "ARC", "SEE_FEES", "FEE_RECORDS"),
+    ("POST /fee-heads", "AC", "MANAGE_FEES", "FEE_RECORDS"),
+    ("PUT /fee-heads/{id}", "AC", "MANAGE_FEES", "FEE_RECORDS"),
+    ("GET /fee-structures", "ARC", "SEE_FEES", "FEE_RECORDS"),
+    ("PUT /fee-structures", "AC", "MANAGE_FEES", "FEE_RECORDS"),
+    (
+        "DELETE /fee-structures/{id}",
+        "AC",
+        "MANAGE_FEES",
+        "FEE_RECORDS",
+    ),
+    (
+        "GET /fee-structures/{id}/students",
+        "ARC",
+        "SEE_FEES",
+        "FEE_RECORDS",
+    ),
+    (
+        "PUT /fee-structures/{id}/students",
+        "AC",
+        "MANAGE_FEES",
+        "FEE_RECORDS",
+    ),
+    ("GET /fee-dues", "ARC", "SEE_FEES", "FEE_RECORDS"),
+    ("POST /fee-dues", "AC", "MANAGE_FEES", "FEE_RECORDS"),
+    ("GET /fees/summary", "ARC", "SEE_FEES", "FEE_RECORDS"),
+    ("GET /students/{id}/fees", "ARC", "SEE_FEES", "FEE_RECORDS"),
+    (
+        "POST /students/{id}/concessions",
+        "AC",
+        "MANAGE_FEES",
+        "FEE_RECORDS",
+    ),
+    (
+        "POST /concessions/{id}/end",
+        "AC",
+        "MANAGE_FEES",
+        "FEE_RECORDS",
+    ),
+    ("GET /fee-payments", "ARC", "SEE_FEES", "FEE_RECORDS"),
+    ("POST /fee-payments", "AC", "COLLECT_FEES", "FEE_RECORDS"),
+    (
+        "POST /fee-payments/{id}/reverse",
+        "AC",
+        "MANAGE_FEES",
+        "FEE_RECORDS",
+    ),
+    ("POST /fee-reminders", "AC", "COLLECT_FEES", "FEE_RECORDS"),
+    (
+        "GET /fee-receipts/{id}",
+        "ARC",
+        "SEE_FEES",
+        "FEE_RECEIPTS+FEE_RECORDS",
+    ),
+    ("GET /me/fees", "ARCTDOP", "", "FEE_RECORDS"),
+    (
+        "GET /me/fee-receipts/{id}",
+        "ARCTDOP",
+        "",
+        "FEE_RECEIPTS+FEE_RECORDS",
+    ),
     ("GET /plan", "A", "CHANGE_PERMISSIONS", ""),
     ("PUT /plan/modules/{module}", "A", "CHANGE_PERMISSIONS", ""),
     ("PUT /school/logo", "A", "CHANGE_PERMISSIONS", ""),
@@ -981,6 +1043,7 @@ const NEEDS: &[(&str, &[&str])] = &[
             "SEE_STAFF_ATTENDANCE",
             "SEE_STAFF_LEAVE",
             "SEE_SALARIES",
+            "SEE_FEES",
             "SEE_REQUESTS",
         ],
     ),
@@ -994,6 +1057,7 @@ const NEEDS: &[(&str, &[&str])] = &[
             "SEE_ATTENDANCE",
             "SEE_STUDENT_LEAVE",
             "SEE_HOMEWORK",
+            "SEE_FEES",
             "SEE_REQUESTS",
         ],
     ),
@@ -1025,6 +1089,9 @@ const NEEDS: &[(&str, &[&str])] = &[
     ("MANAGE_EXAMS", &["SEE_SCHOOL", "SEE_MARKS"]),
     ("WRITE_REMARKS", &[]),
     ("PUBLISH_REPORT_CARDS", &["SEE_SCHOOL", "SEE_MARKS"]),
+    ("SEE_FEES", &[]),
+    ("COLLECT_FEES", &["SEE_FEES", "SEE_STUDENTS"]),
+    ("MANAGE_FEES", &["SEE_FEES", "SEE_SCHOOL", "SEE_STUDENTS"]),
     ("SEE_REQUESTS", &[]),
     ("ANSWER_REQUESTS", &["SEE_REQUESTS"]),
     (
@@ -4734,6 +4801,8 @@ async fn a_needed_right_for_some_sections_is_not_enough() {
         "SEE_STAFF_ATTENDANCE",
         "SEE_STAFF_LEAVE",
         "SEE_SALARIES",
+        "SEE_FEES",
+        "SEE_REQUESTS",
     ] {
         give(&app, &admin, teacher, right, "SCHOOL").await;
     }
@@ -5108,7 +5177,7 @@ async fn the_switch_goes_before_the_plan_and_hiding_only_takes_away() {
 
     // By the plan
     let without = add_plan(&app, &owner, "Small", &[]).await;
-    let with = add_plan(&app, &owner, "Big", &["BUSES", "FEES"]).await;
+    let with = add_plan(&app, &owner, "Big", &["BUSES", "ADMISSIONS"]).await;
     put_on(&app, &owner, school, &without).await;
     assert_eq!(on().await, small);
 
@@ -5420,13 +5489,15 @@ async fn a_group_is_hidden_and_shown_and_its_parts_stay_as_they_were() {
     };
     let (yes, no) = (true, false);
     let bus = ["TRANSPORT", "BUSES"];
-    let fees = ["FEE_RECORDS", "FEE_RECEIPTS", "ONLINE_PAYMENT"];
+    let fees = ["FEE_RECORDS", "FEE_RECEIPTS"];
+    let with_fees = |more: &[&str]| everyday_and(&[more, &fees[..]].concat());
+    let online = json!(["ONLINE_PAYMENT"]);
 
     // The whole group, twice: no mistake, and one line in the log
     assert_eq!(hide("TRANSPORT", true).await, 204);
     assert_eq!(hide("TRANSPORT", true).await, 204);
     let (on, soon, rows) = see(&bus).await;
-    assert_eq!((on, soon), (everyday_and(&[]), json!(fees)));
+    assert_eq!((on, soon), (with_fees(&[]), json!(["ONLINE_PAYMENT"])));
     assert_eq!(rows, [([yes, no], [yes, no]), ([no, no], [yes, no])]);
     let a = send(&app, "GET", "/bus-trips", &admin, None).await;
     assert_eq!(a.body["code"], "module_off");
@@ -5442,29 +5513,39 @@ async fn a_group_is_hidden_and_shown_and_its_parts_stay_as_they_were() {
     assert_eq!(hide("TRANSPORT", false).await, 204);
     assert_eq!(hide("TRANSPORT", false).await, 204);
     let (on, soon, rows) = see(&bus).await;
-    assert_eq!((on, soon), (everyday_and(&["BUS_STOPS"]), json!(fees)));
+    assert_eq!((on, soon), (with_fees(&["BUS_STOPS"]), online.clone()));
     // The group is on through its other part, the stops
     assert_eq!(rows, [([no, yes], [no, yes]), ([yes, no], [yes, no])]);
     assert_eq!(hide("BUSES", false).await, 204);
     let (on, soon, rows) = see(&bus).await;
-    assert_eq!(
-        (on, soon),
-        (everyday_and(&["BUSES", "BUS_STOPS"]), json!(fees))
-    );
+    assert_eq!((on, soon), (with_fees(&["BUSES", "BUS_STOPS"]), online));
     assert_eq!(rows, [([no, yes], [no, yes]); 2]);
 
     // The same with what is in every plan
     assert_eq!(hide("NOTICES", true).await, 204);
     assert_eq!(hide("EVERYDAY", true).await, 204);
-    assert_eq!(see(&bus).await.0, json!(["BUSES", "BUS_STOPS"]));
+    assert_eq!(
+        see(&bus).await.0,
+        json!(["BUSES", "BUS_STOPS", "FEE_RECORDS", "FEE_RECEIPTS"])
+    );
     assert_eq!(hide("EVERYDAY", false).await, 204);
     let (on, _, rows) = see(&["EVERYDAY", "NOTICES"]).await;
-    assert_eq!(on, json!(["ATTENDANCE", "CALENDAR", "BUSES", "BUS_STOPS"]));
+    assert_eq!(
+        on,
+        json!([
+            "ATTENDANCE",
+            "CALENDAR",
+            "BUSES",
+            "BUS_STOPS",
+            "FEE_RECORDS",
+            "FEE_RECEIPTS"
+        ])
+    );
     assert_eq!(rows, [([no, yes], [no, yes]), ([yes, no], [yes, no])]);
 
     // Nothing of it bought, or nothing of it built
     switch(&app, &owner, school, "TRANSPORT", json!(false)).await;
-    for module in ["TRANSPORT", "BUSES", "LMS", "FEES"] {
+    for module in ["TRANSPORT", "BUSES", "LMS", "ONLINE_PAYMENT"] {
         for hidden in [true, false] {
             assert_eq!(hide(module, hidden).await, 404, "{module}");
         }
@@ -5472,7 +5553,10 @@ async fn a_group_is_hidden_and_shown_and_its_parts_stay_as_they_were() {
     // One part given is enough to hide the group
     switch(&app, &owner, school, "BUSES", json!(true)).await;
     assert_eq!(hide("TRANSPORT", true).await, 204);
-    assert_eq!(see(&bus).await.0, json!(["ATTENDANCE", "CALENDAR"]));
+    assert_eq!(
+        see(&bus).await.0,
+        json!(["ATTENDANCE", "CALENDAR", "FEE_RECORDS", "FEE_RECEIPTS"])
+    );
 }
 
 #[tokio::test]
@@ -5558,23 +5642,26 @@ async fn what_is_not_built_is_never_on() {
         me["soon"].clone()
     };
     // By the plan, a group and a part of another
-    let plan = add_plan(&app, &owner, "Early", &["ADMISSIONS", "FEE_RECEIPTS"]).await;
+    let plan = add_plan(&app, &owner, "Early", &["ADMISSIONS", "ONLINE_PAYMENT"]).await;
     put_on(&app, &owner, school, &plan).await;
     let admissions = ["ENQUIRIES", "ADMISSION_FORMS", "ENROLMENT"];
     assert_eq!(
         see().await,
-        json!([&["FEE_RECEIPTS"], &admissions[..]].concat())
+        json!([&["ONLINE_PAYMENT"], &admissions[..]].concat())
     );
     // By a switch: a group without one of its parts, a part alone, and a group taken away
     for (module, on) in [
-        ("FEES", true),
-        ("ONLINE_PAYMENT", false),
+        ("ADMISSIONS", true),
+        ("ENROLMENT", false),
         ("STUDY", true),
-        ("ADMISSIONS", false),
+        ("FEES", false),
     ] {
         switch(&app, &owner, school, module, json!(on)).await;
     }
-    assert_eq!(see().await, json!(["STUDY", "FEE_RECORDS", "FEE_RECEIPTS"]));
+    assert_eq!(
+        see().await,
+        json!(["STUDY", "ENQUIRIES", "ADMISSION_FORMS"])
+    );
     // Every name at once
     for module in &missing {
         switch(&app, &owner, school, module, json!(true)).await;
@@ -5699,14 +5786,17 @@ async fn every_school_begins_with_everything() {
         "EXAMS",
         "BUSES",
         "BUS_STOPS",
+        "REQUESTS",
+        "CERTIFICATES",
+        "FEE_RECORDS",
+        "FEE_RECEIPTS",
         "STAFF_ATTENDANCE",
         "STAFF_LEAVE",
         "PAYROLL",
     ]);
     let soon = json!([
         "STUDY",
-        "FEE_RECORDS",
-        "FEE_RECEIPTS",
+        "PTM",
         "ONLINE_PAYMENT",
         "ENQUIRIES",
         "ADMISSION_FORMS",
@@ -5791,6 +5881,7 @@ async fn every_school_begins_with_everything() {
             "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" => json!("PAYROLL"),
             "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" => json!("ATTENDANCE"),
             "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" => json!("ATTENDANCE"),
+            "SEE_FEES" | "COLLECT_FEES" | "MANAGE_FEES" => json!("FEE_RECORDS"),
             _ => Value::Null,
         };
         assert_eq!(p["module"], module, "{p}");
@@ -6066,6 +6157,10 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "EXAMS",
             "BUSES",
             "BUS_STOPS",
+            "REQUESTS",
+            "CERTIFICATES",
+            "FEE_RECORDS",
+            "FEE_RECEIPTS",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -6079,6 +6174,10 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "EXAMS",
             "BUSES",
             "BUS_STOPS",
+            "REQUESTS",
+            "CERTIFICATES",
+            "FEE_RECORDS",
+            "FEE_RECEIPTS",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -6120,6 +6219,10 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "ASSIGNMENTS",
             "EXAMS",
             "BUS_STOPS",
+            "REQUESTS",
+            "CERTIFICATES",
+            "FEE_RECORDS",
+            "FEE_RECEIPTS",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -6133,6 +6236,10 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "EXAMS",
             "BUSES",
             "BUS_STOPS",
+            "REQUESTS",
+            "CERTIFICATES",
+            "FEE_RECORDS",
+            "FEE_RECEIPTS",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -6177,6 +6284,10 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "ASSIGNMENTS",
             "EXAMS",
             "BUS_STOPS",
+            "REQUESTS",
+            "CERTIFICATES",
+            "FEE_RECORDS",
+            "FEE_RECEIPTS",
             "STAFF_ATTENDANCE",
             "STAFF_LEAVE",
             "PAYROLL"
@@ -23691,5 +23802,454 @@ async fn each_family_gets_only_its_own_class_test_mark() {
     assert!(
         parts.contains("CLASS_TESTS") && parts.contains("TERM_MARKS"),
         "{parts}"
+    );
+}
+
+// ── Fees ────────────────────────────────────────────────────────────────────
+
+/// A child of 5-A with a new parent: the database ID, the parent's token and the code to log in with.
+async fn fee_child(
+    app: &Router,
+    admin: &str,
+    school: &str,
+    id: &str,
+    phone: &str,
+) -> (u64, String, Value) {
+    let b = json!({ "id": id, "name": format!("Child {id}"), "class": "5", "section": "A",
+        "roll": id, "parent": format!("Parent {id}"), "phone": phone });
+    let a = save_student(app, admin, b).await;
+    assert_eq!(a["errors"], json!([]));
+    let row = a["code"]["student"]["id"].as_u64().unwrap();
+    let parent = first_login_token(app, school, &a["logins"][0]).await;
+    (row, parent, a["code"].clone())
+}
+
+/// A school whose year began 30 days ago, with a yearly fee of class 5 that was due on its first day,
+/// ₹200 late fee after that. The admin, the fee and the year.
+async fn school_with_a_fee(app: &Router, school: &str) -> (String, u64, u64) {
+    let (admin, _, _) = school_with_days(app, school).await;
+    set_year(school, days_ago(30), today() + chrono::Days::new(300)).await;
+    let year = year_now(app, &admin).await;
+    let class = class_id(app, &admin, "5").await;
+    let head = ok(
+        app,
+        "POST",
+        "/fee-heads",
+        &admin,
+        json!({ "name": "Tuition", "name_hi": "शिक्षण शुल्क" }),
+    )
+    .await;
+    let fee = json!({ "year_id": year, "class_id": class, "fee_head_id": head["id"], "cycle": "YEARLY",
+        "amount": 12000, "due_day": 1, "fine_type": "FLAT", "fine_amount": 200 });
+    let id = ok(app, "PUT", "/fee-structures", &admin, fee).await["id"]
+        .as_u64()
+        .unwrap();
+    (admin, id, year)
+}
+
+fn pay(student: u64, amount: f64, key: &str) -> Value {
+    json!({ "student_id": student, "amount": amount, "mode": "CASH", "idempotency_key": key })
+}
+
+async fn fees_of(app: &Router, token: &str, student: u64) -> Value {
+    get(app, &format!("/students/{student}/fees"), token).await
+}
+
+#[tokio::test]
+async fn a_fee_is_billed_once_paid_with_a_receipt_and_reversed_once() {
+    use vidya_api::models::Role;
+    let app = app(250).await;
+    let school = "FEE1";
+    let (admin, fee, year) = school_with_a_fee(&app, school).await;
+    let (one, mother, code) = fee_child(&app, &admin, school, "1", "9000000251").await;
+    let (two, father, _) = fee_child(&app, &admin, school, "2", "9000000252").await;
+    let (_, desk) = person(&app, school, "C1", Role::Accountant).await;
+
+    // Made once: again, nothing is added
+    let b = json!({ "year_id": year });
+    assert_eq!(
+        ok(&app, "POST", "/fee-dues", &desk, b.clone()).await["made"],
+        2
+    );
+    assert_eq!(ok(&app, "POST", "/fee-dues", &desk, b).await["made"], 0);
+    let fees = get(&app, "/fee-structures", &admin).await;
+    assert_eq!(
+        (&fees["fees"][0]["dues"], &fees["dues_missing"]),
+        (&json!(2), &json!(false))
+    );
+    let class = class_id(&app, &admin, "5").await;
+    let head = fees["fees"][0]["fee_head_id"].clone();
+    let change = |amount: u32, fine: u32| {
+        json!({ "year_id": year, "class_id": class, "fee_head_id": head,
+        "cycle": "YEARLY", "amount": amount, "due_day": 1, "fine_type": "FLAT", "fine_amount": fine })
+    };
+    refused(
+        &app,
+        "PUT",
+        "/fee-structures",
+        &admin,
+        change(13000, 200),
+        "fee_has_dues",
+    )
+    .await;
+    let same = ok(&app, "PUT", "/fee-structures", &admin, change(12000, 200)).await;
+    assert_eq!(same["id"], fee);
+    let gone = send(
+        &app,
+        "DELETE",
+        &format!("/fee-structures/{fee}"),
+        &admin,
+        None,
+    )
+    .await;
+    is(gone, 422, "fee_has_dues");
+
+    // Past the last day: the late fee, the same for the office and the family
+    let mine = get(&app, &format!("/me/fees?student={one}"), &mother).await;
+    let office = fees_of(&app, &desk, one).await;
+    assert_eq!(mine["to_pay"], office["to_pay"]);
+    let t = &mine["to_pay"];
+    assert_eq!(
+        (&t["now"], &t["late_fee"], &t["late"]),
+        (&json!(12200.0), &json!(200.0), &json!(true))
+    );
+    assert_eq!(mine["dues"][0]["late_fee_after"], 200.0);
+    assert_eq!(
+        status(&app, &format!("/me/fees?student={one}"), &father).await,
+        404
+    );
+    assert_eq!(get(&app, "/me/fees", &father).await["student_id"], two);
+
+    // A double tap records one payment, with one receipt
+    let first = ok(
+        &app,
+        "POST",
+        "/fee-payments",
+        &desk,
+        pay(one, 5000.0, "tap-one-0001"),
+    )
+    .await;
+    let again = ok(
+        &app,
+        "POST",
+        "/fee-payments",
+        &desk,
+        pay(one, 5000.0, "tap-one-0001"),
+    )
+    .await;
+    assert_eq!(
+        (&first["id"], &first["receipt_no"]),
+        (&again["id"], &again["receipt_no"])
+    );
+    let name = get(&app, "/years", &admin).await;
+    let name = name
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|y| y["id"] == year)
+        .unwrap()["name"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert_eq!(first["receipt_no"], format!("R-{name}-0001"));
+    assert_eq!(first["to_pay_today"], 7200.0);
+    let used = send(
+        &app,
+        "POST",
+        "/fee-payments",
+        &desk,
+        Some(pay(one, 4000.0, "tap-one-0001")),
+    )
+    .await;
+    is(used, 409, "key_used");
+    assert_eq!(
+        fees_of(&app, &desk, one).await["payments"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    refused(
+        &app,
+        "POST",
+        "/fee-payments",
+        &desk,
+        pay(one, 7200.01, "tap-one-0002"),
+        "more_than_due",
+    )
+    .await;
+    let cheque = json!({ "student_id": two, "amount": 100, "mode": "CHEQUE", "idempotency_key": "cheque-0001" });
+    refused(
+        &app,
+        "POST",
+        "/fee-payments",
+        &desk,
+        cheque,
+        "reference_needed",
+    )
+    .await;
+
+    // Two desks at once: two numbers, without a gap
+    let (a, b) = tokio::join!(
+        send(
+            &app,
+            "POST",
+            "/fee-payments",
+            &desk,
+            Some(pay(two, 1000.0, "desk-a-0001"))
+        ),
+        send(
+            &app,
+            "POST",
+            "/fee-payments",
+            &admin,
+            Some(pay(one, 7200.0, "desk-b-0001"))
+        ),
+    );
+    assert_eq!(
+        (a.status, b.status),
+        (StatusCode::OK, StatusCode::OK),
+        "{} {}",
+        a.body,
+        b.body
+    );
+    let mut numbers = vec![a.body["receipt_no"].clone(), b.body["receipt_no"].clone()];
+    numbers.sort_by_key(|n| n.to_string());
+    assert_eq!(
+        numbers,
+        [
+            json!(format!("R-{name}-0002")),
+            json!(format!("R-{name}-0003"))
+        ]
+    );
+    let paid = fees_of(&app, &desk, one).await;
+    assert_eq!(
+        (&paid["to_pay"]["now"], &paid["dues"][0]["paid"]),
+        (&json!(0.0), &json!(12200.0))
+    );
+
+    // A reversal adds a row below zero, once, and cancels the receipt
+    let path = format!("/fee-payments/{}/reverse", first["payment_id"]);
+    refused(
+        &app,
+        "POST",
+        &path,
+        &desk,
+        json!({ "reason": " " }),
+        "reason_needed",
+    )
+    .await;
+    ok(
+        &app,
+        "POST",
+        &path,
+        &desk,
+        json!({ "reason": "Entered twice" }),
+    )
+    .await;
+    refused(
+        &app,
+        "POST",
+        &path,
+        &desk,
+        json!({ "reason": "Again" }),
+        "already_reversed",
+    )
+    .await;
+    let after = fees_of(&app, &desk, one).await;
+    let rows = after["payments"].as_array().unwrap();
+    let kinds: Vec<_> = rows
+        .iter()
+        .map(|p| (p["kind"].as_str().unwrap(), p["amount"].as_f64().unwrap()))
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("REVERSAL", -5000.0),
+            ("PAYMENT", 7200.0),
+            ("PAYMENT", 5000.0)
+        ]
+    );
+    assert_eq!(after["to_pay"]["now"], 5000.0);
+    let receipt = get(&app, &format!("/fee-receipts/{}", first["id"]), &admin).await;
+    assert_eq!(receipt["cancel_reason"], "Entered twice");
+    assert_ne!(receipt["cancelled_at"], Value::Null);
+
+    // The family sees its receipts, the cancelled one as cancelled, never the reason
+    let mine = get(&app, &format!("/me/fees?student={one}"), &mother).await;
+    let shown: Vec<_> = mine["receipts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["cancelled"].clone())
+        .collect();
+    assert_eq!(shown, [json!(false), json!(true)]);
+    let theirs = get(&app, &format!("/me/fee-receipts/{}", first["id"]), &mother).await;
+    assert_eq!(
+        (&theirs["cancel_reason"], &theirs["lines"][0]["head"]),
+        (&Value::Null, &json!("Tuition"))
+    );
+    let other = format!("/me/fee-receipts/{}", first["id"]);
+    assert_eq!(status(&app, &other, &father).await, 404);
+
+    // Messages name the child and the receipt: no amount, no reason. The child's own login sees nothing
+    let inbox = get(&app, "/me/notifications", &mother).await.to_string();
+    assert!(
+        inbox.contains(&format!("Receipt R-{name}-0001 of Child 1 was cancelled")),
+        "{inbox}"
+    );
+    for word in ["5000", "5,000", "7200", "12200", "₹", "Entered twice"] {
+        assert!(!inbox.contains(word), "{word} in {inbox}");
+    }
+    let log = whole_log(school).await;
+    for word in ["5000", "7200", "12000", "12200", "Entered twice"] {
+        assert!(!log.contains(word), "{word} is in the log");
+    }
+    let child = token_of(&try_code(&app, school, code_text(&code), json!({})).await);
+    assert_eq!(
+        status(&app, &format!("/me/fees?student={one}"), &child).await,
+        403
+    );
+    let own = get(&app, "/me/notifications", &child).await.to_string();
+    assert!(!own.contains("fee_"), "{own}");
+    // The day at a glance
+    let day = get(&app, "/fees/summary", &desk).await;
+    assert_eq!(
+        (&day["taken_today"], &day["receipts_today"]),
+        (&json!(8200.0), &json!(3))
+    );
+    assert_eq!(
+        (&day["still_due"], &day["families_late"]),
+        (&json!(16200.0), &json!(2))
+    );
+}
+
+#[tokio::test]
+async fn concessions_optional_fees_and_reminders_follow_their_rules() {
+    use vidya_api::models::Role;
+    let app = app(251).await;
+    let school = "FEE2";
+    let (admin, _, year) = school_with_a_fee(&app, school).await;
+    let (one, mother, _) = fee_child(&app, &admin, school, "1", "9000000253").await;
+    let (two, _, _) = fee_child(&app, &admin, school, "2", "9000000254").await;
+    let (_, principal) = person(&app, school, "R1", Role::Principal).await;
+    let class = class_id(&app, &admin, "5").await;
+
+    // Transport only for who takes it, at their own price
+    let head = ok(
+        &app,
+        "POST",
+        "/fee-heads",
+        &admin,
+        json!({ "name": "Transport", "is_optional": true }),
+    )
+    .await;
+    let bus = json!({ "year_id": year, "class_id": class, "fee_head_id": head["id"], "cycle": "ONE_TIME",
+        "amount": 3000, "due_day": 28, "fine_type": "NONE" });
+    let bus = ok(&app, "PUT", "/fee-structures", &admin, bus).await["id"]
+        .as_u64()
+        .unwrap();
+    let takers = format!("/fee-structures/{bus}/students");
+    let b = json!({ "students": [{ "student_id": two, "amount": 2500 }] });
+    ok(&app, "PUT", &takers, &admin, b).await;
+    let list = get(&app, &takers, &principal).await;
+    let taking: Vec<_> = list["students"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["takes"].clone())
+        .collect();
+    assert_eq!(taking, [json!(false), json!(true)]);
+
+    // A concession counts in dues made later; the principal only looks
+    let c = json!({ "kind": "PERCENT", "value": 25, "reason": "Sibling" });
+    let path = format!("/students/{one}/concessions");
+    assert_eq!(
+        send(&app, "POST", &path, &principal, Some(c.clone()))
+            .await
+            .status,
+        403
+    );
+    refused(
+        &app,
+        "POST",
+        &path,
+        &admin,
+        with(c.clone(), "value", json!(120)),
+        "concession_wrong",
+    )
+    .await;
+    ok(&app, "POST", &path, &admin, c).await;
+    assert_eq!(
+        ok(
+            &app,
+            "POST",
+            "/fee-dues",
+            &admin,
+            json!({ "year_id": year })
+        )
+        .await["made"],
+        3
+    );
+    let dues = fees_of(&app, &principal, one).await["dues"].clone();
+    assert_eq!(
+        (&dues.as_array().unwrap().len(), &dues[0]["concession"]),
+        (&1, &json!(3000.0))
+    );
+    let dues = fees_of(&app, &principal, two).await["dues"].clone();
+    let amounts: Vec<_> = dues
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["amount"].clone())
+        .collect();
+    assert_eq!(amounts, [json!(12000.0), json!(2500.0)]);
+
+    // Reminders: one a day for a family, named without an amount
+    let list = get(&app, "/fee-dues?late=true", &principal).await;
+    assert_eq!(list["total"], 2);
+    let sent = ok(
+        &app,
+        "POST",
+        "/fee-reminders",
+        &admin,
+        json!({ "late": true }),
+    )
+    .await;
+    assert_eq!(
+        (&sent["parents"], &sent["students"]),
+        (&json!(2), &json!(2))
+    );
+    let again = ok(
+        &app,
+        "POST",
+        "/fee-reminders",
+        &admin,
+        json!({ "student_ids": [one] }),
+    )
+    .await;
+    assert_eq!(
+        (&again["parents"], &again["already"]),
+        (&json!(0), &json!(1))
+    );
+    let list = get(&app, "/fee-dues", &principal).await;
+    assert!(
+        list["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["reminded_today"] == true)
+    );
+    let inbox = get(&app, "/me/notifications", &mother).await;
+    let rows = inbox["rows"].as_array().unwrap();
+    let fees: Vec<_> = rows
+        .iter()
+        .filter(|m| m["title"].as_str().unwrap().starts_with("Fees: "))
+        .collect();
+    assert_eq!(fees.len(), 1);
+    let text = fees[0].to_string();
+    assert!(
+        text.contains("Child 1") && !text.contains("9000") && !text.contains("₹"),
+        "{text}"
     );
 }

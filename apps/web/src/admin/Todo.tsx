@@ -1,5 +1,5 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { CalendarCheck, CalendarMinus, CalendarOff, CircleCheck, FileBadge, KeyRound, MessagesSquare, type LucideIcon } from "lucide-react";
+import { CalendarCheck, CalendarMinus, CalendarOff, CircleCheck, FileBadge, IndianRupee, KeyRound, MessagesSquare, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Failure, get, school } from "@/api";
@@ -8,6 +8,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { number } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { loadCertificates } from "./Certificates";
+import { useFeeSummary } from "./Fees";
 import { loadLeaves } from "./leaves";
 import { loadRequests } from "./ParentRequests";
 import { loadStudentLeaves } from "./StudentLeave";
@@ -115,8 +116,18 @@ function useCertificates(): Found {
   return { q, thing: n ? { key: "certificates", icon: FileBadge, title: t("office.todo.certificates", { n: number(n) }), text: t("office.todo.certificatesText"), to: "/admin/certificates" } : null };
 }
 
+function useFeesLate(): Found {
+  const { t } = useTranslation();
+  const me = useMe();
+  const q = useFeeSummary(may(me, "SEE_FEES") && uses(me, "FEE_RECORDS"));
+  if (!q.isEnabled) return { q, thing: null };
+  if (q.data === undefined) return { q };
+  const n = q.data?.families_late ?? 0;
+  return { q, thing: n ? { key: "feesLate", icon: IndianRupee, title: t("office.todo.feesLate", { n: number(n) }), text: t("office.todo.feesLateText"), to: "/admin/fees?late=1" } : null };
+}
+
 /** In the order the cards show. Each is a hook, always called in this order */
-const ENTRIES = [useAttendance, useStudentLeave, useStaffLeave, usePasswords, useParentRequests, useCertificates];
+const ENTRIES = [useAttendance, useStudentLeave, useStaffLeave, usePasswords, useFeesLate, useParentRequests, useCertificates];
 
 /** Whether this person has any entry at all: else the first page shows no "To do today". */
 export const hasTodo = (me: ReturnType<typeof useMe>) =>
@@ -124,6 +135,7 @@ export const hasTodo = (me: ReturnType<typeof useMe>) =>
   (may(me, "DECIDE_STUDENT_LEAVE") && may(me, "SEE_STUDENT_LEAVE") && uses(me, "ATTENDANCE")) ||
   (may(me, "DECIDE_STAFF_LEAVE") && may(me, "SEE_STAFF_LEAVE") && uses(me, "STAFF_LEAVE")) ||
   may(me, "MANAGE_LOGINS") ||
+  (may(me, "SEE_FEES") && uses(me, "FEE_RECORDS")) ||
   (may(me, "SEE_REQUESTS") && may(me, "ANSWER_REQUESTS") && uses(me, "REQUESTS")) ||
   (may(me, "ISSUE_CERTIFICATES") && uses(me, "CERTIFICATES"));
 
