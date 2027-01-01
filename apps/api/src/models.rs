@@ -368,6 +368,143 @@ pub enum TaxBy {
     Fixed,
 }
 
+// ── Fees (`fees.rs`, `fee_desk.rs`) ──────────────────────────────────────────
+
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+/// How often a fee is billed in a school year
+pub enum FeeCycle {
+    Monthly,
+    Quarterly,
+    HalfYearly,
+    Yearly,
+    /// Once, such as the admission fee
+    OneTime,
+}
+
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+/// The late fee after the last day and the grace days
+pub enum FineType {
+    None,
+    /// The same amount once
+    Flat,
+    /// So much for each day, up to the cap
+    PerDay,
+}
+
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ConcessionType {
+    Percent,
+    Flat,
+}
+
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PaymentKind {
+    Payment,
+    /// Undoes a payment that was entered by mistake: the same amount below zero
+    Reversal,
+    Refund,
+}
+
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+/// How the money came. `Online` only through the payment company, not built
+pub enum PaymentMode {
+    Cash,
+    Cheque,
+    Upi,
+    Bank,
+    Online,
+}
+
 macro_rules! table {
     ($scope:ident $name:ident $sql:literal { $($(#[$a:meta])* $f:ident: $t:ty),* $(,)? }) => {
         pub mod $name {
@@ -906,4 +1043,61 @@ table!(school pdf_links "pdf_links" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, token_hash: String, user_id: u64, report_card_id: u64, lang: String,
     expires_at: DateTimeUtc, used_at: Option<DateTimeUtc>,
+});
+// ── Fees ──
+table!(school fee_heads "fee_heads" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, name: String, name_hi: Option<String>, is_optional: bool, is_active: bool,
+});
+table!(school fee_structures "fee_structures" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, academic_year_id: u64, class_id: u64, fee_head_id: u64, cycle: FeeCycle,
+    amount: Decimal, due_day: u8, fine_type: FineType, fine_amount: Decimal,
+    fine_cap: Option<Decimal>, grace_days: u8,
+});
+table!(school student_optional_fees "student_optional_fees" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] enrollment_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] fee_structure_id: u64,
+    amount: Option<Decimal>, from_date: Date, to_date: Option<Date>,
+});
+table!(school concessions "concessions" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, enrollment_id: u64, fee_head_id: Option<u64>,
+    #[sea_orm(column_name = "type")] kind: ConcessionType,
+    value: Decimal, reason: String, from_date: Date, to_date: Option<Date>, approved_by: u64,
+    created_at: DateTimeUtc,
+});
+// `balance` is worked out by MySQL: amount - concession + fine - paid
+table!(school student_fees "student_fees" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, student_id: u64, enrollment_id: u64, fee_structure_id: u64, period_start: Date,
+    due_on: Date, amount: Decimal, concession: Decimal, fine: Decimal, paid: Decimal,
+});
+table!(school payments "payments" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, student_id: u64, kind: PaymentKind, original_payment_id: Option<u64>,
+    amount: Decimal, mode: PaymentMode, paid_on: Date, reference: Option<String>,
+    note: Option<String>, received_by: Option<u64>, idempotency_key: String,
+    created_at: DateTimeUtc,
+});
+table!(school payment_allocations "payment_allocations" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] payment_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] student_fee_id: u64,
+    amount: Decimal,
+});
+table!(school number_sequences "number_sequences" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    #[sea_orm(primary_key, auto_increment = false)] name: String,
+    next_value: u32,
+});
+table!(school receipts "receipts" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, payment_id: u64, receipt_no: String, created_at: DateTimeUtc,
+    cancelled_at: Option<DateTimeUtc>, cancelled_by: Option<u64>, cancel_reason: Option<String>,
+});
+table!(school fee_reminders "fee_reminders" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, student_id: u64, sent_on: Date, sent_by: u64,
 });

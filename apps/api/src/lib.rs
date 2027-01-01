@@ -11,6 +11,9 @@ pub mod codes;
 pub mod crypto;
 pub mod db;
 pub mod error;
+pub mod fee_desk;
+pub mod fee_rules;
+pub mod fees;
 pub mod files;
 pub mod gradebook;
 pub mod homework;
@@ -351,6 +354,86 @@ fn photo_uploads() -> OpenApiRouter<App> {
         .merge(file(&[ChangeStaff], routes!(files::set_staff_photo)))
 }
 
+/// Fees records and the fee desk, in functions of their own as the gradebook. Receipt pages belong to
+/// FeeReceipts too; families read only their own children, and a student's login is never let in.
+#[inline(never)]
+fn fees_routes() -> OpenApiRouter<App> {
+    OpenApiRouter::new()
+        .merge(fees_seen())
+        .merge(fees_set_up())
+        .merge(fee_desk_routes())
+        .merge(fees_of_families())
+}
+
+#[inline(never)]
+fn fees_seen() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    let seen = past_of(
+        Module::FeeRecords,
+        new()
+            .routes(routes!(fees::list_fee_heads))
+            .routes(routes!(fees::list_class_fees))
+            .routes(routes!(fees::list_takers))
+            .routes(routes!(fees::list_dues))
+            .routes(routes!(fees::fee_summary))
+            .routes(routes!(fees::student_fees))
+            .routes(routes!(fee_desk::day_payments)),
+    );
+    let receipt = part_of_both(
+        Module::FeeReceipts,
+        Module::FeeRecords,
+        new().routes(routes!(fee_desk::get_receipt)),
+    );
+    with(&[SeeFees], seen.merge(receipt))
+}
+
+#[inline(never)]
+fn fees_set_up() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    with(
+        &[ManageFees],
+        part_of(
+            Module::FeeRecords,
+            new()
+                .routes(routes!(fees::add_fee_head))
+                .routes(routes!(fees::change_fee_head))
+                .routes(routes!(fees::set_class_fee))
+                .routes(routes!(fees::delete_class_fee))
+                .routes(routes!(fees::set_takers))
+                .routes(routes!(fees::make_dues))
+                .routes(routes!(fees::add_concession))
+                .routes(routes!(fees::end_concession))
+                .routes(routes!(fee_desk::reverse_payment)),
+        ),
+    )
+}
+
+#[inline(never)]
+fn fee_desk_routes() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    with(
+        &[CollectFees],
+        part_of(
+            Module::FeeRecords,
+            new()
+                .routes(routes!(fee_desk::take_payment))
+                .routes(routes!(fee_desk::remind)),
+        ),
+    )
+}
+
+#[inline(never)]
+fn fees_of_families() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    part_of(Module::FeeRecords, new().routes(routes!(fees::my_fees)))
+        .merge(part_of_both(
+            Module::FeeReceipts,
+            Module::FeeRecords,
+            new().routes(routes!(fee_desk::my_receipt)),
+        ))
+        .layer(Extension(Allowed(Need::NotAStudent)))
+}
+
 /// Bus stops, who got on, and the message that the bus is near. Each needs the live bus too.
 #[inline(never)]
 fn bus_stop_routes() -> OpenApiRouter<App> {
@@ -672,6 +755,7 @@ fn api() -> OpenApiRouter<App> {
         gradebook_routes(),
         results_routes(),
         files_routes(),
+        fees_routes(),
         with(
             &[ChangeCalendar],
             part_of(
