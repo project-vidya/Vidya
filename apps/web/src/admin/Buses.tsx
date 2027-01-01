@@ -1,6 +1,6 @@
 import { busState, splitIds, weekdays } from "@vidya/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Plus } from "lucide-react";
+import { MapPin, Pencil, Plus } from "lucide-react";
 import { Suspense, lazy, useId, useMemo, useState, type SyntheticEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
@@ -17,6 +17,7 @@ import { may, orNothing, useMe, uses } from "./session";
 
 // The map is big, so it loads only on this page
 const BusMap = lazy(() => import("./BusMap"));
+const StopsForm = lazy(() => import("./BusStops"));
 type Trip = Schema["BusTrip"];
 
 export function BusesPage() {
@@ -24,7 +25,9 @@ export function BusesPage() {
   const me = useMe();
   const off = !uses(me, "BUSES");
   const changes = !off && may(me, "CHANGE_BUSES");
+  const stops = changes && uses(me, "BUS_STOPS");
   const [open, setOpen] = useState<Trip | "new" | null>(null);
+  const [stopsOf, setStopsOf] = useState<Trip | null>(null);
   const q = useQuery({
     queryKey: ["admin", "buses", off],
     queryFn: () => get(school.GET("/api/v1/bus-trips")).catch(orNothing<Trip[]>(off, [])),
@@ -43,7 +46,14 @@ export function BusesPage() {
       cell: ({ row: { original: r } }) => <>{t("bus.hours", { from: r.track_from, to: r.track_to })}<p className="text-muted-foreground">{days.filter((d) => r.weekdays & d.bit).map((d) => d.name).join(", ")}</p></>,
     },
     { id: "driver", header: t("bus.driver"), cell: ({ row }) => row.original.driver_name },
-    { id: "children", header: t("account.children"), cell: ({ row }) => number(row.original.students.length) },
+    {
+      id: "children", header: t("account.children"),
+      cell: ({ row: { original: r } }) => <>
+        {number(r.students.length)}
+        {r.stops.length > 0 && <p className="text-muted-foreground">{t("busStops.count", { n: number(r.stops.length) })}</p>}
+        {r.stops.some((x) => x.due_at < r.track_from || x.due_at >= r.track_to) && <p className="font-semibold text-destructive">{t("busStops.outsideHours")}</p>}
+      </>,
+    },
     {
       id: "now", header: "",
       cell: ({ row: { original: r } }) => {
@@ -52,6 +62,7 @@ export function BusesPage() {
       },
     },
     ...(changes ? [{ id: "edit", header: "", cell: ({ row }) => <Button variant="outline" onClick={() => setOpen(row.original)}><Pencil aria-hidden /> {t("bus.change")}</Button> } satisfies Columns<Trip>[number]] : []),
+    ...(stops ? [{ id: "stops", header: "", cell: ({ row }) => <Button variant="outline" onClick={() => setStopsOf(row.original)}><MapPin aria-hidden /> {t("busStops.button")}</Button> } satisfies Columns<Trip>[number]] : []),
   ];
   return (
     <>
@@ -68,6 +79,11 @@ export function BusesPage() {
       <Dialog open={!!open} onOpenChange={(x) => !x && setOpen(null)}>
         <DialogContent className="max-h-[92dvh] overflow-y-auto">
           {open && <TripForm trip={open === "new" ? undefined : open} onDone={() => setOpen(null)} />}
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!stopsOf} onOpenChange={(x) => !x && setStopsOf(null)}>
+        <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
+          {stopsOf && <Suspense fallback={<Spinner />}><StopsForm trip={stopsOf} onDone={() => setStopsOf(null)} /></Suspense>}
         </DialogContent>
       </Dialog>
     </>

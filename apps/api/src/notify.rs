@@ -367,6 +367,7 @@ pub struct InboxRow {
     /// What it is about, so that the app can lead there: `leave_request` and `leave_taken_back` for
     /// those who decide, `leave_answer`, `substitute`. For the leave of a student `student_leave_request`
     /// and `student_leave_taken_back` for those who decide, `student_leave_answer` for the parents.
+    /// `bus_near` and `bus_on` for the parents who asked for messages about the bus.
     /// Others lead nowhere, such as `manual`
     pub kind: String,
     pub title: String,

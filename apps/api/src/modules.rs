@@ -134,6 +134,7 @@ impl Module {
                     | Assignments
                     | Exams
                     | Buses
+                    | BusStops
                     | StaffAttendance
                     | StaffLeave
                     | Payroll
