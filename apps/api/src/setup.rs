@@ -213,6 +213,7 @@ pub async fn start_year(a: Auth, Path(id): Path<u64>) -> Res<StatusCode> {
     }
     // What waits for an answer was about the old year
     close_waiting(db, None).await?;
+    crate::certificates::close_waiting(db, &gone).await?;
     block_leaving(db, &gone).await?;
 
     // First the subjects of the classes: teachers and lessons are taken only for those

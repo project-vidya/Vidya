@@ -75,7 +75,9 @@
     "payrollRules": "Payroll rates",
     "fees": "Fees",
     "billing": "Billing",
-    "vidyaBill": "Vidya bill"
+    "vidyaBill": "Vidya bill",
+    "parentRequests": "Parents' requests",
+    "certificates": "Certificates and TC"
   },
   "login": {
     "title": "Log in",
@@ -150,7 +152,11 @@
       "passwords": "Waiting for a new password: {{n}}",
       "passwordsText": "Make sure it is really them before you hand over a password.",
       "feesLate": "Fees past the last day: {{n}} families",
-      "feesLateText": "Remind them, or take the payment at the fee desk."
+      "feesLateText": "Remind them, or take the payment at the fee desk.",
+      "requests": "Parents' requests waiting: {{n}}",
+      "requestsText": "Answer each one, or close it when nothing more is needed.",
+      "certificates": "Certificates asked for: {{n}}",
+      "certificatesText": "Issue them, or say why not."
     },
     "checklist": {
       "title": "Set-up checklist",
@@ -1105,7 +1111,17 @@
       "salary_paid": "Marked salaries as paid",
       "salary_not_paid": "Took back that salaries were paid",
       "payroll_rule_added": "Added a rate for payroll",
-      "payroll_rule_deleted": "Removed a rate for payroll"
+      "payroll_rule_deleted": "Removed a rate for payroll",
+      "request_written": "A parent wrote to the school",
+      "request_written_again": "A parent wrote again about a request",
+      "request_answered": "Answered a parent's request",
+      "request_noted": "Wrote a note about a request",
+      "request_closed": "Closed a request",
+      "request_opened": "Opened a request again",
+      "certificate_asked": "A parent asked for a certificate",
+      "certificate_taken_back": "A parent took back a certificate request",
+      "certificate_issued": "Issued a certificate",
+      "certificate_refused": "Did not issue a certificate"
     },
     "markedAt": "Marked on the phone on {{at}}, received later",
     "reason": "Reason: {{reason}}",
@@ -1468,7 +1484,15 @@
     "storage_down": "Photos cannot be saved or shown just now. Please try again in a few minutes.",
     "month_first_day": "The bills of a month can be made from its 2nd day on, when every student of the 1st is known.",
     "month_too_old": "Bills can be made only for this month or the month before.",
-    "paid_before_month": "The bill's month had not begun on this day."
+    "paid_before_month": "The bill's month had not begun on this day.",
+    "too_many_requests": "You have written many requests today. Please wait until tomorrow, or call the school.",
+    "purpose_needed": "Write what the certificate is for, up to 200 letters.",
+    "note_needed": "Write why, for the family, up to 300 letters.",
+    "certificate_waiting": "This certificate was already asked for and waits for the office.",
+    "tc_issued": "This student already has a transfer certificate.",
+    "certificate_changed": "Somebody else has answered this in the meantime. Open it again.",
+    "fees_open": "This student still has fees to pay. Write why the TC is issued all the same.",
+    "student_gone": "This student is no longer at the school."
   },
   "fees": {
     "tab": {
@@ -1751,7 +1775,9 @@
     "meetings": "PTM",
     "complaints": "Complaints",
     "payslips": "My payslips",
-    "feeDesk": "Fee desk"
+    "feeDesk": "Fee desk",
+    "writeSchool": "Write to the school",
+    "certificates": "Certificates"
   },
   "homes": {
     "useAs": "Use the app as",
@@ -1795,7 +1821,8 @@
     "fromSchool": "From school",
     "aboutChild": "About my child",
     "aboutMe": "About me",
-    "language": "Language of the app"
+    "language": "Language of the app",
+    "requests": "Requests from parents: {{n}}"
   },
   "notify": {
     "none": "No circulars yet",
@@ -2164,6 +2191,24 @@
     "BASE": {
       "name": "Base",
       "line": "Students, staff, classes, school years, logins, rights, the activity log, and receiving messages."
+    },
+    "SUPPORT": {
+      "name": "Family desk",
+      "line": "Parents write to the school, ask for certificates, and meet the teachers."
+    },
+    "REQUESTS": {
+      "name": "Parents' requests",
+      "line": "Parents write a complaint, a request or a suggestion, and read the answer of the school.",
+      "off": "Parents cannot write to the school, and nobody can answer. What was written stays, and the office can still read it."
+    },
+    "CERTIFICATES": {
+      "name": "Certificates and TC",
+      "line": "Bonafide, character and transfer certificates, asked for in the app and issued with a number.",
+      "off": "Families cannot ask for certificates, and the office cannot issue one or a TC. What was issued stays, and the office can still look at it."
+    },
+    "PTM": {
+      "name": "Parent-teacher meetings",
+      "line": "The school sets a PTM day, and parents book a time with the teacher."
     }
   },
   "plans": {
@@ -2503,6 +2548,18 @@
     "MANAGE_FEES": {
       "name": "Set up fees",
       "line": "Fee heads, the fees of each class, making the dues, concessions, and reversing a payment entered by mistake."
+    },
+    "SEE_REQUESTS": {
+      "name": "See parents' requests",
+      "line": "What parents wrote to the school, the answers, and the notes of the office."
+    },
+    "ANSWER_REQUESTS": {
+      "name": "Answer parents' requests",
+      "line": "Answer a parent, write a note that stays in the office, and close a request."
+    },
+    "ISSUE_CERTIFICATES": {
+      "name": "Issue certificates",
+      "line": "Bonafide and character certificates, with a number. A TC also needs the right to change students: the student leaves with it."
     }
   },
   "attendance": {
@@ -3390,5 +3447,142 @@
     "showAll": "Show all",
     "ofStudent": "Leave of this student",
     "insteadHere": "Saved as on leave"
+  },
+  "desk": {
+    "kind": {
+      "COMPLAINT": "Complaint",
+      "REQUEST": "Request",
+      "SUGGESTION": "Suggestion"
+    },
+    "status": {
+      "WAITING": "Waiting for the school",
+      "ANSWERED": "Answered",
+      "CLOSED": "Closed"
+    },
+    "certKind": {
+      "BONAFIDE": "Bonafide certificate",
+      "CHARACTER": "Character certificate",
+      "TC": "Transfer certificate (TC)"
+    },
+    "certState": {
+      "WAITING": "Waiting",
+      "ISSUED": "Issued",
+      "REFUSED": "Not issued",
+      "CANCELLED": "Taken back"
+    },
+    "panelText": "What parents wrote to the school. Answer them, or write a note that stays in the office. The parent hears only that there is an answer, and reads it in the app.",
+    "all": "All",
+    "kindLabel": "Kind",
+    "about": "About",
+    "aboutNobody": "The whole school",
+    "writtenBy": "Written by",
+    "updated": "Last change",
+    "replies": "Replies: {{n}}",
+    "noneWaiting": "Nothing waits for an answer.",
+    "noneWaitingText": "When a parent writes in the app, it appears here.",
+    "none": "Nothing here.",
+    "open": "Open the request of {{name}}",
+    "fromFamily": "Parent",
+    "fromSchool": "School",
+    "note": "Note of the office",
+    "noteOnly": "Only the office sees it.",
+    "answer": "Your answer",
+    "answerHelp": "The parent reads it in the app. Up to 1000 letters.",
+    "send": "Send answer",
+    "saveNote": "Save as a note",
+    "sent": "Answer sent",
+    "noted": "Note saved",
+    "close": "Close",
+    "closed": "Closed",
+    "openAgain": "Open again",
+    "opened": "Opened again",
+    "closeText": "Close it when nothing more is needed. The parent can still write again.",
+    "left": "Has left the school",
+    "title": "Write to the school",
+    "intro": "A complaint, a request or a suggestion. The school answers here, and you get a message when it does.",
+    "write": "Write",
+    "new": "New message to the school",
+    "child": "About which child",
+    "noChild": "Not about a child",
+    "message": "Message",
+    "messageHelp": "Up to 1000 letters",
+    "sendToSchool": "Send to the school",
+    "sentToSchool": "Sent. The school answers here.",
+    "nothingYet": "You have not written to the school yet.",
+    "writeAgain": "Write again",
+    "youWrote": "You",
+    "closeMine": "Nothing more needed",
+    "lostAnswer": "No answer came. Pull down to see whether it arrived before you send it again.",
+    "staffTitle": "Parents' requests",
+    "certTitle": "Certificates",
+    "certIntro": "Ask for a certificate of your child. The school makes it, and you collect it from the office.",
+    "ask": "Ask for a certificate",
+    "which": "Which certificate",
+    "purpose": "What it is for",
+    "purposeHelp": "Such as for a bank account, or for a scholarship. Up to 200 letters.",
+    "purposeTc": "Why your child leaves",
+    "tcWarning": "With a TC your child leaves the school: attendance, homework and the app end for this child once the office issues it.",
+    "askSend": "Send request",
+    "asked": "Asked. You get a message when it is ready.",
+    "readyCollect": "Ready, number {{number}}. Collect it from the office.",
+    "schoolWrote": "The school wrote: {{note}}",
+    "takeBack": "Take back",
+    "takenBack": "Taken back",
+    "noCertificates": "No certificates yet.",
+    "childLeft": "{{name}} has left the school.",
+    "askedOn": "Asked on {{day}}",
+    "certPanelText": "Certificates that families ask for in the app, and those the office makes itself. Each gets a number when it is issued, one after the other in each school year.",
+    "make": "Make a certificate",
+    "makeText": "It is issued at once, with the next number.",
+    "issue": "Issue",
+    "issueAsk": "Issue the {{kind}} of {{name}}?",
+    "issueText": "It gets the next number, and the parent who asked gets a message.",
+    "issueTcText": "{{name}} leaves the school today: this year ends as left, what waits is closed, and the logins of the student, and of parents with no other child here, are blocked. This cannot be undone here.",
+    "issued": "Issued, number {{number}}",
+    "refuse": "Do not issue",
+    "refuseAsk": "Not issue the {{kind}} of {{name}}?",
+    "refuseHelp": "The family reads it in the app.",
+    "refused": "The family hears that it is not issued",
+    "feesOpen": "{{name}} still has fees to pay.",
+    "duesReason": "Why the TC is issued all the same",
+    "duesReasonHelp": "Stays in the office. Up to 300 letters.",
+    "print": "Print",
+    "askedBy": "Asked by {{name}}",
+    "decidedBy": "{{state}} by {{name}}",
+    "number": "Number",
+    "noneCert": "No certificate is waiting.",
+    "noneCertText": "When a family asks in the app, it appears here.",
+    "issueTc": "Issue TC",
+    "issueTcAsk": "Issue the TC of {{name}}?",
+    "reasonLeaving": "Reason for leaving",
+    "reasonLeavingHelp": "Printed on the TC, such as \"the family moves to another city\".",
+    "openCert": "Open the certificate of {{name}}",
+    "printTitle": {
+      "BONAFIDE": "Bonafide certificate",
+      "CHARACTER": "Character certificate",
+      "TC": "Transfer certificate"
+    },
+    "printNo": "No. {{number}}",
+    "printDate": "Date: {{day}}",
+    "printBonafide": "This is to certify that {{name}}, {{relation}}, admission no. {{admission}}, born on {{birth}}, is a student of this school in class {{class}} in the school year {{year}}.",
+    "printCharacter": "This is to certify that {{name}}, {{relation}}, admission no. {{admission}}, studied in this school up to class {{class}}. To the best of our knowledge, the conduct and character of this student were good.",
+    "printPurpose": "Issued on request, for: {{purpose}}",
+    "printChildOf": "child of {{names}}",
+    "tcRows": {
+      "name": "Name of the student",
+      "parents": "Parents' names",
+      "admission": "Admission no.",
+      "birth": "Date of birth",
+      "admitted": "Date of admission",
+      "lastClass": "Class last studied",
+      "left": "Date of leaving",
+      "reason": "Reason for leaving",
+      "conduct": "Conduct",
+      "conductGood": "Good"
+    },
+    "signature": "Principal",
+    "seal": "Seal of the school",
+    "notIssued": "This certificate is not issued, so it cannot be printed.",
+    "unknown": "—"
   }
 }

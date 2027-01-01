@@ -12,10 +12,12 @@ The owner authorized continuing the remaining application tasks. Active work is 
 
 | Status | Task | Branch or pull request |
 | --- | --- | --- |
-| In progress | Homework photo attachments, teacher uploads and family viewing | `homework-photos` |
-| In progress | Driver trip start reminder | `bus-start-reminder` |
-| Existing work | Family requests, certificates and transfer certificates | PR #39, `family-desk` |
-| Needs account setup for delivery testing | Firebase push and payment-provider integrations | Provider configuration pending |
+| In review | Homework photo attachments, teacher uploads and family viewing | PR #42, `homework-photos` |
+| In review | Driver trip start reminder | PR #43, `bus-start-reminder` |
+| In progress | Per-school monthly billing price | `school-billing-price` |
+| Existing work | Subject syllabus and exam chapters | PR #44, `syllabus` |
+| Merged | Family requests, certificates and transfer certificates | PR #39 |
+| Needs account setup for delivery testing | Firebase push and payment-provider integrations | Demo mode selected by the owner; provider configuration pending |
 
 ### Step 7 checklist
 
@@ -37,8 +39,8 @@ The owner authorized continuing the remaining application tasks. Active work is 
 | 4. Every day | Main features built | Homework files, notices, Firebase push, and remaining home integrations. See [ASSIGNMENTS.md](ASSIGNMENTS.md), [PHONE_HOMES.md](PHONE_HOMES.md). |
 | 5. Buses | Live tracking and stops built | Driver start-time reminder; Firebase push remains part of notifications. See [BUS_STOPS.md](BUS_STOPS.md). |
 | 6. Money | Fee records and platform billing built | Online payments, autopay, and settlement. Platform billing also has open work for per-school pricing, corrections, cancellations, invoice PDFs and SMS. See [FEES.md](FEES.md), [BILLING.md](BILLING.md). |
-| 7. Support | Not started | Family requests are in PR #39. Meetings remain pending. |
-| 8. More | Staff attendance, leave and payroll built | Admission form, library and UDISE+ export. Transfer certificates are in PR #39. See [STAFF_ATTENDANCE.md](STAFF_ATTENDANCE.md), [STAFF_LEAVE.md](STAFF_LEAVE.md), [PAYROLL.md](PAYROLL.md). |
+| 7. Support | Not started | Family requests and certificates are merged through PR #39. Meetings remain pending. |
+| 8. More | Staff attendance, leave and payroll built | Admission form, library and UDISE+ export. Transfer certificates are merged through PR #39. See [STAFF_ATTENDANCE.md](STAFF_ATTENDANCE.md), [STAFF_LEAVE.md](STAFF_LEAVE.md), [PAYROLL.md](PAYROLL.md). |
 | 9. Launch | Not started | Production server, backups, security and load checks, app ID and store upload. See [RESOURCES.md](RESOURCES.md) and [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md). |
 
 ## Owner screen review

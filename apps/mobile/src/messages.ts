@@ -11,6 +11,8 @@ export function pageOf(me: Me, about: About | null): Href | null {
   if (about === "STUDENT_LEAVE_ANSWER" && seesChildLeave(me)) return { pathname: "/student-leave", params: { view: "mine" } };
   if (about === "SUBSTITUTE" && seesTimetable(me)) return "/timetable";
   if (about === "BUS" && seesBus(me)) return "/bus";
+  if (about === "REQUEST_ANSWER" && me.roles.includes("PARENT")) return { pathname: "/requests", params: { view: "mine" } };
+  if (about === "CERTIFICATE" && me.roles.includes("PARENT")) return "/certificates";
   if ((about === "REPORT_CARD" || about === "CLASS_TEST") && seesResults(me)) return { pathname: "/report-card", params: { tab: about === "CLASS_TEST" ? "tests" : "card" } };
   if (about === "FEES" && seesFees(me)) return "/fees";
   // Also while the part is off: what was paid before stays there

@@ -26,6 +26,8 @@ export const icons = {
   bus,
   calendar,
   call,
+  /** The drawing of results until one of its own is drawn */
+  certificates: results,
   complaints,
   fees,
   homework,
