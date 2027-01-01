@@ -39,7 +39,11 @@ pub struct Made {
 /// The current year, held until the end of the transaction. Starting a year, moving up and leaving
 /// all take it first, so two admins cannot cross each other.
 pub(crate) async fn locked_year(db: &SchoolDb) -> Res<academic_years::Model> {
-    let id = current_year(db).await?.id;
+    locked_year_by_id(db, current_year(db).await?.id).await
+}
+
+/// Lock the requested year exclusively if it is still current.
+pub(crate) async fn locked_year_by_id(db: &SchoolDb, id: u64) -> Res<academic_years::Model> {
     let q = academic_years::Entity::find_by_id(id).lock_exclusive();
     // Another admin may have started the next year while we waited
     db.one(q)

@@ -18,7 +18,7 @@ use crate::{
     fee_rules::{self, Fine, Period},
     models::*,
     people::current_year,
-    setup::{locked_year, shared_year},
+    setup::{locked_year_by_id, shared_year},
     superadmin::today_in_india,
     timetable::all_sections,
 };
@@ -581,9 +581,13 @@ fn not_over(year: &academic_years::Model) -> Res<()> {
 async fn year_held(db: &SchoolDb, id: u64) -> Res<academic_years::Model> {
     let current = current_year(db).await?;
     let year = match id == current.id {
-        true => locked_year(db).await?,
+        true => locked_year_by_id(db, id).await?,
         false => {
-            shared_year(db).await?;
+            let held = shared_year(db).await?;
+            // The requested year started while we waited. It now needs an exclusive lock.
+            if held.id == id {
+                return Err(bad("year_order"));
+            }
             year_by_id(db, Some(id)).await?
         }
     };

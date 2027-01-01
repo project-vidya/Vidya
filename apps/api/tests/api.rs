@@ -26914,7 +26914,7 @@ async fn new_year_fee_roster_waits_until_start() {
 
     let app = app(100).await;
     let school = "YEAR10";
-    let (admin, _, _) = school_with_a_fee(&app, school).await;
+    let (admin, _, current) = school_with_a_fee(&app, school).await;
     let (student, _, _) = pupil(&app, &admin, "1", "A", "Geeta").await;
     let class = class_id(&app, &admin, "5").await;
     let section = get(&app, "/classes", &admin).await[0]["sections"][0]["id"].clone();
@@ -26965,6 +26965,22 @@ async fn new_year_fee_roster_waits_until_start() {
         get(&app, &format!("/fee-structures?year_id={next}"), &admin).await["dues_missing"],
         false
     );
+
+    for year in [current, next] {
+        let call = send(
+            &app,
+            "POST",
+            "/fee-dues",
+            &admin,
+            Some(json!({ "year_id": year })),
+        );
+        let answer = during_year_change(school, current, next, call).await;
+        assert_eq!(
+            answer.body["code"], "year_order",
+            "billing year {year}: {}",
+            answer.body
+        );
+    }
 
     // An older server could already have saved a fee choice against this provisional enrolment.
     let db = school_db(school).await;
