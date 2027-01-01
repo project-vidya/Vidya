@@ -209,5 +209,6 @@ if APP_ENV=production cargo run -q --manifest-path apps/api/Cargo.toml --locked 
 fi
 grep -q "demo data is not allowed" "$tmp/refused" || { cat "$tmp/refused"; exit 1; }
 # One at a time: they block, reset and import into the same two schools
-cargo test --manifest-path apps/api/Cargo.toml --locked -- --test-threads=1
+# Large integration cases hold many debug-build futures on the test thread.
+RUST_MIN_STACK=${RUST_MIN_STACK:-4194304} cargo test --manifest-path apps/api/Cargo.toml --locked -- --test-threads=1
 printf '\nAll checks passed.\n'

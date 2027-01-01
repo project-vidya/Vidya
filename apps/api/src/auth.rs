@@ -827,7 +827,7 @@ pub async fn sign_out_everywhere(db: &SchoolDb, user_ids: &[u64]) -> Res<()> {
             .filter(refresh_tokens::Column::RevokedAt.is_null()),
     )
     .await?;
-    open_as::signed_out(db, user_ids).await
+    Box::pin(open_as::signed_out(db, user_ids)).await
 }
 
 // ── School login ────────────────────────────────────────────────────────────

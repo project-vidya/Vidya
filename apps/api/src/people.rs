@@ -864,7 +864,7 @@ pub async fn list_audit(a: Auth, Query(q): Query<AuditQuery>) -> Res<Json<Vec<Au
     if let Some(id) = q.before_id {
         s = s.filter(L::Id.lt(id));
     }
-    crate::open_as::expired(&a.db).await?;
+    Box::pin(crate::open_as::expired(&a.db)).await?;
     let rows = a.db.rows(s).await?;
     a.db.commit().await?;
     Ok(Json(rows))

@@ -1021,7 +1021,7 @@ pub async fn set_person_right(
         return Ok(StatusCode::NO_CONTENT);
     }
     if permission == OpenAs {
-        crate::open_as::end_by(db, user_id).await?;
+        Box::pin(crate::open_as::end_by(db, user_id)).await?;
     }
     let q = user_permissions::Entity::delete_many()
         .filter(P::UserId.eq(user_id))
