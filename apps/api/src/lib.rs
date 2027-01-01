@@ -45,6 +45,7 @@ pub mod staff_leave;
 pub mod student_leave;
 pub mod substitutes;
 pub mod superadmin;
+pub mod syllabus;
 pub mod timetable;
 pub mod todo;
 
@@ -543,6 +544,21 @@ fn certificates_of_office() -> OpenApiRouter<App> {
     seen.merge(issued)
 }
 
+/// The syllabus of a class: the office changes it, staff of the class and families read it.
+#[inline(never)]
+fn syllabus_routes() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    let staff = past_of(Module::Study, new().routes(routes!(syllabus::of_class)))
+        .layer(Extension(Allowed(Need::Staff)));
+    let change = with(
+        &[ChangeSyllabus],
+        part_of(Module::Study, new().routes(routes!(syllabus::set_chapters))),
+    );
+    let families = past_of(Module::Study, new().routes(routes!(syllabus::mine)))
+        .layer(Extension(Allowed(Need::Anyone)));
+    staff.merge(change).merge(families)
+}
+
 /// Vidya's own bill: the platform owner's routes, guarded by `SuperAuth` in each handler, and the page of
 /// the school, which only reads its own.
 #[inline(never)]
@@ -1002,6 +1018,7 @@ fn api() -> OpenApiRouter<App> {
         .merge(results_of_families())
         .merge(bus_stop_routes())
         .merge(family_desk_routes())
+        .merge(syllabus_routes())
         .merge(billing_routes())
         .merge(not_students)
         .merge(parents)
