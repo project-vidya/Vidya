@@ -242,10 +242,7 @@ function Assignment({ d }: { d: Detail }) {
         <HomeworkPhotos key={now.version} homework={d.id} photoIds={now.photo_ids} canEdit />
       </>
     );
-    setAsk({
-      title: t("homeworkPanel.changeAsk"), text: t("homeworkPanel.changeText"),
-      fields: fields(d),
-      run: async (f) => {
+    const run: Ask["run"] = async (f) => {
         try {
           const body = { ...readFields(f), version: seen, remove_photos: f.getAll("remove_photos").map(Number) };
           const files = f.getAll("file").filter((file): file is File => file instanceof File && file.size > 0);
@@ -264,12 +261,15 @@ function Assignment({ d }: { d: Detail }) {
             const now = await load(d.id);
             client.setQueryData(keyOf(d.id), now);
             seen = now.version;
-            setAsk((current) => current && { ...current, fields: fields(now, true) });
+            setAsk((current) => current?.run === run ? { ...current, fields: fields(now, true) } : current);
           }
           throw e;
         }
         await reload();
-      },
+    };
+    setAsk({
+      title: t("homeworkPanel.changeAsk"), text: t("homeworkPanel.changeText"),
+      fields: fields(d), run,
     });
   };
   const askTakeBack = () => setAsk({
