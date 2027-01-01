@@ -166,7 +166,7 @@ impl Files {
         }
     }
 
-    async fn put(&self, key: &str, bytes: Vec<u8>) -> Res<()> {
+    pub(crate) async fn put(&self, key: &str, bytes: Vec<u8>) -> Res<()> {
         let done = self.store()?.put(&key.into(), bytes.into()).await;
         done.map(drop).map_err(|e| down(key, e))
     }
@@ -185,7 +185,7 @@ impl Files {
     }
 
     /// The database no longer names it, so a failure is only written to the log.
-    async fn remove(&self, key: &str) {
+    pub(crate) async fn remove(&self, key: &str) {
         let Ok(store) = self.store() else { return };
         if let Err(e) = store.delete(&key.into()).await
             && !matches!(e, object_store::Error::NotFound { .. })
@@ -295,6 +295,21 @@ fn webp_of(picture: &DynamicImage, quality: f32) -> Res<Vec<u8>> {
         .encode_simple(false, quality)
         .map(|bytes| bytes.to_vec())
         .map_err(|e| internal(format!("webp: {e:?}")))
+}
+
+/// A page of homework must stay whole, including the corners. Turn only after resizing, so a
+/// phone photo needs no second full-size buffer. Never keep the camera metadata.
+pub(crate) async fn homework_photo(bytes: Bytes) -> Res<Vec<u8>> {
+    work(move || {
+        let (picture, turn) = open(&bytes)?;
+        let (w, h) = picture.dimensions();
+        let longest = w.max(h);
+        let side = |n: u32| (n * longest.min(1600)).div_ceil(longest);
+        let mut page = resized(picture, side(w), side(h));
+        page.apply_orientation(turn);
+        webp_of(&page, 85.0)
+    })
+    .await
 }
 
 /// The middle square of a photo, big and small.
@@ -518,7 +533,7 @@ pub async fn remove_staff_photo(
 // ── Showing ─────────────────────────────────────────────────────────────────
 
 /// A browser that names what it has gets a 304, and storage is not asked.
-async fn served(files: &Files, h: &HeaderMap, key: &str) -> Res<Response> {
+pub(crate) async fn served(files: &Files, h: &HeaderMap, key: &str) -> Res<Response> {
     let etag = format!("\"{}\"", key.rsplit('/').next().unwrap_or(key));
     let has = h
         .get(header::IF_NONE_MATCH)

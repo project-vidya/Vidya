@@ -1,6 +1,6 @@
 import { busState, get, localName, number } from "@vidya/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import ListChecks from "lucide-react-native/icons/list-checks";
 import Phone from "lucide-react-native/icons/phone";
 import Play from "lucide-react-native/icons/play";
@@ -26,7 +26,7 @@ export default function BusScreen() {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const q = useQuery({ queryKey: ["bus"], queryFn: load, refetchInterval: 5_000, staleTime: 0 });
-  const [chosen, setChosen] = useState<number>();
+  const { trip: chosen } = useLocalSearchParams<{ trip?: string }>();
   const [bar, setBar] = useState(200);
   const trips = q.data?.trips ?? [];
   if (!trips.length) {
@@ -43,7 +43,7 @@ export default function BusScreen() {
     );
   }
   // Without a choice the one that is on its way
-  const trip = trips.find((x) => x.id === chosen) ?? trips.find((x) => x.live) ?? trips[0]!;
+  const trip = trips.find((x) => x.id === Number(chosen)) ?? trips.find((x) => x.live) ?? trips[0]!;
   const { lat, lng } = trip.live ?? {};
   return (
     <View style={s.fill}>
@@ -52,7 +52,7 @@ export default function BusScreen() {
       <View style={[s.bottom, { paddingBottom: insets.bottom + 10 }]} onLayout={(e) => setBar(e.nativeEvent.layout.height)} pointerEvents="box-none">
         {trips.length > 1 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chips} contentContainerStyle={s.chipRow}>
-            {trips.map((x) => <Choice key={x.id} text={`${x.bus_name}, ${t(`bus.${x.direction}`)}`} on={x === trip} onPress={() => setChosen(x.id)} />)}
+            {trips.map((x) => <Choice key={x.id} text={`${x.bus_name}, ${t(`bus.${x.direction}`)}`} on={x === trip} onPress={() => router.setParams({ trip: String(x.id) })} />)}
           </ScrollView>
         )}
         {q.error && <View style={s.error}><ErrorLine error={q.error} /></View>}

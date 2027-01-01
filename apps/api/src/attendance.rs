@@ -1171,6 +1171,12 @@ pub async fn my_month(a: Auth, Query(q): Query<MonthQuery>) -> Res<Json<MyMonth>
     let student = db.one(mine).await?.ok_or(NOT_FOUND)?;
     // Of every year: a month can lie in an earlier one
     let q = student_enrollments::Entity::find().filter(En::StudentId.eq(student.id));
+    let q = match a.preview.as_ref().and_then(|scope| scope.section) {
+        Some((year, section)) => q
+            .filter(En::AcademicYearId.eq(year))
+            .filter(En::SectionId.eq(section)),
+        None => q,
+    };
     let enrolled = db.all(q).await?;
     let class_in: HashMap<u64, u64> = enrolled
         .iter()

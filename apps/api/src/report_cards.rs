@@ -1140,6 +1140,12 @@ pub async fn my_cards(a: Auth, Query(q): Query<ChildQuery>) -> Res<Json<MyCards>
     let db = &a.db;
     let student = my_student(&a, q.student).await?;
     let q = report_cards::Entity::find().filter(Rc::StudentId.eq(student.id));
+    let q = match a.preview.as_ref().and_then(|scope| scope.section) {
+        Some((year, section)) => q
+            .filter(Rc::AcademicYearId.eq(year))
+            .filter(Rc::SectionId.eq(section)),
+        None => q,
+    };
     let all = latest(db.all(q).await?);
     let years: HashMap<u64, NaiveDate> = db
         .all(academic_years::Entity::find())
@@ -1210,6 +1216,12 @@ pub async fn my_card(a: Auth, Path(id): Path<u64>) -> Res<Json<MyReportCard>> {
         .one(report_cards::Entity::find_by_id(id))
         .await?
         .filter(|c| mine.contains(&c.student_id))
+        .filter(|c| {
+            a.preview
+                .as_ref()
+                .and_then(|scope| scope.section)
+                .is_none_or(|key| key == (c.academic_year_id, c.section_id))
+        })
         .ok_or(NOT_FOUND)?;
     let newer = report_cards::Entity::find()
         .filter(Rc::EnrollmentId.eq(c.enrollment_id))

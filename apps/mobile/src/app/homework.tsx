@@ -6,6 +6,7 @@ import Eye from "lucide-react-native/icons/eye";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
+import { HomeworkPhotos } from "@/HomeworkPhotos";
 import { api } from "@/api";
 import { Assignment } from "@/Assignment";
 import { AssignmentForm } from "@/AssignmentForm";
@@ -88,7 +89,7 @@ function Family({ top }: { top: ReactNode }) {
           ) : days.map(({ day, rows }) => (
             <View key={day} style={s.part}>
               <Heading>{givenText(day, first!.today)}</Heading>
-              {rows.map((x) => <Item key={x.id} row={x} maySay={!!first?.may_say_done} busy={done.isPending && done.variables.id === x.id} onSay={(said) => { mark.reset(); done.mutate({ id: x.id, said, student: child.id }); }} />)}
+              {rows.map((x) => <Item key={x.id} student={child.id} row={x} maySay={!!first?.may_say_done} busy={done.isPending && done.variables.id === x.id} onSay={(said) => { mark.reset(); done.mutate({ id: x.id, said, student: child.id }); }} />)}
               {seen.has(day) ? <T kind="small" color={c.muted}>{t("homework.seenByParent")}</T>
                 : first?.may_mark_seen && <Button kind="quiet" icon={Eye} text={t("homework.markSeen")} busy={mark.isPending && mark.variables.day === day} onPress={() => { done.reset(); mark.mutate({ student: child.id, day }); }} />}
             </View>
@@ -100,7 +101,7 @@ function Family({ top }: { top: ReactNode }) {
   );
 }
 
-function Item({ row: x, maySay, busy, onSay }: { row: Row; maySay: boolean; busy: boolean; onSay: (said: boolean) => void }) {
+function Item({ row: x, student, maySay, busy, onSay }: { row: Row; student: number; maySay: boolean; busy: boolean; onSay: (said: boolean) => void }) {
   const { t } = useTranslation();
   const line = familyLine(x, maySay);
   return (
@@ -110,6 +111,7 @@ function Item({ row: x, maySay, busy, onSay }: { row: Row; maySay: boolean; busy
         <T kind="heading">{x.title}</T>
       </View>
       {x.body && <Body key={x.body} text={x.body} fold />}
+      <HomeworkPhotos id={x.id} photos={x.photo_ids} student={student} />
       <LastDay on={x.due_on} />
       {line === "checked" && x.status && <Noted check={x.status} remarks={x.remarks} />}
       {line === "said" && <T kind="strong">{t(maySay ? "homework.saidDone" : "homework.childSaidDone")}</T>}

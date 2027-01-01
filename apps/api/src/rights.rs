@@ -114,6 +114,8 @@ pub enum Permission {
     AnswerRequests,
     /// Bonafide and character certificates, and the transfer certificate, with which a student leaves
     IssueCertificates,
+    /// The chapters of each subject for each exam of a class. Staff of the class and families read it without
+    ChangeSyllabus,
     /// Holidays, events, and the weekly days off
     ChangeCalendar,
     /// Of every section and every teacher. A teacher sees the own week without it
@@ -127,6 +129,8 @@ pub enum Permission {
     SeeBuses,
     ChangeBuses,
     SeeLog,
+    /// Only given by name. It never changes what somebody can read.
+    OpenAs,
     ChangePermissions,
 }
 use Permission::*;
@@ -293,6 +297,8 @@ impl Permission {
             // needs `ChangeStudents` too, which `certificates.rs` asks for
             IssueCertificates => &[SeeStudents, SeePrivateDetails, SeeSchool],
             ManageLibrary => &[SeeLibrary],
+            // Classes, subjects and exams are chosen from a list
+            ChangeSyllabus => &[SeeSchool],
             // A payment is taken for a student found in a list
             CollectFees => &[SeeFees, SeeStudents],
             // Fees are set for the classes of a year, concessions for a student
@@ -318,6 +324,7 @@ impl Permission {
             WriteRemarks | PublishReportCards => Some(Module::Exams),
             SeeRequests | AnswerRequests => Some(Module::Requests),
             IssueCertificates => Some(Module::Certificates),
+            ChangeSyllabus => Some(Module::Study),
             SeeFees | CollectFees | ManageFees => Some(Module::FeeRecords),
             SeeLibrary | ManageLibrary => Some(Module::Library),
             _ => None,
@@ -342,7 +349,7 @@ fn start(role: Role, permission: Permission) -> Reach {
             Role::Principal,
             SeeLog | SeeAttendance | SeeStudentLeave | SeeHomework | SeeTimetable | SeeStaffLeave
             | SeeMarks | LockMarks | PublishReportCards | SeeFees | SeeRequests | AnswerRequests
-            | SeeLibrary | ManageLibrary,
+            | SeeLibrary | ManageLibrary | ChangeSyllabus,
         ) => Reach::School,
         (
             Role::Principal | Role::Accountant,
@@ -440,7 +447,7 @@ impl Changes {
     }
 
     fn of_role(&self, role: Role, permission: Permission) -> Reach {
-        if role == Role::SchoolAdmin || permission.admin_only() {
+        if role == Role::SchoolAdmin || permission.admin_only() || permission == OpenAs {
             return start(role, permission);
         }
         let changed = self.roles.get(&(role, permission)).copied();
@@ -913,7 +920,7 @@ pub async fn list_holders(
 // ── Changing rights ─────────────────────────────────────────────────────────
 
 impl Auth {
-    fn needs_two_step(&self) -> Res<()> {
+    pub(crate) fn needs_two_step(&self) -> Res<()> {
         match self.user.totp_enabled {
             true => Ok(()),
             false => Err(err(StatusCode::FORBIDDEN, "two_step_needed")),
@@ -946,6 +953,9 @@ pub async fn set_role_right(
     }
     if permission.admin_only() {
         return Err(bad("only_admins"));
+    }
+    if permission == OpenAs {
+        return Err(bad("open_as_person_only"));
     }
     if !permission.takes(b.reach) {
         return Err(bad("not_understood"));
@@ -1039,6 +1049,9 @@ pub async fn set_person_right(
     let old = changes.own.get(&(user_id, permission)).copied();
     if old == new {
         return Ok(StatusCode::NO_CONTENT);
+    }
+    if permission == OpenAs {
+        Box::pin(crate::open_as::end_by(db, user_id)).await?;
     }
     let q = user_permissions::Entity::delete_many()
         .filter(P::UserId.eq(user_id))

@@ -62,6 +62,9 @@ export const seesRequests = (me: Me) => seesOwnRequests(me) || seesParentRequest
 /** Parents ask for certificates of their children. */
 export const seesCertificates = (me: Me) => me.roles.includes("PARENT") && uses(me, "CERTIFICATES");
 
+/** Families read the syllabus of the class, only the subjects taken. */
+export const seesSyllabus = (me: Me) => uses(me, "STUDY") && me.roles.some((r) => r === "PARENT" || r === "STUDENT");
+
 /** Families see the week of the class, teachers their own lessons. */
 export const seesTimetable = (me: Me) => uses(me, "TIMETABLE") && me.roles.some((r) => r === "PARENT" || r === "STUDENT" || r === "TEACHER");
 
@@ -154,7 +157,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       client.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
       client.setQueryData(["me"], null);
       forgetChosen();
-      void forgetAlerts();
+      void forgetAlerts().catch(() => undefined);
       void forgetClass().catch(() => undefined);
       void stopSending();
     };

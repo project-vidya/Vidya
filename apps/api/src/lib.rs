@@ -27,6 +27,7 @@ pub mod models;
 pub mod modules;
 pub mod notify;
 pub mod numbers;
+pub mod open_as;
 pub mod parents;
 pub mod pay;
 pub mod payroll;
@@ -46,6 +47,7 @@ pub mod staff_leave;
 pub mod student_leave;
 pub mod substitutes;
 pub mod superadmin;
+pub mod syllabus;
 pub mod timetable;
 pub mod todo;
 
@@ -544,6 +546,21 @@ fn certificates_of_office() -> OpenApiRouter<App> {
     seen.merge(issued)
 }
 
+/// The syllabus of a class: the office changes it, staff of the class and families read it.
+#[inline(never)]
+fn syllabus_routes() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    let staff = past_of(Module::Study, new().routes(routes!(syllabus::of_class)))
+        .layer(Extension(Allowed(Need::Staff)));
+    let change = with(
+        &[ChangeSyllabus],
+        part_of(Module::Study, new().routes(routes!(syllabus::set_chapters))),
+    );
+    let families = past_of(Module::Study, new().routes(routes!(syllabus::mine)))
+        .layer(Extension(Allowed(Need::Anyone)));
+    staff.merge(change).merge(families)
+}
+
 /// Vidya's own bill: the platform owner's routes, guarded by `SuperAuth` in each handler, and the page of
 /// the school, which only reads its own.
 #[inline(never)]
@@ -552,6 +569,7 @@ fn billing_routes() -> OpenApiRouter<App> {
     let owner = new()
         .routes(routes!(billing::billing))
         .routes(routes!(billing::make_bills))
+        .routes(routes!(billing::set_school_price))
         .routes(routes!(billing::send_bill))
         .routes(routes!(billing::mark_bill_paid));
     owner.merge(with(&[SeeSchool], new().routes(routes!(billing::my_bills))))
@@ -613,6 +631,7 @@ fn api() -> OpenApiRouter<App> {
             Module::Assignments,
             new()
                 .routes(routes!(homework::my_homework))
+                .routes(routes!(homework::photos::my_photo))
                 .routes(routes!(homework::mark_seen))
                 .routes(routes!(homework::say_done)),
         ))
@@ -637,6 +656,7 @@ fn api() -> OpenApiRouter<App> {
         .merge(part_of(
             Module::Buses,
             new()
+                .routes(routes!(bus::my_reminders))
                 .routes(routes!(bus::start))
                 .routes(routes!(bus::place)),
         ))
@@ -666,6 +686,13 @@ fn api() -> OpenApiRouter<App> {
     )
     .layer(Extension(Allowed(Need::Staff)));
     let groups = [
+        with(&[OpenAs], new().routes(routes!(open_as::start))),
+        new()
+            .routes(routes!(open_as::stop))
+            .layer(Extension(Allowed(Need::Staff))),
+        new()
+            .routes(routes!(open_as::sessions))
+            .layer(Extension(Allowed(Need::ReviewOpenAs))),
         with(
             &[SeeStudents],
             new()
@@ -868,7 +895,8 @@ fn api() -> OpenApiRouter<App> {
                 Module::Assignments,
                 new()
                     .routes(routes!(homework::list))
-                    .routes(routes!(homework::one)),
+                    .routes(routes!(homework::one))
+                    .routes(routes!(homework::photos::photo)),
             ),
         ),
         with(
@@ -1027,6 +1055,7 @@ fn api() -> OpenApiRouter<App> {
         .merge(bus_stop_routes())
         .merge(family_desk_routes())
         .merge(library_routes())
+        .merge(syllabus_routes())
         .merge(billing_routes())
         .merge(not_students)
         .merge(parents)
@@ -1046,7 +1075,15 @@ fn api() -> OpenApiRouter<App> {
             file(&[EnterMarks], routes!(import::import_marks)),
         ))
         .merge(file(&[ChangePermissions], routes!(look::set_logo)))
-        .merge(photo_uploads());
+        .merge(part_of(
+            Module::Assignments,
+            file(&[SetHomework], routes!(homework::photos::set_with_photos)).merge(file(
+                &[SetHomework],
+                routes!(homework::photos::change_with_photos),
+            )),
+        ))
+        .merge(photo_uploads())
+        .layer(from_fn(open_as::guard));
     OpenApiRouter::new().nest("/api/v1", v1)
 }
 

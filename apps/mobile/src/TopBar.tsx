@@ -4,6 +4,7 @@ import { router, usePathname, type Href } from "expo-router";
 import type { LucideIcon } from "lucide-react-native";
 import Banknote from "lucide-react-native/icons/banknote";
 import Bell from "lucide-react-native/icons/bell";
+import ListOrdered from "lucide-react-native/icons/list-ordered";
 import Award from "lucide-react-native/icons/award";
 import BookOpen from "lucide-react-native/icons/book-open";
 import Bus from "lucide-react-native/icons/bus";
@@ -26,6 +27,7 @@ import MessagesSquare from "lucide-react-native/icons/messages-square";
 import Send from "lucide-react-native/icons/send";
 import UserRound from "lucide-react-native/icons/user-round";
 import UserRoundCheck from "lucide-react-native/icons/user-round-check";
+import Users from "lucide-react-native/icons/users";
 import X from "lucide-react-native/icons/x";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -35,7 +37,7 @@ import { loadInbox } from "./alerts";
 import type { Me } from "./api";
 import { c } from "./colors";
 import { SchoolIcon } from "./SchoolIcon";
-import { hasPassword, may, seesAttendance, seesBus, seesCertificates, seesFeeDesk, seesFees, seesOwnRequests, seesParentRequests, seesHomework, seesLibrary, seesResults, seesMyDays, seesMyLeave, seesPayslips, seesStudentLeave, seesTimetable, useMe, uses } from "./session";
+import { hasPassword, may, seesAttendance, seesBus, seesCertificates, seesFeeDesk, seesFees, seesOwnRequests, seesParentRequests, seesHomework, seesLibrary, seesResults, seesMyDays, seesMyLeave, seesPayslips, seesStudentLeave, seesTimetable, useMe, uses, seesSyllabus } from "./session";
 import { Comes, IconButton, LanguageButton, T, black } from "./ui";
 
 /** All pages of the side menu. A new part of the app gets its line here when it is built. Without `who` it is for everyone. */
@@ -47,6 +49,7 @@ const pages: [to: Href, LucideIcon, text: string, who?: (me: Me) => boolean][] =
   ["/homework", BookOpen, "home.homework", seesHomework],
   ["/report-card", Award, "results.title", seesResults],
   ["/library", LibraryBig, "home.library", seesLibrary],
+  ["/syllabus", ListOrdered, "syllabus.title", seesSyllabus],
   ["/fees", IndianRupee, "home.fees", seesFees],
   ["/fee-desk", HandCoins, "homes.fees", seesFeeDesk],
   ["/timetable", CalendarClock, "home.timetable", seesTimetable],
@@ -61,6 +64,7 @@ const pages: [to: Href, LucideIcon, text: string, who?: (me: Me) => boolean][] =
   ["/bus-stops", ListChecks, "busStops.driverTitle", (me) => seesBus(me) && uses(me, "BUS_STOPS") && me.roles.includes("DRIVER")],
   ["/send", Send, "notify.write", (me) => may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES")],
   ["/passwords", Key, "homes.passwords", (me) => may(me, "MANAGE_LOGINS")],
+  ["/open-as", Users, "openAs.title", (me) => may(me, "OPEN_AS")],
   ["/account", UserRound, "nav.account"],
   ["/password", KeyRound, "account.password", hasPassword],
 ];

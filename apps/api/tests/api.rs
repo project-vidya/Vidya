@@ -70,21 +70,26 @@ async fn send(app: &Router, method: &str, path: &str, token: &str, body: Option<
     raw(app, r.unwrap()).await
 }
 
-async fn raw(app: &Router, r: Request<Body>) -> Answer {
-    let r = app.clone().oneshot(r).await.unwrap();
-    let status = r.status();
-    let cookie = r
-        .headers()
-        .get("set-cookie")
-        .map(|c| c.to_str().unwrap().into());
-    let bytes = axum::body::to_bytes(r.into_body(), 50_000_000)
-        .await
-        .unwrap();
-    Answer {
-        status,
-        body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        cookie,
-    }
+// Keep the router request future on the heap so large integration tests can await
+// many responses within the default test thread stack.
+fn raw(app: &Router, r: Request<Body>) -> impl std::future::Future<Output = Answer> + use<> {
+    let app = app.clone();
+    Box::pin(async move {
+        let r = app.oneshot(r).await.unwrap();
+        let status = r.status();
+        let cookie = r
+            .headers()
+            .get("set-cookie")
+            .map(|c| c.to_str().unwrap().into());
+        let bytes = axum::body::to_bytes(r.into_body(), 50_000_000)
+            .await
+            .unwrap();
+        Answer {
+            status,
+            body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            cookie,
+        }
+    })
 }
 
 async fn get(app: &Router, path: &str, token: &str) -> Value {
@@ -370,7 +375,11 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("POST /super/billing/bills", "super", "", ""),
     ("POST /super/billing/bills/{id}/send", "super", "", ""),
     ("PUT /super/billing/bills/{id}/paid", "super", "", ""),
+    ("PUT /super/billing/schools/{id}/price", "super", "", ""),
     ("GET /vidya-bills", "ARC", "SEE_SCHOOL", ""),
+    ("POST /people/{id}/open-as", "A", "OPEN_AS", ""),
+    ("DELETE /open-as/{id}", "ARCTDO", "", ""),
+    ("GET /open-as/sessions", "AR", "", ""),
     ("GET /me", "ARCTDOPS", "", ""),
     ("POST /auth/change-password", "ARCTDOP", "", ""),
     ("POST /auth/logout-all", "ARCTDOPS", "", ""),
@@ -646,6 +655,12 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("GET /me/payslips", "ARCTDO", "", "PAYROLL"),
     ("GET /me/payslips/{id}", "ARCTDO", "", "PAYROLL"),
     ("GET /homework", "ART", "SEE_HOMEWORK", "ASSIGNMENTS"),
+    (
+        "GET /homework/{id}/photos/{file_id}",
+        "ART",
+        "SEE_HOMEWORK",
+        "ASSIGNMENTS",
+    ),
     ("GET /homework/{id}", "ART", "SEE_HOMEWORK", "ASSIGNMENTS"),
     // ── Gradebook ──
     ("GET /grade-scales", "A", "MANAGE_EXAMS", "EXAMS"),
@@ -753,6 +768,13 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("POST /imports/marks", "AT", "ENTER_MARKS", "EXAMS"),
     ("GET /homework/places", "AT", "SET_HOMEWORK", "ASSIGNMENTS"),
     ("POST /homework", "AT", "SET_HOMEWORK", "ASSIGNMENTS"),
+    ("POST /homework/photos", "AT", "SET_HOMEWORK", "ASSIGNMENTS"),
+    (
+        "PUT /homework/{id}/photos",
+        "AT",
+        "SET_HOMEWORK",
+        "ASSIGNMENTS",
+    ),
     ("PUT /homework/{id}", "AT", "SET_HOMEWORK", "ASSIGNMENTS"),
     ("DELETE /homework/{id}", "AT", "SET_HOMEWORK", "ASSIGNMENTS"),
     (
@@ -762,6 +784,12 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
         "ASSIGNMENTS",
     ),
     ("GET /me/homework", "ARCTDOPS", "", "ASSIGNMENTS"),
+    (
+        "GET /me/homework/{id}/photos/{file_id}",
+        "ARCTDOPS",
+        "",
+        "ASSIGNMENTS",
+    ),
     ("PUT /me/homework/seen", "ARCTDOPS", "", "ASSIGNMENTS"),
     ("PUT /me/homework/{id}/done", "ARCTDOPS", "", "ASSIGNMENTS"),
     ("GET /calendar", "ARCTDOPS", "", "CALENDAR"),
@@ -817,6 +845,7 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("POST /bus-trips", "A", "CHANGE_BUSES", "BUSES"),
     ("PUT /bus-trips/{id}", "A", "CHANGE_BUSES", "BUSES"),
     ("GET /me/bus-trips", "ARCTDOP", "", "BUSES"),
+    ("GET /me/bus-reminders", "D", "", "BUSES"),
     ("POST /me/bus-trips/{id}/start", "D", "", "BUSES"),
     ("POST /me/bus-trips/{id}/stop", "D", "", ""),
     ("POST /me/bus-trips/{id}/place", "D", "", "BUSES"),
@@ -911,6 +940,14 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
         "ISSUE_CERTIFICATES",
         "CERTIFICATES",
     ),
+    ("GET /classes/{id}/syllabus", "ARCTDO", "", "STUDY"),
+    (
+        "PUT /classes/{id}/syllabus",
+        "AR",
+        "CHANGE_SYLLABUS",
+        "STUDY",
+    ),
+    ("GET /me/syllabus", "ARCTDOPS", "", "STUDY"),
     ("GET /years", "ARC", "SEE_SCHOOL", ""),
     ("POST /years", "A", "MANAGE_YEAR", ""),
     ("POST /years/{id}/start", "A", "MANAGE_YEAR", ""),
@@ -1155,6 +1192,7 @@ const NEEDS: &[(&str, &[&str])] = &[
         "ISSUE_CERTIFICATES",
         &["SEE_STUDENTS", "SEE_PRIVATE_DETAILS", "SEE_SCHOOL"],
     ),
+    ("CHANGE_SYLLABUS", &["SEE_SCHOOL"]),
     ("CHANGE_CALENDAR", &[]),
     ("SEE_TIMETABLE", &[]),
     (
@@ -1201,6 +1239,7 @@ const NEEDS: &[(&str, &[&str])] = &[
     ("SEE_BUSES", &[]),
     ("CHANGE_BUSES", &["SEE_BUSES", "SEE_STAFF"]),
     ("SEE_LOG", &[]),
+    ("OPEN_AS", &[]),
     ("CHANGE_PERMISSIONS", &[]),
 ];
 
@@ -1224,6 +1263,7 @@ async fn answer(app: &Router, route: &str, token: &str) -> Answer {
         .replace("{code}", "NONE")
         .replace("{token}", "none")
         .replace("{id}", "0")
+        .replace("{file_id}", "0")
         .replace("{return_id}", "0")
         .replace("{user_id}", "0")
         .replace("{section}", "0")
@@ -1748,26 +1788,34 @@ async fn abc_cannot_reach_xyz() {
 /// The rule in `db.rs` is only as good as the places that may name a school.
 #[test]
 fn only_a_few_files_may_choose_a_school() {
-    for f in std::fs::read_dir("src").unwrap() {
-        let path = f.unwrap().path();
-        let text = std::fs::read_to_string(&path).unwrap();
-        let name = path.file_name().unwrap().to_str().unwrap();
-        if !["db.rs", "auth.rs", "superadmin.rs", "billing.rs", "seed.rs"].contains(&name) {
-            assert!(
-                !text.contains("SchoolId::trusted"),
-                "{name} chooses a school by itself"
-            );
-        }
-        for raw in [
-            "Statement::",
-            "execute_unprepared",
-            "query_all_raw",
-            "sqlx::query",
-            "Expr::cust",
-        ] {
-            assert!(!text.contains(raw), "{name} uses raw SQL ({raw})");
+    fn check(directory: &std::path::Path) {
+        for f in std::fs::read_dir(directory).unwrap() {
+            let path = f.unwrap().path();
+            if path.is_dir() {
+                check(&path);
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            let relative = path.strip_prefix("src").unwrap();
+            let name = relative.to_str().unwrap();
+            if !["db.rs", "auth.rs", "superadmin.rs", "billing.rs", "seed.rs"].contains(&name) {
+                assert!(
+                    !text.contains("SchoolId::trusted"),
+                    "{name} chooses a school by itself"
+                );
+            }
+            for raw in [
+                "Statement::",
+                "execute_unprepared",
+                "query_all_raw",
+                "sqlx::query",
+                "Expr::cust",
+            ] {
+                assert!(!text.contains(raw), "{name} uses raw SQL ({raw})");
+            }
         }
     }
+    check(std::path::Path::new("src"));
 }
 
 #[tokio::test]
@@ -4665,6 +4713,7 @@ async fn nobody_gets_more_rights_through_somebody_else() {
         "ANSWER_REQUESTS",
         "SEE_LIBRARY",
         "MANAGE_LIBRARY",
+        "CHANGE_SYLLABUS",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
     }
@@ -5725,15 +5774,12 @@ async fn what_is_not_built_is_never_on() {
     for (module, on) in [
         ("ADMISSIONS", true),
         ("ENROLMENT", false),
-        ("STUDY", true),
+        ("PTM", true),
         ("FEES", false),
     ] {
         switch(&app, &owner, school, module, json!(on)).await;
     }
-    assert_eq!(
-        see().await,
-        json!(["STUDY", "ENQUIRIES", "ADMISSION_FORMS"])
-    );
+    assert_eq!(see().await, json!(["PTM", "ENQUIRIES", "ADMISSION_FORMS"]));
     // Every name at once
     for module in &missing {
         switch(&app, &owner, school, module, json!(true)).await;
@@ -5857,6 +5903,7 @@ async fn every_school_begins_with_everything() {
         "ASSIGNMENTS",
         "EXAMS",
         "LIBRARY",
+        "STUDY",
         "BUSES",
         "BUS_STOPS",
         "REQUESTS",
@@ -5868,7 +5915,6 @@ async fn every_school_begins_with_everything() {
         "PAYROLL",
     ]);
     let soon = json!([
-        "STUDY",
         "PTM",
         "ONLINE_PAYMENT",
         "ENQUIRIES",
@@ -5958,6 +6004,7 @@ async fn every_school_begins_with_everything() {
             "SEE_REQUESTS" | "ANSWER_REQUESTS" => json!("REQUESTS"),
             "SEE_LIBRARY" | "MANAGE_LIBRARY" => json!("LIBRARY"),
             "ISSUE_CERTIFICATES" => json!("CERTIFICATES"),
+            "CHANGE_SYLLABUS" => json!("STUDY"),
             _ => Value::Null,
         };
         assert_eq!(p["module"], module, "{p}");
@@ -6035,7 +6082,10 @@ async fn the_owner_makes_plans_and_both_logs_show_it() {
     // Retired: its schools keep it, others do not get it
     let active = format!("{path}/active");
     ok(&app, "PUT", &active, &owner, retire).await;
-    assert_eq!(get(&app, "/me", &admin).await["modules"], everyday_and(&[]));
+    assert_eq!(
+        get(&app, "/me", &admin).await["modules"],
+        everyday_and(&["STUDY"])
+    );
     put_on(&app, &owner, school, &id).await; // already there
     let abc = format!("/super/schools/{}/plan", school_id("ABC01").await);
     let to = json!({ "plan_id": id });
@@ -6233,6 +6283,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "ASSIGNMENTS",
             "EXAMS",
             "LIBRARY",
+            "STUDY",
             "BUSES",
             "BUS_STOPS",
             "REQUESTS",
@@ -6251,6 +6302,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "ASSIGNMENTS",
             "EXAMS",
             "LIBRARY",
+            "STUDY",
             "BUSES",
             "BUS_STOPS",
             "REQUESTS",
@@ -6298,6 +6350,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "ASSIGNMENTS",
             "EXAMS",
             "LIBRARY",
+            "STUDY",
             "BUS_STOPS",
             "REQUESTS",
             "CERTIFICATES",
@@ -6315,6 +6368,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "ASSIGNMENTS",
             "EXAMS",
             "LIBRARY",
+            "STUDY",
             "BUSES",
             "BUS_STOPS",
             "REQUESTS",
@@ -6365,6 +6419,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "ASSIGNMENTS",
             "EXAMS",
             "LIBRARY",
+            "STUDY",
             "BUS_STOPS",
             "REQUESTS",
             "CERTIFICATES",
@@ -14036,6 +14091,191 @@ async fn move_to(app: &Router, admin: &str, child: u64, name: &str, section: &st
     assert_eq!(a["errors"], json!([]), "{a}");
 }
 
+async fn upload_homework(
+    app: &Router,
+    token: &str,
+    edit: Option<u64>,
+    homework: &Value,
+    photos: &[&[u8]],
+) -> Answer {
+    let mut body = b"--x\r\nContent-Disposition: form-data; name=\"homework\"\r\n\r\n".to_vec();
+    body.extend(homework.to_string().as_bytes());
+    for photo in photos {
+        body.extend(b"\r\n--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"secret.jpg\"\r\n\r\n");
+        body.extend(*photo);
+    }
+    let (method, path) = match edit {
+        None => (Method::POST, "/homework/photos".to_string()),
+        Some(id) => (Method::PUT, format!("/homework/{id}/photos")),
+    };
+    send_form(app, method, &path, token, body).await
+}
+
+#[tokio::test]
+async fn homework_photos_follow_the_homework_and_only_the_right_child() {
+    use vidya_api::models::Role;
+    let app = app(248).await;
+    let school = "HWP1";
+    let (admin, a, b) = school_with_days(&app, school).await;
+    let maths = new_subject(&app, &admin, "Maths", "").await;
+    let (one, code, mother) = pupil(&app, &admin, "1", "A", "Geeta").await;
+    let (two, _, _) = pupil(&app, &admin, "2", "A", "Kamla").await;
+    let mother = first_login_token(&app, school, &mother).await;
+    let child = token_of(&try_code(&app, school, code_text(&code), json!({})).await);
+    let (u, teacher) = person(&app, school, "T1", Role::Teacher).await;
+    names(&app, &admin, a, &[(maths, u)]).await;
+    let other = login(&app, "XYZ01", "ADMIN1").await;
+    let jpeg = with_exif(&encoded(photo(1800, 900).into(), image::ImageFormat::Jpeg));
+    let request = with(work(&[a, b], maths, "Study"), "tell", json!(true));
+    is(
+        upload_homework(&app, &teacher, None, &request, &[&jpeg]).await,
+        404,
+        "not_found",
+    );
+    let made = upload_homework(&app, &admin, None, &request, &[&jpeg]).await;
+    assert_eq!(made.status, 200, "{}", made.body);
+    let id = made.body["ids"][0].as_u64().unwrap();
+    let second = made.body["ids"][1].as_u64().unwrap();
+    let row = see_work(&app, &teacher, id).await;
+    let file = row["photo_ids"][0].as_u64().unwrap();
+    let list = get(&app, "/homework", &teacher).await;
+    assert_eq!(list["rows"][0]["photo_ids"], json!([file]));
+    let diary = get(&app, &format!("/me/homework?student={one}"), &mother).await;
+    assert_eq!(diary["rows"]["rows"][0]["photo_ids"], json!([file]));
+    let path = format!("/homework/{id}/photos/{file}");
+    let mine = format!("/me{path}?student={one}");
+    let page = fetch(&app, &path, &teacher, "").await;
+    assert_eq!(page.status, 200);
+    assert_eq!(page.size(), (800, 1600));
+    assert_eq!(page.header("cache-control"), "private, no-cache");
+    assert_eq!(page.header("content-type"), "image/webp");
+    assert!(!has(&page.bytes, "SECRET-PLACE"));
+    let etag = page.header("etag");
+    assert_eq!(fetch(&app, &mine, &child, "").await.bytes, page.bytes);
+    assert_eq!(fetch(&app, &mine, &mother, etag).await.status, 304);
+    assert_eq!(fetch(&app, &path, &other, etag).await.status, 404);
+    assert_eq!(
+        fetch(&app, &format!("/me{path}?student={two}"), &mother, etag)
+            .await
+            .status,
+        404
+    );
+    let elsewhere = format!("/homework/{second}/photos/{file}");
+    assert_eq!(fetch(&app, &elsewhere, &teacher, etag).await.status, 404);
+    assert_eq!(
+        fetch(
+            &app,
+            &format!("/me{elsewhere}?student={one}"),
+            &mother,
+            etag
+        )
+        .await
+        .status,
+        404
+    );
+
+    let switch = "/plan/modules/ASSIGNMENTS";
+    ok(&app, "PUT", switch, &admin, json!({"hidden":true})).await;
+    assert_eq!(fetch(&app, &path, &admin, etag).await.status, 304);
+    assert_eq!(fetch(&app, &mine, &mother, etag).await.status, 403);
+    is(
+        upload_homework(&app, &admin, None, &request, &[&jpeg]).await,
+        403,
+        "module_off",
+    );
+    ok(&app, "PUT", switch, &admin, json!({"hidden":false})).await;
+    let withdrawn = send(&app, "DELETE", &format!("/homework/{id}"), &teacher, None).await;
+    assert_eq!(withdrawn.status, 204);
+    assert_eq!(fetch(&app, &path, &admin, etag).await.status, 404);
+    assert_eq!(fetch(&app, &mine, &mother, etag).await.status, 404);
+    assert_eq!(fetch(&app, &elsewhere, &admin, etag).await.status, 304);
+}
+
+#[tokio::test]
+async fn homework_photos_are_saved_together_and_shared_until_the_last_removal() {
+    use sea_orm::EntityTrait;
+    use vidya_api::models::files;
+    let app = app(249).await;
+    let school = "HWP2";
+    let (admin, a, b) = school_with_days(&app, school).await;
+    let maths = new_subject(&app, &admin, "Maths", "").await;
+    let request = work(&[a, b], maths, "Pages");
+    let pic = png(60, 90);
+    let upload =
+        async |photos: &[&[u8]]| upload_homework(&app, &admin, None, &request, photos).await;
+    is(upload(&[]).await, 422, "no_file");
+    is(upload(&[&pic, b"broken"]).await, 422, "picture_wrong");
+    is(
+        upload(&[&pic, &pic, &pic, &pic]).await,
+        422,
+        "homework_photo_limit",
+    );
+    is(
+        upload(&[&vec![0; 5 * 1024 * 1024]]).await,
+        422,
+        "file_too_big",
+    );
+    assert_eq!(get(&app, "/homework", &admin).await["total"], 0);
+    let made = upload(&[&pic, &pic]).await;
+    assert_eq!(made.status, 200, "{}", made.body);
+    is(upload(&[&pic, &pic]).await, 409, "homework_exists");
+    let first = made.body["ids"][0].as_u64().unwrap();
+    let second = made.body["ids"][1].as_u64().unwrap();
+    let load = async |id| see_work(&app, &admin, id).await;
+    let before = load(first).await;
+    let other = load(second).await;
+    let ids = &before["photo_ids"];
+    assert_eq!(ids, &other["photo_ids"]);
+    let (one, two) = (ids[0].as_u64().unwrap(), ids[1].as_u64().unwrap());
+    assert!(one < two);
+    let stored = async || {
+        school_db(school)
+            .await
+            .one(files::Entity::find_by_id(one))
+            .await
+            .unwrap()
+    };
+    let photo = stored().await.unwrap();
+    assert_eq!(photo.original_name, "homework.webp");
+    assert_eq!(photo.purpose, "HOMEWORK_PHOTO");
+    let key = on_disk(&photo.storage_key);
+    assert!(key.exists());
+    let edit =
+        |row: &Value| json!({"version":row["version"], "title":row["title"], "due_on":today()});
+    let change =
+        async |id, body| send(&app, "PUT", &format!("/homework/{id}"), &admin, Some(body)).await;
+    let add =
+        async |body: Value| upload_homework(&app, &admin, Some(first), &body, &[&pic, &pic]).await;
+    is(add(edit(&before)).await, 422, "homework_photo_limit");
+    let remove = |row: &Value| with(edit(row), "remove_photos", json!([one]));
+    assert_eq!(add(remove(&before)).await.status, 204);
+    let now = load(first).await;
+    assert_ne!(now["version"], before["version"]);
+    assert_eq!(now["photo_ids"][0], two);
+    assert_eq!(now["photo_ids"].as_array().unwrap().len(), 3);
+    is(add(remove(&before)).await, 409, "homework_changed");
+    is(change(first, remove(&now)).await, 404, "not_found");
+    assert_eq!(
+        change(first, with(edit(&now), "title", json!("New")))
+            .await
+            .status,
+        204
+    );
+    assert_eq!(load(first).await["photo_ids"], now["photo_ids"]);
+    let get_photo = async |id| {
+        fetch(&app, &format!("/homework/{id}/photos/{one}"), &admin, "")
+            .await
+            .status
+    };
+    assert_eq!(get_photo(first).await, 404);
+    assert_eq!(get_photo(second).await, 200);
+    assert!(key.exists());
+    assert_eq!(change(second, remove(&other)).await.status, 204);
+    assert_eq!(get_photo(second).await, 404);
+    assert!(!key.exists() && stored().await.is_none());
+    assert_eq!(load(second).await["photo_ids"], json!([two]));
+}
+
 /// T1 is class teacher of 5-A, T2 teaches Maths there and Hindi in 5-B.
 #[tokio::test]
 async fn a_teacher_sets_work_only_for_the_own_subjects() {
@@ -14134,7 +14374,7 @@ async fn a_teacher_sets_work_only_for_the_own_subjects() {
         json!({ "id": by_t2, "section_id": a, "class_name": "5", "section_name": "A",
             "subject_id": maths, "subject": "Maths", "subject_hi": "गणित", "title": "Page 5",
             "body": null, "due_on": today(), "by": "Person T2", "checked": 0, "redo": 0,
-            "not_done": 0, "without": 2, "may_change": true })
+            "not_done": 0, "without": 2, "may_change": true, "photo_ids": [] })
     );
     assert_eq!(
         page["students"][0],
@@ -14519,7 +14759,7 @@ async fn a_family_sees_only_the_work_of_the_own_child() {
             row,
             json!({ "id": page_5, "subject": "Maths", "subject_hi": "गणित", "title": "Page 5",
                 "body": null, "due_on": today(), "given_on": today(), "by": "Person T1",
-                "status": "REDO", "remarks": "Write neatly", "said_done_at": null })
+                "status": "REDO", "remarks": "Write neatly", "said_done_at": null, "photo_ids": [] })
         );
         assert_eq!(page["rows"]["rows"][0]["status"], Value::Null);
         assert!(!page.to_string().contains("Kamla"));
@@ -21238,6 +21478,194 @@ async fn a_tc_is_issued_once_and_the_student_leaves() {
     assert_eq!(kinds, &json!(["BONAFIDE", "CHARACTER", "TC"]));
 }
 
+// ── The syllabus ────────────────────────────────────────────────────────────
+
+fn chapters(subject: u64, exam: Option<u64>, titles: &[&str], version: &Value) -> Value {
+    let all: Vec<_> = titles
+        .iter()
+        .map(|t| json!({ "title": t, "title_hi": null }))
+        .collect();
+    json!({ "subject_id": subject, "exam_id": exam, "chapters": all, "version": version })
+}
+
+/// The chapters of each subject and list, as a family or the office sees them.
+fn titles_of(syllabus: &Value) -> Vec<(String, Value, Vec<String>)> {
+    let mut all = vec![];
+    for s in syllabus["subjects"].as_array().unwrap() {
+        for l in s["lists"].as_array().unwrap() {
+            let titles = l["chapters"].as_array().unwrap().iter();
+            let titles = titles.map(|c| c["title"].as_str().unwrap().to_string());
+            all.push((
+                s["name"].as_str().unwrap().to_string(),
+                l["exam_id"].clone(),
+                titles.collect(),
+            ));
+        }
+    }
+    all
+}
+
+#[tokio::test]
+async fn families_read_the_syllabus_of_their_own_class() {
+    use vidya_api::models::Role;
+    let app = app(24).await;
+    let s = Homes::new(&app, "DESK4").await;
+    let (_, accountant) = person(&app, s.school, "ACC1", Role::Accountant).await;
+    // Homes has Maths already
+    let maths = get(&app, "/subjects", &s.admin).await[0]["id"]
+        .as_u64()
+        .unwrap();
+    let sanskrit = subject_of_nobody(&app, &s.admin, "Sanskrit").await;
+    let year = year_now(&app, &s.admin).await;
+    let classes = get(&app, "/classes", &s.admin).await;
+    let five = classes[0]["id"].as_u64().unwrap();
+    let path = format!("/classes/{five}/subjects");
+    ok(
+        &app,
+        "PUT",
+        &path,
+        &s.admin,
+        of_class(year, &[(maths, false), (sanskrit, true)]),
+    )
+    .await;
+    // Child 1 takes Sanskrit, child 2 does not
+    let b = json!({ "year": year, "students": [{ "id": s.one, "subject_ids": [sanskrit] }] });
+    ok(
+        &app,
+        "PUT",
+        &format!("/sections/{}/student-subjects", s.a),
+        &s.admin,
+        b,
+    )
+    .await;
+    let half = exam_of(&app, &s.admin, five, None, "Half-yearly").await;
+    // Another class with its own syllabus
+    let six = ok(
+        &app,
+        "POST",
+        "/classes",
+        &s.admin,
+        json!({ "name": "6", "sections": ["A"] }),
+    )
+    .await["id"]
+        .as_u64()
+        .unwrap();
+    let path = format!("/classes/{six}/subjects");
+    ok(
+        &app,
+        "PUT",
+        &path,
+        &s.admin,
+        of_class(year, &[(maths, false)]),
+    )
+    .await;
+
+    let of = |class: u64| format!("/classes/{class}/syllabus");
+    let version = get(&app, &of(five), &s.admin).await["version"].clone();
+    let b = chapters(maths, Some(half), &["Numbers", "Fractions"], &version);
+    let saved = ok(&app, "PUT", &of(five), &s.admin, b.clone()).await;
+    // The old version is refused: somebody changed it in the meantime
+    is(
+        send(&app, "PUT", &of(five), &s.admin, Some(b)).await,
+        409,
+        "syllabus_changed",
+    );
+    let b = chapters(sanskrit, None, &["Alphabet"], &saved["version"]);
+    let saved = ok(&app, "PUT", &of(five), &s.admin, b).await;
+    let version = get(&app, &of(six), &s.admin).await["version"].clone();
+    ok(
+        &app,
+        "PUT",
+        &of(six),
+        &s.admin,
+        chapters(maths, None, &["Algebra"], &version),
+    )
+    .await;
+    // Only a subject of the class, only an exam of its gradebook, only with a name
+    refused(
+        &app,
+        "PUT",
+        &of(six),
+        &s.admin,
+        chapters(sanskrit, None, &["X"], &saved["version"]),
+        "not_in_class",
+    )
+    .await;
+    let b = chapters(
+        maths,
+        Some(half),
+        &["X"],
+        &get(&app, &of(six), &s.admin).await["version"],
+    );
+    is(
+        send(&app, "PUT", &of(six), &s.admin, Some(b)).await,
+        404,
+        "not_found",
+    );
+    let b = chapters(
+        maths,
+        None,
+        &[" "],
+        &get(&app, &of(six), &s.admin).await["version"],
+    );
+    refused(&app, "PUT", &of(six), &s.admin, b, "chapter_needed").await;
+
+    let page = get(&app, &of(five), &s.admin).await;
+    assert_eq!(page["exams"][0]["name"], "Half-yearly");
+    assert_eq!(page["may_change"], true);
+    let numbers = (
+        "Maths".to_string(),
+        json!(half),
+        vec!["Numbers".to_string(), "Fractions".to_string()],
+    );
+    let alphabet = (
+        "Sanskrit".to_string(),
+        Value::Null,
+        vec!["Alphabet".to_string()],
+    );
+    assert_eq!(titles_of(&page), [numbers.clone(), alphabet.clone()]);
+
+    // A family sees only its own child's class, and only what the child takes
+    let mine = get(&app, "/me/syllabus", &s.geeta).await;
+    assert_eq!(mine.as_array().unwrap().len(), 1);
+    assert_eq!(titles_of(&mine[0]), [numbers.clone(), alphabet]);
+    let hers = get(&app, "/me/syllabus", &s.kamla).await;
+    assert_eq!(titles_of(&hers[0]), std::slice::from_ref(&numbers));
+    let other = get(
+        &app,
+        &format!("/me/syllabus?student_id={}", s.one),
+        &s.kamla,
+    )
+    .await;
+    assert_eq!(other, json!([]));
+    let child = token_of(&try_code(&app, s.school, code_text(&s.code), json!({})).await);
+    assert_eq!(
+        titles_of(&get(&app, "/me/syllabus", &child).await[0]).len(),
+        2
+    );
+    // A teacher of the class reads it and cannot change it; staff of no class of it see nothing
+    let page = get(&app, &of(five), &s.t1).await;
+    assert_eq!(
+        (titles_of(&page).len(), &page["may_change"]),
+        (2, &json!(false))
+    );
+    let b = chapters(maths, None, &["Y"], &page["version"]);
+    is(
+        send(&app, "PUT", &of(five), &s.t1, Some(b)).await,
+        403,
+        "forbidden",
+    );
+    is(
+        send(&app, "GET", &of(six), &s.t1, None).await,
+        404,
+        "not_found",
+    );
+    // Who sees the whole school reads every class
+    assert_eq!(status(&app, &of(six), &accountant).await, 200);
+    assert!(whole_log(s.school).await.contains("syllabus_saved"));
+    assert!(!whole_log(s.school).await.contains("Fractions"));
+}
+
 // ── Leave of a student ──────────────────────────────────────────────────────
 
 /// What must not be found where a reason does not belong
@@ -22519,9 +22947,15 @@ async fn homework_of_an_optional_subject_is_for_those_who_take_it() {
         inbox.to_string().contains("Cells")
     };
     let b = with(work(&[a], biology, "Cells"), "tell", json!(true));
-    let made = ok(&app, "POST", "/homework", &t1, b).await;
-    assert_eq!(made["told"], 2);
-    let cells = made["ids"][0].as_u64().unwrap();
+    let made = upload_homework(&app, &t1, None, &b, &[&png(30, 40)]).await;
+    assert_eq!(made.status, 200, "{}", made.body);
+    assert_eq!(made.body["told"], 2);
+    let cells = made.body["ids"][0].as_u64().unwrap();
+    let file = see_work(&app, &t1, cells).await["photo_ids"][0].clone();
+    let page = |student| format!("/me/homework/{cells}/photos/{file}?student={student}");
+    let before = fetch(&app, &page(one), &child, "").await;
+    assert_eq!(before.status, 200);
+    assert_eq!(fetch(&app, &page(two), &kamla, "").await.status, 404);
     assert!(messages(&geeta).await && messages(&child).await);
     assert!(!messages(&kamla).await);
     set_work(&app, &t1, a, english, "Poem").await;
@@ -22569,6 +23003,15 @@ async fn homework_of_an_optional_subject_is_for_those_who_take_it() {
     assert_eq!(seen(&kamla, two).await, ["Cells", "Poem"]);
     assert_eq!(listed().await, [one, two]);
     choose(one, &[]).await;
+    assert_eq!(fetch(&app, &page(two), &kamla, "").await.status, 200);
+    for token in [&geeta, &child] {
+        assert_eq!(
+            fetch(&app, &page(one), token, before.header("etag"))
+                .await
+                .status,
+            404
+        );
+    }
     assert_eq!(seen(&geeta, one).await, ["Poem"]);
     assert_eq!(listed().await, [one, two]);
     assert_eq!(numbers().await, [1, 0, 0, 1]);
@@ -25370,4 +25813,425 @@ async fn library_family_sees_only_own_loans_while_the_module_is_on() {
     }
     assert_eq!(hide(&app, &h.admin, "LIBRARY", false).await, 204);
     assert_eq!(get(&app, &mine, &h.geeta).await["total"], 1);
+}
+
+#[tokio::test]
+async fn school_billing_prices_apply_only_when_a_new_invoice_is_made() {
+    let app = app(250).await;
+    let owner = owner(&app, "school-price@vidya.test").await;
+    let school = "BPRICE";
+    let admin = new_school(&app, school).await;
+    ok(
+        &app,
+        "POST",
+        "/classes",
+        &admin,
+        json!({"name":"5", "sections":["A"]}),
+    )
+    .await;
+    add_student(&app, &admin, "1", "5", ("Geeta", "9000000001")).await;
+    add_student(&app, &admin, "2", "5", ("Rita", "9000000002")).await;
+    added_long_ago(school).await;
+    let id = school_id(school).await;
+    let path = format!("/super/billing/schools/{id}/price");
+    assert_eq!(
+        send(&app, "PUT", &path, &admin, Some(json!({"price":37.25})))
+            .await
+            .status,
+        401
+    );
+    for price in [json!(-1), json!(0.001), json!(10000000000u64)] {
+        refused(
+            &app,
+            "PUT",
+            &path,
+            &owner,
+            json!({"price":price}),
+            "billing_price_wrong",
+        )
+        .await;
+    }
+    assert_eq!(
+        send(
+            &app,
+            "PUT",
+            "/super/billing/schools/0/price",
+            &owner,
+            Some(json!({"price":20}))
+        )
+        .await
+        .status,
+        404
+    );
+    let make = json!({"month":this_month()});
+    ok(&app, "PUT", &path, &owner, json!({"price":9999999999.99})).await;
+    refused(
+        &app,
+        "POST",
+        "/super/billing/bills",
+        &owner,
+        make.clone(),
+        "bill_total_wrong",
+    )
+    .await;
+    assert!(bill_row(&app, &owner, school).await["bill"].is_null());
+    let set = json!({"price":37.25});
+    ok(&app, "PUT", &path, &owner, set.clone()).await;
+    let count = async || {
+        get(&app, "/super/audit-logs", &owner)
+            .await
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| {
+                row["action"] == "school_billing_price_changed" && row["about_school_id"] == id
+            })
+            .count()
+    };
+    let first = count().await;
+    assert_eq!(first, 2);
+    ok(&app, "PUT", &path, &owner, set).await;
+    assert_eq!(count().await, first);
+    assert_eq!(bill_row(&app, &owner, school).await["price"], 37.25);
+    let missing = send(&app, "PUT", &path, &owner, Some(json!({}))).await;
+    assert_eq!(missing.status, 422);
+    assert_eq!(bill_row(&app, &owner, school).await["price"], 37.25);
+    assert_eq!(count().await, first);
+    ok(&app, "POST", "/super/billing/bills", &owner, make.clone()).await;
+    let before = bill_row(&app, &owner, school).await["bill"].clone();
+    assert_eq!(before["price_per_student"], 37.25);
+    assert_eq!(before["total"], 74.50);
+    ok(&app, "PUT", &path, &owner, json!({"price":63.50})).await;
+    ok(&app, "POST", "/super/billing/bills", &owner, make).await;
+    let after = bill_row(&app, &owner, school).await;
+    assert_eq!(after["price"], 63.50);
+    assert_eq!(after["bill"], before);
+    ok(&app, "PUT", &path, &owner, json!({"price":null})).await;
+    assert!(bill_row(&app, &owner, school).await["price"].is_null());
+    assert_eq!(bill_row(&app, &owner, school).await["bill"], before);
+    assert_eq!(count().await, 4);
+    let audit = get(&app, "/super/audit-logs", &owner).await;
+    for row in audit.as_array().unwrap().iter().filter(|row| {
+        row["action"] == "school_billing_price_changed" && row["about_school_id"] == id
+    }) {
+        assert_eq!(row["about_school_id"], id);
+        assert_eq!(row["after_data"], json!({"fields":["price"]}));
+        assert!(row["before_data"].is_null());
+    }
+}
+
+#[tokio::test]
+async fn bus_reminders_follow_only_the_drivers_active_assigned_trips() {
+    use vidya_api::models::Role;
+    let app = app(247).await;
+    let admin = new_school(&app, "REM1").await;
+    let (_, driver) = person(&app, "REM1", "D1", Role::Driver).await;
+    let (_, other) = person(&app, "REM1", "D2", Role::Driver).await;
+    let body = json!({
+        "bus_name": "Bus 1", "registration_no": "HR01A1234", "direction": "PICKUP",
+        "driver_login_id": "D1", "weekdays": 127, "track_from": "23:58",
+        "track_to": "23:59", "is_active": true, "student_ids": []
+    });
+    let created = ok(&app, "POST", "/bus-trips", &admin, body.clone()).await;
+    let id = created["id"].as_u64().unwrap();
+    let reminders = get(&app, "/me/bus-reminders", &driver).await;
+    let rows = reminders.as_array().unwrap();
+    assert!(!rows.is_empty());
+    assert!(rows.iter().all(|row| row["trip_id"] == id));
+    assert_eq!(get(&app, "/me/bus-reminders", &other).await, json!([]));
+    new_school(&app, "REM2").await;
+    let (_, other_school) = person(&app, "REM2", "D1", Role::Driver).await;
+    assert_eq!(
+        get(&app, "/me/bus-reminders", &other_school).await,
+        json!([])
+    );
+    let path = format!("/bus-trips/{id}");
+    let mut inactive = body.clone();
+    inactive["is_active"] = json!(false);
+    ok(&app, "PUT", &path, &admin, inactive).await;
+    assert_eq!(get(&app, "/me/bus-reminders", &driver).await, json!([]));
+    let mut assigned = body;
+    assigned["driver_login_id"] = json!("D2");
+    ok(&app, "PUT", &path, &admin, assigned).await;
+    assert_eq!(get(&app, "/me/bus-reminders", &driver).await, json!([]));
+    assert!(
+        !get(&app, "/me/bus-reminders", &other)
+            .await
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+// ── Opening as somebody else ───────────────────────────────────────────────────
+
+fn open_reason() -> Value {
+    json!({"password": seed::PASSWORD, "reason": "  Check the missing homework  "})
+}
+
+#[tokio::test]
+async fn open_as_is_read_only_on_every_route_and_names_both_people() {
+    use vidya_api::models::Role;
+    let app = app(235).await;
+    let school = "AS1";
+    let admin = new_school(&app, school).await;
+    let own = get(&app, "/me", &admin).await["id"].clone();
+    let (teacher, original) = person(&app, school, "T1", Role::Teacher).await;
+    let (head, principal) = person(&app, school, "PRIN1", Role::Principal).await;
+    let (other_admin, _) = person(&app, school, "ADMIN2", Role::SchoolAdmin).await;
+    let path = format!("/people/{teacher}/open-as");
+    refused(
+        &app,
+        "POST",
+        &path,
+        &admin,
+        open_reason(),
+        "two_step_needed",
+    )
+    .await;
+    two_step(school, true).await;
+    for target in [own.as_u64().unwrap(), head, other_admin] {
+        let target = format!("/people/{target}/open-as");
+        refused(&app, "POST", &target, &admin, open_reason(), "forbidden").await;
+    }
+    let foreign = get(&app, "/me", &login(&app, "XYZ01", "D1").await).await;
+    let foreign = format!("/people/{}/open-as", foreign["id"]);
+    refused(&app, "POST", &foreign, &admin, open_reason(), "not_found").await;
+    for reason in ["  ".to_string(), "a".repeat(501)] {
+        let b = json!({"password": seed::PASSWORD, "reason": reason});
+        refused(&app, "POST", &path, &admin, b, "open_as_reason").await;
+    }
+    let b = json!({"password": "wrong", "reason":"Help"});
+    refused(&app, "POST", &path, &admin, b, "old_password_wrong").await;
+    assert_eq!(get(&app, "/open-as/sessions", &principal).await["total"], 0);
+    let a = send(&app, "POST", &path, &admin, Some(open_reason())).await;
+    let token = token_of(&a);
+    assert!(a.cookie.is_none() && a.body.get("refresh_token").is_none());
+
+    // A preview must never let public auth routes fall back to the opener's browser cookie.
+    let web = |path: &str, cookie: &str, auth: Option<&str>, body: Value| {
+        let mut request = Request::post(format!("/api/v1/auth/{path}"))
+            .header("content-type", "application/json")
+            .header("x-client", "web")
+            .header("cookie", cookie);
+        if let Some(token) = auth {
+            request = request.header("authorization", format!("Bearer {token}"));
+        }
+        request.body(body.to_string().into()).unwrap()
+    };
+    let credentials = json!({
+        "number": number_of(school, "T1").await,
+        "password": seed::PASSWORD
+    });
+    let browser = raw(&app, web("login", "", None, credentials)).await;
+    let cookie = browser
+        .cookie
+        .as_deref()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    for route in ["refresh", "logout"] {
+        let refused = raw(&app, web(route, cookie, Some(&token), json!({}))).await;
+        assert_eq!(refused.status, 403);
+        assert!(refused.cookie.is_none());
+    }
+    assert_eq!(
+        raw(&app, web("refresh", cookie, None, json!({})))
+            .await
+            .status,
+        200
+    );
+
+    let id = &a.body["id"];
+    let stop = format!("/open-as/{id}");
+    let row = &get(&app, "/open-as/sessions", &principal).await["rows"][0];
+    assert_eq!(row["id"], *id);
+    assert_eq!(row["opener_id"], own);
+    assert_eq!(row["target_id"], teacher);
+    assert_eq!(row["reason"], "Check the missing homework");
+    let time = |key: &str| {
+        row[key]
+            .as_str()
+            .unwrap()
+            .parse::<chrono::DateTime<chrono::Utc>>()
+            .unwrap()
+    };
+    assert_eq!((time("expires_at") - time("started_at")).num_seconds(), 900);
+    let inbox = get(&app, "/me/notifications", &original).await;
+    assert_eq!(inbox["rows"][0]["kind"], "open_as");
+    assert!(
+        inbox["rows"][0]["body"]
+            .as_str()
+            .unwrap()
+            .contains("Check the missing homework")
+    );
+    assert_eq!(status(&app, "/open-as/sessions", &original).await, 403);
+    let me = get(&app, "/me", &token).await;
+    assert_eq!(me["id"], teacher);
+    assert!(me["login_number"].is_null());
+    assert_eq!(
+        status(&app, "/me", token.strip_prefix("open-as.").unwrap()).await,
+        401
+    );
+    let allowed = [
+        "GET /me",
+        "GET /me/classes",
+        "GET /calendar",
+        "GET /me/timetable",
+        "GET /me/attendance",
+        "GET /me/homework",
+        "GET /me/date-sheet",
+        "GET /me/class-tests",
+        "GET /me/report-cards",
+        "GET /me/report-cards/{id}",
+    ];
+    for (route, ..) in RIGHTS {
+        let result = call(&app, route, &token).await.as_u16();
+        if allowed.contains(route) {
+            // The route ran: for some of these there is no child or the query was missing.
+            assert!(matches!(result, 200 | 400 | 404 | 422), "{route}: {result}");
+        } else {
+            assert_eq!(result, 403, "{route}");
+        }
+    }
+    assert_eq!(get(&app, "/me/notifications", &original).await, inbox);
+    assert_eq!(
+        send(&app, "DELETE", &stop, &principal, None).await.status,
+        404
+    );
+    assert_eq!(send(&app, "DELETE", &stop, &token, None).await.status, 403);
+    get(&app, "/me/classes", &token).await;
+    ok(&app, "DELETE", &stop, &admin, json!({})).await;
+    assert_eq!(status(&app, "/me", &token).await, 401);
+    assert!(get(&app, "/open-as/sessions", &admin).await["rows"][0]["ended_at"].is_string());
+    let entries = get(&app, "/audit-logs", &principal).await;
+    let entries = entries.as_array().unwrap();
+    for action in ["open_as_view", "open_as_refused", "open_as_end"] {
+        let entry = entries.iter().find(|r| r["action"] == action).unwrap();
+        assert_eq!(entry["open_as_id"], *id);
+        assert_eq!(entry["who_login"], "ADMIN1");
+        assert_eq!(entry["target_login"], "T1");
+    }
+    assert!(!entries.iter().any(|r| r.to_string().contains(&token)));
+}
+
+#[tokio::test]
+async fn open_as_rechecks_the_teachers_sections_permission_and_both_logins() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, sea_query::Expr};
+    use vidya_api::models::{Role, open_as_sessions as sessions};
+    let app = app(236).await;
+    let school = "AS2";
+    let (admin, section, _) = school_with_sections(&app, school).await;
+    let (teacher, token) = person(&app, school, "T1", Role::Teacher).await;
+    let (_, _, login) = pupil(&app, &admin, "1", "A", "Geeta").await;
+    child(&app, &admin, "2", "B", ("Kamla", "9000000002")).await;
+    let rows = get(&app, "/students", &admin).await;
+    let child = &rows["rows"][0];
+    let user = &child["user_id"];
+    let parent = &child["parents"][0]["user_id"];
+    let path = |id: &Value| format!("/people/{id}/open-as");
+    let open = path(user);
+    refused(&app, "POST", &open, &token, open_reason(), "forbidden").await;
+    refused(
+        &app,
+        "PUT",
+        "/access/roles/TEACHER/OPEN_AS",
+        &admin,
+        json!({"reach":"SCHOOL"}),
+        "open_as_person_only",
+    )
+    .await;
+    give(&app, &admin, teacher, "OPEN_AS", "SCHOOL").await;
+    refused(
+        &app,
+        "POST",
+        &open,
+        &token,
+        open_reason(),
+        "two_step_needed",
+    )
+    .await;
+    let setup = ok(&app, "POST", "/me/two-step/setup", &token, json!({})).await;
+    let code = totp_now(setup["secret"].as_str().unwrap());
+    ok(
+        &app,
+        "PUT",
+        "/me/two-step",
+        &token,
+        json!({"enabled":true, "code":code}),
+    )
+    .await;
+    refused(&app, "POST", &open, &token, open_reason(), "forbidden").await;
+    let assignment = format!("/sections/{section}/teachers");
+    let set = json!({"class_teacher":teacher, "subjects":[]});
+    ok(&app, "PUT", &assignment, &admin, set).await;
+    for id in [parent, &rows["rows"][1]["user_id"]] {
+        refused(&app, "POST", &path(id), &token, open_reason(), "forbidden").await;
+    }
+    let start = async || send(&app, "POST", &open, &token, Some(open_reason())).await;
+    let session = start().await;
+    let preview = token_of(&session);
+    let (to, title, text) = newest_message(school).await;
+    assert_eq!(to, ["P1"]);
+    assert!(title.contains("Child 1") && text.contains("Person T1") && text.contains("15"));
+    let me = get(&app, "/me", &preview).await;
+    assert_eq!(me["id"], *user);
+    assert_eq!(me["students"][0]["id"], child["id"]);
+    let homework = format!("/me/homework?student={}", child["id"]);
+    let wrong = format!("/me/homework?student={}", rows["rows"][1]["id"]);
+    assert_eq!(status(&app, &wrong, &preview).await, 404);
+    assert_eq!(get(&app, &homework, &preview).await["may_say_done"], false);
+    give(&app, &admin, teacher, "SEE_HOMEWORK", "NONE").await;
+    assert_eq!(status(&app, &homework, &preview).await, 403);
+    assert_eq!(status(&app, "/me", &preview).await, 200);
+    give(&app, &admin, teacher, "OPEN_AS", "NONE").await;
+    give(&app, &admin, teacher, "OPEN_AS", "SCHOOL").await;
+    assert_eq!(status(&app, "/me", &preview).await, 401);
+    let preview = token_of(&start().await);
+    ok(
+        &app,
+        "PUT",
+        &assignment,
+        &admin,
+        json!({"class_teacher":null,"subjects":[]}),
+    )
+    .await;
+    assert_eq!(status(&app, "/me", &preview).await, 401);
+    let preview = token_of(&send(&app, "POST", &open, &admin, Some(open_reason())).await);
+    let block = format!("/users/{user}/active");
+    ok(&app, "PUT", &block, &admin, json!({"is_active":false})).await;
+    assert_eq!(status(&app, "/me", &preview).await, 401);
+    refused(&app, "POST", &open, &admin, open_reason(), "not_found").await;
+    ok(&app, "PUT", &block, &admin, json!({"is_active":true})).await;
+    refused(
+        &app,
+        "POST",
+        &path(parent),
+        &admin,
+        open_reason(),
+        "forbidden",
+    )
+    .await;
+    settle(&app, school, &login, seed::PASSWORD).await;
+    let a = send(&app, "POST", &path(parent), &admin, Some(open_reason())).await;
+    let preview = token_of(&a);
+    assert_eq!(
+        get(&app, "/me", &preview).await["students"][0]["id"],
+        child["id"]
+    );
+    assert_eq!(newest_message(school).await.0, ["P1"]);
+    let db = school_db(school).await;
+    let q = sessions::Entity::update_many()
+        .col_expr(
+            sessions::Column::ExpiresAt,
+            Expr::value(chrono::Utc::now() - chrono::TimeDelta::seconds(1)),
+        )
+        .filter(sessions::Column::Id.eq(a.body["id"].as_u64().unwrap()));
+    db.update(q).await.unwrap();
+    db.commit().await.unwrap();
+    assert_eq!(status(&app, "/me", &preview).await, 401);
+    let preview = token_of(&send(&app, "POST", &open, &admin, Some(open_reason())).await);
+    ok(&app, "POST", "/auth/logout-all", &admin, json!({})).await;
+    assert_eq!(status(&app, "/me", &preview).await, 401);
 }

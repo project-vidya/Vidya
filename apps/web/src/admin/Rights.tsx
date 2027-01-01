@@ -42,6 +42,7 @@ const GROUP: Record<Permission, (typeof GROUPS)[number]> = {
   LOCK_MARKS: "families",
   CORRECT_MARKS: "families",
   MANAGE_EXAMS: "school",
+  CHANGE_SYLLABUS: "school",
   WRITE_REMARKS: "families",
   PUBLISH_REPORT_CARDS: "school",
   SEE_REQUESTS: "families",
@@ -72,6 +73,7 @@ const GROUP: Record<Permission, (typeof GROUPS)[number]> = {
   SEE_BUSES: "messages",
   CHANGE_BUSES: "messages",
   SEE_LOG: "safety",
+  OPEN_AS: "safety",
   CHANGE_PERMISSIONS: "safety",
 };
 /** Asked about once before a role gets them */
@@ -182,7 +184,7 @@ export function RightsPage() {
                   <h2 className="text-xl font-bold">{t(`rights.group.${g}`)}</h2>
                   {g === "families" && <p className="text-muted-foreground">{t("rights.reachHelp")}</p>}
                   <ul className="divide-y rounded-xl border">
-                    {d.permissions.filter((p) => GROUP[p.permission] === g).map((p) => (
+                    {d.permissions.filter((p) => GROUP[p.permission] === g && p.permission !== "OPEN_AS").map((p) => (
                       <li key={p.permission} className={cn("flex flex-wrap items-start justify-between gap-x-4 gap-y-2 p-4 xl:px-5", COLUMNS)}>
                         <div className="w-full min-w-0">
                           <h3 className="text-base font-semibold">{words.name(p.permission)}</h3>

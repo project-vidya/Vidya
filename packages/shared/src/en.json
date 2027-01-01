@@ -61,7 +61,9 @@
     "billing": "Billing",
     "vidyaBill": "Vidya bill",
     "parentRequests": "Parents' requests",
-    "certificates": "Certificates and TC"
+    "certificates": "Certificates and TC",
+    "openAsSessions": "Open as sessions",
+    "syllabus": "Syllabus"
   },
   "login": {
     "title": "Log in",
@@ -1105,7 +1107,13 @@
       "certificate_asked": "A parent asked for a certificate",
       "certificate_taken_back": "A parent took back a certificate request",
       "certificate_issued": "Issued a certificate",
-      "certificate_refused": "Did not issue a certificate"
+      "certificate_refused": "Did not issue a certificate",
+      "school_billing_price_changed": "Changed the school's billing price",
+      "syllabus_saved": "Saved chapters of the syllabus",
+      "open_as_start": "Started viewing as another user",
+      "open_as_end": "Stopped viewing as another user",
+      "open_as_view": "Viewed a page as another user",
+      "open_as_refused": "Open as request refused"
     },
     "markedAt": "Marked on the phone on {{at}}, received later",
     "reason": "Reason: {{reason}}",
@@ -1512,7 +1520,16 @@
     "tc_issued": "This student already has a transfer certificate.",
     "certificate_changed": "Somebody else has answered this in the meantime. Open it again.",
     "fees_open": "This student still has fees to pay. Write why the TC is issued all the same.",
-    "student_gone": "This student is no longer at the school."
+    "student_gone": "This student is no longer at the school.",
+    "bill_total_wrong": "This school's invoice exceeds the supported total. Reduce its agreed per-student price.",
+    "billing_price_wrong": "Enter a non-negative price with at most two decimal places.",
+    "too_many_chapters": "A list has at most 60 chapters.",
+    "chapter_needed": "Give each chapter a name, up to 200 letters.",
+    "syllabus_changed": "Somebody else has changed the syllabus of this class in the meantime. Open it again.",
+    "open_as_person_only": "Give this permission to an individual staff member.",
+    "open_as_no_parent": "This student has no parent login that can receive the notice.",
+    "open_as_reason": "Write why you need to open this login, in 500 characters or fewer.",
+    "homework_photo_limit": "Attach up to three photos with a combined upload size under 5 MB."
   },
   "fees": {
     "tab": {
@@ -1715,6 +1732,11 @@
     "noneText": "Vidya's bills to your school will show here."
   },
   "billing": {
+    "resetPrice": "Restore the default rate for {{name}}",
+    "useDefault": "Use default rate",
+    "changePrice": "Change the monthly price for {{name}}",
+    "monthlyPrice": "₹ per student per month",
+    "priceHelp": "This rate applies to invoices made after you save. Existing invoices keep their recorded amounts.",
     "title": "Billing",
     "text": "{{price}} for each student each month. A bill is only a record: the money comes outside the app.",
     "month": "Month",
@@ -1798,7 +1820,8 @@
     "payslips": "My payslips",
     "feeDesk": "Fee desk",
     "writeSchool": "Write to the school",
-    "certificates": "Certificates"
+    "certificates": "Certificates",
+    "syllabus": "Syllabus"
   },
   "homes": {
     "useAs": "Use the app as",
@@ -1954,6 +1977,8 @@
     "settings": "Open settings",
     "running": "The bus is on the way",
     "runningText": "Parents and the school can see this bus.",
+    "reminder": "Time to start your bus trip",
+    "reminderText": "{{bus}} · {{direction}}. Open the app to start the trip.",
     "noMine": "No bus here",
     "noMineText": "The school office decides who rides on which bus.",
     "hours": "{{from}} to {{to}}",
@@ -2145,8 +2170,9 @@
       "line": "Gradebook of each class, and report cards."
     },
     "STUDY": {
-      "name": "Study content",
-      "line": "Chapter notes, question banks and tests."
+      "name": "Syllabus",
+      "line": "The chapters of each subject for each exam, kept by the school and read by families.",
+      "off": "Nobody can change the syllabus. Families and staff can still read what is there."
     },
     "TRANSPORT": {
       "name": "Transport",
@@ -2590,6 +2616,14 @@
     "ISSUE_CERTIFICATES": {
       "name": "Issue certificates",
       "line": "Bonafide and character certificates, with a number. A TC also needs the right to change students: the student leaves with it."
+    },
+    "OPEN_AS": {
+      "name": "Open as another user",
+      "line": "Preview an eligible school login for support. The school admin grants this right to individual staff members."
+    },
+    "CHANGE_SYLLABUS": {
+      "name": "Change the syllabus",
+      "line": "The chapters of each subject for each exam of every class. Staff of the class and families read it without this right."
     }
   },
   "attendance": {
@@ -2813,6 +2847,7 @@
     "lessonsInPanel": "Who takes them is chosen in the school panel on a computer, under “Substitute teachers”."
   },
   "homework": {
+    "photoConflict": "The homework changed. Review the current photos and select any new photos again before saving.",
     "today": "Today",
     "tomorrow": "Tomorrow",
     "due": "Last day: {{day}}",
@@ -2863,6 +2898,14 @@
     "children": "Children",
     "noChildren": "There are no students in this class yet.",
     "hidden": "You cannot see the students of this class.",
+    "photos": "Homework photos",
+    "addPhotos": "Add photos",
+    "removePhoto": "Remove photo {{n}}",
+    "keepPhoto": "Keep photo {{n}}",
+    "photoAlt": "Homework photo {{n}}",
+    "photoHelp": "Up to 3 JPEG, PNG or WebP photos, 5 MB total.",
+    "photoCount": "{{n}} of {{max}} photos",
+    "photoWillBeRemoved": "Removed when you save",
     "other": "Check and remark for {{name}}",
     "remark": "Remark",
     "remarkHelp": "The family of this child sees it.",
@@ -3614,5 +3657,44 @@
     "seal": "Seal of the school",
     "notIssued": "This certificate is not issued, so it cannot be printed.",
     "unknown": "—"
+  },
+  "syllabus": {
+    "title": "Syllabus",
+    "panelText": "The chapters of each subject for each exam of a class, in their order. Families see the syllabus of their own child's class, and only the subjects the child takes.",
+    "class": "Class",
+    "choose": "Choose a class",
+    "wholeYear": "Whole year",
+    "noSubjects": "This class has no subjects this year. Set them under School set-up.",
+    "noExams": "This class has no gradebook yet, so the chapters are for the whole year.",
+    "none": "No chapters yet",
+    "chapters": "Chapters: {{n}}",
+    "edit": "Change chapters",
+    "editTitle": "{{subject}}: {{exam}}",
+    "lines": "Chapters, one on each line",
+    "linesHelp": "In their order. Up to 60, each up to 200 letters.",
+    "linesHi": "In Hindi, one on each line (optional)",
+    "linesHiHelp": "The same order as above. Leave a line empty where there is no Hindi name.",
+    "saved": "Chapters saved",
+    "optional": "optional",
+    "nothing": "The school has not entered a syllabus yet.",
+    "noClass": "{{name}} has no class this year.",
+    "myClasses": "My classes",
+    "noOwnClass": "You do not teach a class this year."
+  },
+  "openAs": {
+    "twoStep": "First switch on two-step login in My account on the school panel.",
+    "title": "Open as another user",
+    "info": "Read only for up to 15 minutes. The person or the student’s parents will see your name and reason.",
+    "password": "Your own password",
+    "reason": "Reason for opening",
+    "search": "Student name or admission no.",
+    "start": "Open as {{name}}",
+    "viewing": "Viewing as {{name}}",
+    "stop": "Stop",
+    "ended": "This view has ended.",
+    "empty": "There are no pages you can view here.",
+    "stopFailed": "Closed on this device. The server could not confirm Stop. The session expires within 15 minutes.",
+    "history": "Open as sessions",
+    "auditWho": "{{opener}} viewing as {{target}}"
   }
 }
