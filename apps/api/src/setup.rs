@@ -75,7 +75,7 @@ pub(crate) async fn next_year(
 
 /// Present students for whom nothing is decided, those without a class this year among them. A child
 /// admitted from an enquiry for the next year has a class there and nothing to decide here.
-async fn not_moved(db: &SchoolDb, year: &academic_years::Model) -> Res<u64> {
+pub(crate) async fn not_moved(db: &SchoolDb, year: &academic_years::Model) -> Res<u64> {
     let present = students::Entity::find().filter(students::Column::Status.eq("ACTIVE"));
     let decided = active_enrolled(year.id).filter(En::Outcome.ne("STUDYING"));
     let present = db.count(present).await?;
@@ -206,6 +206,9 @@ pub async fn start_year(a: Auth, Path(id): Path<u64>) -> Res<StatusCode> {
     }
     if not_moved(db, &old).await? > 0 {
         return Err(bad("students_not_moved"));
+    }
+    if !crate::new_year::all_done(db, new.id).await? {
+        return Err(bad("year_steps_open"));
     }
     // Clear the old one first: a school has one current year
     for (year, current) in [(old.id, false), (new.id, true)] {

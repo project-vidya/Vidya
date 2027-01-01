@@ -26,6 +26,7 @@ mod limits;
 pub mod look;
 pub mod models;
 pub mod modules;
+pub mod new_year;
 pub mod notify;
 pub mod numbers;
 pub mod open_as;
@@ -579,6 +580,18 @@ fn admissions_routes() -> OpenApiRouter<App> {
     )
 }
 
+/// The six steps to the next school year, in a function of their own as the gradebook.
+#[inline(never)]
+fn new_year_routes() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    with(
+        &[ManageYear],
+        new()
+            .routes(routes!(new_year::steps))
+            .routes(routes!(new_year::do_step)),
+    )
+}
+
 /// The syllabus of a class: the office changes it, staff of the class and families read it.
 #[inline(never)]
 fn syllabus_routes() -> OpenApiRouter<App> {
@@ -1090,6 +1103,7 @@ fn api() -> OpenApiRouter<App> {
         .merge(library_routes())
         .merge(syllabus_routes())
         .merge(admissions_routes())
+        .merge(new_year_routes())
         .merge(billing_routes())
         .merge(not_students)
         .merge(parents)

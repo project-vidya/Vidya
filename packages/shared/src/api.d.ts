@@ -4453,6 +4453,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/years/{id}/steps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The six steps to the next school year, and what each one shows */
+        get: operations["steps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/years/{id}/steps/{step}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Do one step of the new year
+         * @description Copies what the step copies, only into the new year and only what is not there yet, and notes the
+         *     step as done. Doing it again copies what has been added since. The fees need `MANAGE_FEES` too.
+         */
+        post: operations["do_step"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5246,6 +5284,14 @@ export interface components {
             name: string;
             /** Format: int64 */
             user_id: number;
+        };
+        ClassTeacherRow: {
+            class_name: string;
+            /** @description Of the current year. Empty: nobody */
+            class_teacher?: string | null;
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
         };
         ClassTest: {
             /**
@@ -6509,6 +6555,18 @@ export interface components {
             ends_on: string;
             /** Format: date */
             starts_on: string;
+        };
+        Leaver: {
+            admission_no: string;
+            class_name: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            /** @description LEFT or PASSED_OUT */
+            outcome: string;
+            section_name: string;
+            /** @description A transfer certificate was issued */
+            tc: boolean;
         };
         Leaving: {
             /**
@@ -9876,6 +9934,14 @@ export interface components {
             /** Format: int64 */
             user_id: number;
         };
+        StepState: {
+            done: boolean;
+            /** Format: date-time */
+            done_at?: string | null;
+            /** @description Who did it */
+            done_by?: string | null;
+            step: components["schemas"]["YearStep"];
+        };
         /** @description Where somebody is still named this year. The office changes that when it has found somebody else */
         StillNamed: {
             /**
@@ -10546,6 +10612,69 @@ export interface components {
              * @description Enrolled in this year
              */
             students: number;
+        };
+        /**
+         * @description A step of the new year that the office does and that is then stored
+         * @enum {string}
+         */
+        YearStep: "DATES" | "LEAVERS" | "SECTIONS" | "SUBJECTS" | "FEES";
+        YearSteps: {
+            /** Format: date */
+            ends_on: string;
+            /** Format: int64 */
+            fees_before: number;
+            /** Format: int64 */
+            fees_now: number;
+            /** @description The current year, which the steps copy from */
+            from_name: string;
+            /**
+             * Format: int64
+             * @description 1: holidays of the current year, and those already in the new one
+             */
+            holidays_before: number;
+            /** Format: int64 */
+            holidays_now: number;
+            /** @description 3: who leaves at the start: the first ones, and how many in all */
+            leavers: components["schemas"]["Leaver"][];
+            /** Format: int64 */
+            leavers_total: number;
+            /** Format: int64 */
+            lessons: number;
+            name: string;
+            /**
+             * Format: int64
+             * @description 2: present students for whom nothing is decided yet
+             */
+            not_moved: number;
+            /** @description Every step is done: the year can start */
+            ready: boolean;
+            /** @description 4 */
+            sections: components["schemas"]["ClassTeacherRow"][];
+            /** Format: date */
+            starts_on: string;
+            /** @description The five steps that are stored, in their order. Moving up is `not_moved` */
+            steps: components["schemas"]["StepState"][];
+            /**
+             * Format: int64
+             * @description 5: subjects of the classes, now and in the new year, lessons and subject teachers of now, and
+             *     classes with a syllabus, now and in the new year
+             */
+            subjects_before: number;
+            /** Format: int64 */
+            subjects_now: number;
+            /** Format: int64 */
+            syllabus_before: number;
+            /** Format: int64 */
+            syllabus_now: number;
+            /** Format: int64 */
+            teachers: number;
+            /**
+             * @description 6: fees of the classes, now and in the new year. Fees are not counted while the school does not
+             *     keep them in Vidya
+             */
+            uses_fees: boolean;
+            /** Format: int64 */
+            year_id: number;
         };
     };
     responses: never;
@@ -20956,6 +21085,87 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    steps: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YearSteps"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    do_step: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                step: components["schemas"]["YearStep"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
             };
             404: {
                 headers: {

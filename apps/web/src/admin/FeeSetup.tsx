@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Pencil, Plus, Trash2, UsersRound } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router";
 import { get, school, type Schema } from "@/api";
 import { AskDialog, type Ask } from "@/common/AskDialog";
 import { Heading } from "@/common/DataTable";
@@ -27,7 +28,9 @@ export function FeeSetupPage({ off }: { off: boolean }) {
   const me = useMe();
   const reload = useReload();
   const manages = !off && may(me, "MANAGE_FEES");
-  const [yearId, setYearId] = useState<number | undefined>();
+  // The new school year opens its own fees with ?year=
+  const [params] = useSearchParams();
+  const [yearId, setYearId] = useState<number | undefined>(() => Number(params.get("year")) || undefined);
   const [ask, setAsk] = useState<Ask | null>(null);
   const [takers, setTakers] = useState<ClassFee | null>(null);
   const years = useQuery({ queryKey: ["admin", "years"], queryFn: () => get(school.GET("/api/v1/years")) });

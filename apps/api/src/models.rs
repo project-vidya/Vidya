@@ -1201,6 +1201,43 @@ table!(school admission_enquiries "admission_enquiries" {
     admitted_on: Option<Date>, closed_on: Option<Date>, student_id: Option<u64>, added_by: u64,
     created_at: DateTimeUtc, updated_at: DateTimeUtc,
 });
+/// A step of the new year that the office does and that is then stored
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum YearStep {
+    /// 1. The dates of the year, and last year's holidays moved into it
+    Dates,
+    /// 3. Students who leave, those with a TC among them, come off the lists at the start
+    Leavers,
+    /// 4. Sections, and who is class teacher, go on as they are
+    Sections,
+    /// 5. Subjects of each class and the syllabus copied; teachers and the timetable at the start
+    Subjects,
+    /// 6. The fees of each class, with their last day
+    Fees,
+}
+
+table!(school year_steps "year_steps" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, academic_year_id: u64, step: YearStep, done_by: u64, done_at: DateTimeUtc,
+});
 table!(school syllabus_chapters "syllabus_chapters" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, academic_year_id: u64, class_id: u64, subject_id: u64, exam_id: Option<u64>,

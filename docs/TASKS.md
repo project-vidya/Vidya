@@ -121,7 +121,7 @@ These are not implementation completion criteria and must not be marked done by 
 - [ ] [Staff attendance](STAFF_ATTENDANCE.md), [staff leave](STAFF_LEAVE.md), and [payroll](PAYROLL.md)
 - [ ] [Fees](FEES.md), [platform billing](BILLING.md), [files and report-card PDF](FILES.md), and [bus stops](BUS_STOPS.md)
 - [ ] [Family requests](REQUESTS.md), [certificates and TC](CERTIFICATES.md), and [syllabus](SYLLABUS.md)
-- [ ] [Admissions](ADMISSIONS.md)
+- [ ] [Admissions](ADMISSIONS.md) and [the new school year](NEW_YEAR.md)
 
 ## Recommended next task
 
