@@ -109,11 +109,13 @@ function Meeting({ child, p }: { child: Child; p: Ptm }) {
 /** A time: free ones can be pressed, a taken one is dashed, the own one black. */
 function SlotButton({ slot, onPress }: { slot: Slot; onPress?: () => void }) {
   const { t } = useTranslation();
-  const word = t(slot.state === "YOURS" ? "ptm.yours" : slot.state === "TAKEN" ? "ptm.taken" : "ptm.free");
-  if (onPress) return <Choice text={`${slot.at} · ${word}`} on={false} onPress={onPress} />;
+  if (onPress) return <Choice text={`${slot.at} · ${t("ptm.free")}`} on={false} onPress={onPress} />;
+  // Free, but booking is closed for this child: only the time
+  const word = slot.state === "YOURS" ? t("ptm.yours") : slot.state === "TAKEN" ? t("ptm.taken") : null;
+  const text = word ? `${slot.at} · ${word}` : slot.at;
   return (
-    <View style={[s.slot, slot.state === "YOURS" ? black : s.taken]} accessible accessibilityLabel={`${slot.at}, ${word}`}>
-      <T kind="strong" color={slot.state === "YOURS" ? c.white : c.muted}>{`${slot.at} · ${word}`}</T>
+    <View style={[s.slot, slot.state === "YOURS" ? black : slot.state === "TAKEN" ? s.taken : s.closed]} accessible accessibilityLabel={text}>
+      <T kind="strong" color={slot.state === "YOURS" ? c.white : c.muted}>{text}</T>
     </View>
   );
 }
@@ -125,5 +127,6 @@ const s = StyleSheet.create({
   slots: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
   slot: { minHeight: 48, borderRadius: 24, borderCurve: "continuous", paddingHorizontal: 18, justifyContent: "center" },
   taken: { borderWidth: 1.5, borderStyle: "dashed", borderColor: c.field },
+  closed: { borderWidth: 1.5, borderColor: c.line },
   note: { borderLeftWidth: 3, borderColor: c.ink, paddingLeft: 12 },
 });

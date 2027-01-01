@@ -44,3 +44,7 @@ what a login shows.
 - A reminder on the day, or to parents who have not booked (no job runner yet).
 - Changing a PTM that was sent; a PTM of subject teachers besides the class teacher; a waiting list; a PDF of the booked times.
 - Teachers who are absent that day: the PTM stays, the office cancels it if needed.
+- The calendar links an entry to a whole class, so a PTM of one section shows in the calendar of its class, with the section in its
+  name ("PTM 5-A"). The calendar page does not know that an entry came from a PTM: moving it there does not move the PTM, so cancel
+  the PTM and set up a new one instead.
+- A teacher who taps the circular of a whole-school PTM sees the message only; the booked times are on the page of the class.

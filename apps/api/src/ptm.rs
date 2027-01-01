@@ -34,7 +34,7 @@ use axum::{
     extract::{Path, Query},
     http::StatusCode,
 };
-use chrono::{NaiveDate, NaiveDateTime, NaiveTime, SubsecRound, TimeDelta, Utc};
+use chrono::{NaiveDate, NaiveDateTime, NaiveTime, SubsecRound, TimeDelta, Timelike, Utc};
 use ptm_bookings::Column as B;
 use ptm_events::{Column as E, Model as Ptm};
 use sea_orm::{sea_query::Expr, *};
@@ -66,14 +66,14 @@ fn slots(p: &Ptm) -> Vec<NaiveTime> {
     let Some(minutes) = p.slot_minutes else {
         return vec![];
     };
-    let step = TimeDelta::minutes(minutes.into());
-    let mut all = vec![];
-    let mut at = p.starts_at;
-    while at + step <= p.ends_at && at >= p.starts_at {
-        all.push(at);
-        at += step;
-    }
-    all
+    // In minutes of the day: a time can never pass midnight and come back small
+    let of = |t: NaiveTime| i64::from(t.num_seconds_from_midnight() / 60);
+    let (from, to, step) = (of(p.starts_at), of(p.ends_at), i64::from(minutes));
+    let starts = (0..)
+        .map(|n| from + n * step)
+        .take_while(|at| at + step <= to);
+    let at = |m: i64| p.starts_at + TimeDelta::minutes(m - from);
+    starts.map(at).collect()
 }
 
 fn starts(p: &Ptm) -> NaiveDateTime {
@@ -108,7 +108,9 @@ async fn class_teachers(db: &SchoolDb, year: u64) -> Res<HashMap<u64, (u64, Stri
     use teacher_assignments::Column as Ta;
     let q = teacher_assignments::Entity::find()
         .filter(Ta::AcademicYearId.eq(year))
-        .filter(Ta::SubjectId.is_null());
+        .filter(Ta::SubjectId.is_null())
+        .order_by_desc(Ta::Id);
+    // The first named wins where a section has two
     let rows = db.all(q).await?;
     let q = teachers::Entity::find()
         .filter(teachers::Column::Id.is_in(rows.iter().map(|r| r.teacher_id)));
@@ -496,6 +498,9 @@ pub async fn set_mode(a: Auth, Json(b): Json<SetPtmMode>) -> Res<StatusCode> {
     if a.rights.reach(Permission::SetupPtm) != Reach::School {
         return Err(FORBIDDEN);
     }
+    // As whoever sets one up: a change and a new PTM take turns, and so do two first changes
+    shared_year(db).await?;
+    locked_admins(db).await?;
     let q = ptm_settings::Entity::find().lock_exclusive();
     let before = db.one(q).await?;
     let was = before.as_ref().map_or(PtmMode::School, |r| r.mode);
@@ -640,6 +645,10 @@ pub async fn set_up(a: Auth, Json(b): Json<NewPtm>) -> Res<Json<PtmMade>> {
     }
     if b.on_date.and_time(to) <= now_in_india() {
         return Err(bad("hours_wrong"));
+    }
+    // Parents could not book any more
+    if b.slot_minutes.is_some() && b.on_date.and_time(from) <= now_in_india() {
+        return Err(bad("ptm_started"));
     }
     let q = ptm_events::Entity::find()
         .filter(E::OnDate.eq(b.on_date))
@@ -1069,4 +1078,45 @@ pub async fn take_back(
     .await?;
     a.db.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ptm(from: &str, to: &str, minutes: Option<u8>) -> Ptm {
+        Ptm {
+            id: 1,
+            school_id: 1,
+            client_id: String::new(),
+            academic_year_id: 1,
+            section_id: None,
+            on_date: NaiveDate::from_ymd_opt(2027, 1, 10).unwrap(),
+            starts_at: time_of(from).unwrap(),
+            ends_at: time_of(to).unwrap(),
+            slot_minutes: minutes,
+            room: None,
+            note: None,
+            calendar_entry_id: None,
+            state: PtmState::On,
+            created_by: 1,
+            created_at: Utc::now(),
+            cancelled_by: None,
+            cancelled_at: None,
+        }
+    }
+
+    #[test]
+    fn times_end_within_the_ptm() {
+        let times = |p: Ptm| slots(&p).into_iter().map(clock).collect::<Vec<_>>();
+        assert_eq!(
+            times(ptm("10:00", "10:30", Some(10))),
+            ["10:00", "10:10", "10:20"]
+        );
+        // A last one that would end after the PTM is left out
+        assert_eq!(times(ptm("10:00", "10:25", Some(10))), ["10:00", "10:10"]);
+        // Also just before midnight, where a time would pass 24:00
+        assert_eq!(times(ptm("22:00", "23:30", Some(60))), ["22:00"]);
+        assert!(times(ptm("10:00", "12:00", None)).is_empty());
+    }
 }

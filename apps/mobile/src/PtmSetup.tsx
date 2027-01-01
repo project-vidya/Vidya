@@ -21,6 +21,8 @@ type Overview = Schema["PtmOverview"];
 type Row = Schema["PtmRow"];
 
 const ROOM_MAX = 60;
+/** The first day a PTM can be on: today, or the first day of a year that has not started. */
+const first = (o: Overview) => (o.year_starts > o.today ? o.year_starts : o.today);
 const NOTE_MAX = 300;
 
 export function PtmSetup({ section }: { section: number }) {
@@ -129,7 +131,7 @@ function Clock({ label, value, set }: { label: string; value: string; set: (v: s
 
 function Form({ o, section, done }: { o: Overview; section: Schema["SectionName"]; done: () => void }) {
   const { t } = useTranslation();
-  const [on, setOn] = useState(o.today);
+  const [on, setOn] = useState(first(o));
   const [from, setFrom] = useState("10:00");
   const [to, setTo] = useState("13:00");
   const [book, setBook] = useState(true);
@@ -162,7 +164,7 @@ function Form({ o, section, done }: { o: Overview; section: Schema["SectionName"
   return (
     <>
       <Box>
-        <DayField label={t("ptm.day")} on={on} today={o.today} first={o.today} last={o.year_ends} choose={edit(setOn)} />
+        <DayField label={t("ptm.day")} on={on} today={o.today} first={first(o)} last={o.year_ends} choose={edit(setOn)} />
         <Clock label={t("ptm.from")} value={from} set={edit(setFrom)} />
         <Clock label={t("ptm.to")} value={to} set={edit(setTo)} />
       </Box>
@@ -174,7 +176,7 @@ function Form({ o, section, done }: { o: Overview; section: Schema["SectionName"
             <View style={s.choices} accessibilityRole="radiogroup">
               {SLOT_MINUTES.map((x) => <Choice key={x} text={t("ptm.minutesN", { n: number(x) })} on={minutes === x} onPress={() => edit(setMinutes)(x)} />)}
             </View>
-            {slots > 0 && <T color={c.muted}>{t("ptm.slotsLine", { minutes: number(minutes), n: number(0), of: number(slots) })}</T>}
+            {slots > 0 && <T color={c.muted}>{t("ptm.slotsForm", { minutes: number(minutes), of: number(slots) })}</T>}
           </>
         )}
       </Box>

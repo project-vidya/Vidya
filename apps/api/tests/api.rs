@@ -1116,6 +1116,7 @@ const NEEDS: &[(&str, &[&str])] = &[
             "SEE_SALARIES",
             "SEE_FEES",
             "SEE_REQUESTS",
+            "SEE_PTM",
         ],
     ),
     (
@@ -1130,6 +1131,7 @@ const NEEDS: &[(&str, &[&str])] = &[
             "SEE_HOMEWORK",
             "SEE_FEES",
             "SEE_REQUESTS",
+            "SEE_PTM",
         ],
     ),
     ("STUDENT_CODES", &[]),
@@ -1170,6 +1172,8 @@ const NEEDS: &[(&str, &[&str])] = &[
         &["SEE_STUDENTS", "SEE_PRIVATE_DETAILS", "SEE_SCHOOL"],
     ),
     ("CHANGE_SYLLABUS", &["SEE_SCHOOL"]),
+    ("SEE_PTM", &[]),
+    ("SETUP_PTM", &[]),
     ("CHANGE_CALENDAR", &[]),
     ("SEE_TIMETABLE", &[]),
     (
@@ -1196,6 +1200,8 @@ const NEEDS: &[(&str, &[&str])] = &[
             "ENTER_MARKS",
             "LOCK_MARKS",
             "WRITE_REMARKS",
+            "SEE_PTM",
+            "SETUP_PTM",
         ],
     ),
     (
@@ -4561,6 +4567,7 @@ async fn nobody_gets_more_rights_through_somebody_else() {
         "WRITE_REMARKS",
         "SEE_STAFF_LEAVE",
         "SEE_REQUESTS",
+        "SEE_PTM",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
     }
@@ -4688,6 +4695,8 @@ async fn nobody_gets_more_rights_through_somebody_else() {
         "SEE_REQUESTS",
         "ANSWER_REQUESTS",
         "CHANGE_SYLLABUS",
+        "SEE_PTM",
+        "SETUP_PTM",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
     }
@@ -4725,6 +4734,7 @@ async fn rights_that_rest_today_protect_a_login_too() {
         "SEE_STAFF_LEAVE",
         "SEE_TIMETABLE",
         "SEE_REQUESTS",
+        "SEE_PTM",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
     }
@@ -4822,6 +4832,8 @@ async fn excel_adds_classes_only_with_the_right_for_it() {
         "ENTER_MARKS",
         "LOCK_MARKS",
         "WRITE_REMARKS",
+        "SEE_PTM",
+        "SETUP_PTM",
         "CHANGE_CLASSES",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
@@ -4895,6 +4907,7 @@ async fn a_needed_right_for_some_sections_is_not_enough() {
         "SEE_SALARIES",
         "SEE_FEES",
         "SEE_REQUESTS",
+        "SEE_PTM",
     ] {
         give(&app, &admin, teacher, right, "SCHOOL").await;
     }
@@ -5729,7 +5742,7 @@ async fn what_is_not_built_is_never_on() {
         let mine = modules_on(&get(&app, "/plan", &admin).await);
         assert_eq!(
             mine,
-            json!(["EVERYDAY", "ATTENDANCE", "NOTICES", "CALENDAR"])
+            json!(["EVERYDAY", "ATTENDANCE", "NOTICES", "CALENDAR", "PTM"])
         );
         me["soon"].clone()
     };
@@ -5878,6 +5891,7 @@ async fn every_school_begins_with_everything() {
         "BUS_STOPS",
         "REQUESTS",
         "CERTIFICATES",
+        "PTM",
         "FEE_RECORDS",
         "FEE_RECEIPTS",
         "STAFF_ATTENDANCE",
@@ -5885,7 +5899,6 @@ async fn every_school_begins_with_everything() {
         "PAYROLL",
     ]);
     let soon = json!([
-        "PTM",
         "ONLINE_PAYMENT",
         "ENQUIRIES",
         "ADMISSION_FORMS",
@@ -5974,6 +5987,7 @@ async fn every_school_begins_with_everything() {
             "SEE_REQUESTS" | "ANSWER_REQUESTS" => json!("REQUESTS"),
             "ISSUE_CERTIFICATES" => json!("CERTIFICATES"),
             "CHANGE_SYLLABUS" => json!("STUDY"),
+            "SEE_PTM" | "SETUP_PTM" => json!("PTM"),
             _ => Value::Null,
         };
         assert_eq!(p["module"], module, "{p}");
@@ -6256,6 +6270,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "BUS_STOPS",
             "REQUESTS",
             "CERTIFICATES",
+            "PTM",
             "FEE_RECORDS",
             "FEE_RECEIPTS",
             "STAFF_ATTENDANCE",
@@ -8903,6 +8918,7 @@ async fn nobody_links_themself_or_somebody_with_more_rights() {
         "SEE_STUDENT_LEAVE",
         "SEE_HOMEWORK",
         "SEE_REQUESTS",
+        "SEE_PTM",
     ] {
         not_changed(&app, &office, &path, link(&kamla["user_id"]), "forbidden").await;
         give(&app, &admin, user, right, "SCHOOL").await;
@@ -10256,6 +10272,7 @@ async fn a_change_of_links_waits_for_what_is_going_on() {
         "SEE_STUDENT_LEAVE",
         "SEE_HOMEWORK",
         "SEE_REQUESTS",
+        "SEE_PTM",
         "LINK_PARENTS",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
@@ -20615,13 +20632,13 @@ async fn everybody_who_works_here_starts_from_the_classes() {
 
     let teacher = "STUDENTS ASSIGNMENTS NEW_ASSIGNMENT TIMETABLE CLASS_TESTS TERM_MARKS";
     let all =
-        "STUDENTS ATTENDANCE ASSIGNMENTS NEW_ASSIGNMENT TIMETABLE LEAVE CLASS_TESTS TERM_MARKS";
+        "STUDENTS ATTENDANCE ASSIGNMENTS NEW_ASSIGNMENT TIMETABLE LEAVE CLASS_TESTS TERM_MARKS PTM";
     let of_a = card(&app, t1, a).await;
     assert_eq!(parts(&of_a), teacher);
     assert_eq!(parts(&card(&app, t2, a).await), all);
     assert_eq!(parts(&card(&app, t2, b).await), teacher);
     assert_eq!(parts(&card(&app, admin, a).await), all);
-    let looks = "STUDENTS ATTENDANCE ASSIGNMENTS TIMETABLE LEAVE CLASS_TESTS TERM_MARKS";
+    let looks = "STUDENTS ATTENDANCE ASSIGNMENTS TIMETABLE LEAVE CLASS_TESTS TERM_MARKS PTM";
     assert_eq!(parts(&card(&app, &principal, b).await), looks);
     assert_eq!(parts(&card(&app, &accountant, a).await), "STUDENTS");
     let week = format!("/me/timetable?section={a}");

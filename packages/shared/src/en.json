@@ -3720,7 +3720,8 @@
     "noRight": "You cannot set up a PTM for this class.",
     "setupLine": "Pick a day and times for the parents of your class",
     "earlier": "15 minutes earlier",
-    "later": "15 minutes later"
+    "later": "15 minutes later",
+    "slotsForm": "{{of}} times of {{minutes}} minutes"
   },
   "openAs": {
     "twoStep": "First switch on two-step login in My account on the school panel.",

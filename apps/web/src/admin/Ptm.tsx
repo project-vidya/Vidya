@@ -27,6 +27,8 @@ type Booked = Schema["BookedTime"];
 type NewPtm = Omit<Schema["NewPtm"], "client_id">;
 
 const ROOM_MAX = 60;
+/** The first day a PTM can be on: today, or the first day of a year that has not started. */
+const first = (o: Overview) => (o.year_starts > o.today ? o.year_starts : o.today);
 const NOTE_MAX = 300;
 
 /** With the part off the office can still read what is there. All queries begin with "ptm" */
@@ -239,7 +241,7 @@ function One({ id, off, done }: { id: number; off: boolean; done: () => void }) 
 
 function SetUp({ o, section, done }: { o: Overview; section: Schema["SectionName"] | null; done: () => void }) {
   const { t } = useTranslation();
-  const [on, setOn] = useState(o.today);
+  const [on, setOn] = useState(first(o));
   const [from, setFrom] = useState("10:00");
   const [to, setTo] = useState("13:00");
   const [book, setBook] = useState(false);
@@ -274,7 +276,7 @@ function SetUp({ o, section, done }: { o: Overview; section: Schema["SectionName
         <DialogTitle>{section ? t("ptm.newClass", { label }) : t("ptm.newDay")}</DialogTitle>
         <DialogDescription>{t(section ? "ptm.modeClassText" : "ptm.modeSchoolText")}</DialogDescription>
       </DialogHeader>
-      <Field label={t("ptm.day")} type="date" value={on} min={o.today} max={o.year_ends} required onChange={(e) => setOn(e.target.value)} />
+      <Field label={t("ptm.day")} type="date" value={on} min={first(o)} max={o.year_ends} required onChange={(e) => setOn(e.target.value)} />
       <div className="grid grid-cols-2 gap-3">
         <SelectField label={t("ptm.from")} value={from} onChange={(e) => setFrom(e.target.value)}>
           {PTM_CLOCK.map((c) => <NativeSelectOption key={c} value={c}>{c}</NativeSelectOption>)}
@@ -292,7 +294,7 @@ function SetUp({ o, section, done }: { o: Overview; section: Schema["SectionName
           {SLOT_MINUTES.map((m) => <NativeSelectOption key={m} value={m}>{t("ptm.minutesN", { n: number(m) })}</NativeSelectOption>)}
         </SelectField>
       )}
-      {book && slots > 0 && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Users className="size-4" aria-hidden /> {t("ptm.slotsLine", { minutes: number(minutes), n: number(0), of: number(slots) })}</p>}
+      {book && slots > 0 && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Users className="size-4" aria-hidden /> {t("ptm.slotsForm", { minutes: number(minutes), of: number(slots) })}</p>}
       <Field label={t("ptm.room")} help={t("ptm.roomHelp")} value={room} maxLength={ROOM_MAX} onChange={(e) => setRoom(e.target.value)} />
       <AreaField label={t("ptm.note")} help={t("ptm.noteHelp")} value={note} maxLength={NOTE_MAX} onChange={(e) => setNote(e.target.value)} />
       <Note>{t("ptm.sendAskText")}</Note>
