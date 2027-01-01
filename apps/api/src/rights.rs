@@ -98,6 +98,12 @@ pub enum Permission {
     WriteRemarks,
     /// Look at the report cards of a class before they go out, publish them, and publish a corrected one
     PublishReportCards,
+    /// What each student has to pay, what was paid, and the receipts
+    SeeFees,
+    /// Take payments at the fee desk with a receipt, and remind parents
+    CollectFees,
+    /// Fees of each class, making the dues, concessions, and reversing a payment
+    ManageFees,
     /// Holidays, events, and the weekly days off
     ChangeCalendar,
     /// Of every section and every teacher. A teacher sees the own week without it
@@ -208,9 +214,10 @@ impl Permission {
                 SeeStaffAttendance,
                 SeeStaffLeave,
                 SeeSalaries,
+                SeeFees,
             ],
             // Whoever adds a parent gets the first password, and so sees what a parent sees, also the
-            // attendance and the homework. The search also finds people who work here
+            // attendance, the homework and the fees. The search also finds people who work here
             LinkParents => &[
                 SeeStudents,
                 SeeParentPhones,
@@ -219,6 +226,7 @@ impl Permission {
                 SeeAttendance,
                 SeeStudentLeave,
                 SeeHomework,
+                SeeFees,
             ],
             // Naming a teacher gives that teacher rights for the section
             ChangeClasses => &[
@@ -264,6 +272,10 @@ impl Permission {
             ManageExams => &[SeeSchool, SeeMarks],
             // A preview shows every mark of the class
             PublishReportCards => &[SeeSchool, SeeMarks],
+            // A payment is taken for a student found in a list
+            CollectFees => &[SeeFees, SeeStudents],
+            // Fees are set for the classes of a year, concessions for a student
+            ManageFees => &[SeeFees, SeeSchool, SeeStudents],
             _ => &[],
         }
     }
@@ -283,6 +295,7 @@ impl Permission {
             SeeHomework | SetHomework => Some(Module::Assignments),
             SeeMarks | EnterMarks | LockMarks | CorrectMarks | ManageExams => Some(Module::Exams),
             WriteRemarks | PublishReportCards => Some(Module::Exams),
+            SeeFees | CollectFees | ManageFees => Some(Module::FeeRecords),
             _ => None,
         }
     }
@@ -304,7 +317,7 @@ fn start(role: Role, permission: Permission) -> Reach {
         (
             Role::Principal,
             SeeLog | SeeAttendance | SeeStudentLeave | SeeHomework | SeeTimetable | SeeStaffLeave
-            | SeeMarks | LockMarks | PublishReportCards,
+            | SeeMarks | LockMarks | PublishReportCards | SeeFees,
         ) => Reach::School,
         (
             Role::Principal | Role::Accountant,
@@ -312,6 +325,7 @@ fn start(role: Role, permission: Permission) -> Reach {
             | SeeStaffAttendance,
         ) => Reach::School,
         (Role::Accountant, SeeSalaries | PreparePayroll) => Reach::School,
+        (Role::Accountant, SeeFees | CollectFees | ManageFees) => Reach::School,
         (Role::Teacher, SeeStudents | SeeHomework | SetHomework | SeeMarks | EnterMarks) => {
             Reach::Taught
         }
