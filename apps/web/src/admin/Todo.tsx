@@ -1,5 +1,5 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { CalendarCheck, CalendarMinus, CalendarOff, CircleCheck, KeyRound, type LucideIcon } from "lucide-react";
+import { CalendarCheck, CalendarMinus, CalendarOff, CircleCheck, IndianRupee, KeyRound, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Failure, get, school } from "@/api";
@@ -7,6 +7,7 @@ import { Problem, Spinner } from "@/common/states";
 import { buttonVariants } from "@/components/ui/button";
 import { number } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { useFeeSummary } from "./Fees";
 import { loadLeaves } from "./leaves";
 import { loadStudentLeaves } from "./StudentLeave";
 import { may, useMe, uses } from "./session";
@@ -85,15 +86,26 @@ function usePasswords(): Found {
   return { q, thing: n ? { key: "passwords", icon: KeyRound, title: t("office.todo.passwords", { n: number(n) }), text: t("office.todo.passwordsText"), to: "/admin/requests" } : null };
 }
 
+function useFeesLate(): Found {
+  const { t } = useTranslation();
+  const me = useMe();
+  const q = useFeeSummary(may(me, "SEE_FEES") && uses(me, "FEE_RECORDS"));
+  if (!q.isEnabled) return { q, thing: null };
+  if (q.data === undefined) return { q };
+  const n = q.data?.families_late ?? 0;
+  return { q, thing: n ? { key: "feesLate", icon: IndianRupee, title: t("office.todo.feesLate", { n: number(n) }), text: t("office.todo.feesLateText"), to: "/admin/fees?late=1" } : null };
+}
+
 /** In the order the cards show. Each is a hook, always called in this order */
-const ENTRIES = [useAttendance, useStudentLeave, useStaffLeave, usePasswords];
+const ENTRIES = [useAttendance, useStudentLeave, useStaffLeave, usePasswords, useFeesLate];
 
 /** Whether this person has any entry at all: else the first page shows no "To do today". */
 export const hasTodo = (me: ReturnType<typeof useMe>) =>
   (may(me, "SEE_ATTENDANCE") && uses(me, "ATTENDANCE")) ||
   (may(me, "DECIDE_STUDENT_LEAVE") && may(me, "SEE_STUDENT_LEAVE") && uses(me, "ATTENDANCE")) ||
   (may(me, "DECIDE_STAFF_LEAVE") && may(me, "SEE_STAFF_LEAVE") && uses(me, "STAFF_LEAVE")) ||
-  may(me, "MANAGE_LOGINS");
+  may(me, "MANAGE_LOGINS") ||
+  (may(me, "SEE_FEES") && uses(me, "FEE_RECORDS"));
 
 export function TodoToday() {
   const { t } = useTranslation();

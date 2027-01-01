@@ -31,7 +31,7 @@ export type HomeBlock =
   | "classes"
   /** "Today at a glance" and "Waiting for you" */
   | "school"
-  /** Fees, a placeholder until the school keeps them here */
+  /** The fees of the day and the fee desk */
   | "fees"
   /** The Today card of the chosen child */
   | "today"

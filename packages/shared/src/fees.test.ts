@@ -42,3 +42,11 @@ test("receipt numbers have four digits at least", () => {
   expect(receiptNo("2026-27", 1)).toBe("R-2026-27-0001");
   expect(receiptNo("2026-27", 12345)).toBe("R-2026-27-12345");
 });
+
+test("a due names its months", async () => {
+  const { periodMonths } = await import("./fees");
+  expect(periodMonths("MONTHLY", "2026-04-01")).toEqual(["2026-04"]);
+  expect(periodMonths("QUARTERLY", "2026-10-01")).toEqual(["2026-10", "2026-12"]);
+  expect(periodMonths("HALF_YEARLY", "2026-10-01")).toEqual(["2026-10", "2027-03"]);
+  expect(periodMonths("YEARLY", "2026-04-01")).toBeNull();
+});
