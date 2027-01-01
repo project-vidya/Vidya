@@ -370,6 +370,7 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("POST /super/billing/bills", "super", "", ""),
     ("POST /super/billing/bills/{id}/send", "super", "", ""),
     ("PUT /super/billing/bills/{id}/paid", "super", "", ""),
+    ("PUT /super/billing/schools/{id}/price", "super", "", ""),
     ("GET /vidya-bills", "ARC", "SEE_SCHOOL", ""),
     ("GET /me", "ARCTDOPS", "", ""),
     ("POST /auth/change-password", "ARCTDOP", "", ""),
@@ -24459,4 +24460,103 @@ async fn a_new_school_keeps_the_office_head_phone() {
     let head = db.one(head).await.unwrap().unwrap();
     assert_eq!(head.phone.as_deref(), Some("9876543210"));
     assert!(head.must_change_password);
+}
+
+#[tokio::test]
+async fn school_billing_prices_apply_only_when_a_new_invoice_is_made() {
+    let app = app(250).await;
+    let owner = owner(&app, "school-price@vidya.test").await;
+    let school = "BPRICE";
+    let admin = new_school(&app, school).await;
+    ok(
+        &app,
+        "POST",
+        "/classes",
+        &admin,
+        json!({"name":"5", "sections":["A"]}),
+    )
+    .await;
+    add_student(&app, &admin, "1", "5", ("Geeta", "9000000001")).await;
+    add_student(&app, &admin, "2", "5", ("Rita", "9000000002")).await;
+    added_long_ago(school).await;
+    let id = school_id(school).await;
+    let path = format!("/super/billing/schools/{id}/price");
+    assert_eq!(
+        send(&app, "PUT", &path, &admin, Some(json!({"price":37.25})))
+            .await
+            .status,
+        401
+    );
+    for price in [json!(-1), json!(0.001), json!(10000000000u64)] {
+        refused(
+            &app,
+            "PUT",
+            &path,
+            &owner,
+            json!({"price":price}),
+            "billing_price_wrong",
+        )
+        .await;
+    }
+    assert_eq!(
+        send(
+            &app,
+            "PUT",
+            "/super/billing/schools/0/price",
+            &owner,
+            Some(json!({"price":20}))
+        )
+        .await
+        .status,
+        404
+    );
+    let make = json!({"month":this_month()});
+    ok(&app, "PUT", &path, &owner, json!({"price":9999999999.99})).await;
+    refused(
+        &app,
+        "POST",
+        "/super/billing/bills",
+        &owner,
+        make.clone(),
+        "bill_total_wrong",
+    )
+    .await;
+    assert!(bill_row(&app, &owner, school).await["bill"].is_null());
+    let set = json!({"price":37.25});
+    ok(&app, "PUT", &path, &owner, set.clone()).await;
+    let count = async || {
+        get(&app, "/super/audit-logs", &owner)
+            .await
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["action"] == "school_billing_price_changed")
+            .count()
+    };
+    let first = count().await;
+    ok(&app, "PUT", &path, &owner, set).await;
+    assert_eq!(count().await, first);
+    assert_eq!(bill_row(&app, &owner, school).await["price"], 37.25);
+    ok(&app, "POST", "/super/billing/bills", &owner, make.clone()).await;
+    let before = bill_row(&app, &owner, school).await["bill"].clone();
+    assert_eq!(before["price_per_student"], 37.25);
+    assert_eq!(before["total"], 74.50);
+    ok(&app, "PUT", &path, &owner, json!({"price":63.50})).await;
+    ok(&app, "POST", "/super/billing/bills", &owner, make).await;
+    let after = bill_row(&app, &owner, school).await;
+    assert_eq!(after["price"], 63.50);
+    assert_eq!(after["bill"], before);
+    ok(&app, "PUT", &path, &owner, json!({"price":null})).await;
+    assert!(bill_row(&app, &owner, school).await["price"].is_null());
+    assert_eq!(bill_row(&app, &owner, school).await["bill"], before);
+    let audit = get(&app, "/super/audit-logs", &owner).await;
+    for row in audit
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["action"] == "school_billing_price_changed")
+    {
+        assert_eq!(row["after_data"], json!({"fields":["price"]}));
+        assert!(row["before_data"].is_null());
+    }
 }

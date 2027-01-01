@@ -979,6 +979,7 @@
     "ip": "Address",
     "system": "System",
     "action": {
+      "school_billing_price_changed": "Changed the school's billing price",
       "logo_changed": "Changed the logo",
       "logo_removed": "Removed the logo",
       "color_changed": "Changed the colour of the school",
@@ -1229,6 +1230,8 @@
     "back": "Back to schools"
   },
   "error": {
+    "bill_total_wrong": "This school's invoice exceeds the supported total. Reduce its agreed per-student price.",
+    "billing_price_wrong": "Enter a non-negative price with at most two decimal places.",
     "already_reversed": "This payment was reversed already.",
     "concession_wrong": "A concession is a percent from 1 to 100, or an amount in rupees above zero.",
     "due_day_wrong": "The last day to pay is a day from 1 to 28 of the month.",
@@ -1647,6 +1650,11 @@
     "noneText": "Vidya's bills to your school will show here."
   },
   "billing": {
+    "resetPrice": "Restore the default rate for {{name}}",
+    "useDefault": "Use default rate",
+    "changePrice": "Change the monthly price for {{name}}",
+    "monthlyPrice": "₹ per student per month",
+    "priceHelp": "This rate applies to invoices made after you save. Existing invoices keep their recorded amounts.",
     "title": "Billing",
     "text": "{{price}} for each student each month. A bill is only a record: the money comes outside the app.",
     "month": "Month",
