@@ -199,6 +199,15 @@ got=$(student_leave SEE_STUDENT_LEAVE)
 [ "$got" = $'1\t1\tSCHOOL\tNULL\n2\t2\tSCHOOL\tNULL\n2\t22\tSCHOOL\tNULL\n2\t23\tSCHOOL\t2027-02-28' ] || { echo "Migration 0021 is wrong about who sees student leave: $got"; exit 1; }
 got=$(student_leave DECIDE_STUDENT_LEAVE)
 [ "$got" = $'1\t1\tSCHOOL\tNULL\n2\t23\tSCHOOL\t2027-02-28' ] || { echo "Migration 0021 is wrong about who decides about student leave: $got"; exit 1; }
+# Both ways to hand out a parent's login keep working with the right to see library records.
+my vidya_test <<'SQL'
+INSERT INTO access_role_permissions (school_id, access_role_id, permission, reach) VALUES (1, 1, 'LINK_PARENTS', 'SCHOOL');
+INSERT INTO user_permissions (school_id, user_id, permission, reach, ends_on, given_by) VALUES
+  (2, 22, 'MANAGE_LOGINS', 'SCHOOL', NULL, 21), (2, 23, 'LINK_PARENTS', 'SCHOOL', '2027-03-31', 21);
+SQL
+my vidya_test < apps/api/migrations/0040_library.sql
+got=$(student_leave SEE_LIBRARY)
+[ "$got" = $'1\t1\tSCHOOL\tNULL\n2\t22\tSCHOOL\tNULL\n2\t23\tSCHOOL\t2027-03-31' ] || { echo "Migration 0040 is wrong about who sees the library: $got"; exit 1; }
 my vidya_test -e "DROP DATABASE vidya_test; CREATE DATABASE vidya_test CHARACTER SET utf8mb4"
 
 cargo run -q --manifest-path apps/api/Cargo.toml --locked -- migrate

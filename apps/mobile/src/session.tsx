@@ -73,6 +73,8 @@ export const seesHomework = (me: Me) => uses(me, "ASSIGNMENTS") && (may(me, "SEE
 
 /** Report cards, the date sheet and class test results of the own children, or of oneself as a student. */
 export const seesResults = (me: Me) => uses(me, "EXAMS") && me.roles.some((r) => r === "PARENT" || r === "STUDENT");
+/** Library loans of oneself or a linked child. */
+export const seesLibrary = (me: Me) => uses(me, "LIBRARY") && me.roles.some((r) => r === "PARENT" || r === "STUDENT");
 /** A parent sees the fees of the own children. A student's own login never does. */
 export const seesFees = (me: Me) => uses(me, "FEE_RECORDS") && me.roles.includes("PARENT");
 /** Who takes payments and reminds parents */

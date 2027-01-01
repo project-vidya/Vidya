@@ -29,6 +29,7 @@
     "change": "Change"
   },
   "nav": {
+    "library": "Library",
     "home": "Home",
     "students": "Students",
     "codes": "Student codes",
@@ -1091,6 +1092,10 @@
       "salary_not_paid": "Took back that salaries were paid",
       "payroll_rule_added": "Added a rate for payroll",
       "payroll_rule_deleted": "Removed a rate for payroll",
+      "library_copy_added": "Added a library copy",
+      "library_copy_edited": "Edited a library copy",
+      "library_copy_issued": "Issued a library copy",
+      "library_copy_returned": "Recorded a library return",
       "request_written": "A parent wrote to the school",
       "request_written_again": "A parent wrote again about a request",
       "request_answered": "Answered a parent's request",
@@ -1129,6 +1134,8 @@
       "counts_days_off": "Holidays count too",
       "taken_by": "Who takes the lesson",
       "title": "Title",
+      "accession_no": "Accession no.",
+      "author": "Author",
       "title_hi": "Title in Hindi",
       "kind": "What",
       "from_date": "From",
@@ -1244,7 +1251,44 @@
     "madeText": "Give the office head this login number and first password yourself: no SMS is sent. The password is shown only now.",
     "back": "Back to schools"
   },
+  "library": {
+    "catalog": "Find and manage physical copies. Each copy has its own accession number.",
+    "search": "Search by title, author or accession number",
+    "all": "All copies",
+    "addCopy": "Add copy",
+    "editCopy": "Edit copy",
+    "actions": "Actions",
+    "accession": "Accession no.",
+    "bookTitle": "Book title",
+    "author": "Author",
+    "dueOn": "Due date",
+    "issue": "Issue copy",
+    "issued": "Copy issued",
+    "returnCopy": "Record return",
+    "returned": "Return recorded",
+    "copyName": "{{title}} ({{accession}})",
+    "history": "Loan history",
+    "borrower": "Borrower",
+    "issuedOn": "Issued on",
+    "returnedOn": "Returned on",
+    "emptyCatalog": "No copies found",
+    "emptyLoans": "No loans recorded",
+    "loanIssued": "Issued on {{date}}",
+    "loanDue": "Due on {{date}}",
+    "loanReturned": "Returned on {{date}}",
+    "status": {
+      "AVAILABLE": "Available",
+      "ON_LOAN": "On loan",
+      "OVERDUE": "Overdue",
+      "RETURNED": "Returned"
+    }
+  },
   "error": {
+    "library_bad_accession": "Enter an accession number of up to 40 characters.",
+    "library_bad_title": "Enter a book title of up to 200 characters.",
+    "library_bad_author": "Enter an author of up to 160 characters.",
+    "library_bad_due": "Choose a due date from today onwards.",
+    "library_already_issued": "This copy is already on loan.",
     "already_reversed": "This payment was reversed already.",
     "concession_wrong": "A concession is a percent from 1 to 100, or an amount in rupees above zero.",
     "due_day_wrong": "The last day to pay is a day from 1 to 28 of the month.",
@@ -1721,6 +1765,7 @@
     "right": "Does nothing now: this part is switched off at your school."
   },
   "home": {
+    "library": "Library",
     "soonTag": "Soon",
     "actions": "Quick actions",
     "callSchool": "Call school",
@@ -2089,6 +2134,11 @@
       "name": "Homework",
       "line": "Homework for each class, and who has done it.",
       "off": "Nobody can give homework or note who has done it, and families see none. What is there stays, and the office can still look at it."
+    },
+    "LIBRARY": {
+      "name": "Library",
+      "line": "Book copies, lending, and returns.",
+      "off": "The library catalog and loans will be unavailable in the panel and app."
     },
     "EXAMS": {
       "name": "Exams and report cards",
@@ -2508,6 +2558,14 @@
     "PUBLISH_REPORT_CARDS": {
       "name": "Publish report cards",
       "line": "Look at the report cards of every class before they go out, publish them to the families, and publish a corrected one with a reason."
+    },
+    "SEE_LIBRARY": {
+      "name": "See the library",
+      "line": "Find copies, see their availability, and look at their loans. Borrowers are named only where you can see their student records."
+    },
+    "MANAGE_LIBRARY": {
+      "name": "Manage the library",
+      "line": "Add and edit copies, and record returns. To issue a copy you also need permission to see the student borrowing it."
     },
     "SEE_FEES": {
       "name": "See fees",

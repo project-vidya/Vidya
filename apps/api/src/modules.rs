@@ -54,6 +54,7 @@ pub enum Module {
     Assignments,
     /// Gradebook and report cards, always together
     Exams,
+    Library,
     /// The platform's own content
     Study,
     Transport,
@@ -91,7 +92,7 @@ impl Module {
         match self {
             Everyday | Lms | Transport | Support | Fees | Admissions | Staff => None,
             Attendance | Notices | Calendar => Some(Everyday),
-            Timetable | Assignments | Exams | Study => Some(Lms),
+            Timetable | Assignments | Exams | Library | Study => Some(Lms),
             Buses | BusStops => Some(Transport),
             Requests | Certificates | Ptm => Some(Support),
             FeeRecords | FeeReceipts | OnlinePayment => Some(Fees),
@@ -142,6 +143,7 @@ impl Module {
                     | Timetable
                     | Assignments
                     | Exams
+                    | Library
                     | Buses
                     | BusStops
                     | Requests

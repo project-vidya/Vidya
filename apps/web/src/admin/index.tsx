@@ -1,6 +1,6 @@
 import { startsFromClasses } from "@vidya/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Award, Banknote, ReceiptIndianRupee, IndianRupee, Bell, Bus, CalendarCheck, CalendarDays, CalendarMinus, CalendarOff, FileBadge, FileSpreadsheet, FileText, GraduationCap, History, IdCard, KeyRound, Layers, LayoutDashboard, MessagesSquare, NotebookPen, School, ShieldCheck, Table2, UserRound, UserRoundCheck, UserRoundPen, UsersRound } from "lucide-react";
+import { Award, Banknote, ReceiptIndianRupee, IndianRupee, Bell, Bus, CalendarCheck, CalendarDays, CalendarMinus, CalendarOff, FileBadge, FileSpreadsheet, FileText, GraduationCap, History, IdCard, KeyRound, Layers, LayoutDashboard, LibraryBig, MessagesSquare, NotebookPen, School, ShieldCheck, Table2, UserRound, UserRoundCheck, UserRoundPen, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes } from "react-router";
 import { get, school } from "@/api";
@@ -21,6 +21,7 @@ import { GradebookPage } from "./Gradebook";
 import { ReportCardsPage } from "./ReportCards";
 import { HomeworkPage } from "./Homework";
 import { ImportPage } from "./Import";
+import { LibraryPage } from "./Library";
 import { NotificationsPage } from "./Notifications";
 import { ParentRequestsPage, loadRequests } from "./ParentRequests";
 import { StaffPage, StudentsPage } from "./People";
@@ -66,6 +67,7 @@ function Panel() {
     { show: may(me, "SEE_HOMEWORK"), path: "homework", icon: NotebookPen, text: "homework", page: <HomeworkPage />, module: "ASSIGNMENTS" as const },
     { show: may(me, "SEE_MARKS"), path: "gradebook", icon: Award, text: "gradebook", page: <GradebookPage />, module: "EXAMS" as const },
     { show: may(me, "WRITE_REMARKS") || may(me, "PUBLISH_REPORT_CARDS"), path: "report-cards", icon: FileText, text: "reportCards", page: <ReportCardsPage />, module: "EXAMS" as const },
+    { show: may(me, "SEE_LIBRARY"), path: "library", icon: LibraryBig, text: "library", page: <LibraryPage />, module: "LIBRARY" as const },
     { show: may(me, "SEE_REQUESTS"), path: "parent-requests", icon: MessagesSquare, text: "parentRequests", page: <ParentRequestsPage />, module: "REQUESTS" as const, count: requests.data?.waiting },
     { show: may(me, "ISSUE_CERTIFICATES"), path: "certificates", icon: FileBadge, text: "certificates", page: <CertificatesPage />, module: "CERTIFICATES" as const, count: certificates.data?.waiting },
     { show: may(me, "SEE_FEES"), path: "fees", icon: IndianRupee, text: "fees", page: <FeesPages />, module: "FEE_RECORDS" as const, deep: true },
