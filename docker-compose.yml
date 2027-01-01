@@ -30,9 +30,11 @@ services:
       BIND: 0.0.0.0:8900
       DATABASE_URL: mysql://vidya:vidya-local@mysql:3306/vidya
       PHONE_ADDRESS: ${PHONE_ADDRESS:-}
+      # Photos of students and staff. Production keeps them in S3 instead, see .env.example
+      FILES_DIR: /files
     # Open to the Wi-Fi, so that the app on your phone reaches it
     ports: ["8900:8900"]
-    volumes: [".:/code:ro", "api:/data", "cargo:/usr/local/cargo/registry"]
+    volumes: [".:/code:ro", "api:/data", "files:/files", "cargo:/usr/local/cargo/registry"]
     restart: on-failure
 
   web:
@@ -64,6 +66,7 @@ services:
 volumes:
   mysql:
   api:
+  files:
   cargo:
   web:
   app:

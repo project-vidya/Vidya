@@ -1,12 +1,12 @@
 import { marksText, partText, subjectExamText, type Card } from "@vidya/shared";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Eye, Printer, Save, Send } from "lucide-react";
+import { ArrowLeft, Eye, FileDown, Printer, Save, Send } from "lucide-react";
 import { useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { get, school, type Schema } from "@/api";
+import { get, saveFile, school, type Schema } from "@/api";
 import { AskDialog, type Ask } from "@/common/AskDialog";
 import { Heading } from "@/common/DataTable";
 import { AreaField } from "@/common/fields";
@@ -171,7 +171,11 @@ function Section({ book, section, exam }: { book: number; section: number; exam:
                   </ul>
                 </div>
               )}
-              <Button variant="outline" className="h-11 justify-self-start" onClick={() => print([look.card])}><Printer aria-hidden /> {t("reportCardsPanel.printOne")}</Button>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" className="h-11" onClick={() => print([look.card])}><Printer aria-hidden /> {t("reportCardsPanel.printOne")}</Button>
+                {look.published.length > 0 && <PdfButtons id={look.published[look.published.length - 1]!.id} name={look.admission_no} />}
+              </div>
+              {look.published.length > 0 && look.changed && <p className="text-sm text-muted-foreground">{t("reportCardsPanel.pdfPublished")}</p>}
             </div>
           )}
         </DialogContent>
@@ -274,6 +278,25 @@ function Cards({ p, book, section, examId, done, setAsk, setLook, print }: {
         </div>
       )}
     </div>
+  );
+}
+
+/** The published card as a PDF, in English or Hindi, made by the server with the logo. */
+function PdfButtons({ id, name }: { id: number; name: string }) {
+  const { t } = useTranslation();
+  const m = useMutation({
+    mutationFn: async (lang: "en" | "hi") => {
+      const call = school.GET("/api/v1/report-cards/{id}/pdf", { params: { path: { id }, query: { lang } }, parseAs: "blob" });
+      const pdf = await get(call as Promise<{ data?: Blob; error?: unknown; response: Response }>);
+      saveFile(pdf, `report-card-${name.replace(/[^A-Za-z0-9-]+/g, "_")}-${lang}.pdf`);
+    },
+  });
+  return (
+    <>
+      <Button variant="outline" className="h-11" disabled={m.isPending} onClick={() => m.mutate("en")}><FileDown aria-hidden /> {t("reportCardsPanel.pdfEnglish")}</Button>
+      <Button variant="outline" className="h-11" disabled={m.isPending} onClick={() => m.mutate("hi")}><FileDown aria-hidden /> {t("reportCardsPanel.pdfHindi")}</Button>
+      <FormError error={m.error} />
+    </>
   );
 }
 

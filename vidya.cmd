@@ -11,7 +11,7 @@ if errorlevel 1 (
 )
 if "%~1"=="fresh" (
   docker compose down
-  docker volume rm -f vidya_mysql
+  docker volume rm -f vidya_mysql vidya_files
 )
 rem Another program on the same port, such as "npm run dev" in WSL. When Vidya itself runs already, the port is its own
 set OURS=

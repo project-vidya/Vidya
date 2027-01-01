@@ -176,6 +176,19 @@ impl Db {
         }
     }
 
+    /// The data of the open school of a one-time link to a PDF, by the hash of its token (`files.rs`).
+    /// The link is opened without the login: its token is the key.
+    pub async fn school_of_pdf_link(&self, hash: &str) -> Result<Option<SchoolDb>, DbErr> {
+        let q = pdf_links::Entity::find().filter(pdf_links::Column::TokenHash.eq(hash));
+        let Some(link) = q.one(&self.0).await? else {
+            return Ok(None);
+        };
+        match self.open_school(link.school_id).await? {
+            Some(s) => Ok(Some(self.school(SchoolId(s.id)).await?)),
+            None => Ok(None),
+        }
+    }
+
     async fn open_school(&self, id: u64) -> Result<Option<schools::Model>, DbErr> {
         schools::Entity::find_by_id(id)
             .filter(schools::Column::Status.eq("ACTIVE"))

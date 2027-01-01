@@ -258,6 +258,16 @@
     "toTimetable": "Go to the timetable",
     "toSetup": "Go to School set-up"
   },
+  "photos": {
+    "title": "Photo",
+    "add": "Add a photo",
+    "change": "New photo",
+    "remove": "Remove photo",
+    "removeAsk": "Remove the photo of {{name}}?",
+    "removeText": "It is deleted. You can add another one at any time.",
+    "removed": "Photo removed",
+    "help": "A JPEG, PNG or WebP from the phone or computer. Only the middle square is kept. Only people of the school who may see this person see it."
+  },
   "parents": {
     "title": "Parents",
     "first": "First contact",
@@ -900,7 +910,10 @@
     "draft": "Not published: this is how the card would look now.",
     "noStudents": "No students in this section",
     "noExams": "This gradebook has no exams yet",
-    "older": "Earlier versions"
+    "older": "Earlier versions",
+    "pdfEnglish": "PDF in English",
+    "pdfHindi": "PDF in Hindi",
+    "pdfPublished": "The PDF is the card as it was published last."
   },
   "homeworkPanel": {
     "all": "All homework",
@@ -1411,7 +1424,9 @@
     "remark_too_long": "A remark can have 300 letters at most.",
     "sheets_not_locked": "Not every sheet of this section is locked yet. Lock them first, then publish.",
     "test_shared": "The results of this test were shared with the families: the marks do not change any more.",
-    "topic_wrong": "Write the topic of the test, 150 letters at most."
+    "topic_wrong": "Write the topic of the test, 150 letters at most.",
+    "picture_wrong": "This is no photo we can read. Choose a JPEG, PNG or WebP.",
+    "storage_down": "Photos cannot be saved or shown just now. Please try again in a few minutes."
   },
   "fees": {
     "tab": {
@@ -2712,7 +2727,9 @@
     "testOn": "{{subject}} on {{day}}: {{topic}}, out of {{max}}",
     "todayTests": "Class tests coming",
     "noTestsComing": "No class test in the next 7 days",
-    "results": "Results"
+    "results": "Results",
+    "pdf": "Download PDF",
+    "pdfOpening": "Opening the PDF…"
   },
   "classTests": {
     "title": "Class tests",
