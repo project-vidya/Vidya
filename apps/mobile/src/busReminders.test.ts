@@ -104,3 +104,14 @@ test("a due alarm survives delayed delivery and is not recreated after delivery"
   await syncBusReminders(true);
   expect(state.schedule).toHaveBeenCalledTimes(1);
 });
+
+
+test("changing reminder text before its due time preserves the original alarm", async () => {
+  state.rows = [upcoming()];
+  await syncBusReminders(true);
+  state.pending[0]!.content.body = "A reminder in the previous language";
+  await syncBusReminders(true);
+  expect(state.cancel).not.toHaveBeenCalled();
+  expect(state.schedule).toHaveBeenCalledTimes(1);
+  expect(state.pending).toHaveLength(1);
+});

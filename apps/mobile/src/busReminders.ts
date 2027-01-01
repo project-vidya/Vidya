@@ -67,8 +67,9 @@ export async function syncBusReminders(enabled?: boolean) {
     for (const old of await Notifications.getAllScheduledNotificationsAsync()) {
       if (!isBusReminder(old.identifier)) continue;
       const next = wanted.get(old.identifier);
-      const alreadyDue = next && next.trigger.date <= Date.now();
-      if (next && (alreadyDue || (next.content.title === old.content.title && next.content.body === old.content.body))) {
+      // Keep the same trip/time alarm even when its translated text changed. Native
+      // cancellation can cross its due time and lose the delivery entirely.
+      if (next) {
         wanted.delete(old.identifier);
       } else await Notifications.cancelScheduledNotificationAsync(old.identifier);
     }
