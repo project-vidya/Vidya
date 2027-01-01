@@ -10,7 +10,7 @@ Use this tracker to pick remaining work and record its status. Feature documents
 | Merged | Homework photo attachments, teacher uploads and family viewing | PR #42; full CI passed |
 | Merged | Driver trip start reminder | PR #43; full CI passed |
 | Merged | Per-school monthly billing price | PR #45; full CI passed |
-| CI pending | Library catalog, lending, returns and family loans | PR #47 |
+| Merged | Library catalog, lending, returns and family loans | PR #47; full CI passed |
 | In review | Push notification delivery | Draft PR #48; Android registration and a durable demo worker, with live Firebase delivery pending |
 | Merged | Subject syllabus and exam chapters | PR #44 |
 | Merged | Family requests, certificates and transfer certificates | PR #39 |
@@ -79,12 +79,12 @@ See [Syllabus](SYLLABUS.md), which currently specifies chapter lists and read ac
 
 ### Support and school setup
 
-- [ ] Define and implement PTM meeting scheduling after choosing who creates slots, who books, capacity, cancellation and reminder behavior.
-- [ ] Define and implement the admission form and applicant-to-student workflow, including required fields and status transitions.
+- [ ] Complete PTM meeting scheduling in PR #49 and verify booking, cancellation, capacity, access and reminders.
+- [ ] Complete admissions in PR #50 and verify applicant-to-student conversion, required fields and status transitions.
 - [ ] Define and implement UDISE+ export against the required current school/year format and validation rules.
 - [ ] Finish school branding review and specify the paid study-content scope, licensing and plan price before building content distribution.
 
-Family requests and certificates are merged; PTM is the remaining documented part of Support. Library implementation is already active above. The tracker does not mark the admission or UDISE+ items ready for coding until their missing field/workflow requirements are written down. See [Plan](PLAN.md), [Requests](REQUESTS.md), [Syllabus](SYLLABUS.md) and [Legal questions](LEGAL_TO_CONFIRM.md).
+Family requests and certificates are merged; PTM is the remaining documented part of Support. Library catalog and circulation are merged through PR #47. The tracker does not mark the admission or UDISE+ items ready for coding until their missing field/workflow requirements are written down. See [Plan](PLAN.md), [Requests](REQUESTS.md), [Syllabus](SYLLABUS.md) and [Legal questions](LEGAL_TO_CONFIRM.md).
 
 ## Phase inventory
 
@@ -99,7 +99,7 @@ Family requests and certificates are merged; PTM is the remaining documented par
 | 5. Buses | Live tracking, stops and alerts built | Start reminder PR #43 is merged; remaining bus alerts are listed above. |
 | 6. Money | Fee records and Vidya billing built | Billing price PR #45 is merged; payment demo, autopay, settlement, corrections, cancellations and PDFs; live provider setup separately. |
 | 7. Support | Family requests, certificates, TC and syllabus merged | PTM scheduling and syllabus progress/messages. |
-| 8. More | Staff attendance, leave, payroll built; library active | Admissions and UDISE+ requirements/implementation. |
+| 8. More | Staff attendance, leave, payroll built; library merged | Admissions and UDISE+ requirements/implementation. |
 | 9. Launch | Not started | Production hosting, backups, security/load checks and store release; see [Resources](RESOURCES.md) and [Legal questions](LEGAL_TO_CONFIRM.md). |
 
 ## Owner and provider checks
@@ -124,4 +124,4 @@ These are not implementation completion criteria and must not be marked done by 
 
 ## Recommended next task
 
-Finish library CI and merge PR #47, then complete the security review and integration of demo-mode push delivery, which improves several existing features at once. Continue with the payment demo path and the remaining application checklist above; complete live provider checks only after accounts are configured.
+Complete the security review and integration of demo-mode push delivery, which improves several existing features at once. Continue with the payment demo path and the remaining application checklist above; complete live provider checks only after accounts are configured.
