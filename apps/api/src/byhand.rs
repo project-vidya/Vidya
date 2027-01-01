@@ -5,6 +5,7 @@
 use crate::{
     App,
     auth::{Auth, lock_users, roles_of, sign_out_everywhere},
+    certificates,
     codes::{self, StudentCode},
     db::SchoolDb,
     error::*,
@@ -709,6 +710,42 @@ pub struct SetStatus {
     section_id: Option<u64>,
 }
 
+/// The one way a student leaves, from the list or with a transfer certificate: LEFT from today, this
+/// year ended as LEFT and no place in the next, what waits closed, and the logins blocked. The caller
+/// holds the year with `locked_year`, and `old` is the student as it was, ACTIVE.
+pub(crate) async fn leaves(
+    a: &Auth,
+    year: &academic_years::Model,
+    old: &students::Model,
+) -> Res<()> {
+    use students::Column as St;
+    let db = &a.db;
+    let left_on = Some(today_in_india());
+    let q = students::Entity::update_many()
+        .col_expr(St::Status, Expr::value("LEFT"))
+        .col_expr(St::LeftOn, Expr::value(left_on))
+        .filter(St::Id.eq(old.id));
+    db.update(q).await?;
+    set_outcome(db, year, old.id, "LEFT").await?;
+    close_waiting(db, Some(old.id)).await?;
+    certificates::close_waiting(db, old.id).await?;
+    block_leaving(db, &[old.id]).await?;
+    let (before, after) = (
+        json!({ "status": old.status, "left_on": old.left_on }),
+        json!({ "status": "LEFT", "left_on": left_on }),
+    );
+    db.audit(
+        &a.actor,
+        "student_left",
+        "student",
+        Some(old.id),
+        Some(before),
+        Some(after),
+    )
+    .await?;
+    Ok(())
+}
+
 /// A student leaves, or comes back
 #[utoipa::path(put, path = "/students/{id}/status", tag = "people", params(("id" = u64, Path)),
     responses((status = 204), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
@@ -717,63 +754,53 @@ pub async fn set_status(a: Auth, Path(id): Path<u64>, Json(b): Json<SetStatus>) 
     let db = &a.db;
     let year = locked_year(db).await?;
     let old = student(db, id).await?;
-    let (status, left_on, outcome) = match b.status {
-        StudentStatus::Left => ("LEFT", Some(today_in_india()), "LEFT"),
-        StudentStatus::Active => ("ACTIVE", None, "STUDYING"),
+    let status = match b.status {
+        StudentStatus::Left => "LEFT",
+        StudentStatus::Active => "ACTIVE",
     };
     // Twice is no mistake
     if old.status == status {
         return Ok(StatusCode::NO_CONTENT);
     }
-    let back = matches!(b.status, StudentStatus::Active);
-    if !back && old.status != "ACTIVE" {
-        return Err(bad("already_gone"));
+    if matches!(b.status, StudentStatus::Left) {
+        if old.status != "ACTIVE" {
+            return Err(bad("already_gone"));
+        }
+        leaves(&a, &year, &old).await?;
+        a.db.commit().await?;
+        return Ok(StatusCode::NO_CONTENT);
     }
     // Asked before the status changes: afterwards this child counts as present
-    let mut allow = vec![];
-    if back {
-        let (own, parents) = logins_of(db, &[id]).await?;
-        allow = own;
-        allow.extend(lonely_parents(db, &parents).await?);
-        if enrolment(db, year.id, id).await?.is_none() {
-            let section = b.section_id.ok_or(bad("class_needed"))?;
-            let q = sections::Entity::find_by_id(section);
-            let section = db.one(q).await?.ok_or(NOT_FOUND)?;
-            db.insert(student_enrollments::ActiveModel {
-                student_id: Set(id),
-                academic_year_id: Set(year.id),
-                class_id: Set(section.class_id),
-                section_id: Set(section.id),
-                ..Default::default()
-            })
-            .await?;
-        }
+    let (own, parents) = logins_of(db, &[id]).await?;
+    let mut allow = own;
+    allow.extend(lonely_parents(db, &parents).await?);
+    if enrolment(db, year.id, id).await?.is_none() {
+        let section = b.section_id.ok_or(bad("class_needed"))?;
+        let q = sections::Entity::find_by_id(section);
+        let section = db.one(q).await?.ok_or(NOT_FOUND)?;
+        db.insert(student_enrollments::ActiveModel {
+            student_id: Set(id),
+            academic_year_id: Set(year.id),
+            class_id: Set(section.class_id),
+            section_id: Set(section.id),
+            ..Default::default()
+        })
+        .await?;
     }
     let q = students::Entity::update_many()
         .col_expr(St::Status, Expr::value(status))
-        .col_expr(St::LeftOn, Expr::value(left_on))
+        .col_expr(St::LeftOn, Expr::value(None::<NaiveDate>))
         .filter(St::Id.eq(id));
     db.update(q).await?;
-    set_outcome(db, &year, id, outcome).await?;
-    match back {
-        true => set_logins(db, &allow, true).await?,
-        false => {
-            close_waiting(db, Some(id)).await?;
-            block_leaving(db, &[id]).await?;
-        }
-    }
-    let action = if back {
-        "student_returned"
-    } else {
-        "student_left"
-    };
+    set_outcome(db, &year, id, "STUDYING").await?;
+    set_logins(db, &allow, true).await?;
     let (before, after) = (
         json!({ "status": old.status, "left_on": old.left_on }),
-        json!({ "status": status, "left_on": left_on }),
+        json!({ "status": status, "left_on": None::<NaiveDate> }),
     );
     db.audit(
         &a.actor,
-        action,
+        "student_returned",
         "student",
         Some(id),
         Some(before),

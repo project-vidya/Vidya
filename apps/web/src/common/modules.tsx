@@ -1,6 +1,6 @@
 import {
-  Award, Banknote, Bell, BellRing, BookOpen, Bus, CalendarCheck, CalendarDays, CalendarOff, CircleAlert, ClipboardList, Clock, DoorOpen, GraduationCap,
-  IndianRupee, MapPinned, MessageCircleQuestionMark, NotebookPen, Receipt, ReceiptIndianRupee, Smartphone, Sun, UserRoundCheck, UserRoundPlus, UsersRound,
+  Award, Banknote, Bell, BellRing, BookOpen, Bus, CalendarCheck, CalendarDays, CalendarOff, CircleAlert, ClipboardList, Clock, DoorOpen, FileBadge, GraduationCap, Handshake,
+  IndianRupee, LifeBuoy, MapPinned, MessagesSquare, MessageCircleQuestionMark, NotebookPen, Receipt, ReceiptIndianRupee, Smartphone, Sun, UserRoundCheck, UserRoundPlus, UsersRound,
   type LucideIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -25,6 +25,10 @@ export const MODULE_ICON: Record<Module, LucideIcon> = {
   TRANSPORT: Bus,
   BUSES: MapPinned,
   BUS_STOPS: BellRing,
+  SUPPORT: LifeBuoy,
+  REQUESTS: MessagesSquare,
+  CERTIFICATES: FileBadge,
+  PTM: Handshake,
   FEES: IndianRupee,
   FEE_RECORDS: ReceiptIndianRupee,
   FEE_RECEIPTS: Receipt,

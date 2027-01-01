@@ -98,6 +98,12 @@ pub enum Permission {
     WriteRemarks,
     /// Look at the report cards of a class before they go out, publish them, and publish a corrected one
     PublishReportCards,
+    /// What parents wrote to the school, the answers and the notes of the office
+    SeeRequests,
+    /// Answer parents, write a note that stays in the office, and close a request
+    AnswerRequests,
+    /// Bonafide and character certificates, and the transfer certificate, with which a student leaves
+    IssueCertificates,
     /// Holidays, events, and the weekly days off
     ChangeCalendar,
     /// Of every section and every teacher. A teacher sees the own week without it
@@ -208,9 +214,11 @@ impl Permission {
                 SeeStaffAttendance,
                 SeeStaffLeave,
                 SeeSalaries,
+                SeeRequests,
             ],
             // Whoever adds a parent gets the first password, and so sees what a parent sees, also the
-            // attendance and the homework. The search also finds people who work here
+            // attendance, the homework and what the parent wrote to the school. The search also finds
+            // people who work here
             LinkParents => &[
                 SeeStudents,
                 SeeParentPhones,
@@ -219,6 +227,7 @@ impl Permission {
                 SeeAttendance,
                 SeeStudentLeave,
                 SeeHomework,
+                SeeRequests,
             ],
             // Naming a teacher gives that teacher rights for the section
             ChangeClasses => &[
@@ -264,6 +273,11 @@ impl Permission {
             ManageExams => &[SeeSchool, SeeMarks],
             // A preview shows every mark of the class
             PublishReportCards => &[SeeSchool, SeeMarks],
+            // An answer is written to what was read
+            AnswerRequests => &[SeeRequests],
+            // A certificate prints the details of the student. The TC, which ends the student's place,
+            // needs `ChangeStudents` too, which `certificates.rs` asks for
+            IssueCertificates => &[SeeStudents, SeePrivateDetails, SeeSchool],
             _ => &[],
         }
     }
@@ -283,6 +297,8 @@ impl Permission {
             SeeHomework | SetHomework => Some(Module::Assignments),
             SeeMarks | EnterMarks | LockMarks | CorrectMarks | ManageExams => Some(Module::Exams),
             WriteRemarks | PublishReportCards => Some(Module::Exams),
+            SeeRequests | AnswerRequests => Some(Module::Requests),
+            IssueCertificates => Some(Module::Certificates),
             _ => None,
         }
     }
@@ -304,7 +320,7 @@ fn start(role: Role, permission: Permission) -> Reach {
         (
             Role::Principal,
             SeeLog | SeeAttendance | SeeStudentLeave | SeeHomework | SeeTimetable | SeeStaffLeave
-            | SeeMarks | LockMarks | PublishReportCards,
+            | SeeMarks | LockMarks | PublishReportCards | SeeRequests | AnswerRequests,
         ) => Reach::School,
         (
             Role::Principal | Role::Accountant,
