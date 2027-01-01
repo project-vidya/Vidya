@@ -29,7 +29,7 @@
     "change": "Change"
   },
   "nav": {
-    "openAsSessions": "Open as sessions",
+    "library": "Library",
     "home": "Home",
     "students": "Students",
     "codes": "Student codes",
@@ -62,6 +62,7 @@
     "vidyaBill": "Vidya bill",
     "parentRequests": "Parents' requests",
     "certificates": "Certificates and TC",
+    "openAsSessions": "Open as sessions",
     "syllabus": "Syllabus",
     "admissions": "Admissions"
   },
@@ -981,73 +982,6 @@
     "asked": "Asked on",
     "check": "Make sure it is really them before you hand over a password."
   },
-  "admissions": {
-    "text": "Every family who asks about a place comes here, whether they call, come to the gate or write. Take each one a step further as the family comes closer.",
-    "add": "Add enquiry",
-    "show": "Show",
-    "view": {
-      "OPEN": "Open enquiries",
-      "ADMITTED": "Admitted",
-      "CLOSED": "Not coming"
-    },
-    "stageLabel": "Stage",
-    "stage": {
-      "NEW": "New enquiry",
-      "VISITED": "Visited the school",
-      "FORM_FILLED": "Form filled",
-      "ADMITTED": "Admitted",
-      "CLOSED": "Not coming"
-    },
-    "next": {
-      "NEW": "Visited the school",
-      "VISITED": "Form filled"
-    },
-    "admit": "Admit",
-    "formChange": "Change the form",
-    "close": "Not coming",
-    "openAgain": "Open again",
-    "counts": "Open: {{open}}. New, with no step yet: {{new}}.",
-    "none": {
-      "OPEN": "No open enquiries",
-      "ADMITTED": "Nobody has been admitted from an enquiry yet",
-      "CLOSED": "No enquiry is closed"
-    },
-    "noneText": "Add an enquiry when a family calls or comes to the gate.",
-    "child": "Child",
-    "childName": "Name of the child",
-    "classWanted": "Class wanted",
-    "asked": "Asked on",
-    "year": "School year",
-    "thisYear": "{{year}}, this year",
-    "nextYear": "{{year}}, next year",
-    "phoneHelp": "The parent's mobile number, 10 digits.",
-    "source": "How they came",
-    "sources": {
-      "VISIT": "At the school",
-      "PHONE": "Phone call",
-      "WEBSITE": "Website",
-      "REFERRED": "Another family told them",
-      "OTHER": "Other"
-    },
-    "notes": "Notes of the office",
-    "notesHelp": "Only the office sees them. Up to 500 letters.",
-    "editTitle": "Enquiry about {{name}}",
-    "formText": "What the family told you. The child gets a place only when you admit.",
-    "visitedAsk": "Has the family of {{name}} visited the school?",
-    "visitedSaid": "Marked as visited",
-    "closeAsk": "Is {{name}} not coming?",
-    "closeText": "The enquiry leaves the open list. You can open it again later.",
-    "closed": "Closed",
-    "openAsk": "Open the enquiry about {{name}} again?",
-    "opened": "Opened again",
-    "formTitle": "Admission form of {{name}}",
-    "formFilledText": "What the form says. It fills the student form when you admit.",
-    "formSaid": "The form is noted",
-    "admitTitle": "Admit {{name}}",
-    "admitText": "The student form, filled from the enquiry. Check it and the admission no. The child joins in {{year}}.",
-    "admitted": "{{name}} is added to class {{class}}. The admission no. and the student's code slip are ready to print.",
-    "yearOver": "The year {{year}} is over. Choose the year the child wants now."
-  },
   "audit": {
     "none": "Nothing yet",
     "when": "When",
@@ -1057,7 +991,6 @@
     "ip": "Address",
     "system": "System",
     "action": {
-      "school_billing_price_changed": "Changed the school's billing price",
       "logo_changed": "Changed the logo",
       "logo_removed": "Removed the logo",
       "color_changed": "Changed the colour of the school",
@@ -1164,6 +1097,10 @@
       "salary_not_paid": "Took back that salaries were paid",
       "payroll_rule_added": "Added a rate for payroll",
       "payroll_rule_deleted": "Removed a rate for payroll",
+      "library_copy_added": "Added a library copy",
+      "library_copy_edited": "Edited a library copy",
+      "library_copy_issued": "Issued a library copy",
+      "library_copy_returned": "Recorded a library return",
       "request_written": "A parent wrote to the school",
       "request_written_again": "A parent wrote again about a request",
       "request_answered": "Answered a parent's request",
@@ -1174,6 +1111,7 @@
       "certificate_taken_back": "A parent took back a certificate request",
       "certificate_issued": "Issued a certificate",
       "certificate_refused": "Did not issue a certificate",
+      "school_billing_price_changed": "Changed the school's billing price",
       "syllabus_saved": "Saved chapters of the syllabus",
       "open_as_start": "Started viewing as another user",
       "open_as_end": "Stopped viewing as another user",
@@ -1207,6 +1145,8 @@
       "counts_days_off": "Holidays count too",
       "taken_by": "Who takes the lesson",
       "title": "Title",
+      "accession_no": "Accession no.",
+      "author": "Author",
       "title_hi": "Title in Hindi",
       "kind": "What",
       "from_date": "From",
@@ -1322,9 +1262,44 @@
     "madeText": "Give the office head this login number and first password yourself: no SMS is sent. The password is shown only now.",
     "back": "Back to schools"
   },
+  "library": {
+    "catalog": "Find and manage physical copies. Each copy has its own accession number.",
+    "search": "Search by title, author or accession number",
+    "all": "All copies",
+    "addCopy": "Add copy",
+    "editCopy": "Edit copy",
+    "actions": "Actions",
+    "accession": "Accession no.",
+    "bookTitle": "Book title",
+    "author": "Author",
+    "dueOn": "Due date",
+    "issue": "Issue copy",
+    "issued": "Copy issued",
+    "returnCopy": "Record return",
+    "returned": "Return recorded",
+    "copyName": "{{title}} ({{accession}})",
+    "history": "Loan history",
+    "borrower": "Borrower",
+    "issuedOn": "Issued on",
+    "returnedOn": "Returned on",
+    "emptyCatalog": "No copies found",
+    "emptyLoans": "No loans recorded",
+    "loanIssued": "Issued on {{date}}",
+    "loanDue": "Due on {{date}}",
+    "loanReturned": "Returned on {{date}}",
+    "status": {
+      "AVAILABLE": "Available",
+      "ON_LOAN": "On loan",
+      "OVERDUE": "Overdue",
+      "RETURNED": "Returned"
+    }
+  },
   "error": {
-    "bill_total_wrong": "This school's invoice exceeds the supported total. Reduce its agreed per-student price.",
-    "billing_price_wrong": "Enter a non-negative price with at most two decimal places.",
+    "library_bad_accession": "Enter an accession number of up to 40 characters.",
+    "library_bad_title": "Enter a book title of up to 200 characters.",
+    "library_bad_author": "Enter an author of up to 160 characters.",
+    "library_bad_due": "Choose a due date from today onwards.",
+    "library_already_issued": "This copy is already on loan.",
     "already_reversed": "This payment was reversed already.",
     "concession_wrong": "A concession is a percent from 1 to 100, or an amount in rupees above zero.",
     "due_day_wrong": "The last day to pay is a day from 1 to 28 of the month.",
@@ -1549,15 +1524,17 @@
     "certificate_changed": "Somebody else has answered this in the meantime. Open it again.",
     "fees_open": "This student still has fees to pay. Write why the TC is issued all the same.",
     "student_gone": "This student is no longer at the school.",
+    "bill_total_wrong": "This school's invoice exceeds the supported total. Reduce its agreed per-student price.",
+    "billing_price_wrong": "Enter a non-negative price with at most two decimal places.",
     "too_many_chapters": "A list has at most 60 chapters.",
     "chapter_needed": "Give each chapter a name, up to 200 letters.",
     "syllabus_changed": "Somebody else has changed the syllabus of this class in the meantime. Open it again.",
     "open_as_person_only": "Give this permission to an individual staff member.",
     "open_as_no_parent": "This student has no parent login that can receive the notice.",
     "open_as_reason": "Write why you need to open this login, in 500 characters or fewer.",
+    "homework_photo_limit": "Attach up to three photos with a combined upload size under 5 MB.",
     "already_admitted": "This child has been admitted already.",
-    "stage_wrong": "This step does not fit where the enquiry stands now. Load the page again.",
-    "homework_photo_limit": "Attach up to three photos with a combined upload size under 5 MB."
+    "stage_wrong": "This step does not fit where the enquiry stands now. Load the page again."
   },
   "fees": {
     "tab": {
@@ -1815,6 +1792,7 @@
     "right": "Does nothing now: this part is switched off at your school."
   },
   "home": {
+    "library": "Library",
     "soonTag": "Soon",
     "actions": "Quick actions",
     "callSchool": "Call school",
@@ -2187,6 +2165,11 @@
       "line": "Homework for each class, and who has done it.",
       "off": "Nobody can give homework or note who has done it, and families see none. What is there stays, and the office can still look at it."
     },
+    "LIBRARY": {
+      "name": "Library",
+      "line": "Book copies, lending, and returns.",
+      "off": "The library catalog and loans will be unavailable in the panel and app."
+    },
     "EXAMS": {
       "name": "Exams and report cards",
       "line": "Gradebook of each class, and report cards."
@@ -2403,10 +2386,6 @@
     }
   },
   "rights": {
-    "OPEN_AS": {
-      "name": "Open as another user",
-      "line": "Preview an eligible school login for support. The school admin grants this right to individual staff members."
-    },
     "title": "Roles and rights",
     "text": "Decide what each role may do. Every change is saved at once.",
     "lookOnly": "You can look, but not change",
@@ -2614,6 +2593,14 @@
       "name": "Publish report cards",
       "line": "Look at the report cards of every class before they go out, publish them to the families, and publish a corrected one with a reason."
     },
+    "SEE_LIBRARY": {
+      "name": "See the library",
+      "line": "Find copies, see their availability, and look at their loans. Borrowers are named only where you can see their student records."
+    },
+    "MANAGE_LIBRARY": {
+      "name": "Manage the library",
+      "line": "Add and edit copies, and record returns. To issue a copy you also need permission to see the student borrowing it."
+    },
     "SEE_FEES": {
       "name": "See fees",
       "line": "What each student has to pay, what was paid, the receipts, and the fees of the day."
@@ -2637,6 +2624,10 @@
     "ISSUE_CERTIFICATES": {
       "name": "Issue certificates",
       "line": "Bonafide and character certificates, with a number. A TC also needs the right to change students: the student leaves with it."
+    },
+    "OPEN_AS": {
+      "name": "Open as another user",
+      "line": "Preview an eligible school login for support. The school admin grants this right to individual staff members."
     },
     "CHANGE_SYLLABUS": {
       "name": "Change the syllabus",
@@ -3717,5 +3708,72 @@
     "stopFailed": "Closed on this device. The server could not confirm Stop. The session expires within 15 minutes.",
     "history": "Open as sessions",
     "auditWho": "{{opener}} viewing as {{target}}"
+  },
+  "admissions": {
+    "text": "Every family who asks about a place comes here, whether they call, come to the gate or write. Take each one a step further as the family comes closer.",
+    "add": "Add enquiry",
+    "show": "Show",
+    "view": {
+      "OPEN": "Open enquiries",
+      "ADMITTED": "Admitted",
+      "CLOSED": "Not coming"
+    },
+    "stageLabel": "Stage",
+    "stage": {
+      "NEW": "New enquiry",
+      "VISITED": "Visited the school",
+      "FORM_FILLED": "Form filled",
+      "ADMITTED": "Admitted",
+      "CLOSED": "Not coming"
+    },
+    "next": {
+      "NEW": "Visited the school",
+      "VISITED": "Form filled"
+    },
+    "admit": "Admit",
+    "formChange": "Change the form",
+    "close": "Not coming",
+    "openAgain": "Open again",
+    "counts": "Open: {{open}}. New, with no step yet: {{new}}.",
+    "none": {
+      "OPEN": "No open enquiries",
+      "ADMITTED": "Nobody has been admitted from an enquiry yet",
+      "CLOSED": "No enquiry is closed"
+    },
+    "noneText": "Add an enquiry when a family calls or comes to the gate.",
+    "child": "Child",
+    "childName": "Name of the child",
+    "classWanted": "Class wanted",
+    "asked": "Asked on",
+    "year": "School year",
+    "thisYear": "{{year}}, this year",
+    "nextYear": "{{year}}, next year",
+    "phoneHelp": "The parent's mobile number, 10 digits.",
+    "source": "How they came",
+    "sources": {
+      "VISIT": "At the school",
+      "PHONE": "Phone call",
+      "WEBSITE": "Website",
+      "REFERRED": "Another family told them",
+      "OTHER": "Other"
+    },
+    "notes": "Notes of the office",
+    "notesHelp": "Only the office sees them. Up to 500 letters.",
+    "editTitle": "Enquiry about {{name}}",
+    "formText": "What the family told you. The child gets a place only when you admit.",
+    "visitedAsk": "Has the family of {{name}} visited the school?",
+    "visitedSaid": "Marked as visited",
+    "closeAsk": "Is {{name}} not coming?",
+    "closeText": "The enquiry leaves the open list. You can open it again later.",
+    "closed": "Closed",
+    "openAsk": "Open the enquiry about {{name}} again?",
+    "opened": "Opened again",
+    "formTitle": "Admission form of {{name}}",
+    "formFilledText": "What the form says. It fills the student form when you admit.",
+    "formSaid": "The form is noted",
+    "admitTitle": "Admit {{name}}",
+    "admitText": "The student form, filled from the enquiry. Check it and the admission no. The child joins in {{year}}.",
+    "admitted": "{{name}} is added to class {{class}}. The admission no. and the student's code slip are ready to print.",
+    "yearOver": "The year {{year}} is over. Choose the year the child wants now."
   }
 }

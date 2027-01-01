@@ -41,6 +41,7 @@ const parts: { key: keyof typeof icons; text?: string; to?: Href; roles: Me["rol
   { key: "payslips", to: "/payslips", roles: ["SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT", "TEACHER", "DRIVER", "OTHER_STAFF"], module: "PAYROLL" },
   { key: "complaints", text: "writeSchool", to: "/requests", roles: ["PARENT"], module: "REQUESTS" },
   { key: "certificates", to: "/certificates", roles: ["PARENT"], module: "CERTIFICATES" },
+  { key: "homework", text: "library", to: "/library", roles: ["PARENT", "STUDENT"], module: "LIBRARY" },
   { key: "meetings", roles: ["PARENT", "TEACHER"] },
 ];
 

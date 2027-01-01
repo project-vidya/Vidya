@@ -723,6 +723,15 @@ table!(school class_subjects "class_subjects" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, academic_year_id: u64, class_id: u64, subject_id: u64, optional: bool,
 });
+table!(school library_copies "library_copies" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, accession_no: String, title: String, author: Option<String>,
+});
+table!(school library_loans "library_loans" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, copy_id: u64, student_id: u64, client_id: String, issued_by: u64,
+    issued_on: Date, due_on: Date, returned_on: Option<Date>, open_copy_id: Option<u64>,
+});
 table!(school students "students" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, user_id: Option<u64>, admission_no: String, name: String,

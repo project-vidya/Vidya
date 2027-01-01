@@ -21,6 +21,7 @@ pub mod files;
 pub mod gradebook;
 pub mod homework;
 pub mod import;
+pub mod library;
 mod limits;
 pub mod look;
 pub mod models;
@@ -607,6 +608,29 @@ fn billing_routes() -> OpenApiRouter<App> {
     owner.merge(with(&[SeeSchool], new().routes(routes!(billing::my_bills))))
 }
 
+#[inline(never)]
+fn library_routes() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    let catalog = with(
+        &[SeeLibrary],
+        new()
+            .routes(routes!(library::library_catalog))
+            .routes(routes!(library::library_history)),
+    );
+    let circulation = with(
+        &[ManageLibrary],
+        new()
+            .routes(routes!(library::add_library_copy))
+            .routes(routes!(library::edit_library_copy))
+            .routes(routes!(library::issue_library_copy))
+            .routes(routes!(library::return_library_copy)),
+    );
+    let family = new()
+        .routes(routes!(library::my_library_loans))
+        .layer(Extension(Allowed(Need::Anyone)));
+    part_of(Module::Library, catalog.merge(circulation).merge(family))
+}
+
 /// Every route, who may use it, and its module when it has one. A school route without `Allowed` answers 500, never data.
 fn api() -> OpenApiRouter<App> {
     let new = OpenApiRouter::new;
@@ -1063,6 +1087,7 @@ fn api() -> OpenApiRouter<App> {
         .merge(results_of_families())
         .merge(bus_stop_routes())
         .merge(family_desk_routes())
+        .merge(library_routes())
         .merge(syllabus_routes())
         .merge(admissions_routes())
         .merge(billing_routes())
