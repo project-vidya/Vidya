@@ -1,5 +1,6 @@
 pub mod attendance;
 pub mod auth;
+pub mod billing;
 pub mod bus;
 pub mod bus_stops;
 pub mod byhand;
@@ -450,6 +451,19 @@ fn bus_stop_routes() -> OpenApiRouter<App> {
     office.merge(driver).merge(parents)
 }
 
+/// Vidya's own bill: the platform owner's routes, guarded by `SuperAuth` in each handler, and the page of
+/// the school, which only reads its own.
+#[inline(never)]
+fn billing_routes() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    let owner = new()
+        .routes(routes!(billing::billing))
+        .routes(routes!(billing::make_bills))
+        .routes(routes!(billing::send_bill))
+        .routes(routes!(billing::mark_bill_paid));
+    owner.merge(with(&[SeeSchool], new().routes(routes!(billing::my_bills))))
+}
+
 /// Every route, who may use it, and its module when it has one. A school route without `Allowed` answers 500, never data.
 fn api() -> OpenApiRouter<App> {
     let new = OpenApiRouter::new;
@@ -895,6 +909,7 @@ fn api() -> OpenApiRouter<App> {
         .merge(everyone)
         .merge(results_of_families())
         .merge(bus_stop_routes())
+        .merge(billing_routes())
         .merge(not_students)
         .merge(parents)
         .merge(driver)

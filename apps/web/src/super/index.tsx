@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { History, Layers, Percent, School } from "lucide-react";
+import { History, IndianRupee, Layers, Percent, School } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes } from "react-router";
@@ -10,6 +10,8 @@ import { CodeField, Field, PasswordField } from "@/common/fields";
 import { Front, Shell } from "@/common/Shell";
 import { FormError, Problem, Spinner } from "@/common/states";
 import { Button } from "@/components/ui/button";
+import { BillingPage } from "./Billing";
+import { NewSchoolPage } from "./NewSchool";
 import { PayrollRulesPage } from "./PayrollRules";
 import { PlansPage } from "./Plans";
 import { SchoolsPage } from "./Schools";
@@ -46,13 +48,16 @@ export default function Super() {
       items={[
         { to: "/super", text: t("nav.schools"), icon: School },
         { to: "/super/plans", text: t("nav.plans"), icon: Layers },
+        { to: "/super/billing", text: t("nav.billing"), icon: IndianRupee },
         { to: "/super/payroll-rules", text: t("nav.payrollRules"), icon: Percent },
         { to: "/super/audit", text: t("nav.audit"), icon: History },
       ]}
     >
       <Routes>
         <Route path="" element={<SchoolsPage />} />
+        <Route path="new-school" element={<NewSchoolPage />} />
         <Route path="plans" element={<PlansPage />} />
+        <Route path="billing" element={<BillingPage />} />
         <Route path="payroll-rules" element={<PayrollRulesPage />} />
         <Route path="audit" element={<Audit area="super" load={loadAudit} />} />
         <Route path="*" element={<Navigate to="/super" replace />} />
