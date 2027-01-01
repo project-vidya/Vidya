@@ -2756,6 +2756,7 @@
     "lessonsInPanel": "Who takes them is chosen in the school panel on a computer, under “Substitute teachers”."
   },
   "homework": {
+    "photoConflict": "The homework changed. Review the current photos and select any new photos again before saving.",
     "today": "Today",
     "tomorrow": "Tomorrow",
     "due": "Last day: {{day}}",

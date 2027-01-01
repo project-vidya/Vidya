@@ -110,6 +110,9 @@ function Form({ places, row, calendar, section }: { places: Schema["HomeworkPlac
     },
     onError: async (e) => {
       if (!row || codeOf(e) !== "homework_changed") return;
+      setPhotos([]);
+      setRemoved([]);
+      setPhotoError(t("homework.photoConflict"));
       await client.refetchQueries({ queryKey: oneKey(row.id) });
       seen.current = client.getQueryData<Schema["HomeworkDetail"]>(oneKey(row.id))?.version;
     },

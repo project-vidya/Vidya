@@ -179,6 +179,7 @@ function Newer({ d }: { d: Detail }) {
       <p className="font-bold">{now.title}</p>
       {now.body && <p className="whitespace-pre-line">{now.body}</p>}
       <p>{t("homeworkPanel.dueOn")}: {weekdayText(now.due_on)} {dayText(now.due_on)}</p>
+      <HomeworkPhotos homework={now.id} photoIds={now.photo_ids} canEdit={false} />
     </div>
   );
 }
@@ -233,9 +234,17 @@ function Assignment({ d }: { d: Detail }) {
   const askChange = () => {
     // The newest that this person was shown
     let seen = d.version;
+    const fields = (now: Detail, conflict = false) => (
+      <>
+        <Newer d={d} />
+        <Fields d={d} today={today()} classes={[d.class_name]} />
+        {conflict && <p role="alert">{t("homework.photoConflict")}</p>}
+        <HomeworkPhotos key={now.version} homework={d.id} photoIds={now.photo_ids} canEdit />
+      </>
+    );
     setAsk({
       title: t("homeworkPanel.changeAsk"), text: t("homeworkPanel.changeText"),
-      fields: <><Newer d={d} /><Fields d={d} today={today()} classes={[d.class_name]} /><HomeworkPhotos homework={d.id} photoIds={d.photo_ids} canEdit /></>,
+      fields: fields(d),
       run: async (f) => {
         try {
           const body = { ...readFields(f), version: seen, remove_photos: f.getAll("remove_photos").map(Number) };
@@ -255,6 +264,7 @@ function Assignment({ d }: { d: Detail }) {
             const now = await load(d.id);
             client.setQueryData(keyOf(d.id), now);
             seen = now.version;
+            setAsk((current) => current && { ...current, fields: fields(now, true) });
           }
           throw e;
         }
