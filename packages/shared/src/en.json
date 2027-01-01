@@ -1325,6 +1325,7 @@
     "password_length": "Password needs 6 to 64 letters or digits",
     "twice_in_file": "Is twice in this file",
     "parent_id_taken": "This parent ID belongs to somebody else. Choose another ID.",
+    "bad_push_registration": "This phone could not be registered for alerts.",
     "empty_message": "Please write a title and a message.",
     "message_too_long": "This text is too long.",
     "nobody_to_send": "There is nobody to send this to.",
@@ -1831,6 +1832,8 @@
     "requests": "Requests from parents: {{n}}"
   },
   "notify": {
+    "alertTitle": "New message",
+    "alertBody": "Open the app to read your message.",
     "none": "No circulars yet",
     "noneText": "Messages from the school come here.",
     "noneSent": "Nothing sent yet",

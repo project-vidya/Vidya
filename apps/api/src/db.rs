@@ -5,7 +5,7 @@
 //! handler. Without a school there is no `SchoolDb`, so forgetting it does not compile.
 
 use crate::{error::Res, models::*, modules::Module};
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 use sea_orm::{
     sea_query::{
         Condition,
@@ -86,6 +86,77 @@ impl Db {
         tokio::spawn(async move { db.begin_with_config(level, None).await })
             .await
             .map_err(|e| DbErr::Custom(e.to_string()))?
+    }
+
+    /// The demo worker claims only its own jobs, across schools. It opens the scoped database
+    /// separately after the short claim transaction has committed.
+    pub(crate) async fn claim_demo_push(&self) -> Result<Option<PushClaim>, DbErr> {
+        use jobs::{Column as J, Entity as E};
+        use sea_query::{LockBehavior, LockType};
+        let tx = self.begin().await?;
+        let now = Utc::now();
+        let pending = Condition::all()
+            .add(J::Status.eq("QUEUED"))
+            .add(J::RunAt.lte(now));
+        let abandoned = Condition::all()
+            .add(J::Status.eq("RUNNING"))
+            .add(J::LockedUntil.lte(now));
+        let job = E::find()
+            .filter(J::Kind.eq(PUSH_DEMO))
+            .filter(J::SchoolId.is_not_null())
+            .filter(Condition::any().add(pending).add(abandoned))
+            .order_by_asc(J::RunAt)
+            .order_by_asc(J::Id)
+            .lock_with_behavior(LockType::Update, LockBehavior::SkipLocked)
+            .one(&tx)
+            .await?;
+        let claim = if let Some(job) = job {
+            let school = job
+                .school_id
+                .map(SchoolId)
+                .ok_or_else(|| DbErr::Custom("push job without school".into()))?;
+            let attempt = job.attempts.saturating_add(1);
+            let mut row: jobs::ActiveModel = job.into();
+            row.status = Set("RUNNING".into());
+            row.attempts = Set(attempt);
+            row.locked_until = Set(Some(now + TimeDelta::seconds(60)));
+            let job = row.update(&tx).await?;
+            Some(PushClaim {
+                school,
+                job,
+                attempt,
+            })
+        } else {
+            None
+        };
+        tx.commit().await?;
+        Ok(claim)
+    }
+
+    /// A worker whose lease was replaced or expired cannot change the new result.
+    pub(crate) async fn finish_demo_push(
+        &self,
+        claim: &PushClaim,
+        status: &str,
+        reason: Option<&str>,
+        run_at: DateTime<Utc>,
+    ) -> Result<bool, DbErr> {
+        use jobs::{Column as J, Entity as E};
+        use sea_query::Expr;
+        let changed = E::update_many()
+            .filter(J::Id.eq(claim.job.id))
+            .filter(J::SchoolId.eq(claim.school.get()))
+            .filter(J::Kind.eq(PUSH_DEMO))
+            .filter(J::Status.eq("RUNNING"))
+            .filter(J::Attempts.eq(claim.attempt))
+            .filter(J::LockedUntil.gt(Utc::now()))
+            .col_expr(J::Status, Expr::value(status))
+            .col_expr(J::LastError, Expr::value(reason))
+            .col_expr(J::RunAt, Expr::value(run_at))
+            .col_expr(J::LockedUntil, Expr::value(Option::<DateTime<Utc>>::None))
+            .exec(&self.0)
+            .await?;
+        Ok(changed.rows_affected == 1)
     }
 
     pub async fn healthy(&self) -> bool {
@@ -343,6 +414,183 @@ impl<S> Scoped<S> {
             .exec(&self.tx)
             .await?
             .rows_affected)
+    }
+}
+
+const PUSH_DEMO: &str = "push_demo";
+const PUSH_FCM: &str = "push_fcm";
+
+pub(crate) struct PushClaim {
+    pub school: SchoolId,
+    pub job: jobs::Model,
+    pub attempt: u8,
+}
+
+pub(crate) struct PushBinding<'a> {
+    pub installation: &'a str,
+    pub user_id: u64,
+    pub family: &'a str,
+    pub session_order: u64,
+    pub token: &'a str,
+    pub demo: bool,
+}
+
+#[derive(FromQueryResult)]
+struct PushCandidate {
+    delivery_id: u64,
+    user_id: u64,
+    device_id: u64,
+    generation: u64,
+    demo: bool,
+}
+
+impl SchoolDb {
+    /// This is the only cross-school device write. The proof is the hash of the installation
+    /// secret, and ownership can only move to a more recent session. Other installations sharing
+    /// a provider token cannot acquire or revoke this binding. No former owner is returned.
+    pub(crate) async fn bind_push_device(&self, binding: PushBinding<'_>) -> Res<()> {
+        use device_tokens::{Column as D, Entity as E};
+        use sea_query::Expr;
+        let installation = || E::find().filter(D::InstallationHash.eq(binding.installation));
+        // Ensure there is a row to serialize with, including after revocation. On a concurrent
+        // first registration the unique installation key selects the same row.
+        self.insert_or_keep(
+            device_tokens::ActiveModel {
+                user_id: Set(binding.user_id),
+                installation_hash: Set(Some(binding.installation.into())),
+                platform: Set("ANDROID".into()),
+                ..Default::default()
+            },
+            D::Id,
+        )
+        .await?;
+        let row = installation()
+            .lock_exclusive()
+            .one(&self.tx)
+            .await?
+            .ok_or(crate::error::FORBIDDEN)?;
+        if row.session_order > binding.session_order {
+            return Err(crate::error::FORBIDDEN);
+        }
+        let same = row.session_order == binding.session_order
+            && row.token.as_deref() == Some(binding.token)
+            && row.demo == binding.demo;
+        let generation = row.generation + u64::from(!same);
+        let update = E::update_many()
+            .filter(D::Id.eq(row.id))
+            .filter(D::InstallationHash.eq(binding.installation))
+            .col_expr(D::SchoolId, Expr::value(self.school_id()))
+            .col_expr(D::UserId, Expr::value(binding.user_id))
+            .col_expr(D::Token, Expr::value(binding.token))
+            .col_expr(D::Demo, Expr::value(binding.demo))
+            .col_expr(D::SessionFamily, Expr::value(binding.family))
+            .col_expr(D::SessionOrder, Expr::value(binding.session_order))
+            .col_expr(D::Generation, Expr::value(generation))
+            .col_expr(D::LastSeenAt, Expr::value(Utc::now()));
+        // Database errors can include key values. Keep the provider token out of the generic logger.
+        update.exec(&self.tx).await.map_err(|e| {
+            if matches!(e.sql_err(), Some(SqlErr::UniqueConstraintViolation(_))) {
+                crate::error::err(axum::http::StatusCode::CONFLICT, "already_exists")
+            } else {
+                crate::error::internal("could not update push registration")
+            }
+        })?;
+        Ok(())
+    }
+
+    fn revoke_push() -> UpdateMany<device_tokens::Entity> {
+        use device_tokens::{Column as D, Entity as E};
+        use sea_query::Expr;
+        E::update_many()
+            .filter(D::Token.is_not_null())
+            .col_expr(D::Token, Expr::value(Option::<String>::None))
+            .col_expr(D::Generation, Expr::col(D::Generation).add(1))
+    }
+
+    pub(crate) async fn revoke_push_device(
+        &self,
+        user_id: u64,
+        family: &str,
+        installation: &str,
+    ) -> Result<(), DbErr> {
+        use device_tokens::Column as D;
+        self.update(
+            Self::revoke_push()
+                .filter(D::UserId.eq(user_id))
+                .filter(D::SessionFamily.eq(family))
+                .filter(D::InstallationHash.eq(installation)),
+        )
+        .await?;
+        Ok(())
+    }
+
+    pub(crate) async fn revoke_push_devices(
+        &self,
+        users: impl IntoIterator<Item = u64>,
+        family: Option<&str>,
+    ) -> Result<(), DbErr> {
+        use device_tokens::Column as D;
+        let mut q = Self::revoke_push().filter(D::UserId.is_in(users));
+        if let Some(family) = family {
+            q = q.filter(D::SessionFamily.eq(family));
+        }
+        self.update(q).await?;
+        Ok(())
+    }
+
+    /// Take a snapshot of the recipient and registration in the same transaction as the inbox rows.
+    /// Only row references go in the queue. The worker checks them again before every attempt.
+    pub(crate) async fn enqueue_push(&self, notifications: &[u64]) -> Result<(), DbErr> {
+        use device_tokens::{Column as T, Entity as Tokens};
+        use notification_deliveries::{Column as D, Entity as Deliveries};
+        use sea_query::OnConflict;
+        for ids in notifications.chunks(500) {
+            let device: RelationDef = Deliveries::belongs_to(Tokens)
+                .from((D::SchoolId, D::UserId))
+                .to((T::SchoolId, T::UserId))
+                .into();
+            let q = Deliveries::find()
+                .join(JoinType::InnerJoin, device)
+                .filter(D::NotificationId.is_in(ids.iter().copied()))
+                .filter(D::Channel.eq("IN_APP"))
+                .filter(T::Token.is_not_null())
+                .filter(T::SessionFamily.is_not_null())
+                .select_only()
+                .column_as(D::Id, "delivery_id")
+                .column(D::UserId)
+                .column_as(T::Id, "device_id")
+                .columns([T::Generation, T::Demo]);
+            let candidates: Vec<PushCandidate> = self.rows(q).await?;
+            for batch in candidates.chunks(500) {
+                let rows = batch.iter().map(|row| {
+                    let key = format!(
+                        "push:{}:{}:{}",
+                        row.delivery_id, row.device_id, row.generation
+                    );
+                    jobs::ActiveModel {
+                        school_id: Set(Some(self.school_id())),
+                        kind: Set(if row.demo { PUSH_DEMO } else { PUSH_FCM }.into()),
+                        payload: Set(serde_json::json!({
+                            "delivery_id": row.delivery_id,
+                            "user_id": row.user_id,
+                            "device_id": row.device_id,
+                            "generation": row.generation,
+                        })),
+                        dedupe_key: Set(Some(key)),
+                        ..Default::default()
+                    }
+                });
+                Insert::many(rows)
+                    .on_conflict(
+                        OnConflict::column(jobs::Column::DedupeKey)
+                            .do_nothing_on([jobs::Column::Id])
+                            .to_owned(),
+                    )
+                    .exec_without_returning(&self.tx)
+                    .await?;
+            }
+        }
+        Ok(())
     }
 }
 

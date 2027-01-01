@@ -8,9 +8,10 @@ import { useEffect } from "react";
 import { AppState } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import "@/i18n";
-import { startAlerts } from "@/alerts";
+import { startAlerts, startInboxPoll } from "@/alerts";
 import { useSending } from "@/attendance";
 import { pageOf } from "@/messages";
+import { syncPush, watchPush } from "@/push";
 import { SessionProvider, hasPassword, may, seesAnyWeek, seesAttendance, seesBus, seesChildLeave, seesFeeDesk, seesFees, seesHomework, seesResults, seesSyllabus, seesMyDays, seesMyLeave, seesParentRequests, seesTimetable, useSession, uses, worksHere } from "@/session";
 import { c } from "@/colors";
 
@@ -36,13 +37,25 @@ function Screens() {
   const ready = !!me && !me.must_change_password;
   const works = !!me && worksHere(me);
   // The app works without alerts, so a problem here stops nothing
-  useEffect(() => { if (ready) startAlerts().catch(() => undefined); }, [ready]);
+  useEffect(() => {
+    if (!ready) return;
+    void startInboxPoll().catch(() => undefined);
+    void startAlerts().catch(() => undefined);
+    void syncPush().catch(() => undefined);
+    return watchPush();
+  }, [ready]);
   useSending(ready);
   const pressed = useLastNotificationResponse();
   useEffect(() => {
     if (!ready || !pressed) return;
     clearLastNotificationResponse();
-    const about = pressed.notification.request.content.data?.about as About | undefined;
+    const data = pressed.notification.request.content.data;
+    if (data?.screen === "inbox") {
+      void client.invalidateQueries({ queryKey: ["inbox"] });
+      router.navigate("/notifications");
+      return;
+    }
+    const about = data?.about as About | undefined;
     // The page can be open already, with what was there before the message
     void client.invalidateQueries({ queryKey: [about === "SUBSTITUTE" ? "timetable" : about === "PAYSLIP" ? "payslips" : about?.startsWith("STUDENT_") ? "studentLeave" : "leave"] });
     router.navigate(pageOf(me, about ?? null) ?? "/notifications");

@@ -103,6 +103,7 @@ pub(crate) struct About {
 /// student, those about the student go too. The caller holds the students and then the logins.
 pub(crate) async fn tell(db: &SchoolDb, all: Vec<About>) -> Res<()> {
     let mut rows = vec![];
+    let mut ids = Vec::with_capacity(all.len());
     // One by one, because each is asked for its number
     for m in all {
         let id = db
@@ -117,6 +118,7 @@ pub(crate) async fn tell(db: &SchoolDb, all: Vec<About>) -> Res<()> {
                 ..Default::default()
             })
             .await?;
+        ids.push(id);
         let to = m.to.into_iter();
         rows.extend(to.map(|user| notification_deliveries::ActiveModel {
             notification_id: Set(id),
@@ -126,7 +128,8 @@ pub(crate) async fn tell(db: &SchoolDb, all: Vec<About>) -> Res<()> {
             ..Default::default()
         }));
     }
-    Ok(db.insert_many(rows).await?)
+    db.insert_many(rows).await?;
+    Ok(db.enqueue_push(&ids).await?)
 }
 
 /// A message in the name of the school, which somebody of the office sends.
@@ -167,6 +170,7 @@ pub(crate) async fn send_from_office(a: &Auth, m: FromOffice) -> Res<u64> {
                 ..Default::default()
             });
     a.db.insert_many(rows.collect()).await?;
+    a.db.enqueue_push(&[id]).await?;
     let mut after = json!({ "to": m.audience, "role": m.role, "people": count, "title": m.title });
     if let Some(section) = &m.section {
         after["section"] = json!(section.label());
@@ -184,7 +188,7 @@ pub(crate) async fn send_from_office(a: &Auth, m: FromOffice) -> Res<u64> {
 }
 
 /// The logins of a section: the students who are in it now, their parents, and its teachers this year.
-async fn people_of_class(db: &SchoolDb, section: u64) -> Res<BTreeSet<u64>> {
+pub(crate) async fn people_of_class(db: &SchoolDb, section: u64) -> Res<BTreeSet<u64>> {
     use teacher_assignments::Column as Ta;
     let year = current_year(db).await?.id;
     let q = active_enrolled(year).filter(student_enrollments::Column::SectionId.eq(section));

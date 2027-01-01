@@ -386,6 +386,8 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("PUT /me/two-step", "ARCTDOP", "", ""),
     ("GET /me/notifications", "ARCTDOPS", "", ""),
     ("PUT /me/notifications/seen", "ARCTDOPS", "", ""),
+    ("PUT /me/push-device", "ARCTDOPS", "", ""),
+    ("DELETE /me/push-device", "ARCTDOPS", "", ""),
     ("GET /dashboard", "ARC", "SEE_SCHOOL", ""),
     ("GET /classes", "ARCT", "SEE_STUDENTS|SEE_SCHOOL", ""),
     ("GET /me/classes", "ARCTDO", "", ""),
@@ -2006,6 +2008,229 @@ async fn forgotten_password_goes_through_the_office() {
             .status,
         200
     );
+}
+
+#[tokio::test]
+async fn push_demo_uses_the_current_device_and_only_unread_deliveries() {
+    use sea_orm::{ColumnTrait, Database, EntityTrait, QueryFilter, sea_query::Expr};
+    use vidya_api::{
+        models::{Role, device_tokens as d, jobs as j},
+        push::{DemoResult, run_demo_once},
+    };
+    let app = app(219).await;
+    let session = Arc::new(Settings::from_env().await.unwrap());
+    let school = "PUSH01";
+    let other_school = "PUSH02";
+    let admin = school_with_rights(&app, school).await;
+    let other_admin = school_with_rights(&app, other_school).await;
+    person(&app, school, "ACC1", Role::Accountant).await;
+    person(&app, other_school, "ACC1", Role::Accountant).await;
+    let one = try_login(&app, school, "ACC1", seed::PASSWORD).await.body;
+    let first = one["access_token"].as_str().unwrap();
+    let install = vidya_api::crypto::random_token();
+    let secret_hash = vidya_api::crypto::sha256(&install);
+    let endpoint = "/me/push-device";
+    let demo = json!({ "installation": install, "provider": "demo" });
+    let revoke = json!({ "installation": install });
+    let publish = async |token: &str, title: &str| {
+        ok(
+            &app,
+            "POST",
+            "/notifications",
+            token,
+            json!({
+                "title": title, "body": "This is private and stays in the inbox.",
+                "audience": { "to": "PEOPLE", "login_ids": ["ACC1"] },
+            }),
+        )
+        .await;
+    };
+    assert_eq!(
+        send(&app, "PUT", endpoint, "", Some(demo.clone()))
+            .await
+            .status,
+        401
+    );
+    refused(
+        &app,
+        "PUT",
+        endpoint,
+        first,
+        json!({
+            "installation": "bad", "provider": "fcm", "token": "test"
+        }),
+        "bad_push_registration",
+    )
+    .await;
+
+    publish(&admin, "Push demo: historical").await;
+    ok(&app, "PUT", endpoint, first, demo.clone()).await;
+    assert_eq!(run_demo_once(&session).await.unwrap(), DemoResult::Empty);
+    let device = async |school: &str| {
+        school_db(school)
+            .await
+            .one(d::Entity::find().filter(d::Column::InstallationHash.eq(&secret_hash)))
+            .await
+            .unwrap()
+    };
+    let initial = device(school).await.unwrap();
+    let refresh = json!({ "refresh_token": one["refresh_token"] });
+    let new = ok(&app, "POST", "/auth/refresh", "", refresh).await;
+    let renewed = new["access_token"].as_str().unwrap();
+    ok(&app, "PUT", endpoint, renewed, demo.clone()).await;
+    let reread = device(school).await.unwrap();
+    assert_eq!(reread.id, initial.id);
+    assert_eq!(reread.generation, initial.generation);
+
+    publish(&other_admin, "Push demo: outside school").await;
+    publish(&admin, "Push demo: concurrent workers").await;
+    let db = Database::connect(std::env::var("DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    let job = j::Entity::find()
+        .filter(j::Column::SchoolId.eq(school_id(school).await))
+        .filter(j::Column::Kind.eq("push_demo"))
+        .filter(j::Column::Status.eq("QUEUED"))
+        .one(&db)
+        .await
+        .unwrap()
+        .unwrap();
+    let lease = async |seconds: i64| {
+        j::Entity::update_many()
+            .filter(j::Column::Id.eq(job.id))
+            .col_expr(j::Column::Status, Expr::value("RUNNING"))
+            .col_expr(j::Column::Attempts, Expr::value(1_u8))
+            .col_expr(
+                j::Column::LockedUntil,
+                Expr::value(chrono::Utc::now() + chrono::TimeDelta::seconds(seconds)),
+            )
+            .exec(&db)
+            .await
+            .unwrap();
+    };
+    lease(60).await;
+    assert_eq!(run_demo_once(&session).await.unwrap(), DemoResult::Empty);
+    lease(-1).await;
+    let (a, b) = tokio::join!(run_demo_once(&session), run_demo_once(&session));
+    let outcomes = [a.unwrap(), b.unwrap()];
+    assert!(outcomes.contains(&DemoResult::Simulated), "{outcomes:?}");
+    assert!(outcomes.contains(&DemoResult::Empty), "{outcomes:?}");
+    let settled = j::Entity::find_by_id(job.id)
+        .one(&db)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((settled.status.as_str(), settled.attempts), ("DONE", 2));
+
+    publish(&admin, "Push demo: read before the worker").await;
+    let latest = get(&app, "/me/notifications", renewed).await["rows"][0]["id"].clone();
+    ok(
+        &app,
+        "PUT",
+        "/me/notifications/seen",
+        renewed,
+        json!({ "up_to_id": latest }),
+    )
+    .await;
+    assert_eq!(run_demo_once(&session).await.unwrap(), DemoResult::Skipped);
+
+    publish(&admin, "Push demo: phone has moved").await;
+    let other = try_login(&app, other_school, "ACC1", seed::PASSWORD)
+        .await
+        .body;
+    let second = other["access_token"].as_str().unwrap();
+    ok(&app, "PUT", endpoint, second, demo.clone()).await;
+    let moved = device(other_school).await.unwrap();
+    assert_eq!(moved.id, initial.id);
+    assert!(moved.generation > initial.generation);
+    assert!(device(school).await.is_none());
+    assert_eq!(
+        send(&app, "PUT", endpoint, renewed, Some(demo.clone()))
+            .await
+            .status,
+        403
+    );
+    ok(&app, "DELETE", endpoint, renewed, revoke.clone()).await;
+    assert!(device(other_school).await.unwrap().token.is_some());
+    assert_eq!(run_demo_once(&session).await.unwrap(), DemoResult::Skipped);
+
+    publish(&other_admin, "Push demo: after logout").await;
+    ok(
+        &app,
+        "POST",
+        "/auth/logout",
+        "",
+        json!({ "refresh_token": other["refresh_token"] }),
+    )
+    .await;
+    assert_eq!(run_demo_once(&session).await.unwrap(), DemoResult::Skipped);
+    assert!(device(other_school).await.unwrap().token.is_none());
+    assert_eq!(
+        send(&app, "PUT", endpoint, second, Some(demo)).await.status,
+        401
+    );
+    assert_eq!(run_demo_once(&session).await.unwrap(), DemoResult::Empty);
+}
+
+#[tokio::test]
+async fn push_demo_checks_child_links_again_after_an_attendance_message() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+    use vidya_api::{
+        models::{guardians as g, student_guardians as l},
+        push::{DemoResult, run_demo_once},
+    };
+    let app = app(220).await;
+    let school = "PUSH03";
+    let (admin, section, _) = school_with_days(&app, school).await;
+    let (student, _, mother) = pupil(&app, &admin, "1", "A", "Geeta").await;
+    let parent = first_login_token(&app, school, &mother).await;
+    let session = Arc::new(Settings::from_env().await.unwrap());
+    let installation = vidya_api::crypto::random_token();
+    ok(
+        &app,
+        "PUT",
+        "/me/push-device",
+        &parent,
+        json!({ "installation": installation, "provider": "demo" }),
+    )
+    .await;
+    done(mark(&app, &admin, section, today(), &[(student, "ABSENT")], None).await);
+    assert_eq!(absences(&app, &parent).await.len(), 1);
+
+    // Leave the inbox row in place on purpose to test the worker's independent relationship check.
+    let db = school_db(school).await;
+    let guardian = db
+        .one(g::Entity::find().filter(g::Column::UserId.eq(mother["user_id"].as_u64().unwrap())))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        db.delete(l::Entity::delete_many().filter(l::Column::GuardianId.eq(guardian.id)))
+            .await
+            .unwrap(),
+        1
+    );
+    db.commit().await.unwrap();
+    assert_eq!(run_demo_once(&session).await.unwrap(), DemoResult::Skipped);
+
+    // Explicit unsubscribe is scoped to the session and is safe to repeat.
+    for _ in 0..2 {
+        ok(
+            &app,
+            "DELETE",
+            "/me/push-device",
+            &parent,
+            json!({ "installation": installation }),
+        )
+        .await;
+    }
+    let db = school_db(school).await;
+    let device = db
+        .one(vidya_api::models::device_tokens::Entity::find())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(device.token.is_none());
 }
 
 #[tokio::test]

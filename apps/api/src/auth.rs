@@ -55,15 +55,25 @@ struct Claims {
     school: u64,
     epoch: u32,
     exp: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    family: Option<String>,
 }
 
-fn sign(app: &App, aud: &str, sub: u64, school: u64, epoch: u32) -> Res<String> {
+fn sign(
+    app: &App,
+    aud: &str,
+    sub: u64,
+    school: u64,
+    epoch: u32,
+    family: Option<String>,
+) -> Res<String> {
     let claims = Claims {
         aud: aud.into(),
         sub,
         school,
         epoch,
         exp: (Utc::now() + TimeDelta::minutes(ACCESS_MINUTES)).timestamp(),
+        family,
     };
     encode(app, claims)
 }
@@ -106,6 +116,7 @@ pub(crate) fn preview_token(app: &App, row: &open_as_sessions::Model) -> Res<Str
             school: row.school_id,
             epoch: row.opener_epoch,
             exp: row.expires_at.timestamp(),
+            family: None,
         },
     )?;
     Ok(format!("{PREVIEW}{token}"))
@@ -199,6 +210,7 @@ pub struct Auth {
     pub rights: Rights,
     pub actor: Actor,
     pub(crate) preview: Option<open_as::Scope>,
+    pub(crate) session_family: Option<String>,
     /// The module of this route is off, and it only shows what is left from before.
     pub looking_back: bool,
     /// What the route asks, to check again after `away`.
@@ -266,6 +278,7 @@ impl Auth {
             rights: who.rights,
             actor,
             preview: None,
+            session_family: None,
             looking_back: who.looking_back,
             asks,
         }
@@ -283,6 +296,7 @@ impl Auth {
             user,
             actor,
             asks,
+            session_family,
             ..
         } = self;
         let school = SchoolId::trusted(db.school_id());
@@ -290,7 +304,9 @@ impl Auth {
         let done = work.await?;
         let db = app.db.school(school).await?;
         let who = signed_in(&db, user.id, user.session_epoch, asks).await?;
-        Ok((Auth::new(db, who, actor, asks), done))
+        let mut a = Auth::new(db, who, actor, asks);
+        a.session_family = session_family;
+        Ok((a, done))
     }
 }
 
@@ -317,7 +333,9 @@ impl FromRequestParts<App> for Auth {
             id: who.user.id,
             ip,
         };
-        Ok(Auth::new(db, who, actor, asks))
+        let mut a = Auth::new(db, who, actor, asks);
+        a.session_family = c.family;
+        Ok(a)
     }
 }
 
@@ -740,10 +758,11 @@ async fn open_session(
     device: Option<String>,
 ) -> Res<Session> {
     let secret = crypto::random_token();
+    let family = family.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let days = days_of(&roles_of(db, user.id).await?);
     db.insert(refresh_tokens::ActiveModel {
         user_id: Set(user.id),
-        family: Set(family.unwrap_or_else(|| uuid::Uuid::new_v4().to_string())),
+        family: Set(family.clone()),
         token_hash: Set(crypto::sha256(&secret)),
         device: Set(device),
         expires_at: Set(Utc::now() + TimeDelta::days(days)),
@@ -751,7 +770,14 @@ async fn open_session(
     })
     .await?;
     Ok(Session {
-        access_token: sign(app, "school", user.id, db.school_id(), user.session_epoch)?,
+        access_token: sign(
+            app,
+            "school",
+            user.id,
+            db.school_id(),
+            user.session_epoch,
+            Some(family),
+        )?,
         refresh_token: Some(format!("{}.{secret}", db.school_id())),
         must_change_password: user.must_change_password,
         days,
@@ -774,7 +800,7 @@ async fn open_super_session(
     })
     .await?;
     Ok(Session {
-        access_token: sign(app, "super", a.id, 0, a.session_epoch)?,
+        access_token: sign(app, "super", a.id, 0, a.session_epoch, None)?,
         refresh_token: Some(secret),
         must_change_password: false,
         // The row above ends it earlier
@@ -827,6 +853,8 @@ pub async fn sign_out_everywhere(db: &SchoolDb, user_ids: &[u64]) -> Res<()> {
             .filter(refresh_tokens::Column::RevokedAt.is_null()),
     )
     .await?;
+    db.revoke_push_devices(user_ids.iter().copied(), None)
+        .await?;
     Box::pin(open_as::signed_out(db, user_ids)).await
 }
 
@@ -1284,9 +1312,11 @@ pub async fn refresh(
             db.update(
                 E::update_many()
                     .col_expr(C::RevokedAt, Expr::value(Utc::now()))
-                    .filter(C::Family.eq(row.family)),
+                    .filter(C::Family.eq(&row.family)),
             )
             .await?;
+            db.revoke_push_devices([row.user_id], Some(&row.family))
+                .await?;
             db.commit().await?;
             return Err(SIGNED_OUT);
         }
@@ -1311,6 +1341,21 @@ pub async fn refresh(
     reply(&app, &h, SCHOOL_COOKIE, session, false)
 }
 
+/// The unexpired refresh token at the end of a live session's rotation chain.
+pub(crate) async fn live_session(db: &SchoolDb, user_id: u64, family: &str) -> Res<bool> {
+    use refresh_tokens::{Column as C, Entity as E};
+    let now = Utc::now();
+    let age = TimeDelta::days(days_of(&roles_of(db, user_id).await?));
+    let q = E::find()
+        .filter(C::UserId.eq(user_id))
+        .filter(C::Family.eq(family))
+        .filter(C::UsedAt.is_null())
+        .filter(C::RevokedAt.is_null())
+        .filter(C::ExpiresAt.gt(now))
+        .filter(C::CreatedAt.gte(now - age));
+    Ok(db.one(q).await?.is_some())
+}
+
 /// Log out on this device
 #[utoipa::path(post, path = "/auth/logout", tag = "login", security(()), responses((status = 204)))]
 pub async fn logout(State(app): State<App>, h: HeaderMap, Json(b): Json<Refresh>) -> Res<Response> {
@@ -1320,12 +1365,15 @@ pub async fn logout(State(app): State<App>, h: HeaderMap, Json(b): Json<Refresh>
     {
         let db = app.db.school(school).await?;
         if let Some(row) = db.one(E::find().filter(C::TokenHash.eq(hash))).await? {
+            lock_users(&db, vec![row.user_id]).await?;
             db.update(
                 E::update_many()
                     .col_expr(C::RevokedAt, Expr::value(Utc::now()))
-                    .filter(C::Family.eq(row.family)),
+                    .filter(C::Family.eq(&row.family)),
             )
             .await?;
+            db.revoke_push_devices([row.user_id], Some(&row.family))
+                .await?;
             db.commit().await?;
         }
     }

@@ -33,5 +33,9 @@ export async function studentLogin(code: string, student_id?: string) {
   const body = { code, school_code: onlySchool, student_id, phone: await thisPhone(), phone_name: phoneName() };
   await login.start(await get(api.POST("/api/v1/auth/student-login", { body })));
 }
+export async function createPushInstallation() {
+  const { phone } = await get(api.POST("/api/v1/auth/phone"));
+  return phone;
+}
 export type { Schema };
 export type Me = Schema["Me"];

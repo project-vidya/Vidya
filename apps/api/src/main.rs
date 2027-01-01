@@ -1,9 +1,9 @@
 use std::{future::IntoFuture, net::SocketAddr, sync::Arc, time::Duration};
 use vidya_api::{
-    Settings, codes, crypto, db::Db, models::super_admins, numbers, openapi, router, seed,
+    Settings, codes, crypto, db::Db, models::super_admins, numbers, openapi, push, router, seed,
 };
 
-/// Commands: serve (default), migrate, seed, openapi, super-admin EMAIL NAME
+/// Commands: serve (default), migrate, seed, openapi, super-admin EMAIL NAME, push-demo
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt().with_target(false).init();
@@ -31,6 +31,27 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "seed" if s.production => return Err("demo data is not allowed in production".into()),
         "seed" => seed::run(&s.db, &s.data_key).await.map_err(|e| e.code)?,
         "super-admin" => super_admin(&s.db, &args[1..]).await?,
+        "push-demo" if s.production => return Err("push demo requires APP_ENV=development".into()),
+        "push-demo" => {
+            let app = Arc::new(s);
+            let stop = stop();
+            tokio::pin!(stop);
+            loop {
+                let result = push::run_demo_once(&app).await.map_err(|e| e.code)?;
+                if result != push::DemoResult::Empty || args.get(1).is_some_and(|v| v == "--once") {
+                    tracing::info!(?result, "push demo");
+                }
+                if args.get(1).is_some_and(|v| v == "--once") {
+                    break;
+                }
+                if result == push::DemoResult::Empty {
+                    tokio::select! {
+                        _ = &mut stop => break,
+                        _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                    }
+                }
+            }
+        }
         "serve" => {
             if let Some(why) = s.files.missing() {
                 return Err(why.into());
