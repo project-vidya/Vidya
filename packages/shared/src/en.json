@@ -29,6 +29,7 @@
     "change": "Change"
   },
   "nav": {
+    "openAsSessions": "Open as sessions",
     "home": "Home",
     "students": "Students",
     "codes": "Student codes",
@@ -986,6 +987,10 @@
     "ip": "Address",
     "system": "System",
     "action": {
+      "open_as_start": "Started viewing as another user",
+      "open_as_end": "Stopped viewing as another user",
+      "open_as_view": "Viewed a page as another user",
+      "open_as_refused": "Open as request refused",
       "logo_changed": "Changed the logo",
       "logo_removed": "Removed the logo",
       "color_changed": "Changed the colour of the school",
@@ -1474,7 +1479,10 @@
     "student_gone": "This student is no longer at the school.",
     "too_many_chapters": "A list has at most 60 chapters.",
     "chapter_needed": "Give each chapter a name, up to 200 letters.",
-    "syllabus_changed": "Somebody else has changed the syllabus of this class in the meantime. Open it again."
+    "syllabus_changed": "Somebody else has changed the syllabus of this class in the meantime. Open it again.",
+    "open_as_person_only": "Give this permission to an individual staff member.",
+    "open_as_no_parent": "This student has no parent login that can receive the notice.",
+    "open_as_reason": "Write why you need to open this login, in 500 characters or fewer."
   },
   "fees": {
     "tab": {
@@ -2310,6 +2318,10 @@
     }
   },
   "rights": {
+    "OPEN_AS": {
+      "name": "Open as another user",
+      "line": "Preview an eligible school login for support. The school admin grants this right to individual staff members."
+    },
     "title": "Roles and rights",
     "text": "Decide what each role may do. Every change is saved at once.",
     "lookOnly": "You can look, but not change",
@@ -3600,5 +3612,21 @@
     "noClass": "{{name}} has no class this year.",
     "myClasses": "My classes",
     "noOwnClass": "You do not teach a class this year."
+  },
+  "openAs": {
+    "twoStep": "First switch on two-step login in My account on the school panel.",
+    "title": "Open as another user",
+    "info": "Read only for up to 15 minutes. The person or the student’s parents will see your name and reason.",
+    "password": "Your own password",
+    "reason": "Reason for opening",
+    "search": "Student name or admission no.",
+    "start": "Open as {{name}}",
+    "viewing": "Viewing as {{name}}",
+    "stop": "Stop",
+    "ended": "This view has ended.",
+    "empty": "There are no pages you can view here.",
+    "stopFailed": "Closed on this device. The server could not confirm Stop. The session expires within 15 minutes.",
+    "history": "Open as sessions",
+    "auditWho": "{{opener}} viewing as {{target}}"
   }
 }

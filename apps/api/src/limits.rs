@@ -63,7 +63,7 @@ impl Drop for Leaving {
 }
 
 /// Runs `work` on a task of its own, which is told when the caller is gone.
-async fn on_its_own<T: Send + 'static>(
+pub(crate) async fn on_its_own<T: Send + 'static>(
     work: impl Future<Output = T> + Send + 'static,
     time: Duration,
 ) -> Res<T> {

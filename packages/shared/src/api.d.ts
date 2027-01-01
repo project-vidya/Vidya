@@ -2330,6 +2330,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/open-as/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The school's openings, newest first. Only the school administrator and principal. */
+        get: operations["sessions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/open-as/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Stop one's own opening with the original login. */
+        delete: operations["stop_open_as"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/parents": {
         parameters: {
             query?: never;
@@ -2611,6 +2645,23 @@ export interface paths {
         get: operations["pdf_by_link"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/people/{id}/open-as": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Open a school login for read-only help. No refresh token or login cookie. */
+        post: operations["start_open_as"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4344,8 +4395,14 @@ export interface components {
             /** Format: int64 */
             id: number;
             ip?: string | null;
+            /** Format: int64 */
+            open_as_id?: number | null;
             /** @description As typed by the person, for what needs one */
             reason?: string | null;
+            /** Format: int64 */
+            target_id?: number | null;
+            target_login?: string | null;
+            target_name?: string | null;
             who?: string | null;
             who_login?: string | null;
         };
@@ -7151,6 +7208,41 @@ export interface components {
              */
             student_id: number;
         };
+        OpenAs: {
+            /** @description The opener's own current password. */
+            password: string;
+            /** @description Sent to the person or the student's parents. 1 to 500 characters. */
+            reason: string;
+        };
+        Opened: {
+            access_token: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
+        Opening: {
+            device: string;
+            /** Format: date-time */
+            ended_at?: string | null;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: int64 */
+            id: number;
+            ip: string;
+            /** Format: int64 */
+            opener_id: number;
+            opener_login_id: string;
+            opener_name: string;
+            reason: string;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: int64 */
+            target_id: number;
+            target_login_id: string;
+            target_name: string;
+        };
         /**
          * @description What becomes of a student at the end of the year
          * @enum {string}
@@ -7281,6 +7373,31 @@ export interface components {
                 student_id?: number | null;
                 /** Format: date-time */
                 updated_at: string;
+            }[];
+            /** Format: int64 */
+            total: number;
+        };
+        Page_Opening: {
+            rows: {
+                device: string;
+                /** Format: date-time */
+                ended_at?: string | null;
+                /** Format: date-time */
+                expires_at: string;
+                /** Format: int64 */
+                id: number;
+                ip: string;
+                /** Format: int64 */
+                opener_id: number;
+                opener_login_id: string;
+                opener_name: string;
+                reason: string;
+                /** Format: date-time */
+                started_at: string;
+                /** Format: int64 */
+                target_id: number;
+                target_login_id: string;
+                target_name: string;
             }[];
             /** Format: int64 */
             total: number;
@@ -7641,7 +7758,7 @@ export interface components {
             starts_at: string;
         };
         /** @enum {string} */
-        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "SEE_MARKS" | "ENTER_MARKS" | "LOCK_MARKS" | "CORRECT_MARKS" | "MANAGE_EXAMS" | "WRITE_REMARKS" | "PUBLISH_REPORT_CARDS" | "SEE_FEES" | "COLLECT_FEES" | "MANAGE_FEES" | "SEE_REQUESTS" | "ANSWER_REQUESTS" | "ISSUE_CERTIFICATES" | "CHANGE_SYLLABUS" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
+        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "SEE_MARKS" | "ENTER_MARKS" | "LOCK_MARKS" | "CORRECT_MARKS" | "MANAGE_EXAMS" | "WRITE_REMARKS" | "PUBLISH_REPORT_CARDS" | "SEE_FEES" | "COLLECT_FEES" | "MANAGE_FEES" | "SEE_REQUESTS" | "ANSWER_REQUESTS" | "ISSUE_CERTIFICATES" | "CHANGE_SYLLABUS" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "OPEN_AS" | "CHANGE_PERMISSIONS";
         PermissionInfo: {
             /** @description Cannot be given to anybody but a school admin */
             admin_only: boolean;
@@ -15166,6 +15283,55 @@ export interface operations {
             };
         };
     };
+    sessions: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_Opening"];
+                };
+            };
+        };
+    };
+    stop_open_as: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     find_parents: {
         parameters: {
             query: {
@@ -15775,6 +15941,47 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    start_open_as: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenAs"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Opened"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

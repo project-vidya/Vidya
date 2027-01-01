@@ -9,6 +9,8 @@ import { Empty, Problem, Spinner } from "./states";
 
 type Row = {
   id: number; who?: string | null; who_login?: string | null; action: string; ip?: string | null; created_at: string;
+  target_name?: string | null;
+  target_login?: string | null;
   before_data?: unknown; after_data?: unknown; reason?: string | null;
 };
 type Thing = Record<string, unknown>;
@@ -152,7 +154,14 @@ export function Audit({ area, load }: { area: string; load: (before?: number) =>
   const columns: Columns<Row> = [
     { id: "when", header: t("audit.when"), cell: ({ row }) => <span className="tabular-nums">{when(row.original.created_at)}</span> },
     ...(area === "admin"
-      ? [{ id: "who", header: t("audit.who"), cell: ({ row }: { row: { original: Row } }) => row.original.who ? `${row.original.who} (${row.original.who_login})` : t("audit.system") }]
+      ? [{ id: "who", header: t("audit.who"), cell: ({ row }: { row: { original: Row } }) => (() => {
+          const { who, who_login, target_name, target_login } = row.original;
+          if (!who) return t("audit.system");
+          const opener = `${who} (${who_login})`;
+          if (!target_name) return opener;
+          const target = target_login ? `${target_name} (${target_login})` : target_name;
+          return t("openAs.auditWho", { opener, target });
+        })() }]
       : []),
     {
       id: "what",

@@ -26,6 +26,7 @@ pub mod models;
 pub mod modules;
 pub mod notify;
 pub mod numbers;
+pub mod open_as;
 pub mod parents;
 pub mod pay;
 pub mod payroll;
@@ -659,6 +660,13 @@ fn api() -> OpenApiRouter<App> {
     )
     .layer(Extension(Allowed(Need::Staff)));
     let groups = [
+        with(&[OpenAs], new().routes(routes!(open_as::start))),
+        new()
+            .routes(routes!(open_as::stop))
+            .layer(Extension(Allowed(Need::Staff))),
+        new()
+            .routes(routes!(open_as::sessions))
+            .layer(Extension(Allowed(Need::ReviewOpenAs))),
         with(
             &[SeeStudents],
             new()
@@ -1047,7 +1055,8 @@ fn api() -> OpenApiRouter<App> {
                 routes!(homework::photos::change_with_photos),
             )),
         ))
-        .merge(photo_uploads());
+        .merge(photo_uploads())
+        .layer(from_fn(open_as::guard));
     OpenApiRouter::new().nest("/api/v1", v1)
 }
 

@@ -125,6 +125,8 @@ pub enum Permission {
     SeeBuses,
     ChangeBuses,
     SeeLog,
+    /// Only given by name. It never changes what somebody can read.
+    OpenAs,
     ChangePermissions,
 }
 use Permission::*;
@@ -437,7 +439,7 @@ impl Changes {
     }
 
     fn of_role(&self, role: Role, permission: Permission) -> Reach {
-        if role == Role::SchoolAdmin || permission.admin_only() {
+        if role == Role::SchoolAdmin || permission.admin_only() || permission == OpenAs {
             return start(role, permission);
         }
         let changed = self.roles.get(&(role, permission)).copied();
@@ -910,7 +912,7 @@ pub async fn list_holders(
 // ── Changing rights ─────────────────────────────────────────────────────────
 
 impl Auth {
-    fn needs_two_step(&self) -> Res<()> {
+    pub(crate) fn needs_two_step(&self) -> Res<()> {
         match self.user.totp_enabled {
             true => Ok(()),
             false => Err(err(StatusCode::FORBIDDEN, "two_step_needed")),
@@ -943,6 +945,9 @@ pub async fn set_role_right(
     }
     if permission.admin_only() {
         return Err(bad("only_admins"));
+    }
+    if permission == OpenAs {
+        return Err(bad("open_as_person_only"));
     }
     if !permission.takes(b.reach) {
         return Err(bad("not_understood"));
@@ -1036,6 +1041,9 @@ pub async fn set_person_right(
     let old = changes.own.get(&(user_id, permission)).copied();
     if old == new {
         return Ok(StatusCode::NO_CONTENT);
+    }
+    if permission == OpenAs {
+        Box::pin(crate::open_as::end_by(db, user_id)).await?;
     }
     let q = user_permissions::Entity::delete_many()
         .filter(P::UserId.eq(user_id))

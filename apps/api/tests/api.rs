@@ -70,21 +70,26 @@ async fn send(app: &Router, method: &str, path: &str, token: &str, body: Option<
     raw(app, r.unwrap()).await
 }
 
-async fn raw(app: &Router, r: Request<Body>) -> Answer {
-    let r = app.clone().oneshot(r).await.unwrap();
-    let status = r.status();
-    let cookie = r
-        .headers()
-        .get("set-cookie")
-        .map(|c| c.to_str().unwrap().into());
-    let bytes = axum::body::to_bytes(r.into_body(), 50_000_000)
-        .await
-        .unwrap();
-    Answer {
-        status,
-        body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        cookie,
-    }
+// Keep the router request future on the heap so large integration tests can await
+// many responses within the default test thread stack.
+fn raw(app: &Router, r: Request<Body>) -> impl std::future::Future<Output = Answer> + use<> {
+    let app = app.clone();
+    Box::pin(async move {
+        let r = app.oneshot(r).await.unwrap();
+        let status = r.status();
+        let cookie = r
+            .headers()
+            .get("set-cookie")
+            .map(|c| c.to_str().unwrap().into());
+        let bytes = axum::body::to_bytes(r.into_body(), 50_000_000)
+            .await
+            .unwrap();
+        Answer {
+            status,
+            body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            cookie,
+        }
+    })
 }
 
 async fn get(app: &Router, path: &str, token: &str) -> Value {
@@ -371,6 +376,9 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("POST /super/billing/bills/{id}/send", "super", "", ""),
     ("PUT /super/billing/bills/{id}/paid", "super", "", ""),
     ("GET /vidya-bills", "ARC", "SEE_SCHOOL", ""),
+    ("POST /people/{id}/open-as", "A", "OPEN_AS", ""),
+    ("DELETE /open-as/{id}", "ARCTDO", "", ""),
+    ("GET /open-as/sessions", "AR", "", ""),
     ("GET /me", "ARCTDOPS", "", ""),
     ("POST /auth/change-password", "ARCTDOP", "", ""),
     ("POST /auth/logout-all", "ARCTDOPS", "", ""),
@@ -1198,6 +1206,7 @@ const NEEDS: &[(&str, &[&str])] = &[
     ("SEE_BUSES", &[]),
     ("CHANGE_BUSES", &["SEE_BUSES", "SEE_STAFF"]),
     ("SEE_LOG", &[]),
+    ("OPEN_AS", &[]),
     ("CHANGE_PERMISSIONS", &[]),
 ];
 
@@ -25453,4 +25462,277 @@ async fn a_new_school_keeps_the_office_head_phone() {
     let head = db.one(head).await.unwrap().unwrap();
     assert_eq!(head.phone.as_deref(), Some("9876543210"));
     assert!(head.must_change_password);
+}
+
+// ── Opening as somebody else ───────────────────────────────────────────────────
+
+fn open_reason() -> Value {
+    json!({"password": seed::PASSWORD, "reason": "  Check the missing homework  "})
+}
+
+#[tokio::test]
+async fn open_as_is_read_only_on_every_route_and_names_both_people() {
+    use vidya_api::models::Role;
+    let app = app(235).await;
+    let school = "AS1";
+    let admin = new_school(&app, school).await;
+    let own = get(&app, "/me", &admin).await["id"].clone();
+    let (teacher, original) = person(&app, school, "T1", Role::Teacher).await;
+    let (head, principal) = person(&app, school, "PRIN1", Role::Principal).await;
+    let (other_admin, _) = person(&app, school, "ADMIN2", Role::SchoolAdmin).await;
+    let path = format!("/people/{teacher}/open-as");
+    refused(
+        &app,
+        "POST",
+        &path,
+        &admin,
+        open_reason(),
+        "two_step_needed",
+    )
+    .await;
+    two_step(school, true).await;
+    for target in [own.as_u64().unwrap(), head, other_admin] {
+        let target = format!("/people/{target}/open-as");
+        refused(&app, "POST", &target, &admin, open_reason(), "forbidden").await;
+    }
+    let foreign = get(&app, "/me", &login(&app, "XYZ01", "D1").await).await;
+    let foreign = format!("/people/{}/open-as", foreign["id"]);
+    refused(&app, "POST", &foreign, &admin, open_reason(), "not_found").await;
+    for reason in ["  ".to_string(), "a".repeat(501)] {
+        let b = json!({"password": seed::PASSWORD, "reason": reason});
+        refused(&app, "POST", &path, &admin, b, "open_as_reason").await;
+    }
+    let b = json!({"password": "wrong", "reason":"Help"});
+    refused(&app, "POST", &path, &admin, b, "old_password_wrong").await;
+    assert_eq!(get(&app, "/open-as/sessions", &principal).await["total"], 0);
+    let a = send(&app, "POST", &path, &admin, Some(open_reason())).await;
+    let token = token_of(&a);
+    assert!(a.cookie.is_none() && a.body.get("refresh_token").is_none());
+
+    // A preview must never let public auth routes fall back to the opener's browser cookie.
+    let web = |path: &str, cookie: &str, auth: Option<&str>, body: Value| {
+        let mut request = Request::post(format!("/api/v1/auth/{path}"))
+            .header("content-type", "application/json")
+            .header("x-client", "web")
+            .header("cookie", cookie);
+        if let Some(token) = auth {
+            request = request.header("authorization", format!("Bearer {token}"));
+        }
+        request.body(body.to_string().into()).unwrap()
+    };
+    let credentials = json!({
+        "number": number_of(school, "T1").await,
+        "password": seed::PASSWORD
+    });
+    let browser = raw(&app, web("login", "", None, credentials)).await;
+    let cookie = browser
+        .cookie
+        .as_deref()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    for route in ["refresh", "logout"] {
+        let refused = raw(&app, web(route, cookie, Some(&token), json!({}))).await;
+        assert_eq!(refused.status, 403);
+        assert!(refused.cookie.is_none());
+    }
+    assert_eq!(
+        raw(&app, web("refresh", cookie, None, json!({})))
+            .await
+            .status,
+        200
+    );
+
+    let id = &a.body["id"];
+    let stop = format!("/open-as/{id}");
+    let row = &get(&app, "/open-as/sessions", &principal).await["rows"][0];
+    assert_eq!(row["id"], *id);
+    assert_eq!(row["opener_id"], own);
+    assert_eq!(row["target_id"], teacher);
+    assert_eq!(row["reason"], "Check the missing homework");
+    let time = |key: &str| {
+        row[key]
+            .as_str()
+            .unwrap()
+            .parse::<chrono::DateTime<chrono::Utc>>()
+            .unwrap()
+    };
+    assert_eq!((time("expires_at") - time("started_at")).num_seconds(), 900);
+    let inbox = get(&app, "/me/notifications", &original).await;
+    assert_eq!(inbox["rows"][0]["kind"], "open_as");
+    assert!(
+        inbox["rows"][0]["body"]
+            .as_str()
+            .unwrap()
+            .contains("Check the missing homework")
+    );
+    assert_eq!(status(&app, "/open-as/sessions", &original).await, 403);
+    let me = get(&app, "/me", &token).await;
+    assert_eq!(me["id"], teacher);
+    assert!(me["login_number"].is_null());
+    assert_eq!(
+        status(&app, "/me", token.strip_prefix("open-as.").unwrap()).await,
+        401
+    );
+    let allowed = [
+        "GET /me",
+        "GET /me/classes",
+        "GET /calendar",
+        "GET /me/timetable",
+        "GET /me/attendance",
+        "GET /me/homework",
+        "GET /me/date-sheet",
+        "GET /me/class-tests",
+        "GET /me/report-cards",
+        "GET /me/report-cards/{id}",
+    ];
+    for (route, ..) in RIGHTS {
+        let result = call(&app, route, &token).await.as_u16();
+        if allowed.contains(route) {
+            // The route ran: for some of these there is no child or the query was missing.
+            assert!(matches!(result, 200 | 400 | 404 | 422), "{route}: {result}");
+        } else {
+            assert_eq!(result, 403, "{route}");
+        }
+    }
+    assert_eq!(get(&app, "/me/notifications", &original).await, inbox);
+    assert_eq!(
+        send(&app, "DELETE", &stop, &principal, None).await.status,
+        404
+    );
+    assert_eq!(send(&app, "DELETE", &stop, &token, None).await.status, 403);
+    get(&app, "/me/classes", &token).await;
+    ok(&app, "DELETE", &stop, &admin, json!({})).await;
+    assert_eq!(status(&app, "/me", &token).await, 401);
+    assert!(get(&app, "/open-as/sessions", &admin).await["rows"][0]["ended_at"].is_string());
+    let entries = get(&app, "/audit-logs", &principal).await;
+    let entries = entries.as_array().unwrap();
+    for action in ["open_as_view", "open_as_refused", "open_as_end"] {
+        let entry = entries.iter().find(|r| r["action"] == action).unwrap();
+        assert_eq!(entry["open_as_id"], *id);
+        assert_eq!(entry["who_login"], "ADMIN1");
+        assert_eq!(entry["target_login"], "T1");
+    }
+    assert!(!entries.iter().any(|r| r.to_string().contains(&token)));
+}
+
+#[tokio::test]
+async fn open_as_rechecks_the_teachers_sections_permission_and_both_logins() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, sea_query::Expr};
+    use vidya_api::models::{Role, open_as_sessions as sessions};
+    let app = app(236).await;
+    let school = "AS2";
+    let (admin, section, _) = school_with_sections(&app, school).await;
+    let (teacher, token) = person(&app, school, "T1", Role::Teacher).await;
+    let (_, _, login) = pupil(&app, &admin, "1", "A", "Geeta").await;
+    child(&app, &admin, "2", "B", ("Kamla", "9000000002")).await;
+    let rows = get(&app, "/students", &admin).await;
+    let child = &rows["rows"][0];
+    let user = &child["user_id"];
+    let parent = &child["parents"][0]["user_id"];
+    let path = |id: &Value| format!("/people/{id}/open-as");
+    let open = path(user);
+    refused(&app, "POST", &open, &token, open_reason(), "forbidden").await;
+    refused(
+        &app,
+        "PUT",
+        "/access/roles/TEACHER/OPEN_AS",
+        &admin,
+        json!({"reach":"SCHOOL"}),
+        "open_as_person_only",
+    )
+    .await;
+    give(&app, &admin, teacher, "OPEN_AS", "SCHOOL").await;
+    refused(
+        &app,
+        "POST",
+        &open,
+        &token,
+        open_reason(),
+        "two_step_needed",
+    )
+    .await;
+    let setup = ok(&app, "POST", "/me/two-step/setup", &token, json!({})).await;
+    let code = totp_now(setup["secret"].as_str().unwrap());
+    ok(
+        &app,
+        "PUT",
+        "/me/two-step",
+        &token,
+        json!({"enabled":true, "code":code}),
+    )
+    .await;
+    refused(&app, "POST", &open, &token, open_reason(), "forbidden").await;
+    let assignment = format!("/sections/{section}/teachers");
+    let set = json!({"class_teacher":teacher, "subjects":[]});
+    ok(&app, "PUT", &assignment, &admin, set).await;
+    for id in [parent, &rows["rows"][1]["user_id"]] {
+        refused(&app, "POST", &path(id), &token, open_reason(), "forbidden").await;
+    }
+    let start = async || send(&app, "POST", &open, &token, Some(open_reason())).await;
+    let session = start().await;
+    let preview = token_of(&session);
+    let (to, title, text) = newest_message(school).await;
+    assert_eq!(to, ["P1"]);
+    assert!(title.contains("Child 1") && text.contains("Person T1") && text.contains("15"));
+    let me = get(&app, "/me", &preview).await;
+    assert_eq!(me["id"], *user);
+    assert_eq!(me["students"][0]["id"], child["id"]);
+    let homework = format!("/me/homework?student={}", child["id"]);
+    let wrong = format!("/me/homework?student={}", rows["rows"][1]["id"]);
+    assert_eq!(status(&app, &wrong, &preview).await, 404);
+    assert_eq!(get(&app, &homework, &preview).await["may_say_done"], false);
+    give(&app, &admin, teacher, "SEE_HOMEWORK", "NONE").await;
+    assert_eq!(status(&app, &homework, &preview).await, 403);
+    assert_eq!(status(&app, "/me", &preview).await, 200);
+    give(&app, &admin, teacher, "OPEN_AS", "NONE").await;
+    give(&app, &admin, teacher, "OPEN_AS", "SCHOOL").await;
+    assert_eq!(status(&app, "/me", &preview).await, 401);
+    let preview = token_of(&start().await);
+    ok(
+        &app,
+        "PUT",
+        &assignment,
+        &admin,
+        json!({"class_teacher":null,"subjects":[]}),
+    )
+    .await;
+    assert_eq!(status(&app, "/me", &preview).await, 401);
+    let preview = token_of(&send(&app, "POST", &open, &admin, Some(open_reason())).await);
+    let block = format!("/users/{user}/active");
+    ok(&app, "PUT", &block, &admin, json!({"is_active":false})).await;
+    assert_eq!(status(&app, "/me", &preview).await, 401);
+    refused(&app, "POST", &open, &admin, open_reason(), "not_found").await;
+    ok(&app, "PUT", &block, &admin, json!({"is_active":true})).await;
+    refused(
+        &app,
+        "POST",
+        &path(parent),
+        &admin,
+        open_reason(),
+        "forbidden",
+    )
+    .await;
+    settle(&app, school, &login, seed::PASSWORD).await;
+    let a = send(&app, "POST", &path(parent), &admin, Some(open_reason())).await;
+    let preview = token_of(&a);
+    assert_eq!(
+        get(&app, "/me", &preview).await["students"][0]["id"],
+        child["id"]
+    );
+    assert_eq!(newest_message(school).await.0, ["P1"]);
+    let db = school_db(school).await;
+    let q = sessions::Entity::update_many()
+        .col_expr(
+            sessions::Column::ExpiresAt,
+            Expr::value(chrono::Utc::now() - chrono::TimeDelta::seconds(1)),
+        )
+        .filter(sessions::Column::Id.eq(a.body["id"].as_u64().unwrap()));
+    db.update(q).await.unwrap();
+    db.commit().await.unwrap();
+    assert_eq!(status(&app, "/me", &preview).await, 401);
+    let preview = token_of(&send(&app, "POST", &open, &admin, Some(open_reason())).await);
+    ok(&app, "POST", "/auth/logout-all", &admin, json!({})).await;
+    assert_eq!(status(&app, "/me", &preview).await, 401);
 }
