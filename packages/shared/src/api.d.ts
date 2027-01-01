@@ -2025,6 +2025,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/report-cards/{id}/pdf-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A one-time link to the PDF of my child's report card, or my own
+         * @description For the same card as `GET /me/report-cards/{id}`: only its latest version. 404 for any other.
+         */
+        post: operations["my_card_pdf_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/requests": {
         parameters: {
             query?: never;
@@ -2470,6 +2490,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/pdf/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A PDF, by a one-time link
+         * @description Works once, within five minutes of `POST /me/report-cards/{id}/pdf-link`. 404 after that, and for
+         *     a link that never was.
+         */
+        get: operations["pdf_by_link"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/plan": {
         parameters: {
             query?: never;
@@ -2533,6 +2574,26 @@ export interface paths {
          * @description For the class teacher of the section, and those who publish. 404 for everybody else.
          */
         get: operations["one_card"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/report-cards/{id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One published version of a report card, as a PDF
+         * @description For whoever may see it with `GET /report-cards/{id}`. 404 for everybody else.
+         */
+        get: operations["card_pdf_of_staff"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3114,6 +3175,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/staff/{user_id}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A staff member's photo
+         * @description For the person, and whoever sees the staff (`SEE_STAFF`). Never for a student login. 404 for
+         *     everybody else.
+         */
+        get: operations["staff_photo"];
+        /**
+         * Add or replace a staff member's photo
+         * @description As for a student.
+         */
+        put: operations["set_staff_photo"];
+        post?: never;
+        /** Remove a staff member's photo */
+        delete: operations["remove_staff_photo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/staff/{user_id}/roles": {
         parameters: {
             query?: never;
@@ -3398,6 +3485,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/students/{id}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A student's photo
+         * @description For whoever sees the student (`SEE_STUDENTS`, a teacher only for the own sections), the
+         *     student's parents and the student. 404 for everybody else.
+         */
+        get: operations["student_photo"];
+        /**
+         * Add or replace a student's photo
+         * @description A JPEG, PNG or WebP of at most 5 MB. Its middle square is kept, 512 and 128 pixels wide.
+         */
+        put: operations["set_student_photo"];
+        post?: never;
+        /** Remove a student's photo */
+        delete: operations["remove_student_photo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/students/{id}/status": {
         parameters: {
             query?: never;
@@ -3534,6 +3647,84 @@ export interface paths {
         put?: never;
         /** Get a new access token as the platform owner */
         post: operations["super_refresh"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/super/billing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every school with its bill for a month */
+        get: operations["billing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/super/billing/bills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make the bills of a month, one for each school that is billed. Made a second time, it adds only
+         *     those that are missing and changes none. 422 `month_wrong`, `month_ahead`
+         */
+        post: operations["make_bills"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/super/billing/bills/{id}/paid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark a bill paid, by hand: the money came outside the app. The same a second time changes
+         *     nothing. 422 `bill_mode_wrong`, `reference_needed`, `too_long`, `day_ahead`, `bill_paid`
+         */
+        put: operations["mark_bill_paid"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/super/billing/bills/{id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tell the school's admins in the app that a bill is there, again after a reminder. The message names
+         *     the month, never the amount, which stands only on the panel. Only a bill that is not paid. 422
+         *     `bill_paid`, `no_admin`
+         */
+        post: operations["send_bill"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3820,6 +4011,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vidya-bills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What Vidya billed this school, newest month first, the last 100 */
+        get: operations["my_bills"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/years": {
         parameters: {
             query?: never;
@@ -4041,6 +4249,77 @@ export interface components {
         Because: {
             /** @description Up to 300 letters */
             reason: string;
+        };
+        Bill: {
+            /** Format: double */
+            amount: number;
+            /** Format: date */
+            due_on: string;
+            /** Format: int64 */
+            id: number;
+            invoice_no: string;
+            /**
+             * Format: date
+             * @description The first day of the month it is for
+             */
+            month: string;
+            paid_by_mode?: components["schemas"]["PaymentMode"] | null;
+            /** Format: date */
+            paid_on?: string | null;
+            /** @description Cheque number or UTR */
+            paid_reference?: string | null;
+            /** Format: double */
+            price_per_student: number;
+            /**
+             * Format: date-time
+             * @description The last time the school's admins were told of it
+             */
+            sent_at?: string | null;
+            state: components["schemas"]["BillState"];
+            /**
+             * Format: int32
+             * @description Students of the school on the first day of the month
+             */
+            students: number;
+            /** Format: double */
+            tax_amount: number;
+            /** Format: double */
+            tax_percent: number;
+            /** Format: double */
+            total: number;
+        };
+        /** @enum {string} */
+        BillState: "PAID" | "DUE" | "LATE";
+        BillingMonth: {
+            /** Format: date */
+            month: string;
+            /**
+             * Format: double
+             * @description For one student and month, where nothing else was agreed
+             */
+            price: number;
+            schools: components["schemas"]["Page_SchoolBillRow"];
+            /** Format: double */
+            tax_percent: number;
+            /** @description Of every bill of the month, not only this page */
+            totals: components["schemas"]["MonthTotals"];
+        };
+        BillsMade: {
+            /**
+             * Format: int64
+             * @description Schools that had theirs already: they are left as they are
+             */
+            already: number;
+            /**
+             * Format: int64
+             * @description New bills
+             */
+            made: number;
+            /**
+             * Format: int64
+             * @description Schools that are billed but had no student on the first day: no bill
+             */
+            without_students: number;
         };
         /** @enum {string} */
         Boarded: "ON" | "NOT_COMING";
@@ -5830,6 +6109,13 @@ export interface components {
             /** Format: int64 */
             id: number;
         };
+        MakeBills: {
+            /**
+             * Format: date
+             * @description The first day of the month, which must have begun
+             */
+            month: string;
+        };
         MakeDues: {
             /** Format: int64 */
             year_id: number;
@@ -5856,6 +6142,17 @@ export interface components {
          * @enum {string}
          */
         Mark: "PRESENT" | "ABSENT" | "LATE" | "HALF_DAY" | "LEAVE";
+        MarkBillPaid: {
+            /** @description CASH, CHEQUE, UPI or BANK. Online payment is not built */
+            mode: components["schemas"]["PaymentMode"];
+            /**
+             * Format: date
+             * @description The day in India the money came, not after today
+             */
+            paid_on: string;
+            /** @description Cheque number or UTR, up to 80 letters. Needed except for cash */
+            reference?: string | null;
+        };
         MarkPaid: {
             how?: components["schemas"]["PaidHow"] | null;
             /**
@@ -5916,6 +6213,11 @@ export interface components {
             modules: components["schemas"]["Module"][];
             must_change_password: boolean;
             name: string;
+            /**
+             * Format: int64
+             * @description The own photo of somebody who works here, see `files.rs`. None without one
+             */
+            photo?: number | null;
             /** @description What this person may do now. Rights that are not there are not listed. */
             rights: components["schemas"]["Right"][];
             roles: components["schemas"]["Role"][];
@@ -5961,6 +6263,21 @@ export interface components {
              */
             people?: number | null;
             status: components["schemas"]["RunStatus"];
+        };
+        MonthTotals: {
+            /** Format: int64 */
+            bills: number;
+            /** Format: int64 */
+            late: number;
+            /**
+             * Format: double
+             * @description Not paid yet, late ones included
+             */
+            open: number;
+            /** Format: double */
+            paid: number;
+            /** Format: double */
+            total: number;
         };
         Move: {
             /**
@@ -6273,6 +6590,11 @@ export interface components {
             id: number;
             name: string;
             name_hi?: string | null;
+            /**
+             * Format: int64
+             * @description Changes with the photo, see `files.rs`. None without one
+             */
+            photo?: number | null;
             /** Format: int32 */
             roll_no?: number | null;
             section_name?: string | null;
@@ -6513,6 +6835,8 @@ export interface components {
             /** @example ADMIN1 */
             admin_login_id: string;
             admin_name: string;
+            /** @description The office head's mobile, kept as a contact. Nothing is sent to it */
+            admin_phone?: string | null;
             /** @description HBSE, CBSE or OTHER. */
             board: string;
             /** @example ABC01 */
@@ -6810,6 +7134,33 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        Page_SchoolBillRow: {
+            rows: {
+                bill?: components["schemas"]["Bill"] | null;
+                code: string;
+                name: string;
+                /** @description Empty when the school is on no plan */
+                plan?: string | null;
+                /**
+                 * Format: double
+                 * @description For one student and month. Empty: `price` of the page
+                 */
+                price?: number | null;
+                /** Format: int64 */
+                school_id: number;
+                /** @description ACTIVE or CLOSED */
+                status: string;
+                /**
+                 * Format: int64
+                 * @description Today, without those who have left
+                 */
+                students_now: number;
+                /** @description Of the subscription: TRIAL, ACTIVE, GRACE, SUSPENDED or CANCELLED. Only ACTIVE and GRACE are billed */
+                subscription?: string | null;
+            }[];
+            /** Format: int64 */
+            total: number;
+        };
         Page_SchoolRow: {
             rows: {
                 board: string;
@@ -6893,6 +7244,11 @@ export interface components {
                 login_number?: string | null;
                 name: string;
                 phone?: string | null;
+                /**
+                 * Format: int64
+                 * @description Changes with the photo, see `files.rs`. None without one
+                 */
+                photo?: number | null;
                 roles: components["schemas"]["Role"][];
                 /** Format: int64 */
                 user_id: number;
@@ -7099,6 +7455,13 @@ export interface components {
             /** @description Professional tax of the state, from low to high, up to 20 rows. Empty: the state has none */
             pt: components["schemas"]["PtRow"][];
             welfare?: components["schemas"]["Welfare"] | null;
+        };
+        PdfLink: {
+            /**
+             * @description Opens the PDF once, within five minutes, without the login: for the phone's browser.
+             *     Starts with /api/v1
+             */
+            path: string;
         };
         Period: {
             ends_at: string;
@@ -8653,6 +9016,11 @@ export interface components {
             login_number?: string | null;
             name: string;
             phone?: string | null;
+            /**
+             * Format: int64
+             * @description Changes with the photo, see `files.rs`. None without one
+             */
+            photo?: number | null;
             /** @description Kept for teachers only */
             qualification?: string | null;
             roles: components["schemas"]["Role"][];
@@ -8763,6 +9131,11 @@ export interface components {
             login_number?: string | null;
             name: string;
             phone?: string | null;
+            /**
+             * Format: int64
+             * @description Changes with the photo, see `files.rs`. None without one
+             */
+            photo?: number | null;
             roles: components["schemas"]["Role"][];
             /** Format: int64 */
             user_id: number;
@@ -8885,6 +9258,11 @@ export interface components {
             /** @description First contact first */
             parents: components["schemas"]["GuardianRow"][];
             pen?: string | null;
+            /**
+             * Format: int64
+             * @description Changes with the photo, see `files.rs`. None without one
+             */
+            photo?: number | null;
             ppp?: string | null;
             /** Format: int32 */
             roll_no?: number | null;
@@ -13828,6 +14206,38 @@ export interface operations {
             };
         };
     };
+    my_card_pdf_link: {
+        parameters: {
+            query?: {
+                /** @description en or hi. Without it en */
+                lang?: "en" | "hi";
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfLink"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     my_requests: {
         parameters: {
             query?: {
@@ -14846,6 +15256,35 @@ export interface operations {
             };
         };
     };
+    pdf_by_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": number[];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     get_plan: {
         parameters: {
             query?: never;
@@ -14936,6 +15375,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublishedCard"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    card_pdf_of_staff: {
+        parameters: {
+            query?: {
+                /** @description en or hi. Without it en */
+                lang?: "en" | "hi";
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": number[];
                 };
             };
             404: {
@@ -16391,6 +16862,144 @@ export interface operations {
             };
         };
     };
+    staff_photo: {
+        parameters: {
+            query?: {
+                /** @description small: 128 pixels, for lists. Without it 512. */
+                size?: "small";
+                /** @description The `photo` of the person, so that a new one has a new address. Not checked */
+                v?: number;
+            };
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": number[];
+                };
+            };
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_staff_photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["ImportForm"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    remove_staff_photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     set_roles: {
         parameters: {
             query?: never;
@@ -17180,6 +17789,128 @@ export interface operations {
             };
         };
     };
+    student_photo: {
+        parameters: {
+            query?: {
+                /** @description small: 128 pixels, for lists. Without it 512. */
+                size?: "small";
+                /** @description The `photo` of the person, so that a new one has a new address. Not checked */
+                v?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": number[];
+                };
+            };
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_student_photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["ImportForm"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    remove_student_photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     set_status: {
         parameters: {
             query?: never;
@@ -17517,6 +18248,145 @@ export interface operations {
                 };
             };
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    billing: {
+        parameters: {
+            query?: {
+                /** @description The first day of the month. Empty: this month */
+                month?: string;
+                page?: number;
+                size?: number;
+                /** @description Start of a name or code */
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingMonth"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    make_bills: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MakeBills"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillsMade"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    mark_bill_paid: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkBillPaid"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    send_bill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -18256,6 +19126,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    my_bills: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bill"][];
                 };
             };
         };

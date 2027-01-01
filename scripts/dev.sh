@@ -9,7 +9,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 for p in 8900 5173; do
   if ss -ltnH | grep -q ":$p "; then echo "Port $p is in use. Is it already running?"; exit 1; fi
 done
-if [ "${1:-}" = --fresh ]; then rm -rf .data/mysql; fi
+if [ "${1:-}" = --fresh ]; then rm -rf .data/mysql .data/files; fi
 if [ ! -f .env ]; then
   # shellcheck disable=SC2016
   (umask 077; sed -e "s|^JWT_SECRET=.*|JWT_SECRET=$(openssl rand -hex 32)|" \

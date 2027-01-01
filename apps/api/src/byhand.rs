@@ -337,6 +337,8 @@ pub struct StudentDetail {
     pub status: String,
     pub admitted_on: Option<NaiveDate>,
     pub left_on: Option<NaiveDate>,
+    /// Changes with the photo, see `files.rs`. None without one
+    pub photo: Option<u64>,
     /// Of this year, as are the section and roll number
     pub class_id: Option<u64>,
     pub section_id: Option<u64>,
@@ -353,7 +355,7 @@ async fn student(db: &SchoolDb, id: u64) -> Res<students::Model> {
         .ok_or(NOT_FOUND)
 }
 
-async fn enrolment(
+pub(crate) async fn enrolment(
     db: &SchoolDb,
     year: u64,
     student: u64,
@@ -435,6 +437,7 @@ pub async fn get_student(a: Auth, Path(id): Path<u64>) -> Res<Json<StudentDetail
         status: s.status,
         admitted_on: s.admitted_on,
         left_on: s.left_on,
+        photo: s.photo_file_id,
     }))
 }
 
@@ -902,6 +905,8 @@ pub struct StaffDetail {
     pub roles: Vec<Role>,
     /// The lessons and subjects of this year that name this person
     pub still_named: StillNamed,
+    /// Changes with the photo, see `files.rs`. None without one
+    pub photo: Option<u64>,
 }
 
 /// 404 for anybody who neither works here nor has worked here.
@@ -937,6 +942,7 @@ async fn staff(db: &SchoolDb, user_id: u64) -> Res<StaffDetail> {
         left_on: work.left_on,
         still_named: still_named(db, user_id).await?,
         roles,
+        photo: u.photo_file_id,
     })
 }
 

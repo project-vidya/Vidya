@@ -1,6 +1,6 @@
 import { startsFromClasses } from "@vidya/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Award, Banknote, Bell, Bus, CalendarCheck, CalendarDays, CalendarMinus, CalendarOff, FileBadge, FileSpreadsheet, FileText, GraduationCap, History, IdCard, IndianRupee, KeyRound, Layers, LayoutDashboard, MessagesSquare, NotebookPen, School, ShieldCheck, Table2, UserRound, UserRoundCheck, UserRoundPen, UsersRound } from "lucide-react";
+import { Award, Banknote, ReceiptIndianRupee, IndianRupee, Bell, Bus, CalendarCheck, CalendarDays, CalendarMinus, CalendarOff, FileBadge, FileSpreadsheet, FileText, GraduationCap, History, IdCard, KeyRound, Layers, LayoutDashboard, MessagesSquare, NotebookPen, School, ShieldCheck, Table2, UserRound, UserRoundCheck, UserRoundPen, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes } from "react-router";
 import { get, school } from "@/api";
@@ -35,6 +35,7 @@ import { StudentLeavePage, loadStudentLeaves } from "./StudentLeave";
 import { SubstitutesPage } from "./Substitutes";
 import { loadLeaves } from "./leaves";
 import { TimetablePage } from "./Timetable";
+import { VidyaBillPage } from "./VidyaBill";
 import { SchoolSession, logout, may, useMe, uses } from "./session";
 
 const loadAudit = (before_id?: number) => get(school.GET("/api/v1/audit-logs", { params: { query: { before_id } } }));
@@ -80,6 +81,7 @@ function Panel() {
     { show: may(me, "MANAGE_LOGINS"), path: "requests", icon: KeyRound, text: "requests", page: <RequestsPage />, count: d.data?.password_requests },
     { show: may(me, "CHANGE_PERMISSIONS"), path: "rights", icon: ShieldCheck, text: "rights", page: <RightsPage /> },
     { show: may(me, "CHANGE_PERMISSIONS"), path: "plan", icon: Layers, text: "plan", page: <PlanPage /> },
+    { show: may(me, "SEE_SCHOOL"), path: "vidya-bill", icon: ReceiptIndianRupee, text: "vidyaBill", page: <VidyaBillPage /> },
     { show: may(me, "SEE_LOG"), path: "audit", icon: History, text: "audit", page: <Audit area="admin" load={loadAudit} /> },
   ].filter((p) => p.show);
   const inMenu = work.filter((p) => (!p.module || uses(me, p.module)) && (!p.also || uses(me, p.also)));

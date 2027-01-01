@@ -571,6 +571,19 @@ table!(platform plan_features "plan_features" {
 table!(platform subscriptions "subscriptions" {
     #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
     plan_id: u64, status: String, period_start: Date,
+    /// For one student and month, agreed with this school. Empty: `billing::PRICE`
+    price: Option<Decimal>,
+});
+// Vidya's own bill to a school (`billing.rs`), never mixed with the fees of its families. A `SchoolDb`
+// reads those of its own school with `vidya_bills`, and cannot write them.
+table!(platform subscription_invoices "subscription_invoices" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, invoice_no: String, kind: String, period_start: Option<Date>,
+    period_end: Option<Date>, student_count: Option<u32>, price_per_student: Option<Decimal>,
+    amount: Decimal, tax_percent: Decimal, tax_amount: Decimal, total: Decimal, status: String,
+    due_on: Date, made_by: Option<u64>, sent_at: Option<DateTimeUtc>, sent_by: Option<u64>,
+    paid_on: Option<Date>, paid_by_mode: Option<PaymentMode>, paid_reference: Option<String>,
+    marked_paid_by: Option<u64>, created_at: DateTimeUtc,
 });
 table!(platform school_features "school_features" {
     #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
@@ -617,6 +630,8 @@ table!(school users "users" {
     is_active: bool,
     /// By `set_active`, which alone opens it again. Otherwise the last child left
     blocked_by_hand: bool, last_login_at: Option<DateTimeUtc>,
+    /// Of a staff member, see `files.rs`
+    photo_file_id: Option<u64>,
 });
 table!(school user_roles "user_roles" {
     #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
@@ -707,7 +722,7 @@ table!(school students "students" {
     name_hi: Option<String>, date_of_birth: Option<Date>, gender: Option<String>,
     blood_group: Option<String>, address: Option<String>, srn: Option<String>,
     ppp_family_id: Option<String>, pen: Option<String>, apaar_id: Option<String>, status: String,
-    admitted_on: Option<Date>, left_on: Option<Date>,
+    admitted_on: Option<Date>, left_on: Option<Date>, photo_file_id: Option<u64>,
 });
 table!(school student_enrollments "student_enrollments" {
     #[sea_orm(primary_key)] id: u64,
@@ -1166,6 +1181,20 @@ table!(school payslips "payslips" {
     school_id: u64, run_id: u64, user_id: u64, month: Date, about: Json, slip: Json,
     gross: Decimal, taxable: Decimal, tax: Decimal, net: Decimal, has_esi: bool,
     paid_on: Option<Date>, paid_how: Option<PaidHow>,
+});
+
+// ── Files and PDF (`files.rs`, `pdf.rs`) ──
+// A picture in storage. `purpose` says who may read it
+table!(school files "files" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, storage_key: String, original_name: String, mime: String, size_bytes: u32,
+    purpose: String, uploaded_by: Option<u64>,
+});
+// A link that opens one PDF once. Only the hash of its token is kept
+table!(school pdf_links "pdf_links" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, token_hash: String, user_id: u64, report_card_id: u64, lang: String,
+    expires_at: DateTimeUtc, used_at: Option<DateTimeUtc>,
 });
 // ── Fees ──
 table!(school fee_heads "fee_heads" {

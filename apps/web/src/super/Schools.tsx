@@ -1,18 +1,15 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { KeyRound, Layers, Plus, UsersRound } from "lucide-react";
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { toast } from "sonner";
+import { Link } from "react-router";
 import { get, owner, type Schema } from "@/api";
 import { DataTable, Heading, PAGE_SIZE, Pager, SearchBox, type Columns } from "@/common/DataTable";
-import { Field } from "@/common/fields";
-import { NewPasswords, PasswordList } from "@/common/NewPasswords";
-import { Empty, FormError, Load } from "@/common/states";
+import { NewPasswords } from "@/common/NewPasswords";
+import { Empty, Load } from "@/common/states";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
-import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { number } from "@/i18n";
 import { SchoolPlan } from "./Plans";
 
@@ -20,10 +17,8 @@ type SchoolRow = Schema["SchoolRow"];
 
 export function SchoolsPage() {
   const { t } = useTranslation();
-  const client = useQueryClient();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
-  const [adding, setAdding] = useState(false);
   const [admins, setAdmins] = useState<SchoolRow | null>(null);
   const [plan, setPlan] = useState<SchoolRow | null>(null);
   const query = { page, size: PAGE_SIZE, search: search || undefined };
@@ -67,7 +62,7 @@ export function SchoolsPage() {
   return (
     <>
       <Heading title={t("nav.schools")}>
-        <Button size="lg" onClick={() => setAdding(true)}><Plus aria-hidden /> {t("schools.add")}</Button>
+        <Link to="/super/new-school" className={buttonVariants({ size: "lg" })}><Plus aria-hidden /> {t("schools.add")}</Link>
       </Heading>
       <SearchBox label={t("schools.search")} onSearch={onSearch} />
       <Load q={q}>
@@ -80,7 +75,6 @@ export function SchoolsPage() {
           <div className="rounded-xl border"><Empty title={t("schools.none")} text={search ? undefined : t("schools.noneText")} /></div>
         )}
       </Load>
-      {adding && <AddSchool onClose={() => { setAdding(false); void client.invalidateQueries({ queryKey: ["super", "schools"] }); }} />}
       <Dialog open={!!admins} onOpenChange={(o) => !o && setAdmins(null)}>
         <DialogContent>{admins && <Admins school={admins} />}</DialogContent>
       </Dialog>
@@ -88,64 +82,6 @@ export function SchoolsPage() {
         <DialogContent className="sm:max-w-2xl">{plan && <SchoolPlan key={plan.id} school={plan} />}</DialogContent>
       </Dialog>
     </>
-  );
-}
-
-function AddSchool({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation();
-  const m = useMutation({
-    mutationFn: (f: FormData) => {
-      const text = (k: string) => String(f.get(k) ?? "").trim();
-      return get(owner.POST("/api/v1/super/schools", {
-        body: {
-          name: text("name"), name_hi: text("name_hi") || undefined, code: text("code"), slug: text("slug"), board: text("board"),
-          district: text("district") || undefined, admin_name: text("admin_name"), admin_login_id: text("admin_login_id"),
-        },
-      }));
-    },
-  });
-  const made = m.data;
-  const copy = async () => {
-    await navigator.clipboard.writeText(`${made!.admin.name}\t${made!.admin.login_number}\t${made!.admin.password}`);
-    toast.success(t("app.copied"));
-  };
-  return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} disablePointerDismissal>
-      <DialogContent data-print={made ? "" : undefined} className="sm:max-w-2xl" showCloseButton={!made}>
-        {made ? (
-          <PasswordList list={[made.admin]} onCopy={copy} onClose={onClose} />
-        ) : (
-          <>
-            <DialogHeader>
-              <DialogTitle>{t("schools.add")}</DialogTitle>
-              <DialogDescription className="sr-only">{t("schools.add")}</DialogDescription>
-            </DialogHeader>
-            <form className="grid gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); m.mutate(new FormData(e.currentTarget)); }}>
-              <Field label={t("schools.name")} name="name" maxLength={150} required />
-              <Field label={t("schools.nameHi")} name="name_hi" maxLength={150} />
-              <Field label={t("schools.code")} help={t("schools.codeHelp")} name="code" maxLength={20} required />
-              <Field label={t("schools.slug")} help={t("schools.slugHelp")} name="slug" maxLength={40} required />
-              <div className="grid content-start gap-1.5">
-                <Label htmlFor="board" className="text-[15px] font-semibold">{t("schools.board")}</Label>
-                <NativeSelect id="board" name="board" className="w-full">
-                  <NativeSelectOption value="HBSE">HBSE</NativeSelectOption>
-                  <NativeSelectOption value="CBSE">CBSE</NativeSelectOption>
-                  <NativeSelectOption value="OTHER">{t("schools.OTHER")}</NativeSelectOption>
-                </NativeSelect>
-              </div>
-              <Field label={t("schools.district")} name="district" maxLength={60} />
-              <Field label={t("schools.adminName")} name="admin_name" maxLength={100} required />
-              <Field label={t("schools.adminId")} name="admin_login_id" maxLength={30} defaultValue="ADMIN1" required />
-              <div className="sm:col-span-2"><FormError error={m.error} /></div>
-              <DialogFooter className="sm:col-span-2">
-                <Button variant="outline" onClick={onClose}>{t("app.cancel")}</Button>
-                <Button type="submit" disabled={m.isPending}>{t("schools.add")}</Button>
-              </DialogFooter>
-            </form>
-          </>
-        )}
-      </DialogContent>
-    </Dialog>
   );
 }
 

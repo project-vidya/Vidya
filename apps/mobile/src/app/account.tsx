@@ -11,6 +11,7 @@ import { View } from "react-native";
 import { api, login } from "@/api";
 import { sendWaiting } from "@/attendance";
 import { c } from "@/colors";
+import { Avatar } from "@/Photo";
 import { hasPassword, logout, useMe } from "@/session";
 import { TopBar } from "@/TopBar";
 import { useUnsent } from "@/Unsent";
@@ -36,13 +37,19 @@ export default function Account() {
     void sendWaiting();
     setAskUnsent(true);
   };
+  // A student's own photo is that of the student, everybody else's that of the login
+  const self = me.roles.includes("STUDENT") ? me.students[0] : undefined;
+  const own = self ? { whose: { kind: "student" as const, id: self.id }, photo: self.photo } : { whose: { kind: "staff" as const, id: me.id }, photo: me.photo };
   const stays = waiting > 0 && <T kind="strong">{t("attendance.logoutText", { n: number(waiting) })}</T>;
   return (
     <Screen row={<TopBar />} title={t("nav.account")}>
       <Rise at={1}><Box>
-        <View>
-          <T kind="heading">{me.name}</T>
-          <T kind="small" color={c.muted}>{me.roles.map((r) => t(`role.${r}`)).join(", ")}</T>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
+          {own?.photo != null && <Avatar whose={own.whose} photo={own.photo} name={me.name} size={64} />}
+          <View style={{ flex: 1 }}>
+            <T kind="heading">{me.name}</T>
+            <T kind="small" color={c.muted}>{me.roles.map((r) => t(`role.${r}`)).join(", ")}</T>
+          </View>
         </View>
         <View>
           <T kind="small" color={c.muted}>{t(hasPassword(me) ? "account.loginId" : "people.studentId")}</T>

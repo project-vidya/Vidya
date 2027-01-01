@@ -1,5 +1,6 @@
 pub mod attendance;
 pub mod auth;
+pub mod billing;
 pub mod bus;
 pub mod bus_stops;
 pub mod byhand;
@@ -15,6 +16,7 @@ pub mod error;
 pub mod fee_desk;
 pub mod fee_rules;
 pub mod fees;
+pub mod files;
 pub mod gradebook;
 pub mod homework;
 pub mod import;
@@ -29,6 +31,7 @@ pub mod pay;
 pub mod payroll;
 mod payroll_month;
 pub mod payroll_rules;
+pub mod pdf;
 pub mod people;
 pub mod report_cards;
 pub mod requests;
@@ -74,6 +77,8 @@ pub struct Settings {
     pub trust_proxy: bool,
     /// See `auth::WRONG_CODES_ALL`. Another number only in tests
     pub wrong_codes_all: u64,
+    /// Where photos are kept, see `files.rs`
+    pub files: files::Files,
 }
 pub type App = Arc<Settings>;
 
@@ -98,6 +103,8 @@ impl Settings {
             .ok()
             .and_then(|k| k.try_into().ok())
             .ok_or("DATA_KEY must be 32 bytes in base64: openssl rand -base64 32")?;
+        let storage = files::Storage::read(production, |k| std::env::var(k).ok())?;
+        let files = files::Files::open(storage)?;
         let db = db::Db::connect(&get("DATABASE_URL")?, CONNECTIONS)
             .await
             .map_err(|e| format!("database: {e}"))?;
@@ -108,6 +115,7 @@ impl Settings {
             production,
             trust_proxy: std::env::var("TRUST_PROXY").is_ok_and(|v| v == "1"),
             wrong_codes_all: auth::WRONG_CODES_ALL,
+            files,
         })
     }
 }
@@ -304,6 +312,51 @@ fn results_of_families() -> OpenApiRouter<App> {
     .layer(Extension(Allowed(Need::Anyone)))
 }
 
+/// Photos and PDFs (`files.rs`), in a function of their own as the gradebook. The uploads are in
+/// `photo_uploads`, with the limits of a file.
+#[inline(never)]
+fn files_routes() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    // Whose photo: decided in the handler
+    let photos = new()
+        .routes(routes!(files::student_photo))
+        .routes(routes!(files::staff_photo))
+        .layer(Extension(Allowed(Need::Anyone)));
+    let removed = with(
+        &[ChangeStudents],
+        new().routes(routes!(files::remove_student_photo)),
+    )
+    .merge(with(
+        &[ChangeStaff],
+        new().routes(routes!(files::remove_staff_photo)),
+    ));
+    let staff_pdf = with(
+        &[SeeMarks, WriteRemarks, PublishReportCards],
+        past_of(
+            Module::Exams,
+            new().routes(routes!(files::card_pdf_of_staff)),
+        ),
+    );
+    let family_pdf = past_of(
+        Module::Exams,
+        new().routes(routes!(files::my_card_pdf_link)),
+    )
+    .layer(Extension(Allowed(Need::Anyone)));
+    // Before login: the link itself is the key
+    let by_link = new().routes(routes!(files::pdf_by_link));
+    photos
+        .merge(removed)
+        .merge(staff_pdf)
+        .merge(family_pdf)
+        .merge(by_link)
+}
+
+#[inline(never)]
+fn photo_uploads() -> OpenApiRouter<App> {
+    file(&[ChangeStudents], routes!(files::set_student_photo))
+        .merge(file(&[ChangeStaff], routes!(files::set_staff_photo)))
+}
+
 /// Fees records and the fee desk, in functions of their own as the gradebook. Receipt pages belong to
 /// FeeReceipts too; families read only their own children, and a student's login is never let in.
 #[inline(never)]
@@ -488,6 +541,19 @@ fn certificates_of_office() -> OpenApiRouter<App> {
         ),
     );
     seen.merge(issued)
+}
+
+/// Vidya's own bill: the platform owner's routes, guarded by `SuperAuth` in each handler, and the page of
+/// the school, which only reads its own.
+#[inline(never)]
+fn billing_routes() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    let owner = new()
+        .routes(routes!(billing::billing))
+        .routes(routes!(billing::make_bills))
+        .routes(routes!(billing::send_bill))
+        .routes(routes!(billing::mark_bill_paid));
+    owner.merge(with(&[SeeSchool], new().routes(routes!(billing::my_bills))))
 }
 
 /// Every route, who may use it, and its module when it has one. A school route without `Allowed` answers 500, never data.
@@ -794,6 +860,7 @@ fn api() -> OpenApiRouter<App> {
         ),
         gradebook_routes(),
         results_routes(),
+        files_routes(),
         fees_routes(),
         with(
             &[ChangeCalendar],
@@ -935,6 +1002,7 @@ fn api() -> OpenApiRouter<App> {
         .merge(results_of_families())
         .merge(bus_stop_routes())
         .merge(family_desk_routes())
+        .merge(billing_routes())
         .merge(not_students)
         .merge(parents)
         .merge(driver)
@@ -952,7 +1020,8 @@ fn api() -> OpenApiRouter<App> {
             Module::Exams,
             file(&[EnterMarks], routes!(import::import_marks)),
         ))
-        .merge(file(&[ChangePermissions], routes!(look::set_logo)));
+        .merge(file(&[ChangePermissions], routes!(look::set_logo)))
+        .merge(photo_uploads());
     OpenApiRouter::new().nest("/api/v1", v1)
 }
 

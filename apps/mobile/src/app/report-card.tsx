@@ -1,10 +1,12 @@
 import { dayText, get, localName, marksText, partText, subjectExamText, type Card } from "@vidya/shared";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import FileDown from "lucide-react-native/icons/file-down";
 import { useLocalSearchParams } from "expo-router";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { StyleSheet, View } from "react-native";
+import { Linking, StyleSheet, View } from "react-native";
 import { api } from "@/api";
+import { server } from "@/server";
 import { c } from "@/colors";
 import { useChild, useMe } from "@/session";
 import { TopBar } from "@/TopBar";
@@ -42,6 +44,24 @@ export default function ReportCard() {
   return <Cards key={child.id} student={child.id} top={top} />;
 }
 
+/** Opens the card as a PDF in the phone's browser, by a link that works once for five minutes. */
+function PdfButton({ id }: { id: number }) {
+  const { t, i18n } = useTranslation();
+  const lang = i18n.language === "hi" ? "hi" : "en";
+  const m = useMutation({
+    mutationFn: async () => {
+      const { path } = await get(api.POST("/api/v1/me/report-cards/{id}/pdf-link", { params: { path: { id }, query: { lang } } }));
+      await Linking.openURL(`${server}${path}`);
+    },
+  });
+  return (
+    <>
+      <Button kind="quiet" icon={FileDown} text={m.isPending ? t("results.pdfOpening") : t("results.pdf")} busy={m.isPending} onPress={() => m.mutate()} />
+      <ErrorLine error={m.error} />
+    </>
+  );
+}
+
 function Cards({ student, top }: { student: number; top: ReactNode }) {
   const { t } = useTranslation();
   const q = useQuery({ queryKey: ["results", "cards", student], queryFn: () => get(api.GET("/api/v1/me/report-cards", { params: { query: { student } } })) });
@@ -60,6 +80,7 @@ function Cards({ student, top }: { student: number; top: ReactNode }) {
           <>
             <T color={c.muted}>{t(one.data.corrected ? "results.corrected" : "results.published", { day: dayText(one.data.published_at.slice(0, 10)) })}</T>
             <CardView card={one.data.card} />
+            <PdfButton id={one.data.id} />
           </>
         )}
       </Screen>

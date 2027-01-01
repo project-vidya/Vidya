@@ -1308,6 +1308,8 @@ pub struct Me {
     pub school: Brand,
     /// A parent's children, or the student themself.
     pub students: Vec<MyStudent>,
+    /// The own photo of somebody who works here, see `files.rs`. None without one
+    pub photo: Option<u64>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -1330,6 +1332,8 @@ pub struct MyStudent {
     pub class_name: Option<String>,
     pub section_name: Option<String>,
     pub roll_no: Option<u16>,
+    /// Changes with the photo, see `files.rs`. None without one
+    pub photo: Option<u64>,
 }
 
 async fn brand(db: &SchoolDb) -> Res<Brand> {
@@ -1391,6 +1395,7 @@ pub async fn me(a: Auth) -> Res<Json<Me>> {
         rights: a.rights.list(),
         must_change_password: a.user.must_change_password,
         two_step: a.user.totp_enabled,
+        photo: a.user.photo_file_id,
     }))
 }
 
