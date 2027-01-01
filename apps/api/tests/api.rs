@@ -1678,26 +1678,34 @@ async fn abc_cannot_reach_xyz() {
 /// The rule in `db.rs` is only as good as the places that may name a school.
 #[test]
 fn only_a_few_files_may_choose_a_school() {
-    for f in std::fs::read_dir("src").unwrap() {
-        let path = f.unwrap().path();
-        let text = std::fs::read_to_string(&path).unwrap();
-        let name = path.file_name().unwrap().to_str().unwrap();
-        if !["db.rs", "auth.rs", "superadmin.rs", "billing.rs", "seed.rs"].contains(&name) {
-            assert!(
-                !text.contains("SchoolId::trusted"),
-                "{name} chooses a school by itself"
-            );
-        }
-        for raw in [
-            "Statement::",
-            "execute_unprepared",
-            "query_all_raw",
-            "sqlx::query",
-            "Expr::cust",
-        ] {
-            assert!(!text.contains(raw), "{name} uses raw SQL ({raw})");
+    fn check(directory: &std::path::Path) {
+        for f in std::fs::read_dir(directory).unwrap() {
+            let path = f.unwrap().path();
+            if path.is_dir() {
+                check(&path);
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            let relative = path.strip_prefix("src").unwrap();
+            let name = relative.to_str().unwrap();
+            if !["db.rs", "auth.rs", "superadmin.rs", "billing.rs", "seed.rs"].contains(&name) {
+                assert!(
+                    !text.contains("SchoolId::trusted"),
+                    "{name} chooses a school by itself"
+                );
+            }
+            for raw in [
+                "Statement::",
+                "execute_unprepared",
+                "query_all_raw",
+                "sqlx::query",
+                "Expr::cust",
+            ] {
+                assert!(!text.contains(raw), "{name} uses raw SQL ({raw})");
+            }
         }
     }
+    check(std::path::Path::new("src"));
 }
 
 #[tokio::test]
