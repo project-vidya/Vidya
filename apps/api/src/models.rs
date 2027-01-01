@@ -974,6 +974,145 @@ table!(school leave_requests "leave_requests" {
     /// Empty although it is cancelled: the server closed it
     cancelled_by: Option<u64>, cancelled_at: Option<DateTimeUtc>, cancel_note: Option<String>,
 });
+
+// ── The family desk: parents' requests, certificates, the syllabus ──────────
+
+/// What a parent writes to the school about
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(40))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RequestKind {
+    Complaint,
+    Request,
+    Suggestion,
+}
+
+/// Where a parent's request stands. The table knows two more, which are not used
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RequestStatus {
+    /// Waits for the school: new, or the parent wrote again
+    #[sea_orm(string_value = "OPEN")]
+    #[serde(rename = "WAITING")]
+    Waiting,
+    /// The school has answered
+    #[sea_orm(string_value = "RESOLVED")]
+    #[serde(rename = "ANSWERED")]
+    Answered,
+    Closed,
+}
+
+table!(school complaints "complaints" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, client_id: String, raised_by: u64, student_id: Option<u64>,
+    category: RequestKind, message: String, status: RequestStatus, created_at: DateTimeUtc,
+    updated_at: DateTimeUtc,
+});
+table!(school complaint_replies "complaint_replies" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, complaint_id: u64, user_id: u64, message: String,
+    /// Never shown to the family
+    is_internal: bool, created_at: DateTimeUtc,
+});
+
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CertificateKind {
+    Bonafide,
+    Character,
+    /// Transfer certificate: the student leaves
+    Tc,
+}
+
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(20))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CertificateState {
+    Waiting,
+    Issued,
+    Refused,
+    /// Taken back by the family, or closed because the student left
+    Cancelled,
+}
+
+table!(school certificate_requests "certificate_requests" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, client_id: String, student_id: u64, kind: CertificateKind, purpose: String,
+    state: CertificateState, requested_by: u64, created_at: DateTimeUtc,
+    academic_year_id: Option<u64>, number: Option<String>, decided_by: Option<u64>,
+    decided_at: Option<DateTimeUtc>, note: Option<String>, dues_reason: Option<String>,
+});
+table!(school syllabus_chapters "syllabus_chapters" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, academic_year_id: u64, class_id: u64, subject_id: u64, exam_id: Option<u64>,
+    position: u16, title: String, title_hi: Option<String>,
+});
 table!(school lesson_substitutes "lesson_substitutes" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, on_date: Date, academic_year_id: u64, section_id: u64, period_id: u64,

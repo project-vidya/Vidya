@@ -609,8 +609,9 @@ pub async fn my_bills(a: Auth) -> Res<Json<Vec<Bill>>> {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetSchoolPrice {
-    /// Rupees for one student and month. Empty restores the default for new invoices.
-    #[schema(value_type = Option<f64>)]
+    /// Rupees for one student and month. Explicit null restores the default for new invoices.
+    #[serde(deserialize_with = "Option::<Decimal>::deserialize")]
+    #[schema(required = true, value_type = Option<f64>)]
     price: Option<Decimal>,
 }
 
@@ -665,6 +666,13 @@ mod tests {
 
     fn day(y: i32, m: u32, d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    #[test]
+    fn changing_a_price_requires_an_explicit_value_or_null() {
+        assert!(serde_json::from_value::<SetSchoolPrice>(json!({})).is_err());
+        let reset = serde_json::from_value::<SetSchoolPrice>(json!({"price": null})).unwrap();
+        assert_eq!(reset.price, None);
     }
 
     #[test]

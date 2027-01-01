@@ -46,3 +46,5 @@ The Billing page can set an agreed monthly price per student for a school that h
 Use a non-negative amount with at most two decimal places. The change is serialized with invoice generation.
 It applies when making new invoices. Existing invoices keep their amounts, and repeating the same change adds no audit entry.
 The platform audit records that the price field changed and the school concerned.
+
+Restoring the platform default requires an explicit reset. A missing price field is rejected without changing the rate or its audit history.
