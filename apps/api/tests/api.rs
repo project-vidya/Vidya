@@ -25972,7 +25972,19 @@ async fn an_enquiry_becomes_a_student_once() {
         "academic_year_id": years[0]["id"], "parent_name": "Meena", "phone": "12345",
         "source": "VISIT" });
     refused(&app, "POST", "/admissions", &admin, b, "phone_wrong").await;
-    let id = enquiry(&app, &principal, "Asha", "9811111111", None).await;
+    let b = json!({ "client_id": uuid(), "name": "Asha", "class_id": classes[0]["id"],
+        "academic_year_id": years[0]["id"], "parent_name": "Meena", "phone": "9811111111",
+        "source": "VISIT", "notes": "wants the bus" });
+    let id = ok(&app, "POST", "/admissions", &principal, b.clone()).await["id"].clone();
+    let again = ok(&app, "POST", "/admissions", &admin, b.clone()).await["id"].clone();
+    assert_eq!(again, id);
+    let mut other = b.clone();
+    other["name"] = json!("Bina");
+    let a = send(&app, "POST", "/admissions", &admin, Some(other)).await;
+    assert_eq!(
+        (a.status.as_u16(), &a.body["code"]),
+        (409, &json!("already_exists"))
+    );
     let list = get(&app, "/admissions", &admin).await;
     assert_eq!(
         (&list["total"], &list["new"], &list["open"]),
@@ -26188,4 +26200,31 @@ async fn a_child_admitted_for_the_next_year_holds_up_nothing() {
     let years = get(&app, "/admissions", &admin).await["years"].clone();
     assert_eq!(years.as_array().unwrap().len(), 1);
     assert_eq!(years[0]["id"], next);
+}
+
+#[tokio::test]
+async fn a_child_admitted_for_the_next_year_is_not_billed_before_it() {
+    let app = app(96).await;
+    let owner = owner(&app, "admissions@vidya.test").await;
+    let code = "ADM5";
+    let t = new_school(&app, code).await;
+    let class = json!({ "name": "5", "sections": ["A"] });
+    ok(&app, "POST", "/classes", &t, class).await;
+    add_student(&app, &t, "1", "5", ("Geeta", "9111111104")).await;
+    let next = ok(&app, "POST", "/years", &t, json!({})).await["id"].clone();
+    let id = enquiry(&app, &t, "Esha", "9844444444", Some(&next)).await;
+    let admit = format!("/admissions/{id}/admit");
+    let a = ok(
+        &app,
+        "POST",
+        &admit,
+        &t,
+        admitted_as("2", "Esha", "9844444444"),
+    )
+    .await;
+    assert_eq!(a["errors"], json!([]));
+    added_long_ago(code).await;
+    let make = json!({ "month": this_month() });
+    ok(&app, "POST", "/super/billing/bills", &owner, make).await;
+    assert_eq!(bill_row(&app, &owner, code).await["bill"]["students"], 1);
 }

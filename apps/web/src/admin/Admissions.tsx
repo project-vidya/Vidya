@@ -218,8 +218,9 @@ function EnquiryForm({ row, years, onDone }: { row?: Row; years: Schema["YearCho
       relation: s("relation") || null, phone: s("phone"), source: s("source") as Schema["EnquirySource"], notes: s("notes") || null,
     });
   };
-  // A year that is over is no choice any more, so the current one comes in its place
-  const year = years.find((y) => y.id === row?.academic_year_id)?.id ?? years[0]?.id;
+  // A year that is over is no choice any more: the office chooses again, and the page says so
+  const over = !!row && !years.some((y) => y.id === row.academic_year_id);
+  const year = over ? undefined : (row?.academic_year_id ?? years[0]?.id);
   const must = (key: string) => `${t(key)} *`;
   return (
     <>
@@ -238,7 +239,8 @@ function EnquiryForm({ row, years, onDone }: { row?: Row; years: Schema["YearCho
                 <NativeSelectOption value="">{t("people.choose")}</NativeSelectOption>
                 {all.map((c) => <NativeSelectOption key={c.id} value={c.id}>{c.name}</NativeSelectOption>)}
               </SelectField>
-              <SelectField label={must("admissions.year")} name="year" defaultValue={year} required>
+              <SelectField label={must("admissions.year")} name="year" defaultValue={year ?? ""} required error={over ? t("admissions.yearOver", { year: row.year_name }) : undefined}>
+                {over && <NativeSelectOption value="">{t("people.choose")}</NativeSelectOption>}
                 {years.map((y) => <NativeSelectOption key={y.id} value={y.id}>{y.is_current ? t("admissions.thisYear", { year: y.name }) : t("admissions.nextYear", { year: y.name })}</NativeSelectOption>)}
               </SelectField>
               <Field label={must("people.parentName")} name="parent" defaultValue={row?.parent_name} maxLength={100} required />

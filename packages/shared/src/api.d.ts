@@ -4410,7 +4410,7 @@ export interface components {
             /** Format: int64 */
             user_id: number;
         };
-        /** @description What the admission form adds */
+        /** @description What the admission form adds. Each field as the form has it: empty is not known */
         AdmissionFormBody: {
             /** Format: date */
             date_of_birth?: string | null;

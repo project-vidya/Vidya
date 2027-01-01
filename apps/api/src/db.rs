@@ -597,7 +597,8 @@ impl PlatformDb {
     }
 
     /// How many students each school had on this day in India: added by its end and not left before it.
-    /// Numbers only, for Vidya's bill (`billing.rs`).
+    /// A child admitted only for a school year that begins later is not there yet. Numbers only, for
+    /// Vidya's bill (`billing.rs`).
     pub async fn students_on(&self, day: NaiveDate) -> Result<HashMap<u64, u64>, DbErr> {
         use sea_orm::sea_query::{Alias, Expr};
         use students::Column as S;
@@ -611,8 +612,17 @@ impl PlatformDb {
         let end = end.ok_or_else(|| DbErr::Custom("no next day".into()))?;
         let end = end.and_utc() - chrono::TimeDelta::minutes(330);
         let added = Expr::col((students::Entity, Alias::new("created_at"))).lt(end);
+        // Enrolled in a year that begins after this day, and in none that has begun by then
+        const IN_YEARS: &str = "SELECT 1 FROM student_enrollments e JOIN academic_years y \
+            ON y.school_id = e.school_id AND y.id = e.academic_year_id \
+            WHERE e.school_id = students.school_id AND e.student_id = students.id AND y.starts_on";
+        let later = Expr::cust_with_values(
+            format!("NOT (EXISTS ({IN_YEARS} > ?) AND NOT EXISTS ({IN_YEARS} <= ?))"),
+            [day, day],
+        );
         let counts = students::Entity::find()
             .filter(added)
+            .filter(later)
             .filter(
                 Condition::any()
                     .add(S::Status.eq("ACTIVE"))

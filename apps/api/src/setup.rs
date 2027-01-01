@@ -92,9 +92,13 @@ async fn not_moved(db: &SchoolDb, year: &academic_years::Model) -> Res<u64> {
             .filter_map(|e| e.student_id)
             .collect();
         if !admitted.is_empty() {
-            let here = active_enrolled(year.id).filter(En::StudentId.is_in(admitted.clone()));
-            let there = active_enrolled(next.id).filter(En::StudentId.is_in(admitted));
-            later = db.count(there).await?.saturating_sub(db.count(here).await?);
+            let of = async |year| {
+                let q = active_enrolled(year).filter(En::StudentId.is_in(admitted.clone()));
+                let rows = db.all(q).await?.into_iter().map(|e| e.student_id);
+                Res::Ok(rows.collect::<HashSet<u64>>())
+            };
+            let (here, there) = (of(year.id).await?, of(next.id).await?);
+            later = there.difference(&here).count() as u64;
         }
     }
     let decided = db.count(decided).await? + later;

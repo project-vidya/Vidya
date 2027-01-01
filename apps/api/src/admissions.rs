@@ -76,7 +76,7 @@ fn is_open(stage: EnquiryStage) -> bool {
 }
 
 /// The admission no. after the one the school gave last: its last digits one up, as wide as before, with
-/// what stands in front of them. `2026/045` gives `2026/046`. Without digits, or without a student: none.
+/// what stands in front of them. `2026/045` gives `2026/046`. Without digits: none.
 pub(crate) fn after(last: &str) -> Option<String> {
     let digits = last.len() - last.trim_end_matches(|c: char| c.is_ascii_digit()).len();
     if digits == 0 || digits > 18 {
@@ -87,8 +87,8 @@ pub(crate) fn after(last: &str) -> Option<String> {
     Some(format!("{front}{next:0digits$}"))
 }
 
-/// The next free admission no., from the student added last. Nothing the school could not type itself:
-/// the office sees it as a suggestion and can change it.
+/// The next free admission no., from the student added last, and 1 for a school without students. The
+/// office sees it as a suggestion and can change it.
 async fn suggestion(db: &SchoolDb) -> Res<Option<String>> {
     let q = students::Entity::find().order_by_desc(students::Column::Id);
     let Some(last) = db.one(q.limit(1)).await? else {
@@ -229,12 +229,21 @@ pub async fn add(a: Auth, Json(b): Json<NewEnquiry>) -> Res<Json<Made>> {
     let db = &a.db;
     let client_id = uuid(&b.client_id)?;
     let t = checked(db, &b.form).await?;
-    let q = admission_enquiries::Entity::find().filter(E::ClientId.eq(&client_id));
-    if let Some(e) = db.one(q).await? {
-        return match (e.name == t.name, e.phone == t.phone) {
-            (true, true) => Ok(Json(Made { id: e.id })),
-            _ => Err(err(StatusCode::CONFLICT, "already_exists")),
+    // Sent twice, also at once: the second waits for the first and finds it. A reading that holds sees
+    // what the first has committed since
+    let (key, name, phone) = (client_id.clone(), t.name.clone(), t.phone.clone());
+    let same = async || {
+        let q = admission_enquiries::Entity::find().filter(E::ClientId.eq(&key));
+        let Some(e) = db.one(q.lock_shared()).await? else {
+            return Res::Ok(None);
         };
+        match (e.name == name, e.phone == phone) {
+            (true, true) => Ok(Some(Made { id: e.id })),
+            _ => Err(err(StatusCode::CONFLICT, "already_exists")),
+        }
+    };
+    if let Some(made) = same().await? {
+        return Ok(Json(made));
     }
     let now = Utc::now();
     let mut e = Enquiry {
@@ -269,7 +278,16 @@ pub async fn add(a: Auth, Json(b): Json<NewEnquiry>) -> Res<Json<Made>> {
         updated_at: NotSet,
         ..e.clone().into()
     };
-    e.id = db.insert(row).await?;
+    e.id = match db.insert(row).await {
+        Ok(id) => id,
+        Err(error) => {
+            let error = ApiError::from(error);
+            match (error.code, same().await?) {
+                ("already_exists", Some(made)) => return Ok(Json(made)),
+                _ => return Err(error),
+            }
+        }
+    };
     log(&a, "enquiry_added", None, &e).await?;
     a.db.commit().await?;
     Ok(Json(Made { id: e.id }))
@@ -360,7 +378,7 @@ pub async fn step(a: Auth, Path(id): Path<u64>, Json(b): Json<EnquiryStepBody>) 
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// What the admission form adds
+/// What the admission form adds. Each field as the form has it: empty is not known
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AdmissionFormBody {
@@ -404,7 +422,7 @@ pub async fn form(
         form_on: before.form_on.or(Some(today)),
         date_of_birth: b.date_of_birth,
         gender,
-        relation: relation(&b.relation)?.or(before.relation.clone()),
+        relation: relation(&b.relation)?,
         ..before.clone()
     };
     save(db, &e).await?;

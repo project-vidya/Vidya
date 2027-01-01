@@ -1045,7 +1045,8 @@
     "formSaid": "The form is noted",
     "admitTitle": "Admit {{name}}",
     "admitText": "The student form, filled from the enquiry. Check it and the admission no. The child joins in {{year}}.",
-    "admitted": "{{name}} is added to class {{class}}. The admission no. and the student's code slip are ready to print."
+    "admitted": "{{name}} is added to class {{class}}. The admission no. and the student's code slip are ready to print.",
+    "yearOver": "The year {{year}} is over. Choose the year the child wants now."
   },
   "audit": {
     "none": "Nothing yet",
