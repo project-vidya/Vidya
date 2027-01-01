@@ -5698,15 +5698,12 @@ async fn what_is_not_built_is_never_on() {
     for (module, on) in [
         ("ADMISSIONS", true),
         ("ENROLMENT", false),
-        ("STUDY", true),
+        ("PTM", true),
         ("FEES", false),
     ] {
         switch(&app, &owner, school, module, json!(on)).await;
     }
-    assert_eq!(
-        see().await,
-        json!(["STUDY", "ENQUIRIES", "ADMISSION_FORMS"])
-    );
+    assert_eq!(see().await, json!(["PTM", "ENQUIRIES", "ADMISSION_FORMS"]));
     // Every name at once
     for module in &missing {
         switch(&app, &owner, school, module, json!(true)).await;
@@ -6007,7 +6004,10 @@ async fn the_owner_makes_plans_and_both_logs_show_it() {
     // Retired: its schools keep it, others do not get it
     let active = format!("{path}/active");
     ok(&app, "PUT", &active, &owner, retire).await;
-    assert_eq!(get(&app, "/me", &admin).await["modules"], everyday_and(&[]));
+    assert_eq!(
+        get(&app, "/me", &admin).await["modules"],
+        everyday_and(&["STUDY"])
+    );
     put_on(&app, &owner, school, &id).await; // already there
     let abc = format!("/super/schools/{}/plan", school_id("ABC01").await);
     let to = json!({ "plan_id": id });
@@ -6269,6 +6269,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "TIMETABLE",
             "ASSIGNMENTS",
             "EXAMS",
+            "STUDY",
             "BUS_STOPS",
             "REQUESTS",
             "CERTIFICATES",
@@ -6335,6 +6336,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "TIMETABLE",
             "ASSIGNMENTS",
             "EXAMS",
+            "STUDY",
             "BUS_STOPS",
             "REQUESTS",
             "CERTIFICATES",
@@ -21239,7 +21241,10 @@ async fn families_read_the_syllabus_of_their_own_class() {
     let app = app(24).await;
     let s = Homes::new(&app, "DESK4").await;
     let (_, accountant) = person(&app, s.school, "ACC1", Role::Accountant).await;
-    let maths = new_subject(&app, &s.admin, "Maths", "गणित").await;
+    // Homes has Maths already
+    let maths = get(&app, "/subjects", &s.admin).await[0]["id"]
+        .as_u64()
+        .unwrap();
     let sanskrit = subject_of_nobody(&app, &s.admin, "Sanskrit").await;
     let year = year_now(&app, &s.admin).await;
     let classes = get(&app, "/classes", &s.admin).await;
