@@ -23,6 +23,7 @@ import { LeaveDays } from "./LeaveDays";
 import { give, LoginCard, LoginState } from "./LoginCard";
 import { ParentsPart, useParentLinks } from "./Parents";
 import { SalarySection } from "./PersonPay";
+import { Avatar, PhotoPart } from "./Photo";
 import { AddDialog, EditStaff, EditStudent, STAFF, StaffForm, StudentForm, today } from "./PersonForm";
 import { day, PersonRights } from "./Rights";
 import { may, useMe, useReload, uses } from "./session";
@@ -88,9 +89,12 @@ export function StudentsPage() {
       id: "name",
       header: t("people.name"),
       cell: ({ row: { original: s } }) => (
-        <button className="min-h-10 text-left" onClick={() => setOpen(s.id)} aria-label={t("people.open", { name: s.name })}>
-          <span className="block font-semibold hover:text-primary">{s.name}</span>
-          {s.name_hi && <span className="block text-sm text-muted-foreground">{s.name_hi}</span>}
+        <button className="flex min-h-10 items-center gap-3 text-left" onClick={() => setOpen(s.id)} aria-label={t("people.open", { name: s.name })}>
+          {s.photo != null && <Avatar whose={{ kind: "student", id: s.id }} photo={s.photo} name={s.name} small />}
+          <span>
+            <span className="block font-semibold hover:text-primary">{s.name}</span>
+            {s.name_hi && <span className="block text-sm text-muted-foreground">{s.name_hi}</span>}
+          </span>
         </button>
       ),
     },
@@ -209,6 +213,7 @@ export function StudentsPage() {
                     : <>{t("people.studentId")}: {shown.student_id}</>}
                 </DialogDescription>
               </DialogHeader>
+              <PhotoPart key={`photo-${shown.id}`} whose={{ kind: "student", id: shown.id }} photo={shown.photo} name={shown.name} canEdit={changes} onDone={reload} />
               <LoginCard
                 title={t("people.student")} name={shown.name} loginId={shown.student_id} userId={shown.user_id}
                 active={shown.is_active} used={shown.has_logged_in} canEdit={givesLogins} onDone={reload} coded
@@ -298,9 +303,12 @@ export function StaffPage() {
       id: "name",
       header: t("people.name"),
       cell: ({ row: { original: s } }) => (
-        <button className="grid min-h-10 content-center justify-items-start gap-1 text-left" onClick={() => setOpen(s.user_id)} aria-label={t("people.open", { name: s.name })}>
-          <span className="font-semibold hover:text-primary">{s.name}</span>
-          <LastDay on={s.left_on} />
+        <button className="flex min-h-10 items-center gap-3 text-left" onClick={() => setOpen(s.user_id)} aria-label={t("people.open", { name: s.name })}>
+          {s.photo != null && <Avatar whose={{ kind: "staff", id: s.user_id }} photo={s.photo} name={s.name} small />}
+          <span className="grid content-center justify-items-start gap-1">
+            <span className="font-semibold hover:text-primary">{s.name}</span>
+            <LastDay on={s.left_on} />
+          </span>
         </button>
       ),
     },
@@ -358,6 +366,7 @@ export function StaffPage() {
                 <DialogTitle>{shown.name}</DialogTitle>
                 <DialogDescription>{[`${t("people.staffId")}: ${shown.login_id}`, shown.job_title, shown.email].filter(Boolean).join(", ")}</DialogDescription>
               </DialogHeader>
+              <PhotoPart key={`photo-${shown.user_id}`} whose={{ kind: "staff", id: shown.user_id }} photo={shown.photo} name={shown.name} canEdit={changes} onDone={reload} />
               <LoginCard
                 title={shown.roles.map((r) => t(`role.${r}`)).join(", ")} name={shown.name} loginId={shown.login_number} phone={shown.phone}
                 userId={shown.user_id} active={shown.is_active} used={shown.has_logged_in} state={hasLeft(shown) && <Badge variant="outline">{t("people.staffGone")}</Badge>}

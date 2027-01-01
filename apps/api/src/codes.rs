@@ -632,6 +632,7 @@ mod tests {
             status: "ACTIVE".into(),
             admitted_on: None,
             left_on: None,
+            photo_file_id: None,
         };
         let at = NaiveDateTime::parse_from_str("2026-12-28 09:05", "%Y-%m-%d %H:%M").unwrap();
         let (title, body) = new_phone_text(&child, "Redmi Note 12", at);

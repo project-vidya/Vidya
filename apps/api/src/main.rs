@@ -32,6 +32,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "seed" => seed::run(&s.db, &s.data_key).await.map_err(|e| e.code)?,
         "super-admin" => super_admin(&s.db, &args[1..]).await?,
         "serve" => {
+            if let Some(why) = s.files.missing() {
+                return Err(why.into());
+            }
             let bind: SocketAddr = std::env::var("BIND")
                 .unwrap_or("127.0.0.1:8900".into())
                 .parse()?;

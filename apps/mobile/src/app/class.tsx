@@ -19,6 +19,7 @@ import { Body } from "@/homework";
 import { icons } from "@/icons";
 import { Children } from "@/Section";
 import { may, useMe, uses } from "@/session";
+import { Avatar } from "@/Photo";
 import { TopBar } from "@/TopBar";
 import { Button, ErrorLine, Heading, Loading, Picture, Popup, Press, Problem, Rise, Rows, Screen, Shine, T, Tile, black, usePull } from "@/ui";
 
@@ -191,6 +192,7 @@ function Students({ card }: { card: ClassCard }) {
             {rows.map((x) => (
               <Pressable key={x.id} accessibilityRole="button" onPress={() => setMore(x)} style={s.student}>
                 <T kind="strong" style={s.roll}>{x.roll_no ?? ""}</T>
+                {x.photo != null && <Avatar whose={{ kind: "student", id: x.id }} photo={x.photo} name={x.name} />}
                 <View style={s.fill}>
                   <T kind="strong">{localName(x)}</T>
                   <T kind="small" color={c.muted}>{x.student_id}</T>
@@ -202,6 +204,7 @@ function Students({ card }: { card: ClassCard }) {
         </>
       )}
       <Popup open={!!more} title={more ? localName(more) : ""} onClose={() => setMore(undefined)}>
+        {more?.photo != null && <Avatar whose={{ kind: "student", id: more.id }} photo={more.photo} name={more.name} size={96} />}
         <T kind="small" color={c.muted}>{t("people.studentId")}: {more?.student_id}</T>
         {more?.parents.map((p, i) => (
           <View key={i} style={s.parent}>

@@ -10,6 +10,7 @@ import { api, type Me } from "./api";
 import { useToday } from "./attendance";
 import { useWeek } from "./classes";
 import { c } from "./colors";
+import { Avatar } from "./Photo";
 import { seesAttendance, seesFees, seesHomework, seesResults, seesTimetable, useChild, useMe } from "./session";
 import { Choice, Press, Shine, T, black } from "./ui";
 
@@ -71,7 +72,10 @@ export function Today() {
   return (
     <View style={[black, s.card]}>
       <Shine />
-      <T kind="heading" color={c.white}>{t("homes.today", { day: weekdayText(today) })}</T>
+      <View style={s.top}>
+        <T kind="heading" color={c.white} style={s.grow}>{t("homes.today", { day: weekdayText(today) })}</T>
+        {child.photo != null && <Avatar whose={{ kind: "student", id: child.id }} photo={child.photo} name={child.name} size={44} />}
+      </View>
       {marks && markText && <Line title={t("home.attendance")} to="/attendance">{<T kind="strong" color={c.white}>{markText}</T>}</Line>}
       {homework && given.data && (
         <Line title={t("home.homework")} to="/homework">
@@ -128,6 +132,8 @@ function Line({ title, to, children }: { title: string; to: Href; children: Reac
 }
 
 const s = StyleSheet.create({
+  top: { flexDirection: "row", alignItems: "center", gap: 12 },
+  grow: { flex: 1 },
   fill: { flex: 1 },
   card: { borderRadius: 32, padding: 22, gap: 6, overflow: "hidden" },
   line: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingVertical: 8, borderTopWidth: 1, borderTopColor: "rgba(255,255,255,0.14)" },
