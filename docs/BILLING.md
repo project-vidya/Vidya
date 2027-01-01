@@ -8,7 +8,7 @@ A bill here is only a record: no money moves through the app, and nothing is sen
 
 | # | Question | Default |
 | --- | --- | --- |
-| 1 | Price | ₹20 for one student and month (`billing::PRICE`). A price agreed with one school stands in `subscriptions.price` and wins; there is no screen to set it yet |
+| 1 | Price | ₹20 for one student and month (`billing::PRICE`). A price agreed with one school stands in `subscriptions.price` and wins; the Billing page can set it for new invoices |
 | 2 | Tax | 0 % until you set it (`billing::TAX_PERCENT`, [LEGAL_TO_CONFIRM.md](LEGAL_TO_CONFIRM.md) point 7) |
 | 3 | Who is billed | Schools that are open, on a subscription that is running (ACTIVE or GRACE). A trial, a suspended or a cancelled school is not billed, and neither is a school with no student on the 1st |
 | 4 | Students counted | Those of the school on the 1st of the month in India: added by the end of that day and not left before it. Whether one has left is read as it stands today: a student who left before the 1st and came back later in the month counts |
@@ -35,6 +35,16 @@ A bill here is only a record: no money moves through the app, and nothing is sen
 
 ## Not built
 
-- Setting a price for one school on the panel, taking back "paid", cancelling a bill.
+- Taking back "paid" and cancelling a bill.
 - Bills for message credits (the table has the kind), online payment, autopay, a PDF of the bill.
 - An SMS with the first password, or with the bill.
+
+
+## Per-school price
+
+The Billing page can set an agreed monthly price per student for a school that has a subscription.
+Use a non-negative amount with at most two decimal places. The change is serialized with invoice generation.
+It applies when making new invoices. Existing invoices keep their amounts, and repeating the same change adds no audit entry.
+The platform audit records that the price field changed and the school concerned.
+
+Restoring the platform default requires an explicit reset. A missing price field is rejected without changing the rate or its audit history.

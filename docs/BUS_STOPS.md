@@ -21,6 +21,19 @@ which works only together with `BUSES`.
 Firebase is not built yet. The app shows new messages when it is open or the phone starts its message part; on some phones a closed
 app shows a message late or not at all (Realme needs "Auto launch"). The switch on the bus page says this.
 
+## Driver's start reminder
+
+The driver's phone schedules a notification at the office's start time in India, on each running day of an assigned active trip.
+Tapping it opens that trip on the bus page. The driver still taps Start to share location.
+
+The phone schedules up to 32 starts for the next seven days. It refreshes on opening the app, while the driver is using it, and when
+the phone runs the existing background message check. A refresh replaces pending reminders for trips that moved or were cancelled.
+After Start or Stop, the phone clears today's reminder and keeps later days. The server skips any trip the driver already started
+that day, including a trip that was stopped. Signing out clears the phone's bus reminders.
+
+The driver must allow notifications. A reminder that has already been scheduled can arrive while the phone is offline. Office
+changes reach the phone on its next successful refresh. Android may delay delivery according to its alarm and battery settings.
+
 ## Who does what
 
 | Who | What they see and do |
@@ -45,7 +58,8 @@ The distance rule is in `apps/api/src/bus_stops.rs` and `packages/shared/src/bus
 
 - A message when the child gets off, and when the bus reaches school.
 - How many minutes away the bus is (needs the speed and a road map).
-- A reminder for the driver at the start time.
 - A driver whose own child rides the own trip sees no switch for the messages there.
 - Changing the hours of a trip does not move its stops. The bus page of the panel then says "Some stops are outside the hours of
   the trip", and no message goes for those stops until their times are changed.
+
+A pending reminder that is already due stays eligible until the tracking window ends, so a delayed Android alarm can still appear. After delivery, synchronization does not schedule the same past start again. An unchanged trip/time keeps its already scheduled alarm and its original language and bus name; changing the wording does not cancel an alarm close to delivery.
