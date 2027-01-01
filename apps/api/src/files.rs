@@ -754,11 +754,7 @@ pub async fn pdf_by_link(State(app): State<App>, Path(token): Path<String>) -> R
         return Err(NOT_FOUND);
     }
     let hash = sha256(&token);
-    let school = app.db.school_of_pdf_link(&hash).await?.ok_or(NOT_FOUND)?;
-    let db = app
-        .db
-        .school(crate::db::SchoolId::trusted(school.id))
-        .await?;
+    let db = app.db.school_of_pdf_link(&hash).await?.ok_or(NOT_FOUND)?;
     let q = pdf_links::Entity::find()
         .filter(L::TokenHash.eq(hash))
         .lock_exclusive();
