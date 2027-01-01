@@ -308,52 +308,7 @@ impl FromRequestParts<App> for Auth {
             first_password: parts.extensions.get::<BeforePasswordChange>().is_some(),
         };
         if let Some(preview) = parts.extensions.get::<Preview>().copied() {
-            let db = app.db.school(preview.school).await?;
-            let row = db
-                .one(open_as_sessions::Entity::find_by_id(preview.id))
-                .await?
-                .filter(|r| {
-                    r.ended_at.is_none()
-                        && r.expires_at > Utc::now()
-                        && r.opener_epoch == preview.epoch
-                })
-                .ok_or(SIGNED_OUT)?;
-            let opener = Asks {
-                need: Need::OneOf(&[Permission::OpenAs]),
-                module: None,
-                first_password: false,
-            };
-            let who = signed_in(&db, row.opener_id, row.opener_epoch, opener)
-                .await
-                .map_err(open_as::revoked)?;
-            let actor = Actor {
-                id: row.opener_id,
-                ip,
-            };
-            let mut a = Auth::new(db, who, actor, opener);
-            let target = open_as::target(&a, row.target_id)
-                .await
-                .map_err(open_as::revoked)?;
-            if target.user.session_epoch != row.target_epoch {
-                return Err(SIGNED_OUT);
-            }
-            if asks
-                .module
-                .is_some_and(|m| !target.scope.modules.contains(&m.module))
-            {
-                return Err(FORBIDDEN);
-            }
-            if let Some(module) = asks.module {
-                a.looking_back = modules::check(&a.db, module).await?;
-            }
-            if !need.met(&target.roles, &target.rights) {
-                return Err(FORBIDDEN);
-            }
-            a.user = target.user;
-            a.roles = target.roles;
-            a.rights = target.rights;
-            a.preview = Some(target.scope);
-            return Ok(a);
+            return Box::pin(opened_auth(app, preview, asks, ip)).await;
         }
         let c = claims(app, parts, "school")?;
         let db = app.db.school(SchoolId::trusted(c.school)).await?;
@@ -364,6 +319,53 @@ impl FromRequestParts<App> for Auth {
         };
         Ok(Auth::new(db, who, actor, asks))
     }
+}
+
+async fn opened_auth(app: &App, preview: Preview, asks: Asks, ip: String) -> Res<Auth> {
+    let db = app.db.school(preview.school).await?;
+    let row = db
+        .one(open_as_sessions::Entity::find_by_id(preview.id))
+        .await?
+        .filter(|r| {
+            r.ended_at.is_none() && r.expires_at > Utc::now() && r.opener_epoch == preview.epoch
+        })
+        .ok_or(SIGNED_OUT)?;
+    let opener = Asks {
+        need: Need::OneOf(&[Permission::OpenAs]),
+        module: None,
+        first_password: false,
+    };
+    let who = signed_in(&db, row.opener_id, row.opener_epoch, opener)
+        .await
+        .map_err(open_as::revoked)?;
+    let actor = Actor {
+        id: row.opener_id,
+        ip,
+    };
+    let mut a = Auth::new(db, who, actor, opener);
+    let target = open_as::target(&a, row.target_id)
+        .await
+        .map_err(open_as::revoked)?;
+    if target.user.session_epoch != row.target_epoch {
+        return Err(SIGNED_OUT);
+    }
+    if asks
+        .module
+        .is_some_and(|m| !target.scope.modules.contains(&m.module))
+    {
+        return Err(FORBIDDEN);
+    }
+    if let Some(module) = asks.module {
+        a.looking_back = modules::check(&a.db, module).await?;
+    }
+    if !asks.need.met(&target.roles, &target.rights) {
+        return Err(FORBIDDEN);
+    }
+    a.user = target.user;
+    a.roles = target.roles;
+    a.rights = target.rights;
+    a.preview = Some(target.scope);
+    Ok(a)
 }
 
 /// The platform owner. A separate table, login and token kind.

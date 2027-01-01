@@ -70,21 +70,26 @@ async fn send(app: &Router, method: &str, path: &str, token: &str, body: Option<
     raw(app, r.unwrap()).await
 }
 
-async fn raw(app: &Router, r: Request<Body>) -> Answer {
-    let r = app.clone().oneshot(r).await.unwrap();
-    let status = r.status();
-    let cookie = r
-        .headers()
-        .get("set-cookie")
-        .map(|c| c.to_str().unwrap().into());
-    let bytes = axum::body::to_bytes(r.into_body(), 50_000_000)
-        .await
-        .unwrap();
-    Answer {
-        status,
-        body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        cookie,
-    }
+// Keep the router request future on the heap so large integration tests can await
+// many responses within the default test thread stack.
+fn raw(app: &Router, r: Request<Body>) -> impl std::future::Future<Output = Answer> + use<> {
+    let app = app.clone();
+    Box::pin(async move {
+        let r = app.oneshot(r).await.unwrap();
+        let status = r.status();
+        let cookie = r
+            .headers()
+            .get("set-cookie")
+            .map(|c| c.to_str().unwrap().into());
+        let bytes = axum::body::to_bytes(r.into_body(), 50_000_000)
+            .await
+            .unwrap();
+        Answer {
+            status,
+            body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+            cookie,
+        }
+    })
 }
 
 async fn get(app: &Router, path: &str, token: &str) -> Value {

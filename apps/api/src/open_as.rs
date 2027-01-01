@@ -61,6 +61,15 @@ pub(crate) async fn guard(
     let Some(preview) = auth::preview(&app, request.headers())? else {
         return Ok(next.run(request).await);
     };
+    Box::pin(guard_preview(app, request, next, preview)).await
+}
+
+async fn guard_preview(
+    app: App,
+    request: Request,
+    next: Next,
+    preview: auth::Preview,
+) -> Res<Response> {
     let (mut parts, body) = request.into_parts();
     let Ip(ip) = Ip::from_request_parts(&mut parts, &app).await?;
     let route = parts
