@@ -42,6 +42,7 @@ const GROUP: Record<Permission, (typeof GROUPS)[number]> = {
   LOCK_MARKS: "families",
   CORRECT_MARKS: "families",
   MANAGE_EXAMS: "school",
+  CHANGE_SYLLABUS: "school",
   WRITE_REMARKS: "families",
   PUBLISH_REPORT_CARDS: "school",
   SEE_REQUESTS: "families",

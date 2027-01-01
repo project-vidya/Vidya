@@ -54,7 +54,7 @@ pub enum Module {
     Assignments,
     /// Gradebook and report cards, always together
     Exams,
-    /// The platform's own content
+    /// The syllabus of each class: chapters for each subject and exam
     Study,
     Transport,
     /// Trips and the live bus
@@ -146,6 +146,7 @@ impl Module {
                     | BusStops
                     | Requests
                     | Certificates
+                    | Study
                     | StaffAttendance
                     | StaffLeave
                     | Payroll
@@ -339,6 +340,10 @@ async fn old_data(db: &SchoolDb, module: Module) -> Res<bool> {
         Module::Certificates => {
             let asked = certificate_requests::Entity::find().limit(1);
             db.one(asked).await?.is_some()
+        }
+        Module::Study => {
+            let chapter = syllabus_chapters::Entity::find().limit(1);
+            db.one(chapter).await?.is_some()
         }
         Module::FeeRecords => {
             let due = student_fees::Entity::find().limit(1);
