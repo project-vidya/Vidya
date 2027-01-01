@@ -155,7 +155,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       client.removeQueries({ predicate: (q) => q.queryKey[0] !== "me" });
       client.setQueryData(["me"], null);
       forgetChosen();
-      void forgetAlerts();
+      void forgetAlerts().catch(() => undefined);
       void forgetClass().catch(() => undefined);
       void stopSending();
     };

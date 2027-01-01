@@ -601,6 +601,7 @@ fn billing_routes() -> OpenApiRouter<App> {
     let owner = new()
         .routes(routes!(billing::billing))
         .routes(routes!(billing::make_bills))
+        .routes(routes!(billing::set_school_price))
         .routes(routes!(billing::send_bill))
         .routes(routes!(billing::mark_bill_paid));
     owner.merge(with(&[SeeSchool], new().routes(routes!(billing::my_bills))))
@@ -664,6 +665,7 @@ fn api() -> OpenApiRouter<App> {
         .merge(part_of(
             Module::Buses,
             new()
+                .routes(routes!(bus::my_reminders))
                 .routes(routes!(bus::start))
                 .routes(routes!(bus::place)),
         ))

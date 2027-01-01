@@ -24,14 +24,106 @@ use std::collections::{HashMap, HashSet};
 use utoipa::ToSchema;
 
 const STUDENTS_MAX: usize = 200;
+const INDIA_OFFSET: TimeDelta = TimeDelta::minutes(330);
+const REMINDER_DAYS: i64 = 7;
+const REMINDER_MAX: usize = 32;
 
 pub(crate) fn now_in_india() -> NaiveDateTime {
-    (Utc::now() + TimeDelta::minutes(330)).naive_utc()
+    (Utc::now() + INDIA_OFFSET).naive_utc()
+}
+
+fn runs_on(day: impl Datelike, weekdays: u8) -> bool {
+    weekdays >> day.weekday().num_days_from_monday() & 1 == 1
 }
 
 /// `weekdays` has a bit for every day, Monday is 1 and Sunday is 64.
 fn in_hours(now: NaiveDateTime, weekdays: u8, from: NaiveTime, to: NaiveTime) -> bool {
-    weekdays >> now.weekday().num_days_from_monday() & 1 == 1 && (from..to).contains(&now.time())
+    runs_on(now, weekdays) && (from..to).contains(&now.time())
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct BusReminder {
+    pub trip_id: u64,
+    pub bus_name: String,
+    pub direction: String,
+    /// The scheduled start, in UTC
+    pub at: DateTime<Utc>,
+}
+
+fn reminder_times(
+    now: NaiveDateTime,
+    weekdays: u8,
+    from: NaiveTime,
+    to: NaiveTime,
+    started_today: bool,
+) -> impl Iterator<Item = DateTime<Utc>> {
+    (0..=REMINDER_DAYS).filter_map(move |days| {
+        let day = now.date() + TimeDelta::days(days);
+        let at = day.and_time(from);
+        (runs_on(day, weekdays)
+            && (at > now || (days == 0 && now.time() < to))
+            && at <= now + TimeDelta::days(REMINDER_DAYS)
+            && (days != 0 || !started_today))
+            .then(|| (at - INDIA_OFFSET).and_utc())
+    })
+}
+
+/// Starts of the driver's active trips. Today's unstarted trip remains until its tracking window ends.
+#[utoipa::path(get, path = "/me/bus-reminders", tag = "bus", responses((status = 200, body = [BusReminder])))]
+pub async fn my_reminders(a: Auth) -> Res<Json<Vec<BusReminder>>> {
+    let now = now_in_india();
+    let trips =
+        a.db.all(
+            bus_trips::Entity::find()
+                .filter(T::DriverUserId.eq(a.user.id))
+                .filter(T::IsActive.eq(true)),
+        )
+        .await?;
+    if trips.is_empty() {
+        return Ok(Json(vec![]));
+    }
+    let buses: HashMap<_, _> = a
+        .db
+        .all(buses::Entity::find().filter(buses::Column::Id.is_in(trips.iter().map(|t| t.bus_id))))
+        .await?
+        .into_iter()
+        .map(|b| (b.id, b.name))
+        .collect();
+    // A finished run still counts. This also covers a start on another phone.
+    let started: HashSet<u64> =
+        a.db.all(
+            bus_runs::Entity::find()
+                .filter(R::TripId.is_in(trips.iter().map(|t| t.id)))
+                .filter(R::DriverUserId.eq(a.user.id))
+                .filter(R::OnDate.eq(now.date())),
+        )
+        .await?
+        .into_iter()
+        .map(|r| r.trip_id)
+        .collect();
+    let mut rows = Vec::new();
+    for t in trips {
+        let Some(name) = buses.get(&t.bus_id) else {
+            continue;
+        };
+        for at in reminder_times(
+            now,
+            t.weekdays,
+            t.track_from,
+            t.track_to,
+            started.contains(&t.id),
+        ) {
+            rows.push(BusReminder {
+                trip_id: t.id,
+                bus_name: name.clone(),
+                direction: t.direction.clone(),
+                at,
+            });
+        }
+    }
+    rows.sort_unstable_by_key(|r| (r.at, r.trip_id));
+    rows.truncate(REMINDER_MAX);
+    Ok(Json(rows))
 }
 
 #[derive(FromQueryResult)]
@@ -611,5 +703,30 @@ mod tests {
         assert!(!open("2026-12-25 05:59", 63) && !open("2026-12-25 10:00", 63));
         assert!(!open("2026-12-27 07:00", 63), "Sunday");
         assert!(open("2026-12-27 07:00", 64) && !open("2026-12-25 07:00", 64));
+    }
+
+    #[test]
+    fn reminders_use_india_days_and_skip_past_or_started_trips() {
+        let at = |s: &str| NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").unwrap();
+        let times = |now, days, started| {
+            reminder_times(
+                at(now),
+                days,
+                NaiveTime::from_hms_opt(5, 0, 0).unwrap(),
+                NaiveTime::from_hms_opt(6, 0, 0).unwrap(),
+                started,
+            )
+            .map(|d| d.format("%Y-%m-%d %H:%M").to_string())
+            .collect::<Vec<_>>()
+        };
+        // A Sunday start at 05:00 in India falls on Saturday in UTC.
+        assert_eq!(times("2026-12-27 04:59", 64, false), ["2026-12-26 23:30"]);
+        assert!(times("2026-12-27 04:59", 64, true).is_empty());
+        assert_eq!(
+            times("2026-12-27 05:00", 64, false),
+            ["2026-12-26 23:30", "2027-01-02 23:30"]
+        );
+        assert_eq!(times("2026-12-27 04:59", 65, true), ["2026-12-27 23:30"]);
+        assert_eq!(times("2026-12-27 06:00", 64, false), ["2027-01-02 23:30"]);
     }
 }
