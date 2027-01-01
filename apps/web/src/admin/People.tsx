@@ -21,6 +21,7 @@ import { ReasonField } from "./Attendance";
 import { OneCode, PickedCodes, seesCode, seesCodes } from "./Codes";
 import { LeaveDays } from "./LeaveDays";
 import { give, LoginCard, LoginState } from "./LoginCard";
+import { OpenAsAction } from "./OpenAs";
 import { ParentsPart, useParentLinks } from "./Parents";
 import { SalarySection } from "./PersonPay";
 import { Avatar, PhotoPart } from "./Photo";
@@ -373,6 +374,9 @@ export function StaffPage() {
                 // The login of somebody who has left opens nothing any more, but for the own children
                 canEdit={may(me, "MANAGE_LOGINS") && shown.user_id !== me.id && (!hasLeft(shown) || shown.roles.includes("PARENT"))} onDone={reload}
               />
+              {shown.is_active && shown.has_logged_in && !shown.roles.some((role) => role === "SCHOOL_ADMIN" || role === "PRINCIPAL") && (
+                <OpenAsAction key={shown.user_id} userId={shown.user_id} name={shown.name} />
+              )}
               {may(me, "SEE_STAFF_LEAVE") && <LeaveDays key={`leave-${shown.user_id}`} userId={shown.user_id} name={shown.name} />}
               {shown.left_on && <StillNamed key={`named-${shown.user_id}`} userId={shown.user_id} />}
               {changes && (

@@ -35,8 +35,8 @@ const Child = ({ child, onChild, top }: { child: Me["students"][number]; onChild
 );
 
 /** A page with one month after the other. `of`: whose, `first`: the first month there is, `title` and `note` are names of texts. */
-export function Months<D extends Data>({ title, note, of, load, first: firstOf, top, more }: {
-  title: string; note: string; of: number | "me"; load: (month?: string) => Promise<D>; first: (d: D) => string; top?: ReactNode; more?: (d: D) => ReactNode;
+export function Months<D extends Data>({ title, note, of, load, first: firstOf, top, more, preview }: {
+  title: string; note: string; of: number | "me"; load: (month?: string) => Promise<D>; first: (d: D) => string; top?: ReactNode; more?: (d: D) => ReactNode; preview?: boolean;
 }) {
   const { t } = useTranslation();
   const today = useToday();
@@ -53,7 +53,7 @@ export function Months<D extends Data>({ title, note, of, load, first: firstOf, 
   // What is shown until the new month is there belongs to another one, perhaps to another child
   const data = q.isPlaceholderData ? undefined : q.data;
   return (
-    <Screen row={<TopBar />} title={t(title)} refreshControl={usePull(q.refetch)}>
+    <Screen row={!preview && <TopBar />} title={t(title)} refreshControl={usePull(q.refetch)}>
       {top}
       {q.isPending ? <Loading /> : !bounds ? <Problem error={q.error} retry={() => void q.refetch()} /> : (
         <>

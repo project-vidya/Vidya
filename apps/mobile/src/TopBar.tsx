@@ -23,6 +23,7 @@ import MenuIcon from "lucide-react-native/icons/menu";
 import Send from "lucide-react-native/icons/send";
 import UserRound from "lucide-react-native/icons/user-round";
 import UserRoundCheck from "lucide-react-native/icons/user-round-check";
+import Users from "lucide-react-native/icons/users";
 import X from "lucide-react-native/icons/x";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -54,6 +55,7 @@ const pages: [to: Href, LucideIcon, text: string, who?: (me: Me) => boolean][] =
   ["/bus-stops", ListChecks, "busStops.driverTitle", (me) => seesBus(me) && uses(me, "BUS_STOPS") && me.roles.includes("DRIVER")],
   ["/send", Send, "notify.write", (me) => may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES")],
   ["/passwords", Key, "homes.passwords", (me) => may(me, "MANAGE_LOGINS")],
+  ["/open-as", Users, "openAs.title", (me) => may(me, "OPEN_AS")],
   ["/account", UserRound, "nav.account"],
   ["/password", KeyRound, "account.password", hasPassword],
 ];

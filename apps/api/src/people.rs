@@ -821,6 +821,10 @@ pub struct AuditRow {
     pub id: u64,
     pub who: Option<String>,
     pub who_login: Option<String>,
+    pub open_as_id: Option<u64>,
+    pub target_id: Option<u64>,
+    pub target_name: Option<String>,
+    pub target_login: Option<String>,
     pub action: String,
     pub entity: String,
     pub entity_id: Option<u64>,
@@ -844,7 +848,14 @@ pub async fn list_audit(a: Auth, Query(q): Query<AuditQuery>) -> Res<Json<Vec<Au
         .from((L::SchoolId, L::UserId))
         .to((U::SchoolId, U::Id))
         .into();
+    let target: RelationDef = audit_logs::Entity::belongs_to(users::Entity)
+        .from((L::SchoolId, L::TargetId))
+        .to((U::SchoolId, U::Id))
+        .into();
     let mut s = audit_logs::Entity::find()
+        .join_as(JoinType::LeftJoin, target, "target")
+        .column_as(Expr::col(("target", U::Name)), "target_name")
+        .column_as(Expr::col(("target", U::LoginId)), "target_login")
         .join(JoinType::LeftJoin, user)
         .column_as(U::Name, "who")
         .column_as(U::LoginId, "who_login")
@@ -853,7 +864,10 @@ pub async fn list_audit(a: Auth, Query(q): Query<AuditQuery>) -> Res<Json<Vec<Au
     if let Some(id) = q.before_id {
         s = s.filter(L::Id.lt(id));
     }
-    Ok(Json(a.db.rows(s).await?))
+    crate::open_as::expired(&a.db).await?;
+    let rows = a.db.rows(s).await?;
+    a.db.commit().await?;
+    Ok(Json(rows))
 }
 
 /// Is the server up. Does not ask the database: a slow one must not get the server restarted.

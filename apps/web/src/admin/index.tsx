@@ -20,6 +20,7 @@ import { GradebookPage } from "./Gradebook";
 import { ReportCardsPage } from "./ReportCards";
 import { HomeworkPage } from "./Homework";
 import { ImportPage } from "./Import";
+import { OpenAsHost, OpenAsSessions } from "./OpenAs";
 import { NotificationsPage } from "./Notifications";
 import { StaffPage, StudentsPage } from "./People";
 import { PayrollPages } from "./Payroll";
@@ -76,6 +77,7 @@ function Panel() {
     { show: may(me, "CHANGE_PERMISSIONS"), path: "rights", icon: ShieldCheck, text: "rights", page: <RightsPage /> },
     { show: may(me, "CHANGE_PERMISSIONS"), path: "plan", icon: Layers, text: "plan", page: <PlanPage /> },
     { show: may(me, "SEE_SCHOOL"), path: "vidya-bill", icon: ReceiptIndianRupee, text: "vidyaBill", page: <VidyaBillPage /> },
+    { show: me.roles.some((role) => role === "SCHOOL_ADMIN" || role === "PRINCIPAL"), path: "open-as-sessions", icon: History, text: "openAsSessions", page: <OpenAsSessions /> },
     { show: may(me, "SEE_LOG"), path: "audit", icon: History, text: "audit", page: <Audit area="admin" load={loadAudit} /> },
   ].filter((p) => p.show);
   const inMenu = work.filter((p) => (!p.module || uses(me, p.module)) && (!p.also || uses(me, p.also)));
@@ -94,5 +96,5 @@ function Panel() {
 }
 
 export default function Admin() {
-  return <SchoolSession><Panel /></SchoolSession>;
+  return <SchoolSession><OpenAsHost><Panel /></OpenAsHost></SchoolSession>;
 }

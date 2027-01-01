@@ -37,7 +37,7 @@ export default function Calendar() {
   );
 }
 
-function Year({ data, whole, picked, go }: { data: SchoolCalendar; whole: boolean; picked?: string; go: (month: string) => void }) {
+export function Year({ data, whole, picked, go }: { data: SchoolCalendar; whole: boolean; picked?: string; go: (month: string) => void }) {
   const { t } = useTranslation();
   const { today, year, entries } = data;
   const [first, last] = [year.starts_on.slice(0, 7), year.ends_on.slice(0, 7)];
