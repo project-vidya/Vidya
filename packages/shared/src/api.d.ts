@@ -3444,7 +3444,8 @@ export interface paths {
         put?: never;
         /**
          * Make the bills of a month, one for each school that is billed. Made a second time, it adds only
-         *     those that are missing and changes none. 422 `month_wrong`, `month_ahead`
+         *     those that are missing and changes none. 422 `month_wrong`, `month_ahead`, `month_first_day`,
+         *     `month_too_old`
          */
         post: operations["make_bills"];
         delete?: never;
@@ -3463,7 +3464,8 @@ export interface paths {
         get?: never;
         /**
          * Mark a bill paid, by hand: the money came outside the app. The same a second time changes
-         *     nothing. 422 `bill_mode_wrong`, `reference_needed`, `too_long`, `day_ahead`, `bill_paid`
+         *     nothing. 422 `bill_mode_wrong`, `reference_needed`, `too_long`, `day_ahead`, `paid_before_month`,
+         *     `bill_paid`
          */
         put: operations["mark_bill_paid"];
         post?: never;
