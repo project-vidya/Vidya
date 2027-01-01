@@ -13,7 +13,9 @@ import CalendarDays from "lucide-react-native/icons/calendar-days";
 import CalendarMinus from "lucide-react-native/icons/calendar-minus";
 import CalendarOff from "lucide-react-native/icons/calendar-off";
 import ChevronLeft from "lucide-react-native/icons/chevron-left";
+import HandCoins from "lucide-react-native/icons/hand-coins";
 import House from "lucide-react-native/icons/house";
+import IndianRupee from "lucide-react-native/icons/indian-rupee";
 import Key from "lucide-react-native/icons/key";
 import KeyRound from "lucide-react-native/icons/key-round";
 import ListChecks from "lucide-react-native/icons/list-checks";
@@ -30,7 +32,7 @@ import { loadInbox } from "./alerts";
 import type { Me } from "./api";
 import { c } from "./colors";
 import { SchoolIcon } from "./SchoolIcon";
-import { hasPassword, may, seesAttendance, seesBus, seesHomework, seesResults, seesMyDays, seesMyLeave, seesPayslips, seesStudentLeave, seesTimetable, useMe, uses } from "./session";
+import { hasPassword, may, seesAttendance, seesBus, seesFeeDesk, seesFees, seesHomework, seesResults, seesMyDays, seesMyLeave, seesPayslips, seesStudentLeave, seesTimetable, useMe, uses } from "./session";
 import { Comes, IconButton, LanguageButton, T, black } from "./ui";
 
 /** All pages of the side menu. A new part of the app gets its line here when it is built. Without `who` it is for everyone. */
@@ -41,6 +43,8 @@ const pages: [to: Href, LucideIcon, text: string, who?: (me: Me) => boolean][] =
   ["/student-leave", CalendarMinus, "studentLeave.title", seesStudentLeave],
   ["/homework", BookOpen, "home.homework", seesHomework],
   ["/report-card", Award, "results.title", seesResults],
+  ["/fees", IndianRupee, "home.fees", seesFees],
+  ["/fee-desk", HandCoins, "homes.fees", seesFeeDesk],
   ["/timetable", CalendarClock, "home.timetable", seesTimetable],
   ["/calendar", CalendarDays, "home.calendar", (me) => uses(me, "CALENDAR")],
   ["/my-days", UserRoundCheck, "home.myDays", seesMyDays],

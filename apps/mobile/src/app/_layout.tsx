@@ -11,7 +11,7 @@ import "@/i18n";
 import { startAlerts } from "@/alerts";
 import { useSending } from "@/attendance";
 import { pageOf } from "@/messages";
-import { SessionProvider, hasPassword, may, seesAnyWeek, seesAttendance, seesBus, seesChildLeave, seesHomework, seesResults, seesMyDays, seesMyLeave, seesTimetable, useSession, uses, worksHere } from "@/session";
+import { SessionProvider, hasPassword, may, seesAnyWeek, seesAttendance, seesBus, seesChildLeave, seesFeeDesk, seesFees, seesHomework, seesResults, seesMyDays, seesMyLeave, seesTimetable, useSession, uses, worksHere } from "@/session";
 import { c } from "@/colors";
 
 void SplashScreen.preventAutoHideAsync();
@@ -87,6 +87,12 @@ function Screens() {
       </Stack.Protected>
       <Stack.Protected guard={ready && seesHomework(me)}>
         <Stack.Screen name="homework" />
+      </Stack.Protected>
+      <Stack.Protected guard={ready && seesFees(me)}>
+        <Stack.Screen name="fees" />
+      </Stack.Protected>
+      <Stack.Protected guard={ready && seesFeeDesk(me)}>
+        <Stack.Screen name="fee-desk" />
       </Stack.Protected>
       <Stack.Protected guard={ready && seesResults(me)}>
         <Stack.Screen name="report-card" />

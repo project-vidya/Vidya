@@ -1,4 +1,4 @@
-import { dayText, get, localName, marksText, newCirculars, subjectName, testsComing, todayHomework, todayMark, weekdayText, whyClosed, type SubjectToday } from "@vidya/shared";
+import { Failure, dayText, get, localName, rupees, marksText, newCirculars, subjectName, testsComing, todayHomework, todayMark, weekdayText, whyClosed, type SubjectToday } from "@vidya/shared";
 import { useQuery } from "@tanstack/react-query";
 import { router, type Href } from "expo-router";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
@@ -10,11 +10,15 @@ import { api, type Me } from "./api";
 import { useToday } from "./attendance";
 import { useWeek } from "./classes";
 import { c } from "./colors";
-import { seesAttendance, seesHomework, seesResults, seesTimetable, useChild, useMe } from "./session";
+import { seesAttendance, seesFees, seesHomework, seesResults, seesTimetable, useChild, useMe } from "./session";
 import { Choice, Press, Shine, T, black } from "./ui";
 
 const loadMonth = (student: number) => get(api.GET("/api/v1/me/attendance", { params: { query: { student } } }));
 const loadTests = (student: number) => get(api.GET("/api/v1/me/class-tests", { params: { query: { student } } }));
+const loadFees = (student: number) => get(api.GET("/api/v1/me/fees", { params: { query: { student } } })).catch((e: unknown) => {
+  if (e instanceof Failure && (e.code === "module_off" || e.code === "not_found")) return null;
+  throw e;
+});
 const loadHomework = (student: number) => get(api.GET("/api/v1/me/homework", { params: { query: { student, page: 1 } } }));
 
 /** The child a family looks at now. Every page of a child follows it. */
@@ -51,6 +55,7 @@ export function Today() {
   const given = useQuery({ queryKey: ["today", "homework", id], queryFn: () => loadHomework(id), enabled: !!child && homework });
   const results = seesResults(me);
   const tests = useQuery({ queryKey: ["results", "tests", id], queryFn: () => loadTests(id), enabled: !!child && results });
+  const fees = useQuery({ queryKey: ["fees", "mine", id], queryFn: () => loadFees(id), enabled: !!child && seesFees(me) });
   // The same as the bell above
   const inbox = useQuery({ queryKey: ["inbox"], queryFn: loadInbox, refetchInterval: 30_000 });
   if (!child) return null;
@@ -78,6 +83,17 @@ export function Today() {
           {coming.length ? coming.map((x, i) => (
             <T key={i} color={c.white}>{t("results.testOn", { subject: localName({ name: x.subject, name_hi: x.subject_hi }), day: dayText(x.held_on), topic: x.topic, max: marksText(x.max_marks) })}</T>
           )) : <T color={c.line}>{t("results.noTestsComing")}</T>}
+        </Line>
+      )}
+      {fees.data && (
+        <Line title={t("home.fees")} to="/fees">
+          <T kind="strong" color={c.white}>
+            {fees.data.to_pay.now <= 0
+              ? t("fees.nothingToPay")
+              : fees.data.to_pay.last_day
+                ? t(fees.data.to_pay.late ? "fees.dueLate" : "fees.dueOn", { amount: rupees(fees.data.to_pay.now), date: dayText(fees.data.to_pay.last_day) })
+                : t("fees.toPayNow", { amount: rupees(fees.data.to_pay.now) })}
+          </T>
         </Line>
       )}
       {inbox.data && (

@@ -40,3 +40,18 @@ export function spread(dues: { id: number; owed: number }[], amount: number): [n
 
 /** R-2026-27-0001: the year by its name, the number of at least four digits. */
 export const receiptNo = (year: string, n: number) => `R-${year}-${String(n).padStart(4, "0")}`;
+
+const MONTHS_OF: Partial<Record<Schema["FeeCycle"], number>> = { MONTHLY: 1, QUARTERLY: 3, HALF_YEARLY: 6 };
+
+/** The months a due is for, as YYYY-MM: one, or the first and the last. Null for a yearly or one-time fee. */
+export function periodMonths(cycle: Schema["FeeCycle"], start: string): [string] | [string, string] | null {
+  const n = MONTHS_OF[cycle];
+  if (!n) return null;
+  const first = start.slice(0, 7);
+  if (n === 1) return [first];
+  const d = new Date(Date.UTC(+start.slice(0, 4), +start.slice(5, 7) - 1 + n - 1, 1));
+  return [first, d.toISOString().slice(0, 7)];
+}
+
+/** A new key for one payment: the same one sent again records it once. */
+export const paymentKey = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`).replace(/[^\w-]/g, "");

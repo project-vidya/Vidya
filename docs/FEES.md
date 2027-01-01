@@ -1,6 +1,6 @@
 # Fees records: the plan
 
-Status: **server built** on 31/12/2026 (branch `fees-server`), the screens follow on the branch `fees-screens`. The screens on the phone and the panel were not yet seen by you. Part of phase 6 in [PLAN.md](PLAN.md), stream S1 of the wave 3 plan. You said yes on 31/12/2026: "dont wait for my approval after plan pick them", for every feature of that plan with the defaults below. Online payment (Razorpay, UPI in the app) is **not** built: it needs each school's own payment account first.
+Status: **built** on 31/12/2026 and 01/01/2027: the server (branch `fees-server`) and the screens (branch `fees-screens`): the panel page Fees (who has to pay, fee desk, set-up, a student's account, printable receipt), the phone pages Fees for families and Fee desk for the accountant. The screens on the phone and the panel were not yet seen by you. Part of phase 6 in [PLAN.md](PLAN.md), stream S1 of the wave 3 plan. You said yes on 31/12/2026: "dont wait for my approval after plan pick them", for every feature of that plan with the defaults below. Online payment (Razorpay, UPI in the app) is **not** built: it needs each school's own payment account first.
 
 Schools keep their fees in Vidya: dues with a last day and a late fee, a fee desk for cash and other payments with receipts, reminders, and families seeing what to pay.
 
