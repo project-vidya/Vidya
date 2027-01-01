@@ -3303,6 +3303,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/super/billing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every school with its bill for a month */
+        get: operations["billing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/super/billing/bills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make the bills of a month, one for each school that is billed. Made a second time, it adds only
+         *     those that are missing and changes none. 422 `month_wrong`, `month_ahead`
+         */
+        post: operations["make_bills"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/super/billing/bills/{id}/paid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark a bill paid, by hand: the money came outside the app. The same a second time changes
+         *     nothing. 422 `bill_mode_wrong`, `reference_needed`, `too_long`, `day_ahead`, `bill_paid`
+         */
+        put: operations["mark_bill_paid"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/super/billing/bills/{id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tell the school's admins in the app that a bill is there, again after a reminder. The message names
+         *     the month, never the amount, which stands only on the panel. Only a bill that is not paid. 422
+         *     `bill_paid`, `no_admin`
+         */
+        post: operations["send_bill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/super/payroll-rules": {
         parameters: {
             query?: never;
@@ -3583,6 +3661,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vidya-bills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What Vidya billed this school, newest month first, the last 100 */
+        get: operations["my_bills"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/years": {
         parameters: {
             query?: never;
@@ -3804,6 +3899,77 @@ export interface components {
         Because: {
             /** @description Up to 300 letters */
             reason: string;
+        };
+        Bill: {
+            /** Format: double */
+            amount: number;
+            /** Format: date */
+            due_on: string;
+            /** Format: int64 */
+            id: number;
+            invoice_no: string;
+            /**
+             * Format: date
+             * @description The first day of the month it is for
+             */
+            month: string;
+            paid_by_mode?: components["schemas"]["PaymentMode"] | null;
+            /** Format: date */
+            paid_on?: string | null;
+            /** @description Cheque number or UTR */
+            paid_reference?: string | null;
+            /** Format: double */
+            price_per_student: number;
+            /**
+             * Format: date-time
+             * @description The last time the school's admins were told of it
+             */
+            sent_at?: string | null;
+            state: components["schemas"]["BillState"];
+            /**
+             * Format: int32
+             * @description Students of the school on the first day of the month
+             */
+            students: number;
+            /** Format: double */
+            tax_amount: number;
+            /** Format: double */
+            tax_percent: number;
+            /** Format: double */
+            total: number;
+        };
+        /** @enum {string} */
+        BillState: "PAID" | "DUE" | "LATE";
+        BillingMonth: {
+            /** Format: date */
+            month: string;
+            /**
+             * Format: double
+             * @description For one student and month, where nothing else was agreed
+             */
+            price: number;
+            schools: components["schemas"]["Page_SchoolBillRow"];
+            /** Format: double */
+            tax_percent: number;
+            /** @description Of every bill of the month, not only this page */
+            totals: components["schemas"]["MonthTotals"];
+        };
+        BillsMade: {
+            /**
+             * Format: int64
+             * @description Schools that had theirs already: they are left as they are
+             */
+            already: number;
+            /**
+             * Format: int64
+             * @description New bills
+             */
+            made: number;
+            /**
+             * Format: int64
+             * @description Schools that are billed but had no student on the first day: no bill
+             */
+            without_students: number;
         };
         /** @enum {string} */
         Boarded: "ON" | "NOT_COMING";
@@ -5480,6 +5646,13 @@ export interface components {
             /** Format: int64 */
             id: number;
         };
+        MakeBills: {
+            /**
+             * Format: date
+             * @description The first day of the month, which must have begun
+             */
+            month: string;
+        };
         MakeDues: {
             /** Format: int64 */
             year_id: number;
@@ -5506,6 +5679,17 @@ export interface components {
          * @enum {string}
          */
         Mark: "PRESENT" | "ABSENT" | "LATE" | "HALF_DAY" | "LEAVE";
+        MarkBillPaid: {
+            /** @description CASH, CHEQUE, UPI or BANK. Online payment is not built */
+            mode: components["schemas"]["PaymentMode"];
+            /**
+             * Format: date
+             * @description The day in India the money came, not after today
+             */
+            paid_on: string;
+            /** @description Cheque number or UTR, up to 80 letters. Needed except for cash */
+            reference?: string | null;
+        };
         MarkPaid: {
             how?: components["schemas"]["PaidHow"] | null;
             /**
@@ -5611,6 +5795,21 @@ export interface components {
              */
             people?: number | null;
             status: components["schemas"]["RunStatus"];
+        };
+        MonthTotals: {
+            /** Format: int64 */
+            bills: number;
+            /** Format: int64 */
+            late: number;
+            /**
+             * Format: double
+             * @description Not paid yet, late ones included
+             */
+            open: number;
+            /** Format: double */
+            paid: number;
+            /** Format: double */
+            total: number;
         };
         Move: {
             /**
@@ -6119,6 +6318,8 @@ export interface components {
             /** @example ADMIN1 */
             admin_login_id: string;
             admin_name: string;
+            /** @description The office head's mobile, kept as a contact. Nothing is sent to it */
+            admin_phone?: string | null;
             /** @description HBSE, CBSE or OTHER. */
             board: string;
             /** @example ABC01 */
@@ -6372,6 +6573,33 @@ export interface components {
                 phone?: string | null;
                 /** Format: int64 */
                 user_id: number;
+            }[];
+            /** Format: int64 */
+            total: number;
+        };
+        Page_SchoolBillRow: {
+            rows: {
+                bill?: components["schemas"]["Bill"] | null;
+                code: string;
+                name: string;
+                /** @description Empty when the school is on no plan */
+                plan?: string | null;
+                /**
+                 * Format: double
+                 * @description For one student and month. Empty: `price` of the page
+                 */
+                price?: number | null;
+                /** Format: int64 */
+                school_id: number;
+                /** @description ACTIVE or CLOSED */
+                status: string;
+                /**
+                 * Format: int64
+                 * @description Today, without those who have left
+                 */
+                students_now: number;
+                /** @description Of the subscription: TRIAL, ACTIVE, GRACE, SUSPENDED or CANCELLED. Only ACTIVE and GRACE are billed */
+                subscription?: string | null;
             }[];
             /** Format: int64 */
             total: number;
@@ -16464,6 +16692,145 @@ export interface operations {
             };
         };
     };
+    billing: {
+        parameters: {
+            query?: {
+                /** @description The first day of the month. Empty: this month */
+                month?: string;
+                page?: number;
+                size?: number;
+                /** @description Start of a name or code */
+                search?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingMonth"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    make_bills: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MakeBills"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillsMade"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    mark_bill_paid: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MarkBillPaid"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    send_bill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     list_payroll_rules: {
         parameters: {
             query?: never;
@@ -17194,6 +17561,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    my_bills: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Bill"][];
                 };
             };
         };

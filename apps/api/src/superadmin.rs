@@ -114,6 +114,8 @@ pub struct NewSchool {
     pub admin_name: String,
     #[schema(example = "ADMIN1")]
     pub admin_login_id: String,
+    /// The office head's mobile, kept as a contact. Nothing is sent to it
+    pub admin_phone: Option<String>,
     /// Leave out for the plan that includes everything
     pub plan_id: Option<u64>,
 }
@@ -157,6 +159,10 @@ pub async fn create_school(a: SuperAuth, Json(b): Json<NewSchool>) -> Res<Json<S
     }
     let admin_login = crate::import::clean_id(&b.admin_login_id).ok_or(bad("login_id_wrong"))?;
     let admin_name = b.admin_name.trim();
+    let admin_phone = match b.admin_phone.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(p) => Some(crate::import::clean_phone(p).ok_or(bad("phone_wrong"))?),
+    };
     if name.is_empty()
         || admin_name.is_empty()
         || name.chars().count() > 150
@@ -222,6 +228,7 @@ pub async fn create_school(a: SuperAuth, Json(b): Json<NewSchool>) -> Res<Json<S
             login_id: Set(admin_login.clone()),
             login_number: Set(Some(number.clone())),
             password_hash: Set(Some(hash)),
+            phone: Set(admin_phone),
             must_change_password: Set(true),
             is_active: Set(true),
             ..Default::default()
@@ -389,6 +396,7 @@ async fn subscribe(db: &PlatformDb, school: u64, plan: u64) -> Res<()> {
         plan_id: Set(plan),
         status: Set("ACTIVE".into()),
         period_start: Set(today_in_india()),
+        ..Default::default()
     })
     .await?;
     Ok(())

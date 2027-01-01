@@ -366,6 +366,11 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
         "",
     ),
     ("GET /super/audit-logs", "super", "", ""),
+    ("GET /super/billing", "super", "", ""),
+    ("POST /super/billing/bills", "super", "", ""),
+    ("POST /super/billing/bills/{id}/send", "super", "", ""),
+    ("PUT /super/billing/bills/{id}/paid", "super", "", ""),
+    ("GET /vidya-bills", "ARC", "SEE_SCHOOL", ""),
     ("GET /me", "ARCTDOPS", "", ""),
     ("POST /auth/change-password", "ARCTDOP", "", ""),
     ("POST /auth/logout-all", "ARCTDOPS", "", ""),
@@ -1635,7 +1640,7 @@ fn only_a_few_files_may_choose_a_school() {
         let path = f.unwrap().path();
         let text = std::fs::read_to_string(&path).unwrap();
         let name = path.file_name().unwrap().to_str().unwrap();
-        if !["db.rs", "auth.rs", "superadmin.rs", "seed.rs"].contains(&name) {
+        if !["db.rs", "auth.rs", "superadmin.rs", "billing.rs", "seed.rs"].contains(&name) {
             assert!(
                 !text.contains("SchoolId::trusted"),
                 "{name} chooses a school by itself"
@@ -23722,4 +23727,214 @@ async fn concessions_optional_fees_and_reminders_follow_their_rules() {
         text.contains("Child 1") && !text.contains("9000") && !text.contains("₹"),
         "{text}"
     );
+}
+
+// ── Vidya's own bill ────────────────────────────────────────────────────────
+
+/// The first day of this month in India, as the API writes it.
+fn this_month() -> String {
+    use chrono::Datelike;
+    let today = vidya_api::superadmin::today_in_india();
+    today.with_day(1).unwrap().to_string()
+}
+
+/// Students added long ago, so that they count on the first of this month. Past the API.
+async fn added_long_ago(code: &str) {
+    use sea_orm::ConnectionTrait;
+    let school = school_id(code).await;
+    let c = sea_orm::Database::connect(std::env::var("DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    let sql = format!(
+        "UPDATE students SET created_at = created_at - INTERVAL 40 DAY WHERE school_id = {school}"
+    );
+    c.execute_unprepared(&sql).await.unwrap();
+}
+
+/// This school's row on the billing page of this month.
+async fn bill_row(app: &Router, owner: &str, code: &str) -> Value {
+    let path = format!("/super/billing?month={}&search={code}", this_month());
+    let page = get(app, &path, owner).await;
+    assert_eq!(page["schools"]["total"], 1, "{page}");
+    page["schools"]["rows"][0].clone()
+}
+
+#[tokio::test]
+async fn vidya_bills_are_made_once_a_month_for_the_students_on_the_first() {
+    let app = app(246).await;
+    let owner = owner(&app, "billing@vidya.test").await;
+    let t = new_school(&app, "BILL1").await;
+    let class = json!({ "name": "5", "sections": ["A"] });
+    ok(&app, "POST", "/classes", &t, class).await;
+    add_student(&app, &t, "1", "5", ("Geeta", "9111111101")).await;
+    add_student(&app, &t, "2", "5", ("Rita", "9111111102")).await;
+    added_long_ago("BILL1").await;
+    // Added today: not there on the first, unless today is the first
+    add_student(&app, &t, "3", "5", ("Sita", "9111111103")).await;
+    let empty = new_school(&app, "BILL2").await;
+    let month = this_month();
+    let today_is_first = vidya_api::superadmin::today_in_india().to_string() == month;
+
+    // A school's login is refused on every route of the owner
+    for (method, path) in [
+        ("GET", "/super/billing".to_string()),
+        ("POST", "/super/billing/bills".into()),
+        ("POST", "/super/billing/bills/1/send".into()),
+        ("PUT", "/super/billing/bills/1/paid".into()),
+    ] {
+        let a = send(&app, method, &path, &t, Some(json!({ "month": month }))).await;
+        assert_eq!(a.status, 401, "{method} {path}");
+    }
+
+    // A month is named by its first day, and must have begun
+    let b = json!({ "month": format!("{}02", &month[..8]) });
+    let a = send(&app, "POST", "/super/billing/bills", &owner, Some(b)).await;
+    assert_eq!(a.body["code"], "month_wrong");
+    let next =
+        chrono::NaiveDate::parse_from_str(&month, "%Y-%m-%d").unwrap() + chrono::Months::new(1);
+    let b = json!({ "month": next.to_string() });
+    let a = send(&app, "POST", "/super/billing/bills", &owner, Some(b)).await;
+    assert_eq!(a.body["code"], "month_ahead");
+
+    assert_eq!(bill_row(&app, &owner, "BILL1").await["bill"], Value::Null);
+    let make = json!({ "month": month });
+    ok(&app, "POST", "/super/billing/bills", &owner, make.clone()).await;
+    let row = bill_row(&app, &owner, "BILL1").await;
+    let bill = row["bill"].clone();
+    let students = if today_is_first { 3 } else { 2 };
+    assert_eq!(bill["students"], students, "{row}");
+    assert_eq!(bill["price_per_student"], 20.0);
+    assert_eq!(bill["total"], json!(20.0 * f64::from(students)));
+    assert_eq!(bill["tax_amount"], 0.0);
+    assert_eq!(bill["state"], "DUE");
+    assert_eq!(row["students_now"], 3);
+    let id = bill["id"].as_u64().unwrap();
+    assert!(
+        bill["invoice_no"]
+            .as_str()
+            .unwrap()
+            .starts_with(&format!("VID-{}", &month[..7]))
+    );
+    // Nothing for a school without students
+    assert_eq!(bill_row(&app, &owner, "BILL2").await["bill"], Value::Null);
+
+    // A second time adds nothing and changes nothing
+    let again = ok(&app, "POST", "/super/billing/bills", &owner, make).await;
+    assert_eq!(again["made"], 0, "{again}");
+    assert_eq!(bill_row(&app, &owner, "BILL1").await["bill"], bill);
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+    use vidya_api::models::subscription_invoices::{Column as I, Entity as Invoices};
+    let school = school_id("BILL1").await;
+    let mine = Invoices::find().filter(I::SchoolId.eq(school));
+    assert_eq!(platform().await.all(mine).await.unwrap().len(), 1);
+
+    // A school sees only its own
+    let bills = get(&app, "/vidya-bills", &t).await;
+    assert_eq!(bills.as_array().unwrap().len(), 1);
+    assert_eq!(bills[0]["id"], id);
+    assert_eq!(get(&app, "/vidya-bills", &empty).await, json!([]));
+    let abc = login(&app, "ABC01", "ADMIN1").await;
+    let theirs = get(&app, "/vidya-bills", &abc).await.to_string();
+    assert!(!theirs.contains(bill["invoice_no"].as_str().unwrap()));
+
+    // The admins hear of it in the app, without the amount
+    ok(
+        &app,
+        "POST",
+        &format!("/super/billing/bills/{id}/send"),
+        &owner,
+        json!({}),
+    )
+    .await;
+    let inbox = get(&app, "/me/notifications", &t).await.to_string();
+    assert!(
+        inbox.contains("Vidya bill") && inbox.contains(bill["invoice_no"].as_str().unwrap()),
+        "{inbox}"
+    );
+    assert!(!inbox.contains("₹"), "{inbox}");
+    assert!(bill_row(&app, &owner, "BILL1").await["bill"]["sent_at"].is_string());
+
+    // Paid by hand, outside the app
+    let paid = format!("/super/billing/bills/{id}/paid");
+    let today = vidya_api::superadmin::today_in_india();
+    for (b, code) in [
+        (
+            json!({ "paid_on": today, "mode": "UPI" }),
+            "reference_needed",
+        ),
+        (
+            json!({ "paid_on": today, "mode": "ONLINE", "reference": "X" }),
+            "bill_mode_wrong",
+        ),
+        (
+            json!({ "paid_on": today.succ_opt(), "mode": "CASH" }),
+            "day_ahead",
+        ),
+    ] {
+        let a = send(&app, "PUT", &paid, &owner, Some(b)).await;
+        assert_eq!(a.body["code"], code);
+    }
+    let b = json!({ "paid_on": today, "mode": "UPI", "reference": "UTR123" });
+    ok(&app, "PUT", &paid, &owner, b.clone()).await;
+    ok(&app, "PUT", &paid, &owner, b).await;
+    let other = json!({ "paid_on": today, "mode": "CASH" });
+    let a = send(&app, "PUT", &paid, &owner, Some(other)).await;
+    assert_eq!(a.body["code"], "bill_paid");
+    let a = send(
+        &app,
+        "POST",
+        &format!("/super/billing/bills/{id}/send"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(a.body["code"], "bill_paid");
+    let bills = get(&app, "/vidya-bills", &t).await;
+    assert_eq!(
+        (&bills[0]["state"], &bills[0]["paid_by_mode"]),
+        (&json!("PAID"), &json!("UPI"))
+    );
+    let page = get(&app, &format!("/super/billing?month={month}"), &owner).await;
+    assert!(page["totals"]["paid"].as_f64().unwrap() >= 40.0);
+
+    // Both logs, without an amount or the reference
+    let log = get(&app, "/super/audit-logs", &owner).await.to_string();
+    assert!(log.contains("vidya_bills_made") && log.contains("vidya_bill_paid"));
+    assert!(!log.contains("UTR123"));
+    let school_log = get(&app, "/audit-logs", &t).await.to_string();
+    assert!(school_log.contains("vidya_bill_sent") && !school_log.contains("UTR123"));
+}
+
+#[tokio::test]
+async fn a_new_school_keeps_the_office_head_phone() {
+    let app = app(247).await;
+    let owner = owner(&app, "new-school@vidya.test").await;
+    let school = |phone: &str| {
+        json!({ "code": "PHONE1", "slug": "phone-one", "name": "Phone School", "board": "CBSE",
+            "admin_name": "Office Head", "admin_login_id": "office", "admin_phone": phone })
+    };
+    let a = send(
+        &app,
+        "POST",
+        "/super/schools",
+        &owner,
+        Some(school("12345")),
+    )
+    .await;
+    assert_eq!(a.body["code"], "phone_wrong");
+    let made = ok(
+        &app,
+        "POST",
+        "/super/schools",
+        &owner,
+        school("+91 98765 43210"),
+    )
+    .await;
+    use sea_orm::EntityTrait;
+    let db = school_db("PHONE1").await;
+    let head =
+        vidya_api::models::users::Entity::find_by_id(made["admin"]["user_id"].as_u64().unwrap());
+    let head = db.one(head).await.unwrap().unwrap();
+    assert_eq!(head.phone.as_deref(), Some("9876543210"));
+    assert!(head.must_change_password);
 }

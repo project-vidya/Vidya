@@ -571,6 +571,19 @@ table!(platform plan_features "plan_features" {
 table!(platform subscriptions "subscriptions" {
     #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
     plan_id: u64, status: String, period_start: Date,
+    /// For one student and month, agreed with this school. Empty: `billing::PRICE`
+    price: Option<Decimal>,
+});
+// Vidya's own bill to a school (`billing.rs`), never mixed with the fees of its families. A `SchoolDb`
+// reads those of its own school with `vidya_bills`, and cannot write them.
+table!(platform subscription_invoices "subscription_invoices" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, invoice_no: String, kind: String, period_start: Option<Date>,
+    period_end: Option<Date>, student_count: Option<u32>, price_per_student: Option<Decimal>,
+    amount: Decimal, tax_percent: Decimal, tax_amount: Decimal, total: Decimal, status: String,
+    due_on: Date, made_by: Option<u64>, sent_at: Option<DateTimeUtc>, sent_by: Option<u64>,
+    paid_on: Option<Date>, paid_by_mode: Option<PaymentMode>, paid_reference: Option<String>,
+    marked_paid_by: Option<u64>, created_at: DateTimeUtc,
 });
 table!(platform school_features "school_features" {
     #[sea_orm(primary_key, auto_increment = false)] school_id: u64,

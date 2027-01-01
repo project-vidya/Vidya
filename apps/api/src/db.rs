@@ -5,7 +5,7 @@
 //! handler. Without a school there is no `SchoolDb`, so forgetting it does not compile.
 
 use crate::{error::Res, models::*, modules::Module};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use sea_orm::{
     sea_query::{
         Condition,
@@ -415,6 +415,20 @@ impl SchoolDb {
         }))
     }
 
+    /// Vidya's own bills to this school, newest first. The only way from a school to them, and it
+    /// only reads.
+    pub async fn vidya_bills(&self) -> Result<Vec<subscription_invoices::Model>, DbErr> {
+        use subscription_invoices::Column as I;
+        subscription_invoices::Entity::find()
+            .filter(I::SchoolId.eq(self.scope.0))
+            .filter(I::Status.ne("VOID"))
+            .order_by_desc(I::PeriodStart)
+            .order_by_desc(I::Id)
+            .limit(100)
+            .all(&self.tx)
+            .await
+    }
+
     /// The rates of the law for payroll, of every time, oldest first. The only way from a school to
     /// this table, and it only reads.
     pub async fn payroll_rules(&self) -> Result<Vec<payroll_rules::Model>, DbErr> {
@@ -558,6 +572,39 @@ impl PlatformDb {
         let counts = students::Entity::find()
             .filter(S::SchoolId.is_in(schools))
             .filter(S::Status.eq("ACTIVE"))
+            .select_only()
+            .column(S::SchoolId)
+            .column_as(S::Id.count(), "students")
+            .group_by(S::SchoolId)
+            .into_model::<Count>()
+            .all(&self.tx)
+            .await?;
+        let counts = counts.into_iter();
+        Ok(counts.map(|c| (c.school_id, c.students as u64)).collect())
+    }
+
+    /// How many students each school had on this day in India: added by its end and not left before it.
+    /// Numbers only, for Vidya's bill (`billing.rs`).
+    pub async fn students_on(&self, day: NaiveDate) -> Result<HashMap<u64, u64>, DbErr> {
+        use sea_orm::sea_query::{Alias, Expr};
+        use students::Column as S;
+        #[derive(FromQueryResult)]
+        struct Count {
+            school_id: u64,
+            students: i64,
+        }
+        // The next midnight in India, in UTC
+        let end = day.succ_opt().and_then(|d| d.and_hms_opt(0, 0, 0));
+        let end = end.ok_or_else(|| DbErr::Custom("no next day".into()))?;
+        let end = end.and_utc() - chrono::TimeDelta::minutes(330);
+        let added = Expr::col((students::Entity, Alias::new("created_at"))).lt(end);
+        let counts = students::Entity::find()
+            .filter(added)
+            .filter(
+                Condition::any()
+                    .add(S::Status.eq("ACTIVE"))
+                    .add(S::LeftOn.gte(day)),
+            )
             .select_only()
             .column(S::SchoolId)
             .column_as(S::Id.count(), "students")
