@@ -438,7 +438,7 @@ pub async fn mine(a: Auth, Query(q): Query<MySyllabusQuery>) -> Res<Json<Vec<Chi
 /// the lists for the whole year as they are, and those of an exam to the exam of the same name in the new
 /// gradebook of the class. A class that has a syllabus in the new year already keeps it. The caller holds
 /// the years.
-pub async fn copy_to(db: &SchoolDb, from: u64, to: u64) -> Res<()> {
+pub(crate) async fn copy_to(db: &SchoolDb, from: u64, to: u64) -> Res<u64> {
     let q = syllabus_chapters::Entity::find().filter(Ch::AcademicYearId.eq(from));
     let old = db.all(q).await?;
     let q = syllabus_chapters::Entity::find().filter(Ch::AcademicYearId.eq(to));
@@ -477,8 +477,7 @@ pub async fn copy_to(db: &SchoolDb, from: u64, to: u64) -> Res<()> {
             });
         }
     }
-    if !rows.is_empty() {
-        db.insert_many(rows).await?;
-    }
-    Ok(())
+    let copied = rows.len() as u64;
+    db.insert_many(rows).await?;
+    Ok(copied)
 }

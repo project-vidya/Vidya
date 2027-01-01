@@ -488,7 +488,8 @@ pub async fn list_class_fees(a: Auth, Query(q): Query<YearQuery>) -> Res<Json<Cl
         .into_iter()
         .map(|c| (c.id, c))
         .collect();
-    let missing = !rows_to_make(db, &year, &fees).await?.is_empty();
+    let missing =
+        has_started(db, &year).await? && !rows_to_make(db, &year, &fees).await?.is_empty();
     let mut out = vec![];
     for f in fees {
         let (Some(h), Some(c)) = (heads.get(&f.fee_head_id), classes.get(&f.class_id)) else {
@@ -588,6 +589,34 @@ async fn year_held(db: &SchoolDb, id: u64) -> Res<academic_years::Model> {
     };
     not_over(&year)?;
     Ok(year)
+}
+
+async fn has_started(db: &SchoolDb, year: &academic_years::Model) -> Res<bool> {
+    Ok(year.is_current || year.starts_on <= current_year(db).await?.starts_on)
+}
+
+/// Student fee records must wait for the year to start, when moves no longer replace enrolments.
+async fn started_year_held(db: &SchoolDb, id: u64) -> Res<academic_years::Model> {
+    let year = year_held(db, id).await?;
+    if !has_started(db, &year).await? {
+        return Err(bad("fee_year_not_started"));
+    }
+    Ok(year)
+}
+
+/// Protect fees made for an upcoming year by an older server.
+pub(crate) async fn check_enrollment_removal(db: &SchoolDb, enrollments: &[u64]) -> Res<()> {
+    if enrollments.is_empty() {
+        return Ok(());
+    }
+    let dues = student_fees::Entity::find()
+        .filter(student_fees::Column::EnrollmentId.is_in(enrollments.iter().copied()));
+    let takers = student_optional_fees::Entity::find()
+        .filter(student_optional_fees::Column::EnrollmentId.is_in(enrollments.iter().copied()));
+    if db.one(dues).await?.is_some() || db.one(takers).await?.is_some() {
+        return Err(bad("move_up_has_fees"));
+    }
+    Ok(())
 }
 
 /// Set the fee of a class for a year
@@ -829,7 +858,8 @@ pub struct SetTakers {
 
 /// Who takes an optional fee, such as transport
 ///
-/// 422 `not_optional` for a fee that every student pays, `not_in_class` for a student of another class.
+/// 422 `not_optional` for a fee that every student pays, `not_in_class` for a student of another class,
+/// `fee_year_not_started` while the roster is still being planned.
 #[utoipa::path(put, path = "/fee-structures/{id}/students", tag = "fees", params(("id" = u64, Path)), request_body = SetTakers,
     responses((status = 204), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn set_takers(a: Auth, Path(id): Path<u64>, Json(b): Json<SetTakers>) -> Res<StatusCode> {
@@ -842,7 +872,7 @@ pub async fn set_takers(a: Auth, Path(id): Path<u64>, Json(b): Json<SetTakers>) 
         .one(fee_structures::Entity::find_by_id(id))
         .await?
         .ok_or(NOT_FOUND)?;
-    let year = year_held(db, fee.academic_year_id).await?;
+    let year = started_year_held(db, fee.academic_year_id).await?;
     let q = fee_structures::Entity::find_by_id(id).lock_exclusive();
     let fee = db.one(q).await?.ok_or(NOT_FOUND)?;
     let head = db
@@ -1113,13 +1143,13 @@ pub struct DuesMade {
 /// left out. Only what is missing is added, so pressing it again after a new student or a new fee adds
 /// just that.
 ///
-/// 422 `year_closed`.
+/// 422 `year_closed` or `fee_year_not_started`.
 #[utoipa::path(post, path = "/fee-dues", tag = "fees", request_body = MakeDues,
     responses((status = 200, body = DuesMade), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn make_dues(a: Auth, Json(b): Json<MakeDues>) -> Res<Json<DuesMade>> {
     use fee_structures::Column as F;
     let db = &a.db;
-    let year = year_held(db, b.year_id).await?;
+    let year = started_year_held(db, b.year_id).await?;
     // Two who make dues at once: the second waits, and finds what the first made
     let q = fee_structures::Entity::find()
         .filter(F::AcademicYearId.eq(year.id))

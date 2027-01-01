@@ -707,10 +707,14 @@ async fn set_outcome(
         .filter(En::StudentId.eq(student));
     db.update(q).await?;
     if let Some(next) = next_year(db, year).await? {
-        let q = student_enrollments::Entity::delete_many()
+        let q = student_enrollments::Entity::find()
             .filter(En::AcademicYearId.eq(next.id))
             .filter(En::StudentId.eq(student));
-        db.delete(q).await?;
+        if let Some(enrollment) = db.one(q).await? {
+            crate::fees::check_enrollment_removal(db, &[enrollment.id]).await?;
+            db.delete(student_enrollments::Entity::delete_many().filter(En::Id.eq(enrollment.id)))
+                .await?;
+        }
     }
     Ok(())
 }

@@ -22916,9 +22916,12 @@ async fn a_subject_that_is_optional_in_the_next_class_goes_along() {
         assert_eq!(a["errors"], json!([]));
         a["code"]["student"]["id"].as_u64().unwrap()
     };
-    let (one, two) = (add("1").await, add("2").await);
+    let (one, two, three) = (add("1").await, add("2").await, add("3").await);
     let path = format!("/sections/{x}/student-subjects");
-    let students = json!([{ "id": two, "subject_ids": [biology] }]);
+    let students = json!([
+        { "id": two, "subject_ids": [biology] },
+        { "id": three, "subject_ids": [biology] },
+    ]);
     let b = json!({ "year": year, "students": students });
     ok(&app, "PUT", &path, &admin, b).await;
 
@@ -22928,6 +22931,7 @@ async fn a_subject_that_is_optional_in_the_next_class_goes_along() {
     let moves = json!([
         { "id": one, "outcome": "PROMOTED", "section_id": y },
         { "id": two, "outcome": "PROMOTED", "section_id": y },
+        { "id": three, "outcome": "PROMOTED", "section_id": y },
     ]);
     let path = format!("/sections/{x}/move-up");
     ok(&app, "PUT", &path, &admin, json!({ "students": moves })).await;
@@ -22938,6 +22942,17 @@ async fn a_subject_that_is_optional_in_the_next_class_goes_along() {
     give(twelve, next, &twelfth).await;
     let start = format!("/years/{next}/start");
     steps_done(&app, &admin, &next).await;
+    // A choice from today's roster can still change after the subjects step.
+    let path = format!("/sections/{x}/student-subjects");
+    let students = json!([{ "id": three, "subject_ids": [] }]);
+    ok(
+        &app,
+        "PUT",
+        &path,
+        &admin,
+        json!({ "year": year, "students": students }),
+    )
+    .await;
     ok(&app, "POST", &start, &admin, json!({})).await;
 
     let page = get(&app, &format!("/sections/{y}/student-subjects"), &admin).await;
@@ -22950,6 +22965,7 @@ async fn a_subject_that_is_optional_in_the_next_class_goes_along() {
         [
             (one, json!([english, maths])),
             (two, json!([english, maths, biology])),
+            (three, json!([english, maths])),
         ]
     );
 }
@@ -26611,8 +26627,12 @@ async fn the_new_year_starts_only_after_its_six_steps() {
     let (child, _, _) = pupil(&app, &admin, "1", "A", "Geeta").await;
     let sections = get(&app, "/classes", &admin).await[0]["sections"].clone();
     let a = sections[0]["id"].as_u64().unwrap();
+    let b = sections[1]["id"].as_u64().unwrap();
     let (teacher, _) = person(&app, school, "T1", Role::Teacher).await;
     teaches(&app, &admin, a, Some(teacher), Some(teacher)).await;
+    let (left, _) = person(&app, school, "T2", Role::Teacher).await;
+    teaches(&app, &admin, b, Some(left), None).await;
+    store_last_day(school, left, days_ago(1)).await;
     let holiday = entry(
         "HOLIDAY",
         today() + chrono::Days::new(5),
@@ -26658,6 +26678,7 @@ async fn the_new_year_starts_only_after_its_six_steps() {
     );
     assert_eq!(steps["not_moved"], 1);
     assert_eq!(steps["sections"][0]["class_teacher"], "Person T1");
+    assert_eq!(steps["sections"][1]["class_teacher"], Value::Null);
     assert_eq!(
         (&steps["subjects_before"], &steps["subjects_now"]),
         (&json!(1), &json!(0))
@@ -26724,4 +26745,270 @@ async fn the_new_year_starts_only_after_its_six_steps() {
     }
     ok(&app, "POST", &start, &admin, json!({})).await;
     assert_eq!(status(&app, &path, &admin).await, 404, "no next year now");
+}
+
+#[tokio::test]
+async fn new_year_holiday_copy_skips_leap_day_and_respects_calendar_limit() {
+    use chrono::NaiveDate;
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
+    use vidya_api::models::{EntryKind, calendar_entries as ce};
+
+    let app = app(98).await;
+    let school = "YEAR8";
+    let (admin, _, _) = school_with_sections(&app, school).await;
+    let day = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+    set_year(school, day(2023, 4, 1), day(2024, 3, 31)).await;
+    let next = ok(&app, "POST", "/years", &admin, json!({})).await["id"].clone();
+    for (from, to) in [
+        (day(2024, 2, 28), day(2024, 2, 29)),
+        (day(2024, 2, 29), day(2024, 3, 1)),
+        (day(2024, 3, 3), day(2024, 3, 4)),
+        (day(2024, 3, 6), day(2024, 3, 6)),
+    ] {
+        ok(
+            &app,
+            "POST",
+            "/calendar",
+            &admin,
+            entry("HOLIDAY", from, to, &[]),
+        )
+        .await;
+    }
+
+    let db = school_db(school).await;
+    let event = || ce::ActiveModel {
+        kind: Set(EntryKind::Event),
+        title: Set("Existing event".into()),
+        from_date: Set(day(2024, 7, 1)),
+        to_date: Set(day(2024, 7, 1)),
+        ..Default::default()
+    };
+    let last_event = db.insert(event()).await.unwrap();
+    db.insert_many((0..298).map(|_| event()).collect())
+        .await
+        .unwrap();
+    db.commit().await.unwrap();
+
+    let steps = format!("/years/{next}/steps");
+    let dates = format!("{steps}/DATES");
+    refused(&app, "POST", &dates, &admin, json!({}), "too_many_rows").await;
+    let view = get(&app, &steps, &admin).await;
+    assert_eq!(view["holidays_now"], 0);
+    assert_eq!(view["steps"][0]["done"], false);
+
+    let db = school_db(school).await;
+    db.delete(ce::Entity::delete_many().filter(ce::Column::Id.eq(last_event)))
+        .await
+        .unwrap();
+    db.commit().await.unwrap();
+    ok(&app, "POST", &dates, &admin, json!({})).await;
+    ok(&app, "POST", &dates, &admin, json!({})).await;
+    let db = school_db(school).await;
+    let q = ce::Entity::find().filter(ce::Column::FromDate.gte(day(2024, 4, 1)));
+    assert_eq!(db.count(q.clone()).await.unwrap(), 300);
+    let mut copied: Vec<_> = db
+        .all(q.filter(ce::Column::Kind.eq(EntryKind::Holiday)))
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| (e.from_date, e.to_date))
+        .collect();
+    copied.sort();
+    assert_eq!(
+        copied,
+        [
+            (day(2025, 3, 3), day(2025, 3, 4)),
+            (day(2025, 3, 6), day(2025, 3, 6)),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn new_year_copies_module_data_only_when_enabled_and_authorized() {
+    use vidya_api::models::Role;
+
+    let app = app(99).await;
+    let school = "YEAR9";
+    let (admin, _, _) = school_with_sections(&app, school).await;
+    let (person_id, delegated) = person(&app, school, "D1", Role::Driver).await;
+    let (_, needs) = NEEDS
+        .iter()
+        .find(|(right, _)| *right == "MANAGE_YEAR")
+        .unwrap();
+    for right in needs.iter().copied().chain(["MANAGE_YEAR"]) {
+        give(&app, &admin, person_id, right, "SCHOOL").await;
+    }
+    let day = |y, m, d| chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap();
+    set_year(school, day(2024, 4, 1), day(2025, 3, 31)).await;
+    let holiday = day(2024, 8, 15);
+    ok(
+        &app,
+        "POST",
+        "/calendar",
+        &admin,
+        entry("HOLIDAY", holiday, holiday, &[]),
+    )
+    .await;
+    let class = class_id(&app, &admin, "5").await;
+    let year = year_now(&app, &admin).await;
+    let subject = subject_of_nobody(&app, &admin, "Hindi").await;
+    ok(
+        &app,
+        "PUT",
+        &format!("/classes/{class}/subjects"),
+        &admin,
+        of_class(year, &[(subject, false)]),
+    )
+    .await;
+    let syllabus = format!("/classes/{class}/syllabus");
+    let version = get(&app, &syllabus, &admin).await["version"].clone();
+    let body = json!({ "subject_id": subject, "version": version, "chapters": [{ "title": "Chapter one" }] });
+    ok(&app, "PUT", &syllabus, &admin, body).await;
+    let next = ok(&app, "POST", "/years", &admin, json!({})).await["id"].clone();
+
+    let path = format!("/years/{next}/steps");
+    let dates = format!("{path}/DATES");
+    let subjects = format!("{path}/SUBJECTS");
+    for step in [&dates, &subjects] {
+        assert_eq!(
+            send(&app, "POST", step, &delegated, Some(json!({})))
+                .await
+                .status,
+            403
+        );
+    }
+    for part in ["CALENDAR", "STUDY"] {
+        assert_eq!(hide(&app, &admin, part, true).await, 204);
+    }
+    for step in [&dates, &subjects] {
+        ok(&app, "POST", step, &delegated, json!({})).await;
+    }
+    let view = get(&app, &path, &delegated).await;
+    assert_eq!(view["holidays_before"], 0);
+    assert_eq!(view["syllabus_before"], 0);
+    assert_eq!(view["subjects_now"], 1, "class offerings still copy");
+    assert_eq!(view["steps"][0]["done"], true);
+    assert_eq!(view["steps"][3]["done"], true);
+
+    for part in ["CALENDAR", "STUDY"] {
+        assert_eq!(hide(&app, &admin, part, false).await, 204);
+    }
+    let view = get(&app, &path, &admin).await;
+    assert_eq!(view["holidays_before"], 1);
+    assert_eq!(view["syllabus_before"], 1);
+    assert_eq!(view["holidays_now"], 0);
+    assert_eq!(view["syllabus_now"], 0);
+    for (right, step) in [("CHANGE_CALENDAR", dates), ("CHANGE_SYLLABUS", subjects)] {
+        give(&app, &admin, person_id, right, "SCHOOL").await;
+        ok(&app, "POST", &step, &delegated, json!({})).await;
+    }
+    let view = get(&app, &path, &admin).await;
+    assert_eq!(view["holidays_now"], 1);
+    assert_eq!(view["syllabus_now"], 1);
+}
+
+#[tokio::test]
+async fn new_year_fee_roster_waits_until_start() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
+    use vidya_api::models::{student_enrollments as en, student_optional_fees as of};
+
+    let app = app(100).await;
+    let school = "YEAR10";
+    let (admin, _, _) = school_with_a_fee(&app, school).await;
+    let (student, _, _) = pupil(&app, &admin, "1", "A", "Geeta").await;
+    let class = class_id(&app, &admin, "5").await;
+    let section = get(&app, "/classes", &admin).await[0]["sections"][0]["id"].clone();
+    let next = ok(&app, "POST", "/years", &admin, json!({})).await["id"]
+        .as_u64()
+        .unwrap();
+    let up = format!("/sections/{section}/move-up");
+    let planned =
+        json!({ "students": [{ "id": student, "outcome": "REPEATED", "section_id": section }] });
+    ok(&app, "PUT", &up, &admin, planned.clone()).await;
+    steps_done(&app, &admin, &next).await;
+
+    let head = ok(
+        &app,
+        "POST",
+        "/fee-heads",
+        &admin,
+        json!({ "name": "Transport", "is_optional": true }),
+    )
+    .await;
+    let bus = json!({ "year_id": next, "class_id": class, "fee_head_id": head["id"], "cycle": "ONE_TIME",
+        "amount": 3000, "due_day": 28, "fine_type": "NONE" });
+    let bus = ok(&app, "PUT", "/fee-structures", &admin, bus).await["id"]
+        .as_u64()
+        .unwrap();
+    let takers = format!("/fee-structures/{bus}/students");
+    let choosing = json!({ "students": [{ "student_id": student }] });
+    let billing = json!({ "year_id": next });
+    refused(
+        &app,
+        "PUT",
+        &takers,
+        &admin,
+        choosing.clone(),
+        "fee_year_not_started",
+    )
+    .await;
+    refused(
+        &app,
+        "POST",
+        "/fee-dues",
+        &admin,
+        billing.clone(),
+        "fee_year_not_started",
+    )
+    .await;
+    assert_eq!(
+        get(&app, &format!("/fee-structures?year_id={next}"), &admin).await["dues_missing"],
+        false
+    );
+
+    // An older server could already have saved a fee choice against this provisional enrolment.
+    let db = school_db(school).await;
+    let q = en::Entity::find()
+        .filter(en::Column::AcademicYearId.eq(next))
+        .filter(en::Column::StudentId.eq(student));
+    let enrollment = db.one(q.clone()).await.unwrap().unwrap().id;
+    db.insert_many(vec![of::ActiveModel {
+        enrollment_id: Set(enrollment),
+        fee_structure_id: Set(bus),
+        from_date: Set(today()),
+        ..Default::default()
+    }])
+    .await
+    .unwrap();
+    db.commit().await.unwrap();
+
+    ok(&app, "PUT", &up, &admin, planned).await;
+    let leaving = json!({ "students": [{ "id": student, "outcome": "LEFT" }] });
+    refused(&app, "PUT", &up, &admin, leaving, "move_up_has_fees").await;
+    refused(
+        &app,
+        "PUT",
+        &format!("/students/{student}/status"),
+        &admin,
+        json!({ "status": "LEFT" }),
+        "move_up_has_fees",
+    )
+    .await;
+    let db = school_db(school).await;
+    assert_eq!(db.one(q).await.unwrap().unwrap().id, enrollment);
+    drop(db);
+
+    ok(
+        &app,
+        "POST",
+        &format!("/years/{next}/start"),
+        &admin,
+        json!({}),
+    )
+    .await;
+    ok(&app, "PUT", &takers, &admin, choosing).await;
+    assert_eq!(
+        ok(&app, "POST", "/fee-dues", &admin, billing).await["made"],
+        2
+    );
 }

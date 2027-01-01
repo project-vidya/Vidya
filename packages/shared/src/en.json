@@ -1535,6 +1535,8 @@
     "homework_photo_limit": "Attach up to three photos with a combined upload size under 5 MB.",
     "already_admitted": "This child has been admitted already.",
     "stage_wrong": "This step does not fit where the enquiry stands now. Load the page again.",
+    "fee_year_not_started": "Start this school year before selecting students for optional fees or making dues.",
+    "move_up_has_fees": "This student's place in the next year already has fee records.",
     "year_steps_open": "Some steps of the new year are not done yet. Do each of them first."
   },
   "fees": {
@@ -1595,6 +1597,7 @@
     "dueOn": "{{amount}} by {{date}}",
     "dues": "Dues",
     "duesComplete": "Every student has the dues of these fees.",
+    "rosterAfterStart": "You can select students for optional fees and make dues once this school year starts.",
     "duesMade": "Dues made",
     "duesMadeCount": "dues made: {{n}}",
     "duesMissing": "Some students or fees have no dues yet. Press Make dues.",
@@ -2139,6 +2142,7 @@
     "doIt": "Do this step",
     "again": "Do it again",
     "saidDone": "The step is done",
+    "needsPermission": "This step requires the “{{name}}” permission.",
     "step": {
       "DATES": "1. Dates of {{year}}",
       "MOVE_UP": "2. Move students up",
@@ -2155,10 +2159,10 @@
     "sectionsText": "The sections stay, and each class teacher goes on in the new year. Change them now under Classes if they differ; what is there at the start is taken over.",
     "noClassTeacher": "No class teacher",
     "changeClasses": "Classes and class teachers",
-    "subjects": "Subjects of the classes: {{before}} now, {{now}} in the new year. This step copies them, and the syllabus of each class.",
-    "syllabus": "Classes with a syllabus: {{before}} now, {{now}} in the new year.",
+    "subjects": "Subjects of the classes: {{before}} now, {{now}} in the new year. This step copies the subjects.",
+    "syllabus": "Classes with a syllabus: {{before}} now, {{now}} in the new year. This step copies the syllabus.",
     "atStart": "Subject teachers ({{teachers}}) and the lessons of the timetable ({{lessons}}) are copied when the year starts. Then change only what differs.",
-    "fees": "Fees of the classes: {{before}} now, {{now}} in {{year}}. This step copies each fee with its last day. Nothing is billed until you press Make dues for {{year}}.",
+    "fees": "Fees of the classes: {{before}} now, {{now}} in {{year}}. This step copies each fee with its last day. After {{year}} starts, press Make dues to bill students.",
     "changeFees": "Fees of the new year",
     "noFees": "The school does not keep its fees in Vidya.",
     "startTitle": "Start {{year}}",

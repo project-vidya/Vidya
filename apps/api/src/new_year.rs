@@ -6,27 +6,30 @@
 //! A step copies only into the new year and only what is not there yet, so last year stays as it was and
 //! a step can be done again after a change. Holidays move by one year, the subjects of the classes and the
 //! syllabus are copied now, and the fees of each class with their cycle, amount and last day, which make
-//! no dues until the office presses "Make dues". Teachers and the timetable are copied when the year
-//! starts (`start_year`), as before: until then they are of the current year.
+//! no dues until the year starts and the office presses "Make dues". Optional subject choices,
+//! teachers and the timetable are copied when the year starts (`start_year`).
 //!
 //! What is held, in this order: the current year, the admins and the staff (for holidays, as the
 //! calendar does), then the new year's rows.
 
 use crate::{
     auth::Auth,
-    class_subjects,
+    calendar, class_subjects,
     db::SchoolDb,
     error::*,
     models::*,
     modules::{Module, Modules},
     people::current_year,
-    rights::{Permission::ManageFees, Reach, locked_admins},
-    setup::{locked_year, next_year},
+    rights::{
+        Permission::{ChangeCalendar, ChangeSyllabus, ManageFees},
+        Reach, locked_admins,
+    },
+    setup::{locked_year, next_year, teaching},
     staff_leave::all_held_staff,
     substitutes, syllabus,
 };
 use axum::{Json, extract::Path, http::StatusCode};
-use chrono::{DateTime, Months, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use sea_orm::*;
 use serde::Serialize;
 use serde_json::json;
@@ -221,8 +224,8 @@ async fn class_teachers(db: &SchoolDb, year: u64) -> Res<Vec<ClassTeacherRow>> {
         .into_iter()
         .map(|t| (t.id, t.user_id))
         .collect();
-    let q = users::Entity::find()
-        .filter(users::Column::Id.is_in(user_of.values().copied().collect::<Vec<_>>()));
+    let eligible = teaching(db, user_of.values().copied().collect()).await?;
+    let q = users::Entity::find().filter(users::Column::Id.is_in(eligible.keys().copied()));
     let name_of: HashMap<u64, String> = db
         .all(q)
         .await?
@@ -286,9 +289,26 @@ pub async fn steps(a: Auth, Path(id): Path<u64>) -> Res<Json<YearSteps>> {
     let teachers = teacher_assignments::Entity::find()
         .filter(teacher_assignments::Column::AcademicYearId.eq(old.id))
         .filter(teacher_assignments::Column::SubjectId.is_not_null());
-    let uses_fees = Modules::load(db).await?.on(Module::FeeRecords);
+    let modules = Modules::load(db).await?;
+    let uses_fees = modules.on(Module::FeeRecords);
     let fees = |year: u64| {
         fee_structures::Entity::find().filter(fee_structures::Column::AcademicYearId.eq(year))
+    };
+    let (holidays_before, holidays_now) = if modules.on(Module::Calendar) {
+        (
+            db.count(holidays(&old)).await?,
+            db.count(holidays(&new)).await?,
+        )
+    } else {
+        (0, 0)
+    };
+    let (syllabus_before, syllabus_now) = if modules.on(Module::Study) {
+        (
+            syllabus_classes(db, old.id).await?,
+            syllabus_classes(db, new.id).await?,
+        )
+    } else {
+        (0, 0)
     };
     let ready = not_moved == 0 && steps.iter().all(|s| s.done);
     Ok(Json(YearSteps {
@@ -297,8 +317,8 @@ pub async fn steps(a: Auth, Path(id): Path<u64>) -> Res<Json<YearSteps>> {
         starts_on: new.starts_on,
         ends_on: new.ends_on,
         from_name: old.name.clone(),
-        holidays_before: db.count(holidays(&old)).await?,
-        holidays_now: db.count(holidays(&new)).await?,
+        holidays_before,
+        holidays_now,
         not_moved,
         leavers,
         leavers_total,
@@ -307,8 +327,8 @@ pub async fn steps(a: Auth, Path(id): Path<u64>) -> Res<Json<YearSteps>> {
         subjects_now: db.count(subjects(new.id)).await?,
         lessons: db.count(lessons).await?,
         teachers: db.count(teachers).await?,
-        syllabus_before: syllabus_classes(db, old.id).await?,
-        syllabus_now: syllabus_classes(db, new.id).await?,
+        syllabus_before,
+        syllabus_now,
         uses_fees,
         fees_before: match uses_fees {
             true => db.count(fees(old.id)).await?,
@@ -334,29 +354,33 @@ async fn move_holidays(
 ) -> Res<u64> {
     use calendar_entry_classes::Column as L;
     let db = &a.db;
-    // As every change of the calendar: the admins, then the staff, so that no substitute is chosen
-    // for a day that closes now
-    locked_admins(db).await?;
+    // The admins are held by the caller. Hold the staff too, as on any calendar change.
     all_held_staff(db).await?;
     if db.count(holidays(new)).await? > 0 {
         return Ok(0);
     }
-    let before = db.all(holidays(old)).await?;
+    let later = |d: NaiveDate| d.with_year(d.year() + 1);
+    let before: Vec<_> = db
+        .all(holidays(old))
+        .await?
+        .into_iter()
+        .filter_map(|e| {
+            let (from, to) = (later(e.from_date)?, later(e.to_date)?);
+            (from >= new.starts_on && to <= new.ends_on).then_some((e, from, to))
+        })
+        .collect();
+    let moved = before.len() as u64;
+    if moved == 0 {
+        return Ok(0);
+    }
+    calendar::check_entry_limit(db, new, None, moved).await?;
     let q = calendar_entry_classes::Entity::find()
-        .filter(L::EntryId.is_in(before.iter().map(|e| e.id).collect::<Vec<_>>()));
+        .filter(L::EntryId.is_in(before.iter().map(|(e, _, _)| e.id)));
     let mut classes: HashMap<u64, Vec<u64>> = HashMap::new();
     for l in db.all(q).await? {
         classes.entry(l.entry_id).or_default().push(l.class_id);
     }
-    let later = |d: NaiveDate| d.checked_add_months(Months::new(12));
-    let mut moved = 0;
-    for e in before {
-        let (Some(from), Some(to)) = (later(e.from_date), later(e.to_date)) else {
-            continue;
-        };
-        if from < new.starts_on || to > new.ends_on {
-            continue;
-        }
+    for (e, from, to) in before {
         let id = db
             .insert(calendar_entries::ActiveModel {
                 kind: Set(EntryKind::Holiday),
@@ -375,7 +399,6 @@ async fn move_holidays(
             ..Default::default()
         });
         db.insert_many(links.collect()).await?;
-        moved += 1;
     }
     substitutes::tidy(a, substitutes::from_today(), None).await?;
     Ok(moved)
@@ -419,29 +442,44 @@ async fn copy_fees(db: &SchoolDb, old: u64, new: u64) -> Res<u64> {
 /// Do one step of the new year
 ///
 /// Copies what the step copies, only into the new year and only what is not there yet, and notes the
-/// step as done. Doing it again copies what has been added since. The fees need `MANAGE_FEES` too.
+/// step as done. Calendar, Study and fee records must be enabled for their data to be copied and
+/// need the respective `CHANGE_CALENDAR`, `CHANGE_SYLLABUS` or `MANAGE_FEES` right.
 #[utoipa::path(post, path = "/years/{id}/steps/{step}", tag = "school set-up",
     params(("id" = u64, Path), ("step" = YearStep, Path)),
     responses((status = 204), (status = 403, body = ApiError), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn do_step(a: Auth, Path((id, step)): Path<(u64, YearStep)>) -> Res<StatusCode> {
     let db = &a.db;
     let (old, new) = the_two(db, id, true).await?;
-    let uses_fees = Modules::load(db).await?.on(Module::FeeRecords);
-    if step == YearStep::Fees && uses_fees && a.rights.reach(ManageFees) != Reach::School {
+    if matches!(step, YearStep::Dates | YearStep::Subjects | YearStep::Fees) {
+        // Local changes to the module switches also hold the admins.
+        locked_admins(db).await?;
+    }
+    let modules = Modules::load(db).await?;
+    let needed = match step {
+        YearStep::Dates if modules.on(Module::Calendar) => Some(ChangeCalendar),
+        YearStep::Subjects if modules.on(Module::Study) => Some(ChangeSyllabus),
+        YearStep::Fees if modules.on(Module::FeeRecords) => Some(ManageFees),
+        _ => None,
+    };
+    if needed.is_some_and(|right| a.rights.reach(right) != Reach::School) {
         return Err(FORBIDDEN);
     }
     let copied = match step {
-        YearStep::Dates => json!({ "holidays": move_holidays(&a, &old, &new).await? }),
-        YearStep::Leavers | YearStep::Sections => json!({}),
-        YearStep::Subjects => {
-            class_subjects::take_over(db, old.id, new.id).await?;
-            syllabus::copy_to(db, old.id, new.id).await?;
-            json!({})
+        YearStep::Dates if needed.is_some() => {
+            json!({ "holidays": move_holidays(&a, &old, &new).await? })
         }
-        YearStep::Fees => match uses_fees {
-            true => json!({ "fees": copy_fees(db, old.id, new.id).await? }),
-            false => json!({}),
-        },
+        YearStep::Subjects => {
+            let subjects = class_subjects::copy_offerings(db, old.id, new.id).await?;
+            let chapters = match needed.is_some() {
+                true => syllabus::copy_to(db, old.id, new.id).await?,
+                false => 0,
+            };
+            json!({ "subjects": subjects, "chapters": chapters })
+        }
+        YearStep::Fees if needed.is_some() => {
+            json!({ "fees": copy_fees(db, old.id, new.id).await? })
+        }
+        _ => json!({}),
     };
     let row = year_steps::ActiveModel {
         academic_year_id: Set(new.id),

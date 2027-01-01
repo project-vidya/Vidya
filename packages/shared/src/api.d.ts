@@ -1029,7 +1029,7 @@ export interface paths {
          *     left out. Only what is missing is added, so pressing it again after a new student or a new fee adds
          *     just that.
          *
-         *     422 `year_closed`.
+         *     422 `year_closed` or `fee_year_not_started`.
          */
         post: operations["make_dues"];
         delete?: never;
@@ -1223,7 +1223,8 @@ export interface paths {
         get: operations["list_takers"];
         /**
          * Who takes an optional fee, such as transport
-         * @description 422 `not_optional` for a fee that every student pays, `not_in_class` for a student of another class.
+         * @description 422 `not_optional` for a fee that every student pays, `not_in_class` for a student of another class,
+         *     `fee_year_not_started` while the roster is still being planned.
          */
         put: operations["set_takers"];
         post?: never;
@@ -4482,7 +4483,8 @@ export interface paths {
         /**
          * Do one step of the new year
          * @description Copies what the step copies, only into the new year and only what is not there yet, and notes the
-         *     step as done. Doing it again copies what has been added since. The fees need `MANAGE_FEES` too.
+         *     step as done. Calendar, Study and fee records must be enabled for their data to be copied and
+         *     need the respective `CHANGE_CALENDAR`, `CHANGE_SYLLABUS` or `MANAGE_FEES` right.
          */
         post: operations["do_step"];
         delete?: never;

@@ -41,9 +41,12 @@ export function FeeSetupPage({ off }: { off: boolean }) {
     queryFn: () => get(school.GET("/api/v1/fee-structures", { params: { query: { year_id: yearId } } })).catch(orNothing<Schema["ClassFees"] | null>(off, null)),
   });
   const today = new Date().toISOString().slice(0, 10);
-  const choices = (years.data ?? []).map((y) => ({ id: y.id, name: y.name, current: y.is_current, closed: y.ends_on < today }));
+  const choices = (years.data ?? []).map((y) => ({ id: y.id, name: y.name, current: y.is_current, closed: y.ends_on < today, starts: y.starts_on }));
   const shownYear = choices.find((y) => (yearId ? y.id === yearId : y.current));
+  const current = choices.find((y) => y.current);
+  const upcoming = !!shownYear && !!current && shownYear.starts > current.starts;
   const open = manages && !!shownYear && !shownYear.closed;
+  const rosterOpen = open && !upcoming;
 
   const askHead = (h?: Schema["FeeHead"]) => setAsk({
     title: t(h ? "fees.changeHead" : "fees.addHead"), text: h ? undefined : t("fees.addHeadText"), yes: t("app.save"),
@@ -134,11 +137,11 @@ export function FeeSetupPage({ off }: { off: boolean }) {
               {open && (
                 <div className="flex flex-wrap gap-2">
                   <Button variant="outline" className="h-11" disabled={!heads.data?.some((h) => h.is_active)} onClick={() => askFee(d.year_id)}><Plus aria-hidden /> {t("fees.addFee")}</Button>
-                  <Button className="h-11" disabled={!d.dues_missing} onClick={() => askMake(d)}>{t("fees.makeDues")}</Button>
+                  {rosterOpen && <Button className="h-11" disabled={!d.dues_missing} onClick={() => askMake(d)}>{t("fees.makeDues")}</Button>}
                 </div>
               )}
             </div>
-            {open && d.fees.length > 0 && <p className="text-muted-foreground">{t(d.dues_missing ? "fees.duesMissing" : "fees.duesComplete")}</p>}
+            {open && d.fees.length > 0 && <p className="text-muted-foreground">{t(upcoming ? "fees.rosterAfterStart" : d.dues_missing ? "fees.duesMissing" : "fees.duesComplete")}</p>}
             {d.fees.length ? (
               <ul className="grid gap-2">
                 {d.fees.map((f) => (
@@ -168,10 +171,10 @@ export function FeeSetupPage({ off }: { off: boolean }) {
       <AskDialog
         ask={takers && {
           title: t("fees.whoTakesOf", { head: localName({ name: takers.head, name_hi: takers.head_hi }), class: takers.class_name }), text: t("fees.whoTakesText"), yes: t("app.save"),
-          fields: <Takers fee={takers} edit={open} />,
+          fields: <Takers fee={takers} edit={rosterOpen} />,
           run: (f) => {
             // Only looking: a disabled list sends nothing, which would take everybody off
-            if (!open) return Promise.resolve();
+            if (!rosterOpen) return Promise.resolve();
             const students = f.getAll("takes").map((v) => {
               const own = f.get(`amount-${v}`) as string;
               return { student_id: Number(v), amount: own === "" ? null : Number(own) };

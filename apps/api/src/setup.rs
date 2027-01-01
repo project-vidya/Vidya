@@ -660,7 +660,7 @@ pub async fn delete_subject(a: Auth, Path(id): Path<u64>) -> Res<StatusCode> {
 // ── Who teaches what ────────────────────────────────────────────────────────
 
 /// Those of these users who may teach: an active login with the TEACHER role, who has not left. User ID to teacher ID.
-async fn teaching(db: &SchoolDb, users: Vec<u64>) -> Res<HashMap<u64, u64>> {
+pub(crate) async fn teaching(db: &SchoolDb, users: Vec<u64>) -> Res<HashMap<u64, u64>> {
     let q = roles_now(db)
         .filter(user_roles::Column::UserId.is_in(users))
         .filter(user_roles::Column::Role.eq(Role::Teacher));
@@ -1023,6 +1023,16 @@ pub async fn move_up(a: Auth, Path(id): Path<u64>, Json(b): Json<MoveUp>) -> Res
         .map(|s| (s.id, s.class_id))
         .collect();
 
+    let q = student_enrollments::Entity::find()
+        .filter(En::AcademicYearId.eq(next.id))
+        .filter(En::StudentId.is_in(ids));
+    let planned: HashMap<_, _> = db
+        .all(q)
+        .await?
+        .into_iter()
+        .map(|e| (e.student_id, e))
+        .collect();
+    let mut remove = vec![];
     let mut rows = vec![];
     for s in &b.students {
         let to = match s.section_id {
@@ -1038,6 +1048,12 @@ pub async fn move_up(a: Auth, Path(id): Path<u64>, Json(b): Json<MoveUp>) -> Res
         if !right {
             return Err(bad("move_up_wrong"));
         }
+        if let Some(had) = planned.get(&s.id) {
+            if to == Some((had.section_id, had.class_id)) {
+                continue;
+            }
+            remove.push(had.id);
+        }
         if let Some((section_id, class_id)) = to {
             rows.push(student_enrollments::ActiveModel {
                 student_id: Set(s.id),
@@ -1049,6 +1065,7 @@ pub async fn move_up(a: Auth, Path(id): Path<u64>, Json(b): Json<MoveUp>) -> Res
         }
     }
 
+    crate::fees::check_enrollment_removal(db, &remove).await?;
     for outcome in [
         Outcome::Studying,
         Outcome::Promoted,
@@ -1063,9 +1080,7 @@ pub async fn move_up(a: Auth, Path(id): Path<u64>, Json(b): Json<MoveUp>) -> Res
             .filter(En::StudentId.is_in(these.map(|s| s.id).collect::<Vec<_>>()));
         db.update(q).await?;
     }
-    let q = student_enrollments::Entity::delete_many()
-        .filter(En::AcademicYearId.eq(next.id))
-        .filter(En::StudentId.is_in(ids));
+    let q = student_enrollments::Entity::delete_many().filter(En::Id.is_in(remove));
     db.delete(q).await?;
     db.insert_many(rows).await?;
     let plan: Vec<_> = b

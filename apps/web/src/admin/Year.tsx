@@ -15,7 +15,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { number } from "@/i18n";
 import { today } from "./PersonForm";
-import { may, useMe, useReload } from "./session";
+import { may, useMe, useReload, uses } from "./session";
 
 type Outcome = Schema["Outcome"];
 type Classes = Schema["ClassRow"][];
@@ -117,6 +117,9 @@ function NewYear({ next, sectionId, classes, onSection, onStart }: {
 }) {
   const { t } = useTranslation();
   const reload = useReload();
+  const me = useMe();
+  const calendar = uses(me, "CALENDAR");
+  const study = uses(me, "STUDY");
   const path = { id: next.id };
   const q = useQuery({ queryKey: ["admin", "year-steps", next.id], queryFn: () => get(school.GET("/api/v1/years/{id}/steps", { params: { path } })) });
   const m = useMutation({
@@ -128,21 +131,31 @@ function NewYear({ next, sectionId, classes, onSection, onStart }: {
     <Load q={q}>
       {(d) => {
         const done = (step: StepName) => d.steps.find((s) => s.step === step)?.done ?? false;
-        const doIt = (step: StepName) => (
-          <div className="flex flex-wrap items-center gap-3">
-            <Button className="h-11" variant={done(step) ? "outline" : "default"} disabled={m.isPending} onClick={() => m.mutate(step)}>
-              {done(step) ? t("newYear.again") : t("newYear.doIt")}
-            </Button>
-            {m.variables === step && <FormError error={m.error} />}
-          </div>
-        );
+        const needs: Partial<Record<StepName, Schema["Permission"]>> = {
+          DATES: calendar ? "CHANGE_CALENDAR" : undefined,
+          SUBJECTS: study ? "CHANGE_SYLLABUS" : undefined,
+          FEES: d.uses_fees ? "MANAGE_FEES" : undefined,
+        };
+        const doIt = (step: StepName) => {
+          const right = needs[step];
+          const missing = right && !may(me, right, true);
+          return (
+            <div className="flex flex-wrap items-center gap-3">
+              <Button className="h-11" variant={done(step) ? "outline" : "default"} disabled={m.isPending || missing} onClick={() => m.mutate(step)}>
+                {done(step) ? t("newYear.again") : t("newYear.doIt")}
+              </Button>
+              {missing && <p className="text-muted-foreground">{t("newYear.needsPermission", { name: t(`rights.${right}.name`) })}</p>}
+              {m.variables === step && <FormError error={m.error} />}
+            </div>
+          );
+        };
         return (
           <>
             <h2 className="text-xl font-bold">{t("newYear.title", { year: d.name })}</h2>
             <p className="text-muted-foreground">{t("newYear.text", { from: d.from_name })}</p>
             <Step title={t("newYear.step.DATES", { year: d.name })} done={done("DATES")}>
               <p className="tabular-nums">{t("newYear.dates", { from: day(d.starts_on), to: day(d.ends_on) })}</p>
-              <p>{t("newYear.holidays", { before: number(d.holidays_before), now: number(d.holidays_now) })}</p>
+              {calendar && <p>{t("newYear.holidays", { before: number(d.holidays_before), now: number(d.holidays_now) })}</p>}
               {doIt("DATES")}
             </Step>
             <Step title={t("newYear.step.MOVE_UP")} done={d.not_moved === 0}>
@@ -192,7 +205,7 @@ function NewYear({ next, sectionId, classes, onSection, onStart }: {
             </Step>
             <Step title={t("newYear.step.SUBJECTS")} done={done("SUBJECTS")}>
               <p>{t("newYear.subjects", { before: number(d.subjects_before), now: number(d.subjects_now) })}</p>
-              <p>{t("newYear.syllabus", { before: number(d.syllabus_before), now: number(d.syllabus_now) })}</p>
+              {study && <p>{t("newYear.syllabus", { before: number(d.syllabus_before), now: number(d.syllabus_now) })}</p>}
               <p>{t("newYear.atStart", { teachers: number(d.teachers), lessons: number(d.lessons) })}</p>
               {doIt("SUBJECTS")}
             </Step>
