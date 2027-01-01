@@ -987,10 +987,7 @@
     "ip": "Address",
     "system": "System",
     "action": {
-      "open_as_start": "Started viewing as another user",
-      "open_as_end": "Stopped viewing as another user",
-      "open_as_view": "Viewed a page as another user",
-      "open_as_refused": "Open as request refused",
+      "school_billing_price_changed": "Changed the school's billing price",
       "logo_changed": "Changed the logo",
       "logo_removed": "Removed the logo",
       "color_changed": "Changed the colour of the school",
@@ -1107,7 +1104,11 @@
       "certificate_taken_back": "A parent took back a certificate request",
       "certificate_issued": "Issued a certificate",
       "certificate_refused": "Did not issue a certificate",
-      "syllabus_saved": "Saved chapters of the syllabus"
+      "syllabus_saved": "Saved chapters of the syllabus",
+      "open_as_start": "Started viewing as another user",
+      "open_as_end": "Stopped viewing as another user",
+      "open_as_view": "Viewed a page as another user",
+      "open_as_refused": "Open as request refused"
     },
     "markedAt": "Marked on the phone on {{at}}, received later",
     "reason": "Reason: {{reason}}",
@@ -1252,7 +1253,8 @@
     "back": "Back to schools"
   },
   "error": {
-    "homework_photo_limit": "Attach up to three photos with a combined upload size under 5 MB.",
+    "bill_total_wrong": "This school's invoice exceeds the supported total. Reduce its agreed per-student price.",
+    "billing_price_wrong": "Enter a non-negative price with at most two decimal places.",
     "already_reversed": "This payment was reversed already.",
     "concession_wrong": "A concession is a percent from 1 to 100, or an amount in rupees above zero.",
     "due_day_wrong": "The last day to pay is a day from 1 to 28 of the month.",
@@ -1482,7 +1484,8 @@
     "syllabus_changed": "Somebody else has changed the syllabus of this class in the meantime. Open it again.",
     "open_as_person_only": "Give this permission to an individual staff member.",
     "open_as_no_parent": "This student has no parent login that can receive the notice.",
-    "open_as_reason": "Write why you need to open this login, in 500 characters or fewer."
+    "open_as_reason": "Write why you need to open this login, in 500 characters or fewer.",
+    "homework_photo_limit": "Attach up to three photos with a combined upload size under 5 MB."
   },
   "fees": {
     "tab": {
@@ -1685,6 +1688,11 @@
     "noneText": "Vidya's bills to your school will show here."
   },
   "billing": {
+    "resetPrice": "Restore the default rate for {{name}}",
+    "useDefault": "Use default rate",
+    "changePrice": "Change the monthly price for {{name}}",
+    "monthlyPrice": "₹ per student per month",
+    "priceHelp": "This rate applies to invoices made after you save. Existing invoices keep their recorded amounts.",
     "title": "Billing",
     "text": "{{price}} for each student each month. A bill is only a record: the money comes outside the app.",
     "month": "Month",

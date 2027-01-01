@@ -3907,6 +3907,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/super/billing/schools/{id}/price": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change the agreed rate for new invoices. Existing invoices retain their recorded amount. */
+        put: operations["set_school_price"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/super/payroll-rules": {
         parameters: {
             query?: never;
@@ -9005,6 +9022,13 @@ export interface components {
         };
         SetRoles: {
             roles: components["schemas"]["Role"][];
+        };
+        SetSchoolPrice: {
+            /**
+             * Format: double
+             * @description Rupees for one student and month. Explicit null restores the default for new invoices.
+             */
+            price: number | null;
         };
         SetSheetState: {
             /** @description HANDED_IN by its teacher. OPEN, giving it back, or LOCKED by the class teacher or the office */
@@ -19124,6 +19148,45 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_school_price: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetSchoolPrice"];
+            };
+        };
         responses: {
             204: {
                 headers: {

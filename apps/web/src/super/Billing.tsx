@@ -80,9 +80,30 @@ export function BillingPage() {
     said: t("billing.paidSaved"),
     done: again,
   });
+  const price = (row: Row, useDefault = false) => setAsk({
+    title: t(useDefault ? "billing.resetPrice" : "billing.changePrice", { name: row.name }),
+    text: t("billing.priceHelp"),
+    fields: useDefault ? undefined : <Field label={t("billing.monthlyPrice")} name="price" type="number" inputMode="decimal" min={0} max={9999999999.99} step="0.01" defaultValue={row.price ?? q.data?.price ?? 20} required />,
+    run: (form) => get(owner.PUT("/api/v1/super/billing/schools/{id}/price", {
+      params: { path: { id: row.school_id } }, body: { price: useDefault ? null : Number(form.get("price")) },
+    })),
+    said: t("app.saved"),
+    done: again,
+  });
   const columns: Columns<Row> = [
     { id: "name", header: t("billing.school"), cell: ({ row: { original: r } }) => <span><b className="block">{r.name}</b><span className="text-muted-foreground">{r.code}</span></span> },
     { id: "plan", header: t("billing.plan"), cell: ({ row }) => row.original.plan },
+    {
+      id: "price",
+      header: t("billing.monthlyPrice"),
+      cell: ({ row: { original } }) => original.subscription && (
+        <span className="grid justify-items-start gap-1">
+          <span className="tabular-nums">{rupees(original.price ?? q.data?.price ?? 20)}</span>
+          <Button variant="outline" onClick={() => price(original)}>{t("app.change")}</Button>
+          {original.price != null && <Button variant="link" onClick={() => price(original, true)}>{t("billing.useDefault")}</Button>}
+        </span>
+      ),
+    },
     {
       id: "students",
       header: t("billing.students"),
