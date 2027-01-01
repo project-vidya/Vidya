@@ -5,6 +5,7 @@ pub mod bus;
 pub mod bus_stops;
 pub mod byhand;
 pub mod calendar;
+pub mod certificates;
 pub mod class_page;
 pub mod class_subjects;
 pub mod class_tests;
@@ -33,6 +34,7 @@ pub mod payroll_rules;
 pub mod pdf;
 pub mod people;
 pub mod report_cards;
+pub mod requests;
 pub mod rights;
 pub mod salaries;
 pub mod seed;
@@ -449,6 +451,96 @@ fn bus_stop_routes() -> OpenApiRouter<App> {
     let parents = both(new().routes(routes!(bus_stops::set_alert)))
         .layer(Extension(Allowed(Need::Role(Role::Parent))));
     office.merge(driver).merge(parents)
+}
+
+/// The family desk: parents' requests, certificates and the TC, in functions of their own as the gradebook.
+/// Families read what they have also while a part is off; they write only while it is on.
+#[inline(never)]
+fn family_desk_routes() -> OpenApiRouter<App> {
+    OpenApiRouter::new()
+        .merge(requests_of_families())
+        .merge(certificates_of_families())
+        .merge(requests_of_office())
+        .merge(certificates_of_office())
+}
+
+#[inline(never)]
+fn requests_of_families() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    past_of(Module::Requests, new().routes(routes!(requests::mine)))
+        .merge(part_of(
+            Module::Requests,
+            new()
+                .routes(routes!(requests::write))
+                .routes(routes!(requests::write_again))
+                .routes(routes!(requests::close_mine)),
+        ))
+        .layer(Extension(Allowed(Need::Role(Role::Parent))))
+}
+
+#[inline(never)]
+fn certificates_of_families() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    past_of(
+        Module::Certificates,
+        new().routes(routes!(certificates::mine)),
+    )
+    .merge(part_of(
+        Module::Certificates,
+        new()
+            .routes(routes!(certificates::ask))
+            .routes(routes!(certificates::take_back)),
+    ))
+    .layer(Extension(Allowed(Need::Role(Role::Parent))))
+}
+
+#[inline(never)]
+fn requests_of_office() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    let seen = with(
+        &[SeeRequests],
+        past_of(
+            Module::Requests,
+            new()
+                .routes(routes!(requests::list))
+                .routes(routes!(requests::one)),
+        ),
+    );
+    let answered = with(
+        &[AnswerRequests],
+        part_of(
+            Module::Requests,
+            new()
+                .routes(routes!(requests::answer))
+                .routes(routes!(requests::set_request_status)),
+        ),
+    );
+    seen.merge(answered)
+}
+
+#[inline(never)]
+fn certificates_of_office() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    let seen = with(
+        &[IssueCertificates],
+        past_of(
+            Module::Certificates,
+            new()
+                .routes(routes!(certificates::list))
+                .routes(routes!(certificates::one)),
+        ),
+    );
+    let issued = with(
+        &[IssueCertificates],
+        part_of(
+            Module::Certificates,
+            new()
+                .routes(routes!(certificates::make))
+                .routes(routes!(certificates::issue))
+                .routes(routes!(certificates::refuse)),
+        ),
+    );
+    seen.merge(issued)
 }
 
 /// Vidya's own bill: the platform owner's routes, guarded by `SuperAuth` in each handler, and the page of
@@ -911,6 +1003,7 @@ fn api() -> OpenApiRouter<App> {
         .merge(everyone)
         .merge(results_of_families())
         .merge(bus_stop_routes())
+        .merge(family_desk_routes())
         .merge(billing_routes())
         .merge(not_students)
         .merge(parents)

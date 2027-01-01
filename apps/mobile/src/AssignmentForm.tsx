@@ -66,7 +66,7 @@ function Form({ places, row, calendar, section }: { places: Schema["HomeworkPlac
       });
       if (result.canceled) return;
       const next = [...new Map([...photos, ...result.assets].map((photo) => [photo.uri, photo])).values()];
-      if (next.length + keptPhotos.length > 3 || next.reduce((size, photo) => size + (photo.fileSize ?? 0), 0) > 4_800_000) {
+      if (next.length + keptPhotos.length > 3 || next.reduce((size, photo) => size + (photo.fileSize ?? 0), 0) > 5 * 1024 * 1024) {
         setPhotoError(t("error.homework_photo_limit"));
         return;
       }

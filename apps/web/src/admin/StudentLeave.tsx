@@ -279,7 +279,7 @@ function Decide({ busy, onDecide }: { busy: boolean; onDecide: (approve: boolean
 
 // ── Entered by the office ───────────────────────────────────────────────────
 
-type Student = Schema["Page_StudentRow"]["rows"][number];
+export type Student = Schema["Page_StudentRow"]["rows"][number];
 
 /** First who it is, then the days and the reason. The form has `student`, `from`, `to` and `reason`. */
 function EnterFields() {
@@ -318,7 +318,7 @@ const Missing = ({ text }: { text: string }) => (
   <input tabIndex={-1} aria-hidden className="pointer-events-none absolute bottom-0 left-6 size-px opacity-0" ref={(box) => box?.setCustomValidity(text)} />
 );
 
-function FindStudent({ onChoose }: { onChoose: (s: Student) => void }) {
+export function FindStudent({ onChoose }: { onChoose: (s: Student) => void }) {
   const { t } = useTranslation();
   const [search, setSearch] = useState("");
   const q = useQuery({

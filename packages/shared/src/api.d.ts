@@ -481,6 +481,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/certificates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Certificates, asked for and issued, the newest first */
+        get: operations["list_certificates"];
+        put?: never;
+        /**
+         * Make a certificate and issue it at once, such as a TC from the list of students
+         * @description A TC ends the student's place: the student leaves today, what waits is closed and the logins are
+         *     blocked. While fees are still open it needs `dues_reason`.
+         */
+        post: operations["make_certificate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/certificates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One certificate with what it prints: the student, the parents and the school */
+        get: operations["one_certificate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/certificates/{id}/issue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Issue a certificate a family asked for. The parent gets a message */
+        put: operations["issue_certificate"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/certificates/{id}/refuse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Say no to a certificate a family asked for, with a note for the parent, who gets a message */
+        put: operations["refuse_certificate"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/class-tests/{id}": {
         parameters: {
             query?: never;
@@ -1663,6 +1736,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/certificates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The certificates of my children, asked for by the family or made by the office */
+        get: operations["my_certificates"];
+        put?: never;
+        /**
+         * Ask for a certificate of my child
+         * @description It waits in the office's list. The parent gets a message when it is ready, or when the school says no.
+         */
+        post: operations["ask_certificate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/certificates/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Take back my request while it waits */
+        put: operations["take_back_certificate"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/class-tests": {
         parameters: {
             query?: never;
@@ -1996,6 +2107,61 @@ export interface paths {
          * @description For the same card as `GET /me/report-cards/{id}`: only its latest version. 404 for any other.
          */
         post: operations["my_card_pdf_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What I wrote to the school, the newest first, with the answers */
+        get: operations["my_requests"];
+        put?: never;
+        /**
+         * Write to the school
+         * @description Nobody gets a message: the request waits in the office's list and on its to-do list.
+         */
+        post: operations["write_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/requests/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Close my request: nothing more is needed */
+        put: operations["close_my_request"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/requests/{id}/replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Write once more about my request. It waits for the school again, also when it was closed */
+        post: operations["write_again"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2497,6 +2663,77 @@ export interface paths {
          */
         get: operations["card_pdf_of_staff"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What parents wrote to the school, the newest first */
+        get: operations["list_parent_requests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One request with everything written about it */
+        get: operations["one_parent_request"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/requests/{id}/replies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer a parent, or write a note for the office
+         * @description An answer marks the request as answered, and the parent gets a message that there is one.
+         */
+        post: operations["answer_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/requests/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Close a request, or open it again. The family hears nothing of it */
+        put: operations["set_request_status"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4353,6 +4590,69 @@ export interface components {
             /** @description Empty: the subject was not in this exam */
             parts: components["schemas"]["CardPart"][];
         };
+        /** @enum {string} */
+        CertificateKind: "BONAFIDE" | "CHARACTER" | "TC";
+        CertificatePage: components["schemas"]["CertificateRow"] & {
+            /** Format: date */
+            admitted_on?: string | null;
+            /** Format: date */
+            date_of_birth?: string | null;
+            /** @description For a TC: the school keeps its fees in Vidya and the student still has something to pay */
+            fees_open: boolean;
+            /** @description FEMALE, MALE or OTHER */
+            gender?: string | null;
+            /** @description The class of the student in the last year the student had one, such as 7-A */
+            last_class?: string | null;
+            /** @description That year, such as 2026-27 */
+            last_year?: string | null;
+            /** Format: date */
+            left_on?: string | null;
+            parents: components["schemas"]["ParentNamed"][];
+            school: components["schemas"]["CertificateSchool"];
+        };
+        CertificateRow: {
+            /** @description Who asked: a parent, or somebody of the office */
+            asked_by: string;
+            asked_by_family: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            decided_at?: string | null;
+            /** @description Who issued it or said no */
+            decided_by?: string | null;
+            /** @description Why a TC was issued while fees were still open. Stays in the office */
+            dues_reason?: string | null;
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["CertificateKind"];
+            /** @description Why the school said no, as the parent reads it */
+            note?: string | null;
+            number?: string | null;
+            purpose: string;
+            state: components["schemas"]["CertificateState"];
+            student: components["schemas"]["DeskStudent"];
+            /** @description To send back with the answer */
+            version: string;
+        };
+        CertificateSchool: {
+            address?: string | null;
+            board: string;
+            district?: string | null;
+            name: string;
+            name_hi?: string | null;
+        };
+        /** @enum {string} */
+        CertificateState: "WAITING" | "ISSUED" | "REFUSED" | "CANCELLED";
+        Certificates: {
+            rows: components["schemas"]["CertificateRow"][];
+            /** Format: int64 */
+            total: number;
+            /**
+             * Format: int64
+             * @description How many wait for the office, whatever is filtered
+             */
+            waiting: number;
+        };
         ChangeFeeHead: {
             /** @description A head that is off gets no new fees. Its dues stay */
             is_active: boolean;
@@ -4382,6 +4682,16 @@ export interface components {
         CheckHomework: {
             /** @description Up to 200. Children who are not named keep what they have */
             students: components["schemas"]["OneCheck"][];
+        };
+        ChildCertificates: {
+            /** @description The newest first */
+            certificates: components["schemas"]["FamilyCertificate"][];
+            /** Format: int64 */
+            id: number;
+            /** @description What can be asked for now: a child who has left gets no Bonafide, and a TC once */
+            kinds: components["schemas"]["CertificateKind"][];
+            name: string;
+            name_hi?: string | null;
         };
         ChildLeaves: {
             /** Format: int64 */
@@ -4844,6 +5154,19 @@ export interface components {
             /** @description `version` of what was looked at. 409 `leave_changed` when it is not the newest */
             seen: string;
         };
+        DeskStudent: {
+            /** @description The student ID of the school */
+            admission_no: string;
+            /** @description Where the student is in the current year. Empty: no class this year */
+            class_name?: string | null;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            name_hi?: string | null;
+            section_name?: string | null;
+            /** @description LEFT or ALUMNI: no longer here */
+            status: string;
+        };
         /** @enum {string} */
         Direction: "PICKUP" | "DROP";
         DueStudent: {
@@ -5089,6 +5412,23 @@ export interface components {
             month: string;
             name: string;
         };
+        FamilyCertificate: {
+            asked_by_me: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            decided_at?: string | null;
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["CertificateKind"];
+            may_take_back: boolean;
+            /** @description Why the school said no */
+            note?: string | null;
+            /** @description Once it is issued */
+            number?: string | null;
+            purpose: string;
+            state: components["schemas"]["CertificateState"];
+        };
         FamilyLeave: {
             asked_by_me: boolean;
             /** Format: date-time */
@@ -5115,6 +5455,10 @@ export interface components {
             student_id: number;
             /** Format: date */
             to_date: string;
+        };
+        FamilyReply: {
+            /** @description Up to 1000 letters */
+            message: string;
         };
         /**
          * @description How often a fee is billed in a school year
@@ -5543,6 +5887,12 @@ export interface components {
             read_at?: string | null;
             title: string;
         };
+        IssueCertificate: {
+            /** @description A TC while fees are still open needs a reason. 409 `fees_open` without one */
+            dues_reason?: string | null;
+            /** @description `version` of what was looked at. 409 `certificate_changed` when it is not the newest */
+            version: string;
+        };
         JoinParents: {
             /**
              * Format: int64
@@ -5970,7 +6320,7 @@ export interface components {
          *     switches of a school and what it hides can name both.
          * @enum {string}
          */
-        Module: "EVERYDAY" | "ATTENDANCE" | "NOTICES" | "CALENDAR" | "LMS" | "TIMETABLE" | "ASSIGNMENTS" | "EXAMS" | "STUDY" | "TRANSPORT" | "BUSES" | "BUS_STOPS" | "FEES" | "FEE_RECORDS" | "FEE_RECEIPTS" | "ONLINE_PAYMENT" | "ADMISSIONS" | "ENQUIRIES" | "ADMISSION_FORMS" | "ENROLMENT" | "STAFF" | "STAFF_ATTENDANCE" | "STAFF_LEAVE" | "PAYROLL";
+        Module: "EVERYDAY" | "ATTENDANCE" | "NOTICES" | "CALENDAR" | "LMS" | "TIMETABLE" | "ASSIGNMENTS" | "EXAMS" | "STUDY" | "TRANSPORT" | "BUSES" | "BUS_STOPS" | "SUPPORT" | "REQUESTS" | "CERTIFICATES" | "PTM" | "FEES" | "FEE_RECORDS" | "FEE_RECEIPTS" | "ONLINE_PAYMENT" | "ADMISSIONS" | "ENQUIRIES" | "ADMISSION_FORMS" | "ENROLMENT" | "STAFF" | "STAFF_ATTENDANCE" | "STAFF_LEAVE" | "PAYROLL";
         ModuleInfo: {
             /** @description A plan can already name one that is not built, but no school has it yet */
             built: boolean;
@@ -6271,6 +6621,24 @@ export interface components {
             /** Format: date-time */
             published_at: string;
         };
+        MyRequest: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["RequestKind"];
+            message: string;
+            /** @description The oldest first, without the notes of the office */
+            replies: components["schemas"]["ReplyShown"][];
+            status: components["schemas"]["RequestStatus"];
+            /**
+             * Format: int64
+             * @description The child, by `id`. Empty: about nobody alone
+             */
+            student_id?: number | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
         MyStaffMonth: {
             /**
              * @description Days of the whole month, also ahead, on which the whole school has no school. Without those
@@ -6386,6 +6754,20 @@ export interface components {
             /** @description How it was settled, up to 200 letters. Whoever may see salaries can read it */
             note: string;
         };
+        NewCertificate: {
+            /** @description A UUID made for this request. The same one again changes nothing */
+            client_id: string;
+            /** @description Only for the office: a TC while fees are still open needs a reason. 409 `fees_open` without one */
+            dues_reason?: string | null;
+            kind: components["schemas"]["CertificateKind"];
+            /** @description What it is for, up to 200 letters. For a TC: why the student leaves */
+            purpose: string;
+            /**
+             * Format: int64
+             * @description The student, by `id`
+             */
+            student_id: number;
+        };
         NewClass: {
             name: string;
             sections: string[];
@@ -6470,6 +6852,18 @@ export interface components {
             /** @description Up to 150 letters */
             title: string;
         };
+        NewParentRequest: {
+            /** @description A UUID made for this request. The same one again changes nothing */
+            client_id: string;
+            kind: components["schemas"]["RequestKind"];
+            /** @description Up to 1000 letters */
+            message: string;
+            /**
+             * Format: int64
+             * @description The child it is about, by `id`. Empty: about nobody alone
+             */
+            student_id?: number | null;
+        };
         NewPassword: {
             login_id: string;
             /** @description What this person logs in with */
@@ -6541,6 +6935,18 @@ export interface components {
              */
             slug: string;
         };
+        OfficeReply: {
+            by: string;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Written by the parent, not by the school */
+            from_family: boolean;
+            /** @description A note of the office. Never shown to the family */
+            internal: boolean;
+            message: string;
+        };
+        /** @enum {string} */
+        OfficeStatus: "CLOSED" | "WAITING";
         OneCheck: {
             /**
              * Format: int64
@@ -6620,6 +7026,12 @@ export interface components {
              */
             id: number;
             mark?: components["schemas"]["Mark"] | null;
+        };
+        OneParentRequest: components["schemas"]["ParentRequestRow"] & {
+            /** @description All of it */
+            message: string;
+            /** @description The oldest first, with the notes of the office */
+            replies: components["schemas"]["OfficeReply"][];
         };
         OnePart: {
             /**
@@ -6764,6 +7176,28 @@ export interface components {
                 subject: string;
                 subject_hi?: string | null;
                 title: string;
+            }[];
+            /** Format: int64 */
+            total: number;
+        };
+        Page_MyRequest: {
+            rows: {
+                /** Format: date-time */
+                created_at: string;
+                /** Format: int64 */
+                id: number;
+                kind: components["schemas"]["RequestKind"];
+                message: string;
+                /** @description The oldest first, without the notes of the office */
+                replies: components["schemas"]["ReplyShown"][];
+                status: components["schemas"]["RequestStatus"];
+                /**
+                 * Format: int64
+                 * @description The child, by `id`. Empty: about nobody alone
+                 */
+                student_id?: number | null;
+                /** Format: date-time */
+                updated_at: string;
             }[];
             /** Format: int64 */
             total: number;
@@ -6938,6 +7372,43 @@ export interface components {
         ParentLogin: components["schemas"]["NewPassword"] & {
             children: components["schemas"]["LinkedChild"][];
         };
+        ParentNamed: {
+            name: string;
+            /** @description Such as Father or Mother */
+            relation: string;
+        };
+        ParentRequestRow: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            id: number;
+            kind: components["schemas"]["RequestKind"];
+            /** @description The first words of what the parent wrote */
+            message: string;
+            /**
+             * Format: int64
+             * @description Answers, notes and what the parent wrote again
+             */
+            replies: number;
+            status: components["schemas"]["RequestStatus"];
+            student?: components["schemas"]["DeskStudent"] | null;
+            /** Format: date-time */
+            updated_at: string;
+            /** @description The parent who wrote it */
+            written_by: string;
+            /** @description The parent's login ID, such as P1001 */
+            written_by_id: string;
+        };
+        ParentRequests: {
+            rows: components["schemas"]["ParentRequestRow"][];
+            /** Format: int64 */
+            total: number;
+            /**
+             * Format: int64
+             * @description How many wait for the school, whatever is filtered
+             */
+            waiting: number;
+        };
         ParentRow: {
             first_contact: boolean;
             has_logged_in: boolean;
@@ -7087,7 +7558,7 @@ export interface components {
             starts_at: string;
         };
         /** @enum {string} */
-        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "SEE_MARKS" | "ENTER_MARKS" | "LOCK_MARKS" | "CORRECT_MARKS" | "MANAGE_EXAMS" | "WRITE_REMARKS" | "PUBLISH_REPORT_CARDS" | "SEE_FEES" | "COLLECT_FEES" | "MANAGE_FEES" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
+        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "SEE_MARKS" | "ENTER_MARKS" | "LOCK_MARKS" | "CORRECT_MARKS" | "MANAGE_EXAMS" | "WRITE_REMARKS" | "PUBLISH_REPORT_CARDS" | "SEE_FEES" | "COLLECT_FEES" | "MANAGE_FEES" | "SEE_REQUESTS" | "ANSWER_REQUESTS" | "ISSUE_CERTIFICATES" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
         PermissionInfo: {
             /** @description Cannot be given to anybody but a school admin */
             admin_only: boolean;
@@ -7358,6 +7829,12 @@ export interface components {
             /** @description Leave out in a browser, where it is a cookie. */
             refresh_token?: string | null;
         };
+        RefuseCertificate: {
+            /** @description For the parent, up to 300 letters */
+            note: string;
+            /** @description `version` of what was looked at. 409 `certificate_changed` when it is not the newest */
+            version: string;
+        };
         Register: {
             class_name: string;
             closed?: components["schemas"]["Closed"] | null;
@@ -7426,6 +7903,24 @@ export interface components {
             /** @description Up to 300 letters */
             reason: string;
         };
+        ReplyShown: {
+            /** Format: date-time */
+            created_at: string;
+            /** @description Written by the school, not by the parent */
+            from_school: boolean;
+            message: string;
+        };
+        RequestAnswer: {
+            /** @description A note that stays in the office. The family never sees it and hears nothing of it */
+            internal?: boolean;
+            /** @description Up to 1000 letters */
+            message: string;
+        };
+        /**
+         * @description What a parent writes to the school about
+         * @enum {string}
+         */
+        RequestKind: "COMPLAINT" | "REQUEST" | "SUGGESTION";
         RequestRow: {
             /** Format: date-time */
             created_at: string;
@@ -7438,6 +7933,11 @@ export interface components {
             /** Format: int64 */
             user_id: number;
         };
+        /**
+         * @description Where a parent's request stands. The table knows two more, which are not used
+         * @enum {string}
+         */
+        RequestStatus: "WAITING" | "ANSWERED" | "CLOSED";
         ResetPasswords: {
             /** @description Up to 200 at a time. */
             user_ids: number[];
@@ -8255,6 +8755,9 @@ export interface components {
             exam_id?: number | null;
             /** @description Students not named keep theirs */
             remarks: components["schemas"]["OneRemark"][];
+        };
+        SetRequestStatus: {
+            status: components["schemas"]["OfficeStatus"];
         };
         SetRoleRight: {
             reach: components["schemas"]["Reach"];
@@ -10429,6 +10932,203 @@ export interface operations {
                 content?: never;
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_certificates: {
+        parameters: {
+            query?: {
+                /** @description Empty: all of them */
+                state?: components["schemas"]["CertificateState"];
+                kind?: components["schemas"]["CertificateKind"];
+                /** @description The student, by `id` */
+                student_id?: number;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Certificates"];
+                };
+            };
+        };
+    };
+    make_certificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewCertificate"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    one_certificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CertificatePage"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    issue_certificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IssueCertificate"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    refuse_certificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefuseCertificate"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13154,6 +13854,107 @@ export interface operations {
             };
         };
     };
+    my_certificates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChildCertificates"][];
+                };
+            };
+        };
+    };
+    ask_certificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewCertificate"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    take_back_certificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     my_tests: {
         parameters: {
             query?: {
@@ -13712,6 +14513,141 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    my_requests: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_MyRequest"];
+                };
+            };
+        };
+    };
+    write_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewParentRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    close_my_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    write_again: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FamilyReply"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14756,6 +15692,132 @@ export interface operations {
                 content: {
                     "application/pdf": number[];
                 };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_parent_requests: {
+        parameters: {
+            query?: {
+                /** @description Empty: all of them */
+                status?: components["schemas"]["RequestStatus"];
+                kind?: components["schemas"]["RequestKind"];
+                /** @description The student, by `id` */
+                student_id?: number;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParentRequests"];
+                };
+            };
+        };
+    };
+    one_parent_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OneParentRequest"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    answer_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestAnswer"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_request_status: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetRequestStatus"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             404: {
                 headers: {
