@@ -715,6 +715,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/classes/{id}/syllabus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The syllabus of a class in the current year
+         * @description For who changes it and who sees the whole school, and for the teachers of the class.
+         */
+        get: operations["class_syllabus"];
+        /** Save the chapters of one subject for one exam of a class, as a whole list */
+        put: operations["set_syllabus"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/concessions/{id}/end": {
         parameters: {
             query?: never;
@@ -2148,6 +2169,23 @@ export interface paths {
         get?: never;
         /** Take back the leave of my child, as long as it waits or has not begun */
         put: operations["take_back_student_leave"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/syllabus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The syllabus of my children's classes, or for a student the own one, with only the subjects each takes */
+        get: operations["my_syllabus"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -4626,6 +4664,23 @@ export interface components {
             new_password: string;
             old_password: string;
         };
+        Chapter: {
+            /**
+             * Format: int32
+             * @description From 1
+             */
+            position: number;
+            title: string;
+            title_hi?: string | null;
+        };
+        ChapterList: {
+            chapters: components["schemas"]["Chapter"][];
+            /**
+             * Format: int64
+             * @description Empty: for the whole year
+             */
+            exam_id?: number | null;
+        };
         CheckHomework: {
             /** @description Up to 200. Children who are not named keep what they have */
             students: components["schemas"]["OneCheck"][];
@@ -4647,6 +4702,15 @@ export interface components {
             leaves: components["schemas"]["FamilyLeave"][];
             /** @description False for the login of a student, and for a child who has left */
             may_ask: boolean;
+            name: string;
+            name_hi?: string | null;
+        };
+        ChildSyllabus: components["schemas"]["ClassSyllabus"] & {
+            /**
+             * Format: int64
+             * @description The student, by `id`
+             */
+            id: number;
             name: string;
             name_hi?: string | null;
         };
@@ -4792,6 +4856,20 @@ export interface components {
             optional: boolean;
             /** Format: int64 */
             subject_id: number;
+        };
+        ClassSyllabus: {
+            /** Format: int64 */
+            class_id: number;
+            class_name: string;
+            /** @description The exams of the class's gradebook, in their order. Empty without a gradebook */
+            exams: components["schemas"]["SyllabusExam"][];
+            may_change: boolean;
+            /** @description The subjects of the class this year, in the order of the school's subjects */
+            subjects: components["schemas"]["SubjectSyllabus"][];
+            /** @description To send back with a change */
+            version: string;
+            /** @description Such as 2026-27 */
+            year: string;
         };
         ClassTeacher: {
             name: string;
@@ -6707,6 +6785,11 @@ export interface components {
              */
             student_id: number;
         };
+        NewChapter: {
+            /** @description Up to 200 letters */
+            title: string;
+            title_hi?: string | null;
+        };
         NewClass: {
             name: string;
             sections: string[];
@@ -7493,7 +7576,7 @@ export interface components {
             starts_at: string;
         };
         /** @enum {string} */
-        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "SEE_MARKS" | "ENTER_MARKS" | "LOCK_MARKS" | "CORRECT_MARKS" | "MANAGE_EXAMS" | "WRITE_REMARKS" | "PUBLISH_REPORT_CARDS" | "SEE_FEES" | "COLLECT_FEES" | "MANAGE_FEES" | "SEE_REQUESTS" | "ANSWER_REQUESTS" | "ISSUE_CERTIFICATES" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
+        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "SEE_MARKS" | "ENTER_MARKS" | "LOCK_MARKS" | "CORRECT_MARKS" | "MANAGE_EXAMS" | "WRITE_REMARKS" | "PUBLISH_REPORT_CARDS" | "SEE_FEES" | "COLLECT_FEES" | "MANAGE_FEES" | "SEE_REQUESTS" | "ANSWER_REQUESTS" | "ISSUE_CERTIFICATES" | "CHANGE_SYLLABUS" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "CHANGE_PERMISSIONS";
         PermissionInfo: {
             /** @description Cannot be given to anybody but a school admin */
             admin_only: boolean;
@@ -8574,6 +8657,19 @@ export interface components {
         SetActive: {
             is_active: boolean;
         };
+        SetChapters: {
+            /** @description In their order, up to 60. Empty: none any more */
+            chapters: components["schemas"]["NewChapter"][];
+            /**
+             * Format: int64
+             * @description One of the class's gradebook. Empty: for the whole year
+             */
+            exam_id?: number | null;
+            /** Format: int64 */
+            subject_id: number;
+            /** @description `version` of the class's syllabus that was changed. 409 `syllabus_changed` when it is not the newest */
+            version: string;
+        };
         SetClassFee: {
             /** Format: double */
             amount: number;
@@ -9476,6 +9572,15 @@ export interface components {
             name: string;
             name_hi?: string | null;
         };
+        SubjectSyllabus: {
+            /** @description Only those with chapters */
+            lists: components["schemas"]["ChapterList"][];
+            name: string;
+            name_hi?: string | null;
+            optional: boolean;
+            /** Format: int64 */
+            subject_id: number;
+        };
         SubjectTeacher: {
             /** Format: int64 */
             subject_id: number;
@@ -9544,6 +9649,16 @@ export interface components {
             ends_on?: string | null;
             on: boolean;
             reason?: string | null;
+        };
+        SyllabusExam: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            name_hi?: string | null;
+        };
+        SyllabusSaved: {
+            /** @description The new `version` of the class's syllabus */
+            version: string;
         };
         TakeBack: {
             /** Format: int64 */
@@ -11525,6 +11640,84 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    class_syllabus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassSyllabus"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_syllabus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetChapters"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyllabusSaved"];
+                };
             };
             404: {
                 headers: {
@@ -14534,6 +14727,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    my_syllabus: {
+        parameters: {
+            query?: {
+                /** @description One of my children, by `id`. Empty: all of them */
+                student_id?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChildSyllabus"][];
                 };
             };
         };
