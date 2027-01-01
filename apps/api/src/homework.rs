@@ -1,7 +1,9 @@
 //! Homework: a teacher sets work for the own subject in the own
 //! sections with a last day, and notes who has done it. The families of the section see both, of
 //! other children nothing. Homework of an optional subject is only for the students who take it, and
-//! their families. Files belong to it later: the tables are there, the storage is not.
+//! their families. The same rules apply to the photos of a homework.
+
+pub(crate) mod photos;
 
 use crate::{
     auth::{Auth, my_children, my_students},
@@ -169,14 +171,21 @@ pub struct HomeworkRow {
     /// The person asking may change, check and take it back
     #[sea_orm(skip)]
     pub may_change: bool,
-    /// Of title, text and last day. To send back with a change
+    /// In the order attached. Open each through the homework.
+    #[sea_orm(skip)]
+    pub photo_ids: Vec<u64>,
+    /// Of title, text, last day and photos. To send back with a change
     #[sea_orm(skip)]
     pub version: String,
 }
 
 /// Two who have the same assignment open must not wipe out what the other wrote.
-fn text_version(title: &str, body: Option<&str>, due_on: NaiveDate) -> String {
-    version_of(&(title, body, due_on))
+fn version(title: &str, body: Option<&str>, due_on: NaiveDate, photos: &[u64]) -> String {
+    if photos.is_empty() {
+        version_of(&(title, body, due_on))
+    } else {
+        version_of(&(title, body, due_on, photos))
+    }
 }
 
 /// With every name. Every join carries `school_id`.
@@ -213,6 +222,7 @@ async fn counted(db: &SchoolDb, year: u64, places: &Places, rows: &mut [Homework
         class_id: u64,
     }
     let ids: Vec<u64> = rows.iter().map(|r| r.id).collect();
+    let mut photos = photos::of(db, &ids).await?;
     let q = homework_submissions::Entity::find()
         .filter(C::HomeworkId.is_in(ids.clone()))
         .filter(C::Status.is_in(HomeworkCheck::iter()))
@@ -260,7 +270,8 @@ async fn counted(db: &SchoolDb, year: u64, places: &Places, rows: &mut [Homework
         r.not_done = of(HomeworkCheck::NotDone);
         r.without = without.get(&r.id).copied().unwrap_or(0);
         r.may_change = places.set(r.section_id, r.subject_id);
-        r.version = text_version(&r.title, r.body.as_deref(), r.due_on);
+        r.photo_ids = photos.remove(&r.id).unwrap_or_default();
+        r.version = version(&r.title, r.body.as_deref(), r.due_on, &r.photo_ids);
     }
     Ok(())
 }
@@ -604,6 +615,12 @@ pub struct HomeworkSet {
 #[utoipa::path(post, path = "/homework", tag = "homework",
     responses((status = 200, body = HomeworkSet), (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn set(a: Auth, Json(b): Json<SetHomework>) -> Res<Json<HomeworkSet>> {
+    let made = save_set(&a, b, &[]).await?;
+    a.db.commit().await?;
+    Ok(made)
+}
+
+async fn save_set(a: &Auth, b: SetHomework, photos: &[photos::New]) -> Res<Json<HomeworkSet>> {
     let db = &a.db;
     let (title, body) = said(&b.title, b.body)?;
     if b.sections.len() > SECTIONS_MAX {
@@ -625,7 +642,7 @@ pub async fn set(a: Auth, Json(b): Json<SetHomework>) -> Res<Json<HomeworkSet>> 
     }
     let q = subjects::Entity::find_by_id(b.subject_id).lock_shared();
     let subject = db.one(q).await?.ok_or(NOT_FOUND)?;
-    let places = Places::of(&a, year.id).await?;
+    let places = Places::of(a, year.id).await?;
     if !wanted.iter().all(|s| places.set(*s, subject.id)) {
         return Err(NOT_FOUND);
     }
@@ -653,7 +670,7 @@ pub async fn set(a: Auth, Json(b): Json<SetHomework>) -> Res<Json<HomeworkSet>> 
     // Only when the teacher wants it. A class gets up to eight a day: if each of them told by itself,
     // the message about an absent child would be lost among them
     let mut to = match b.tell {
-        true => families(&a, year.id, &sections, subject.id).await?,
+        true => families(a, year.id, &sections, subject.id).await?,
         false => HashMap::new(),
     };
     let (mut ids, mut told, mut messages) = (vec![], BTreeSet::new(), vec![]);
@@ -671,6 +688,9 @@ pub async fn set(a: Auth, Json(b): Json<SetHomework>) -> Res<Json<HomeworkSet>> 
         let id = db.insert(row).await?;
         ids.push(id);
         let mut after = logged(s, &subject.name, &title, b.due_on);
+        if !photos.is_empty() {
+            after["photos_added"] = json!(photos.len());
+        }
         let to = to.remove(&s.section_id).unwrap_or_default();
         if !to.is_empty() {
             after["told"] = json!(to.len());
@@ -689,8 +709,8 @@ pub async fn set(a: Auth, Json(b): Json<SetHomework>) -> Res<Json<HomeworkSet>> 
         db.audit(&a.actor, action, about, Some(id), None, Some(after))
             .await?;
     }
+    photos::attach(a, &ids, photos).await?;
     tell(db, messages).await?;
-    a.db.commit().await?;
     Ok(Json(HomeworkSet {
         ids,
         told: told.len() as u64,
@@ -745,6 +765,10 @@ pub struct ChangeHomework {
     body: Option<String>,
     /// From today to the end of the school year. The day that stands there now may be over
     due_on: NaiveDate,
+    /// Only photos of this homework can be removed. Omit to keep all of them.
+    #[serde(default)]
+    #[schema(required = false)]
+    remove_photos: Vec<u64>,
     /// Of what was changed. 409 `homework_changed` when it is not the newest
     version: String,
 }
@@ -753,21 +777,33 @@ pub struct ChangeHomework {
 #[utoipa::path(put, path = "/homework/{id}", tag = "homework", params(("id" = u64, Path)),
     responses((status = 204), (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn change(
+    axum::extract::State(app): axum::extract::State<crate::App>,
     a: Auth,
     Path(id): Path<u64>,
     Json(b): Json<ChangeHomework>,
 ) -> Res<StatusCode> {
+    let gone = save_change(&a, id, b, &[]).await?;
+    photos::finish(app, a, gone).await
+}
+
+async fn save_change(
+    a: &Auth,
+    id: u64,
+    b: ChangeHomework,
+    photos: &[photos::New],
+) -> Res<Vec<String>> {
     let db = &a.db;
     let (title, body) = said(&b.title, b.body)?;
-    let held = Held::take(&a, id).await?;
+    let held = Held::take(a, id).await?;
     let old = &held.row;
     // Saved again as it is, also because the answer was lost, is no change
-    if (&title, &body, b.due_on) == (&old.title, &old.body, old.due_on) {
-        return Ok(StatusCode::NO_CONTENT);
+    if photos.is_empty()
+        && b.remove_photos.is_empty()
+        && (&title, &body, b.due_on) == (&old.title, &old.body, old.due_on)
+    {
+        return Ok(vec![]);
     }
-    if b.version != text_version(&old.title, old.body.as_deref(), old.due_on) {
-        return Err(err(StatusCode::CONFLICT, "homework_changed"));
-    }
+    photos::check(db, old, &b.version, &b.remove_photos, photos.len()).await?;
     let offered = class_subjects::of_sections(db, held.year.id, Some(old.section_id)).await?;
     if !offered.contains(&(old.section_id, old.subject_id)) {
         return Err(bad("not_in_class"));
@@ -787,11 +823,16 @@ pub async fn change(
     if body != old.body {
         after["text_changed"] = json!(true);
     }
+    let gone = photos::detach(db, id, &b.remove_photos).await?;
+    photos::attach(a, &[id], photos).await?;
+    if !photos.is_empty() || !b.remove_photos.is_empty() {
+        after["photos_added"] = json!(photos.len());
+        after["photos_removed"] = json!(b.remove_photos.len());
+    }
     let (action, about) = ("homework_changed", "homework");
     db.audit(&a.actor, action, about, Some(id), Some(before), Some(after))
         .await?;
-    a.db.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(gone)
 }
 
 /// Take an assignment back. Nobody sees it any more
@@ -999,6 +1040,9 @@ pub struct MyHomeworkRow {
     /// The last day
     pub due_on: NaiveDate,
     pub created_at: DateTime<Utc>,
+    /// In the order attached. Open each through this child's diary.
+    #[sea_orm(skip)]
+    pub photo_ids: Vec<u64>,
     /// The day it was given, in India. The diary goes by it
     #[sea_orm(skip)]
     pub given_on: NaiveDate,
@@ -1066,7 +1110,10 @@ pub async fn my_homework(a: Auth, Query(q): Query<MyHomeworkQuery>) -> Res<Json<
             total: 0,
         },
     };
+    let ids: Vec<_> = rows.rows.iter().map(|r| r.id).collect();
+    let mut photos = photos::of(db, &ids).await?;
     for r in &mut rows.rows {
+        r.photo_ids = photos.remove(&r.id).unwrap_or_default();
         r.given_on = given_on(r.created_at);
     }
     let days: BTreeSet<NaiveDate> = rows.rows.iter().map(|r| r.given_on).collect();

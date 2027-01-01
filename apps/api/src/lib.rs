@@ -606,6 +606,7 @@ fn api() -> OpenApiRouter<App> {
             Module::Assignments,
             new()
                 .routes(routes!(homework::my_homework))
+                .routes(routes!(homework::photos::my_photo))
                 .routes(routes!(homework::mark_seen))
                 .routes(routes!(homework::say_done)),
         ))
@@ -868,7 +869,8 @@ fn api() -> OpenApiRouter<App> {
                 Module::Assignments,
                 new()
                     .routes(routes!(homework::list))
-                    .routes(routes!(homework::one)),
+                    .routes(routes!(homework::one))
+                    .routes(routes!(homework::photos::photo)),
             ),
         ),
         with(
@@ -1046,6 +1048,13 @@ fn api() -> OpenApiRouter<App> {
             file(&[EnterMarks], routes!(import::import_marks)),
         ))
         .merge(file(&[ChangePermissions], routes!(look::set_logo)))
+        .merge(part_of(
+            Module::Assignments,
+            file(&[SetHomework], routes!(homework::photos::set_with_photos)).merge(file(
+                &[SetHomework],
+                routes!(homework::photos::change_with_photos),
+            )),
+        ))
         .merge(photo_uploads())
         .layer(from_fn(open_as::guard));
     OpenApiRouter::new().nest("/api/v1", v1)

@@ -8,6 +8,7 @@ import { Pressable, StyleSheet, View } from "react-native";
 import { api } from "./api";
 import { Counts } from "./Assignments";
 import { c } from "./colors";
+import { HomeworkPhotos } from "./HomeworkPhotos";
 import { Body, LastDay, oneKey, useAsk, useAssignment, useNotSaved } from "./homework";
 import { Bar, CheckSign, ChildLine } from "./marks";
 import { Children, Status } from "./Section";
@@ -77,6 +78,7 @@ export function Assignment({ id }: { id: number }) {
               <T kind="heading">{x.title}</T>
             </View>
             {x.body && <Body text={x.body} />}
+            <HomeworkPhotos id={x.id} photos={x.photo_ids} />
             <LastDay on={x.due_on} />
             <Counts row={x} words />
             {x.may_change && (

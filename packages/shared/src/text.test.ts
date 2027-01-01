@@ -17,7 +17,8 @@ test("Hindi and English have the same texts", () => {
 test("every error code of the server has a text", async () => {
   const { readFileSync, readdirSync } = await import("node:fs");
   const dir = `${import.meta.dirname}/../../../apps/api/src`;
-  const code = readdirSync(dir)
+  const code = readdirSync(dir, { recursive: true })
+    .filter((file): file is string => typeof file === "string" && file.endsWith(".rs"))
     .map((f) => readFileSync(`${dir}/${f}`, "utf8").split("#[cfg(test)]")[0])
     .join("\n");
   const found = [

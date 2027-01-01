@@ -1,10 +1,13 @@
 import { dayText, get, localName, nextSchoolDay, number, ownSubject, type Schema, type SchoolCalendar } from "@vidya/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Image } from "expo-image";
+import * as ImagePicker from "expo-image-picker";
 import { router } from "expo-router";
 import Check from "lucide-react-native/icons/check";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
+import { HomeworkPhotos } from "./HomeworkPhotos";
 import { api } from "./api";
 import { useCalendar, useClasses } from "./classes";
 import { c } from "./colors";
@@ -49,6 +52,31 @@ function Form({ places, row, calendar, section }: { places: Schema["HomeworkPlac
   const [picked, setPicked] = useState(row?.due_on);
   const [tell, setTell] = useState(false);
   const [missing, setMissing] = useState(false);
+  const [photos, setPhotos] = useState<ImagePicker.ImagePickerAsset[]>([]);
+  const [removed, setRemoved] = useState<number[]>([]);
+  const [photoError, setPhotoError] = useState<unknown>();
+  const keptPhotos = (row?.photo_ids ?? []).filter((photo) => !removed.includes(photo));
+  const pickPhotos = async () => {
+    try {
+      const remaining = 3 - keptPhotos.length - photos.length;
+      if (remaining <= 0) return;
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"], allowsMultipleSelection: true, selectionLimit: remaining,
+        quality: 0.8, exif: false,
+      });
+      if (result.canceled) return;
+      const next = [...new Map([...photos, ...result.assets].map((photo) => [photo.uri, photo])).values()];
+      if (next.length + keptPhotos.length > 3 || next.reduce((size, photo) => size + (photo.fileSize ?? 0), 0) > 5 * 1024 * 1024) {
+        setPhotoError(t("error.homework_photo_limit"));
+        return;
+      }
+      m.reset();
+      setPhotoError(undefined);
+      setPhotos(next);
+    } catch (error) {
+      setPhotoError(error);
+    }
+  };
   // What the fields began with, and the newest that this person was shown
   const [began] = useState(row?.version);
   const seen = useRef(began);
@@ -63,11 +91,28 @@ function Form({ places, row, calendar, section }: { places: Schema["HomeworkPlac
   const m = useMutation({
     mutationFn: async () => {
       const said = { title, body, due_on };
-      if (row) return void (await get(api.PUT("/api/v1/homework/{id}", { params: { path: { id: row.id } }, body: { ...said, version: seen.current ?? "" } })));
+      if (photos.length) {
+        const data = new FormData();
+        const homework = row
+          ? { ...said, version: seen.current ?? "", remove_photos: removed }
+          : { ...said, subject_id: subject!.id, sections: sections.map((x) => x.section_id), tell };
+        data.append("homework", JSON.stringify(homework));
+        for (const photo of photos) {
+          // React Native FormData accepts local image URIs as binary multipart parts.
+          data.append("file", { uri: photo.uri, name: "homework.jpg", type: photo.mimeType ?? "image/jpeg" } as unknown as Blob);
+        }
+        const options = { body: { homework: "", file: [] }, bodySerializer: () => data };
+        if (row) return void (await get(api.PUT("/api/v1/homework/{id}/photos", { ...options, params: { path: { id: row.id } } })));
+        return get(api.POST("/api/v1/homework/photos", options));
+      }
+      if (row) return void (await get(api.PUT("/api/v1/homework/{id}", { params: { path: { id: row.id } }, body: { ...said, version: seen.current ?? "", remove_photos: removed } })));
       return get(api.POST("/api/v1/homework", { body: { ...said, subject_id: subject!.id, sections: sections.map((x) => x.section_id), tell } }));
     },
     onError: async (e) => {
       if (!row || codeOf(e) !== "homework_changed") return;
+      setPhotos([]);
+      setRemoved([]);
+      setPhotoError(t("homework.photoConflict"));
       await client.refetchQueries({ queryKey: oneKey(row.id) });
       seen.current = client.getQueryData<Schema["HomeworkDetail"]>(oneKey(row.id))?.version;
     },
@@ -76,8 +121,8 @@ function Form({ places, row, calendar, section }: { places: Schema["HomeworkPlac
     },
   });
   // It is there already when only the first answer was lost
-  const saved = m.isSuccess || codeOf(m.error) === "homework_exists";
-  const entered = title !== (row?.title ?? "") || body !== (row?.body ?? "") || picked !== row?.due_on || chosen !== given.sections || subjectId !== given.subject || tell;
+  const saved = m.isSuccess || (!photos.length && codeOf(m.error) === "homework_exists");
+  const entered = title !== (row?.title ?? "") || body !== (row?.body ?? "") || picked !== row?.due_on || chosen !== given.sections || subjectId !== given.subject || tell || photos.length > 0 || removed.length > 0;
   const { question, free } = useAsk(!saved && entered, m.isPending);
   // Given here and not above: they are not called once this page is gone, and the answer must not close another one
   const send = () => m.mutate(undefined, {
@@ -122,6 +167,20 @@ function Form({ places, row, calendar, section }: { places: Schema["HomeworkPlac
         <Field label={t("homework.title")} value={title} onChangeText={edit(setTitle)} maxLength={150} autoCapitalize="sentences" autoCorrect />
         <Field label={t("homework.text")} help={t("homework.textHelp")} value={body} onChangeText={edit(setBody)} maxLength={2000} autoCapitalize="sentences" autoCorrect multiline style={s.long} />
         <DayField label={t("homework.lastDay")} on={due_on} today={places.today} first={places.today} last={places.year_ends_on} calendar={calendar} choose={edit(setPicked)} />
+      </Box>
+      <Box>
+        <T kind="strong">{t("homework.photos")}</T>
+        <T>{t("homework.photoHelp")}</T>
+        {row && <HomeworkPhotos id={row.id} photos={keptPhotos} />}
+        {keptPhotos.map((photo, index) => <Button key={photo} kind="link" text={t("homework.removePhoto", { n: index + 1 })} onPress={() => edit(setRemoved)([...removed, photo])} />)}
+        {photos.map((photo, index) => (
+          <View key={photo.uri}>
+            <Image source={{ uri: photo.uri }} contentFit="contain" cachePolicy="none" style={{ width: "100%", height: 180 }} accessibilityLabel={t("homework.photoAlt", { n: keptPhotos.length + index + 1 })} />
+            <Button kind="link" text={t("homework.removePhoto", { n: keptPhotos.length + index + 1 })} onPress={() => edit(setPhotos)(photos.filter((_, at) => at !== index))} />
+          </View>
+        ))}
+        {!m.isPending && photos.length + keptPhotos.length < 3 && <Button kind="quiet" text={t("homework.addPhotos")} onPress={() => void pickPhotos()} />}
+        <ErrorLine error={photoError} />
       </Box>
       {!row && <Tell on={tell} onPress={() => edit(setTell)(!tell)} />}
       <ErrorLine error={missing ? t("homework.missing") : notSaved(m.error)} />
