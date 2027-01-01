@@ -833,6 +833,57 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
         "BUS_STOPS+BUSES",
     ),
     ("PUT /me/bus-alerts", "P", "", "BUS_STOPS+BUSES"),
+    ("GET /me/requests", "P", "", "REQUESTS"),
+    ("POST /me/requests", "P", "", "REQUESTS"),
+    ("POST /me/requests/{id}/replies", "P", "", "REQUESTS"),
+    ("PUT /me/requests/{id}/close", "P", "", "REQUESTS"),
+    ("GET /requests", "AR", "SEE_REQUESTS", "REQUESTS"),
+    ("GET /requests/{id}", "AR", "SEE_REQUESTS", "REQUESTS"),
+    (
+        "POST /requests/{id}/replies",
+        "AR",
+        "ANSWER_REQUESTS",
+        "REQUESTS",
+    ),
+    (
+        "PUT /requests/{id}/status",
+        "AR",
+        "ANSWER_REQUESTS",
+        "REQUESTS",
+    ),
+    ("GET /me/certificates", "P", "", "CERTIFICATES"),
+    ("POST /me/certificates", "P", "", "CERTIFICATES"),
+    ("PUT /me/certificates/{id}/cancel", "P", "", "CERTIFICATES"),
+    (
+        "GET /certificates",
+        "A",
+        "ISSUE_CERTIFICATES",
+        "CERTIFICATES",
+    ),
+    (
+        "POST /certificates",
+        "A",
+        "ISSUE_CERTIFICATES",
+        "CERTIFICATES",
+    ),
+    (
+        "GET /certificates/{id}",
+        "A",
+        "ISSUE_CERTIFICATES",
+        "CERTIFICATES",
+    ),
+    (
+        "PUT /certificates/{id}/issue",
+        "A",
+        "ISSUE_CERTIFICATES",
+        "CERTIFICATES",
+    ),
+    (
+        "PUT /certificates/{id}/refuse",
+        "A",
+        "ISSUE_CERTIFICATES",
+        "CERTIFICATES",
+    ),
     ("GET /years", "ARC", "SEE_SCHOOL", ""),
     ("POST /years", "A", "MANAGE_YEAR", ""),
     ("POST /years/{id}/start", "A", "MANAGE_YEAR", ""),
@@ -1019,6 +1070,7 @@ const NEEDS: &[(&str, &[&str])] = &[
             "SEE_STAFF_LEAVE",
             "SEE_SALARIES",
             "SEE_FEES",
+            "SEE_REQUESTS",
         ],
     ),
     (
@@ -1032,6 +1084,7 @@ const NEEDS: &[(&str, &[&str])] = &[
             "SEE_STUDENT_LEAVE",
             "SEE_HOMEWORK",
             "SEE_FEES",
+            "SEE_REQUESTS",
         ],
     ),
     ("STUDENT_CODES", &[]),
@@ -1065,6 +1118,12 @@ const NEEDS: &[(&str, &[&str])] = &[
     ("SEE_FEES", &[]),
     ("COLLECT_FEES", &["SEE_FEES", "SEE_STUDENTS"]),
     ("MANAGE_FEES", &["SEE_FEES", "SEE_SCHOOL", "SEE_STUDENTS"]),
+    ("SEE_REQUESTS", &[]),
+    ("ANSWER_REQUESTS", &["SEE_REQUESTS"]),
+    (
+        "ISSUE_CERTIFICATES",
+        &["SEE_STUDENTS", "SEE_PRIVATE_DETAILS", "SEE_SCHOOL"],
+    ),
     ("CHANGE_CALENDAR", &[]),
     ("SEE_TIMETABLE", &[]),
     (
@@ -4445,6 +4504,7 @@ async fn nobody_gets_more_rights_through_somebody_else() {
         "LOCK_MARKS",
         "WRITE_REMARKS",
         "SEE_STAFF_LEAVE",
+        "SEE_REQUESTS",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
     }
@@ -4565,7 +4625,13 @@ async fn nobody_gets_more_rights_through_somebody_else() {
     .await;
     assert_eq!(a["errors"], json!([]));
     // It is about what the role may do in this school now
-    for right in ["SEE_LOG", "SEE_TIMETABLE", "PUBLISH_REPORT_CARDS"] {
+    for right in [
+        "SEE_LOG",
+        "SEE_TIMETABLE",
+        "PUBLISH_REPORT_CARDS",
+        "SEE_REQUESTS",
+        "ANSWER_REQUESTS",
+    ] {
         give(&app, &admin, user, right, "SCHOOL").await;
     }
     let a = ok(&app, "POST", "/staff", &office, form("N4", "Principal")).await;
@@ -4601,6 +4667,7 @@ async fn rights_that_rest_today_protect_a_login_too() {
         "WRITE_REMARKS",
         "SEE_STAFF_LEAVE",
         "SEE_TIMETABLE",
+        "SEE_REQUESTS",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
     }
@@ -4770,6 +4837,7 @@ async fn a_needed_right_for_some_sections_is_not_enough() {
         "SEE_STAFF_LEAVE",
         "SEE_SALARIES",
         "SEE_FEES",
+        "SEE_REQUESTS",
     ] {
         give(&app, &admin, teacher, right, "SCHOOL").await;
     }
@@ -5753,6 +5821,8 @@ async fn every_school_begins_with_everything() {
         "EXAMS",
         "BUSES",
         "BUS_STOPS",
+        "REQUESTS",
+        "CERTIFICATES",
         "FEE_RECORDS",
         "FEE_RECEIPTS",
         "STAFF_ATTENDANCE",
@@ -5761,6 +5831,7 @@ async fn every_school_begins_with_everything() {
     ]);
     let soon = json!([
         "STUDY",
+        "PTM",
         "ONLINE_PAYMENT",
         "ENQUIRIES",
         "ADMISSION_FORMS",
@@ -5846,6 +5917,8 @@ async fn every_school_begins_with_everything() {
             "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" => json!("ATTENDANCE"),
             "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" => json!("ATTENDANCE"),
             "SEE_FEES" | "COLLECT_FEES" | "MANAGE_FEES" => json!("FEE_RECORDS"),
+            "SEE_REQUESTS" | "ANSWER_REQUESTS" => json!("REQUESTS"),
+            "ISSUE_CERTIFICATES" => json!("CERTIFICATES"),
             _ => Value::Null,
         };
         assert_eq!(p["module"], module, "{p}");
@@ -5908,6 +5981,7 @@ async fn the_owner_makes_plans_and_both_logs_show_it() {
             "EVERYDAY",
             "LMS",
             "TRANSPORT",
+            "SUPPORT",
             "FEES",
             "ADMISSIONS",
             "STAFF"
@@ -6121,6 +6195,8 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "EXAMS",
             "BUSES",
             "BUS_STOPS",
+            "REQUESTS",
+            "CERTIFICATES",
             "FEE_RECORDS",
             "FEE_RECEIPTS",
             "STAFF_ATTENDANCE",
@@ -6136,6 +6212,8 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "EXAMS",
             "BUSES",
             "BUS_STOPS",
+            "REQUESTS",
+            "CERTIFICATES",
             "FEE_RECORDS",
             "FEE_RECEIPTS",
             "STAFF_ATTENDANCE",
@@ -6179,6 +6257,8 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "ASSIGNMENTS",
             "EXAMS",
             "BUS_STOPS",
+            "REQUESTS",
+            "CERTIFICATES",
             "FEE_RECORDS",
             "FEE_RECEIPTS",
             "STAFF_ATTENDANCE",
@@ -6194,6 +6274,8 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "EXAMS",
             "BUSES",
             "BUS_STOPS",
+            "REQUESTS",
+            "CERTIFICATES",
             "FEE_RECORDS",
             "FEE_RECEIPTS",
             "STAFF_ATTENDANCE",
@@ -6240,6 +6322,8 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "ASSIGNMENTS",
             "EXAMS",
             "BUS_STOPS",
+            "REQUESTS",
+            "CERTIFICATES",
             "FEE_RECORDS",
             "FEE_RECEIPTS",
             "STAFF_ATTENDANCE",
@@ -8749,8 +8833,14 @@ async fn nobody_links_themself_or_somebody_with_more_rights() {
     let (user_id, principal) = (json!(user), json!(principal));
     not_changed(&app, &office, &path, link(&kamla["user_id"]), "forbidden").await;
     give(&app, &admin, user, "LINK_PARENTS", "SCHOOL").await;
-    // A parent sees the attendance and the assignments, and this one would get a parent's password
-    for right in ["SEE_ATTENDANCE", "SEE_STUDENT_LEAVE", "SEE_HOMEWORK"] {
+    // A parent sees the attendance, the assignments and the own requests, and this one would get a
+    // parent's password
+    for right in [
+        "SEE_ATTENDANCE",
+        "SEE_STUDENT_LEAVE",
+        "SEE_HOMEWORK",
+        "SEE_REQUESTS",
+    ] {
         not_changed(&app, &office, &path, link(&kamla["user_id"]), "forbidden").await;
         give(&app, &admin, user, right, "SCHOOL").await;
     }
@@ -10102,6 +10192,7 @@ async fn a_change_of_links_waits_for_what_is_going_on() {
         "SEE_ATTENDANCE",
         "SEE_STUDENT_LEAVE",
         "SEE_HOMEWORK",
+        "SEE_REQUESTS",
         "LINK_PARENTS",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
@@ -20628,6 +20719,477 @@ async fn a_class_begins_each_year_with_nothing() {
         (&card["students"], &card["attendance"]),
         (&json!(1), &json!(null))
     );
+}
+
+// ── The family desk: parents' requests, certificates and the TC ─────────────
+
+/// What must not be found where the words of a request or a certificate do not belong
+const PRIVATE: &str = "the bus driver shouts at my son";
+
+fn writes(student: Option<u64>, message: &str) -> Value {
+    json!({ "client_id": uuid(), "kind": "COMPLAINT", "student_id": student, "message": message })
+}
+
+/// The name of the current school year, such as 2026-27.
+async fn year_name(school: &str) -> String {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+    use vidya_api::models::academic_years::{Column, Entity};
+    let db = school_db(school).await;
+    let q = Entity::find().filter(Column::IsCurrent.eq(true));
+    db.one(q).await.unwrap().unwrap().name
+}
+
+async fn messages_of(school: &str) -> u64 {
+    use sea_orm::EntityTrait;
+    let db = school_db(school).await;
+    let q = vidya_api::models::notifications::Entity::find();
+    db.count(q).await.unwrap()
+}
+
+#[tokio::test]
+async fn parents_write_to_the_school_and_read_its_answer() {
+    use vidya_api::models::Role;
+    let app = app(21).await;
+    let s = Homes::new(&app, "DESK1").await;
+    let (_, principal) = person(&app, s.school, "PRIN1", Role::Principal).await;
+    let (_, accountant) = person(&app, s.school, "ACC1", Role::Accountant).await;
+    let mine = "/me/requests";
+    // Only about the own child, and only a parent
+    is(
+        send(
+            &app,
+            "POST",
+            mine,
+            &s.geeta,
+            Some(writes(Some(s.two), PRIVATE)),
+        )
+        .await,
+        404,
+        "not_found",
+    );
+    for token in [&s.t1, &s.admin] {
+        let a = send(&app, "POST", mine, token, Some(writes(None, PRIVATE))).await;
+        is(a, 403, "forbidden");
+    }
+    refused(
+        &app,
+        "POST",
+        mine,
+        &s.geeta,
+        writes(None, "  "),
+        "empty_message",
+    )
+    .await;
+    let sent = messages_of(s.school).await;
+    let b = writes(Some(s.one), PRIVATE);
+    let id = ok(&app, "POST", mine, &s.geeta, b.clone()).await["id"].clone();
+    // The same one again is the same request, another one with its ID is refused
+    assert_eq!(ok(&app, "POST", mine, &s.geeta, b.clone()).await["id"], id);
+    let other = with(b.clone(), "message", json!("something else"));
+    is(
+        send(&app, "POST", mine, &s.geeta, Some(other)).await,
+        409,
+        "already_exists",
+    );
+    // Nobody gets a message, it waits in the list
+    assert_eq!(messages_of(s.school).await, sent);
+    let own = get(&app, mine, &s.geeta).await;
+    assert_eq!(own["total"], 1);
+    assert_eq!(
+        (&own["rows"][0]["status"], &own["rows"][0]["student_id"]),
+        (&json!("WAITING"), &json!(s.one))
+    );
+    // Another parent, and the other parent of the same child, see nothing of it
+    assert_eq!(get(&app, mine, &s.kamla).await["total"], 0);
+    let (_, father) = s.father(&app).await;
+    assert_eq!(get(&app, mine, &father).await["total"], 0);
+
+    for token in [&s.admin, &principal] {
+        let list = get(&app, "/requests", token).await;
+        assert_eq!((&list["total"], &list["waiting"]), (&json!(1), &json!(1)));
+        let row = &list["rows"][0];
+        assert_eq!(row["student"]["name"], "Child 1");
+        assert_eq!(row["written_by_id"], json!(s.mother));
+    }
+    for token in [&s.t1, &accountant] {
+        assert_eq!(status(&app, "/requests", token).await, 403);
+    }
+
+    // A note of the office stays in the office
+    let replies = format!("/requests/{id}/replies");
+    let note = json!({ "message": "call the driver first", "internal": true });
+    assert_eq!(
+        send(&app, "POST", &replies, &s.admin, Some(note))
+            .await
+            .status,
+        204
+    );
+    assert_eq!(messages_of(s.school).await, sent);
+    let own = get(&app, mine, &s.geeta).await;
+    assert_eq!(own["rows"][0]["replies"], json!([]));
+    assert_eq!(own["rows"][0]["status"], "WAITING");
+
+    let answer = json!({ "message": "We have spoken to the driver" });
+    assert_eq!(
+        send(&app, "POST", &replies, &principal, Some(answer))
+            .await
+            .status,
+        204
+    );
+    let (to, title, body) = newest_message(s.school).await;
+    assert_eq!(to, std::slice::from_ref(&s.mother));
+    assert!(title.starts_with("Answer from the school"), "{title}");
+    assert!(
+        !body.contains("driver") && !body.contains(PRIVATE),
+        "{body}"
+    );
+    let own = get(&app, mine, &s.geeta).await["rows"][0].clone();
+    assert_eq!(own["status"], "ANSWERED");
+    let said: Vec<_> = own["replies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| (r["from_school"].clone(), r["message"].clone()))
+        .collect();
+    assert_eq!(said, [(json!(true), json!("We have spoken to the driver"))]);
+    let one = get(&app, &format!("/requests/{id}"), &s.admin).await;
+    assert_eq!(one["message"], PRIVATE);
+    let internal: Vec<_> = one["replies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["internal"].clone())
+        .collect();
+    assert_eq!(internal, [json!(true), json!(false)]);
+
+    // The parent writes again, and it waits again; closed, it stays so
+    let again = format!("/me/requests/{id}/replies");
+    let b = json!({ "message": "It happened again" });
+    assert_eq!(
+        send(&app, "POST", &again, &s.geeta, Some(b.clone()))
+            .await
+            .status,
+        204
+    );
+    assert_eq!(
+        get(&app, "/requests?status=WAITING", &s.admin).await["total"],
+        1
+    );
+    is(
+        send(&app, "POST", &again, &s.kamla, Some(b)).await,
+        404,
+        "not_found",
+    );
+    let close = format!("/requests/{id}/status");
+    let b = json!({ "status": "CLOSED" });
+    assert_eq!(
+        send(&app, "PUT", &close, &s.admin, Some(b)).await.status,
+        204
+    );
+    assert_eq!(
+        get(&app, mine, &s.geeta).await["rows"][0]["status"],
+        "CLOSED"
+    );
+    assert_eq!(get(&app, "/requests", &s.admin).await["waiting"], 0);
+
+    // The log says what happened, never what was written
+    let log = whole_log(s.school).await;
+    assert!(log.contains("request_written") && log.contains("request_answered"));
+    for words in [PRIVATE, "call the driver", "spoken", "It happened"] {
+        assert!(!log.contains(words), "{words}");
+    }
+}
+
+fn wants(student: u64, kind: &str, purpose: &str) -> Value {
+    json!({ "client_id": uuid(), "student_id": student, "kind": kind, "purpose": purpose })
+}
+
+/// The certificate as the office sees it in the list.
+async fn certificate_row(app: &Router, admin: &str, id: &Value) -> Value {
+    let all = get(app, "/certificates?size=100", admin).await["rows"].clone();
+    let mut all = all.as_array().unwrap().iter();
+    all.find(|r| r["id"] == *id).expect("in the list").clone()
+}
+
+async fn issue(app: &Router, admin: &str, token: &str, id: &Value, more: Value) -> Answer {
+    let mut b = json!({ "version": certificate_row(app, admin, id).await["version"] });
+    if let Some(reason) = more.get("dues_reason") {
+        b["dues_reason"] = reason.clone();
+    }
+    let path = format!("/certificates/{id}/issue");
+    send(app, "PUT", &path, token, Some(b)).await
+}
+
+#[tokio::test]
+async fn families_ask_for_certificates_and_the_office_issues_them() {
+    use vidya_api::models::Role;
+    let app = app(22).await;
+    let s = Homes::new(&app, "DESK2").await;
+    let year = year_name(s.school).await;
+    let (principal_id, principal) = person(&app, s.school, "PRIN1", Role::Principal).await;
+    let mine = "/me/certificates";
+    let purpose = "for a bank account";
+    is(
+        send(
+            &app,
+            "POST",
+            mine,
+            &s.geeta,
+            Some(wants(s.two, "BONAFIDE", purpose)),
+        )
+        .await,
+        404,
+        "not_found",
+    );
+    for token in [&s.t1, &s.admin] {
+        let b = wants(s.one, "BONAFIDE", purpose);
+        is(
+            send(&app, "POST", mine, token, Some(b)).await,
+            403,
+            "forbidden",
+        );
+    }
+    let sent = messages_of(s.school).await;
+    let id = ok(
+        &app,
+        "POST",
+        mine,
+        &s.geeta,
+        wants(s.one, "BONAFIDE", purpose),
+    )
+    .await["id"]
+        .clone();
+    refused(
+        &app,
+        "POST",
+        mine,
+        &s.geeta,
+        wants(s.one, "BONAFIDE", "again"),
+        "certificate_waiting",
+    )
+    .await;
+    assert_eq!(messages_of(s.school).await, sent);
+    let own = get(&app, mine, &s.geeta).await;
+    assert_eq!(own[0]["certificates"][0]["state"], "WAITING");
+    assert_eq!(own[0]["certificates"][0]["may_take_back"], true);
+    assert_eq!(
+        get(&app, mine, &s.kamla).await[0]["certificates"],
+        json!([])
+    );
+
+    // Only who issues them sees them
+    assert_eq!(status(&app, "/certificates", &principal).await, 403);
+    let list = get(&app, "/certificates", &s.admin).await;
+    assert_eq!((&list["total"], &list["waiting"]), (&json!(1), &json!(1)));
+    assert_eq!(list["rows"][0]["asked_by_family"], true);
+
+    // An old version is refused, the right one gives the first number
+    let path = format!("/certificates/{id}/issue");
+    let b = json!({ "version": "0123456789abcdef" });
+    is(
+        send(&app, "PUT", &path, &s.admin, Some(b)).await,
+        409,
+        "certificate_changed",
+    );
+    assert_eq!(
+        issue(&app, &s.admin, &s.admin, &id, json!({})).await.status,
+        204
+    );
+    let row = certificate_row(&app, &s.admin, &id).await;
+    assert_eq!(row["number"], format!("BC-{year}-001"));
+    let (to, title, body) = newest_message(s.school).await;
+    assert_eq!(to, std::slice::from_ref(&s.mother));
+    assert!(title.starts_with("Certificate ready: Child 1"), "{title}");
+    assert!(!body.contains(purpose) && !body.contains("BC-"), "{body}");
+    let own = get(&app, mine, &s.geeta).await;
+    let c = &own[0]["certificates"][0];
+    assert_eq!(
+        (&c["state"], &c["number"]),
+        (&json!("ISSUED"), &row["number"])
+    );
+    // Once issued, it is not issued again
+    let b = json!({ "version": row["version"] });
+    is(
+        send(&app, "PUT", &path, &s.admin, Some(b)).await,
+        409,
+        "certificate_changed",
+    );
+
+    // A no needs a note, which the parent reads
+    let id = ok(
+        &app,
+        "POST",
+        mine,
+        &s.kamla,
+        wants(s.two, "CHARACTER", purpose),
+    )
+    .await["id"]
+        .clone();
+    let refuse = format!("/certificates/{id}/refuse");
+    let version = certificate_row(&app, &s.admin, &id).await["version"].clone();
+    let b = json!({ "note": " ", "version": version });
+    refused(&app, "PUT", &refuse, &s.admin, b, "note_needed").await;
+    let b = json!({ "note": "Come to the office with the fee book", "version": version });
+    assert_eq!(
+        send(&app, "PUT", &refuse, &s.admin, Some(b)).await.status,
+        204
+    );
+    let own = get(&app, mine, &s.kamla).await;
+    let c = &own[0]["certificates"][0];
+    assert_eq!(
+        (&c["state"], &c["note"]),
+        (
+            &json!("REFUSED"),
+            &json!("Come to the office with the fee book")
+        )
+    );
+    let (_, title, body) = newest_message(s.school).await;
+    assert!(title.starts_with("Certificate not issued"), "{title}");
+    assert!(!body.contains("fee book"), "{body}");
+
+    // Taken back while it waits, and no more after that
+    let id = ok(
+        &app,
+        "POST",
+        mine,
+        &s.kamla,
+        wants(s.two, "BONAFIDE", purpose),
+    )
+    .await["id"]
+        .clone();
+    let back = format!("/me/certificates/{id}/cancel");
+    is(
+        send(&app, "PUT", &back, &s.geeta, None).await,
+        404,
+        "not_found",
+    );
+    assert_eq!(send(&app, "PUT", &back, &s.kamla, None).await.status, 204);
+    assert_eq!(send(&app, "PUT", &back, &s.kamla, None).await.status, 204);
+    is(
+        issue(&app, &s.admin, &s.admin, &id, json!({})).await,
+        409,
+        "certificate_changed",
+    );
+
+    // Two who issue at once get two numbers, one after the other
+    let b = |student| wants(student, "BONAFIDE", "for the office");
+    let (x, y) = tokio::join!(
+        send(&app, "POST", "/certificates", &s.admin, Some(b(s.two))),
+        send(&app, "POST", "/certificates", &s.admin, Some(b(s.three))),
+    );
+    let mut numbers = vec![];
+    for made in [x, y] {
+        assert_eq!(made.status, 200, "{}", made.body);
+        numbers.push(certificate_row(&app, &s.admin, &made.body["id"]).await["number"].clone());
+    }
+    numbers.sort_by_key(|n| n.to_string());
+    assert_eq!(
+        numbers,
+        [
+            json!(format!("BC-{year}-002")),
+            json!(format!("BC-{year}-003"))
+        ]
+    );
+
+    // The principal may issue a Bonafide when given the right, but not a TC: that changes a student
+    give(&app, &s.admin, principal_id, "ISSUE_CERTIFICATES", "SCHOOL").await;
+    let made = ok(&app, "POST", "/certificates", &principal, b(s.one)).await;
+    assert!(made["id"].is_u64());
+    let tc = wants(s.three, "TC", "the family moves to Delhi");
+    is(
+        send(&app, "POST", "/certificates", &principal, Some(tc)).await,
+        403,
+        "forbidden",
+    );
+    let log = whole_log(s.school).await;
+    assert!(log.contains("certificate_asked") && log.contains("certificate_issued"));
+    for words in [purpose, "fee book", "Delhi"] {
+        assert!(!log.contains(words), "{words}");
+    }
+}
+
+#[tokio::test]
+async fn a_tc_is_issued_once_and_the_student_leaves() {
+    let app = app(23).await;
+    let s = Homes::new(&app, "DESK3").await;
+    let year = year_name(s.school).await;
+    let mine = "/me/certificates";
+    // The parent of child 3 asks for a TC, and a Bonafide, which closes when the child leaves
+    let id = ok(
+        &app,
+        "POST",
+        mine,
+        &s.sunita,
+        wants(s.three, "TC", "we move to Delhi"),
+    )
+    .await["id"]
+        .clone();
+    let other = ok(
+        &app,
+        "POST",
+        mine,
+        &s.sunita,
+        wants(s.three, "BONAFIDE", "for the bank"),
+    )
+    .await["id"]
+        .clone();
+    assert_eq!(
+        issue(&app, &s.admin, &s.admin, &id, json!({})).await.status,
+        204
+    );
+    let row = certificate_row(&app, &s.admin, &id).await;
+    assert_eq!(row["number"], format!("TC-{year}-001"));
+    assert_eq!(row["student"]["status"], "LEFT");
+    assert_eq!(
+        certificate_row(&app, &s.admin, &other).await["state"],
+        "CANCELLED"
+    );
+    let student = get(&app, &format!("/students/{}", s.three), &s.admin).await;
+    assert_eq!(student["status"], "LEFT");
+    assert!(whole_log(s.school).await.contains("student_left"));
+    // One TC for a student, whoever asks
+    let tc = wants(s.three, "TC", "again");
+    refused(&app, "POST", "/certificates", &s.admin, tc, "tc_issued").await;
+    // A child who has left gets no Bonafide, but a character certificate
+    let b = wants(s.three, "BONAFIDE", "for the bank");
+    refused(&app, "POST", "/certificates", &s.admin, b, "student_gone").await;
+    let b = wants(s.three, "CHARACTER", "for the new school");
+    let made = ok(&app, "POST", "/certificates", &s.admin, b).await;
+    let row = certificate_row(&app, &s.admin, &made["id"]).await;
+    assert_eq!(row["number"], format!("CC-{year}-001"));
+    // Back at the school, the child can get a Bonafide and later a TC again
+    let path = format!("/students/{}/status", s.three);
+    let b = json!({ "status": "ACTIVE" });
+    assert_eq!(
+        send(&app, "PUT", &path, &s.admin, Some(b)).await.status,
+        204
+    );
+    let b = wants(s.three, "BONAFIDE", "for the bank");
+    ok(&app, "POST", "/certificates", &s.admin, b).await;
+
+    // The office makes one from the list of students; it prints the child and the school
+    let made = ok(
+        &app,
+        "POST",
+        "/certificates",
+        &s.admin,
+        wants(s.one, "TC", "the family moves"),
+    )
+    .await;
+    let page = get(&app, &format!("/certificates/{}", made["id"]), &s.admin).await;
+    assert_eq!(page["number"], format!("TC-{year}-002"));
+    assert!(
+        page["last_class"].as_str().unwrap().ends_with("-A"),
+        "{page}"
+    );
+    assert_eq!(page["fees_open"], false);
+    assert_eq!(page["school"]["name"], s.school);
+    assert!(page["left_on"].is_string(), "{page}");
+    let student = get(&app, &format!("/students/{}", s.one), &s.admin).await;
+    assert_eq!(student["status"], "LEFT");
+    // The family of another child is still there, and may ask for everything
+    let kinds = &get(&app, mine, &s.kamla).await[0]["kinds"];
+    assert_eq!(kinds, &json!(["BONAFIDE", "CHARACTER", "TC"]));
 }
 
 // ── Leave of a student ──────────────────────────────────────────────────────
