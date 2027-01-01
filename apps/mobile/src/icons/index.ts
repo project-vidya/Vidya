@@ -43,6 +43,8 @@ export const icons = {
   send,
   staff,
   students,
+  /** The drawing of homework until one of its own is drawn */
+  syllabus: homework,
   teachers,
   timetable,
 };

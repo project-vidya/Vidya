@@ -60,7 +60,8 @@
     "billing": "Billing",
     "vidyaBill": "Vidya bill",
     "parentRequests": "Parents' requests",
-    "certificates": "Certificates and TC"
+    "certificates": "Certificates and TC",
+    "syllabus": "Syllabus"
   },
   "login": {
     "title": "Log in",
@@ -1100,7 +1101,8 @@
       "certificate_asked": "A parent asked for a certificate",
       "certificate_taken_back": "A parent took back a certificate request",
       "certificate_issued": "Issued a certificate",
-      "certificate_refused": "Did not issue a certificate"
+      "certificate_refused": "Did not issue a certificate",
+      "syllabus_saved": "Saved chapters of the syllabus"
     },
     "markedAt": "Marked on the phone on {{at}}, received later",
     "reason": "Reason: {{reason}}",
@@ -1468,7 +1470,10 @@
     "tc_issued": "This student already has a transfer certificate.",
     "certificate_changed": "Somebody else has answered this in the meantime. Open it again.",
     "fees_open": "This student still has fees to pay. Write why the TC is issued all the same.",
-    "student_gone": "This student is no longer at the school."
+    "student_gone": "This student is no longer at the school.",
+    "too_many_chapters": "A list has at most 60 chapters.",
+    "chapter_needed": "Give each chapter a name, up to 200 letters.",
+    "syllabus_changed": "Somebody else has changed the syllabus of this class in the meantime. Open it again."
   },
   "fees": {
     "tab": {
@@ -1753,7 +1758,8 @@
     "payslips": "My payslips",
     "feeDesk": "Fee desk",
     "writeSchool": "Write to the school",
-    "certificates": "Certificates"
+    "certificates": "Certificates",
+    "syllabus": "Syllabus"
   },
   "homes": {
     "useAs": "Use the app as",
@@ -2095,8 +2101,9 @@
       "line": "Gradebook of each class, and report cards."
     },
     "STUDY": {
-      "name": "Study content",
-      "line": "Chapter notes, question banks and tests."
+      "name": "Syllabus",
+      "line": "The chapters of each subject for each exam, kept by the school and read by families.",
+      "off": "Nobody can change the syllabus. Families and staff can still read what is there."
     },
     "TRANSPORT": {
       "name": "Transport",
@@ -2532,6 +2539,10 @@
     "ISSUE_CERTIFICATES": {
       "name": "Issue certificates",
       "line": "Bonafide and character certificates, with a number. A TC also needs the right to change students: the student leaves with it."
+    },
+    "CHANGE_SYLLABUS": {
+      "name": "Change the syllabus",
+      "line": "The chapters of each subject for each exam of every class. Staff of the class and families read it without this right."
     }
   },
   "attendance": {
@@ -3556,5 +3567,28 @@
     "seal": "Seal of the school",
     "notIssued": "This certificate is not issued, so it cannot be printed.",
     "unknown": "—"
+  },
+  "syllabus": {
+    "title": "Syllabus",
+    "panelText": "The chapters of each subject for each exam of a class, in their order. Families see the syllabus of their own child's class, and only the subjects the child takes.",
+    "class": "Class",
+    "choose": "Choose a class",
+    "wholeYear": "Whole year",
+    "noSubjects": "This class has no subjects this year. Set them under School set-up.",
+    "noExams": "This class has no gradebook yet, so the chapters are for the whole year.",
+    "none": "No chapters yet",
+    "chapters": "Chapters: {{n}}",
+    "edit": "Change chapters",
+    "editTitle": "{{subject}}: {{exam}}",
+    "lines": "Chapters, one on each line",
+    "linesHelp": "In their order. Up to 60, each up to 200 letters.",
+    "linesHi": "In Hindi, one on each line (optional)",
+    "linesHiHelp": "The same order as above. Leave a line empty where there is no Hindi name.",
+    "saved": "Chapters saved",
+    "optional": "optional",
+    "nothing": "The school has not entered a syllabus yet.",
+    "noClass": "{{name}} has no class this year.",
+    "myClasses": "My classes",
+    "noOwnClass": "You do not teach a class this year."
   }
 }
