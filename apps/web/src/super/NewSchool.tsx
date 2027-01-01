@@ -31,7 +31,10 @@ export function NewSchoolPage() {
         },
       }));
     },
-    onSuccess: () => void client.invalidateQueries({ queryKey: ["super", "schools"] }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["super", "schools"] });
+      void client.invalidateQueries({ queryKey: ["super", "billing"] });
+    },
   });
   const made = m.data;
   const copy = async () => {
@@ -59,7 +62,7 @@ export function NewSchoolPage() {
               </SelectField>
               <Field label={t("schools.district")} name="district" maxLength={60} />
               <Field label={t("schools.adminName")} name="admin_name" maxLength={100} required />
-              <Field label={t("schools.adminPhone")} help={t("schools.adminPhoneHelp")} name="admin_phone" type="tel" inputMode="numeric" autoComplete="off" maxLength={14} />
+              <Field label={t("schools.adminPhone")} help={t("schools.adminPhoneHelp")} name="admin_phone" type="tel" autoComplete="off" maxLength={20} />
               <Field label={t("schools.adminId")} name="admin_login_id" maxLength={30} defaultValue="ADMIN1" required />
               <SelectField label={t("schools.plan")} name="plan_id" defaultValue={all?.id ?? offered[0]?.id}>
                 {offered.map((p) => <NativeSelectOption key={p.id} value={p.id}>{p.name}</NativeSelectOption>)}
