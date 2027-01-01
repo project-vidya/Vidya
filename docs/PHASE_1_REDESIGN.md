@@ -159,9 +159,9 @@ Each student has a random code such as `K7M4XP` and types only that, in the scho
 
 **What it does.** Somebody in the office sees the system exactly as a parent, student or colleague sees it, to help them: "my child's marks are missing". Without asking for their password or code.
 
-**Postponed on 28/12/2026: the last step.** Its rules below are put to you again before any code.
+**Step 7 is in progress on `open-as`.** The owner approved the four access decisions listed below.
 
-This is the most sensitive part of the redesign, because one person acts under the name of another, with children's data. **You decided that it exists and that it needs a permission. All rules below are proposals.**
+This is the most sensitive part of the redesign, because one person acts under the name of another, with children's data. The feature requires its own permission.
 
 **Who may do it, and as whom**
 
@@ -528,17 +528,17 @@ Each step is a pull request of its own, with its tests, that you check. Migratio
 
 ## Answers to the open decisions
 
-On 28/12/2026 you said to start, with the recommendations below. Numbers 4 to 7 belong to "open as", which comes last: they are put to you again before that step.
+On 28/12/2026 you said to start, with the recommendations below. The owner confirmed decisions 4 through 7 before step 7 started.
 
 | # | Question | Answer |
 | --- | --- | --- |
 | 1 | Code with 6 signs, or 8? | 6, together with the rule that the student ID is asked too after many wrong tries |
 | 2 | Who may look up codes? | The office for all, class teachers for their own section. "Support" is the school's office, not your own team. The parents get a message when a code is used on a new phone |
 | 3 | What does a student login not show? | Fees, address, parents' details, the live bus and the driver's phone. These only for parents |
-| 4 | "Open as": only looking, or also acting? | Later. Recommended: only looking |
-| 5 | Can only staff get the "open as" permission, and never an admin or principal be opened? | Later. Recommended: yes to both |
-| 6 | Is the person told that somebody opened their login? | Later. Recommended: yes, always. For students the parents |
-| 7 | May you as Super Admin open a user of a school? | Later. Recommended: not in the first version |
+| 4 | "Open as": only looking, or also acting? | Read-only |
+| 5 | Can only staff get the "open as" permission, and never an admin or principal be opened? | Yes to both |
+| 6 | Is the person told that somebody opened their login? | Yes, always. Notify the parents when the target is a student |
+| 7 | May you as Super Admin open a user of a school? | School users only in the first version |
 | 8 | May schools make their own roles, such as "Receptionist"? | Later. Ready-made roles first, with the database prepared, so that nothing has to be redone |
 | 9 | Which modules are in every plan? | Base, attendance, notices and calendar. All other groups are for higher plans or extras |
 | 10 | One gradebook for the class with a page for each section, or one for each section? | One for the class, so that all sections are measured the same way |
