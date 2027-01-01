@@ -1,3 +1,4 @@
+import { HomeworkPhotos } from "./HomeworkPhotos";
 import { allChecks, allDone, changedChecks, checkOf, dayText, textParts, weekdayText, type CheckDraft, type HomeworkCheck, type HomeworkStudent, type OneCheck } from "@vidya/shared";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, CheckCheck, Pencil, Plus, Undo2 } from "lucide-react";
@@ -234,10 +235,21 @@ function Assignment({ d }: { d: Detail }) {
     let seen = d.version;
     setAsk({
       title: t("homeworkPanel.changeAsk"), text: t("homeworkPanel.changeText"),
-      fields: <><Newer d={d} /><Fields d={d} today={today()} classes={[d.class_name]} /></>,
+      fields: <><Newer d={d} /><Fields d={d} today={today()} classes={[d.class_name]} /><HomeworkPhotos homework={d.id} photoIds={d.photo_ids} canEdit /></>,
       run: async (f) => {
         try {
-          await get(school.PUT("/api/v1/homework/{id}", { params: { path: { id: d.id } }, body: { ...readFields(f), version: seen } }));
+          const body = { ...readFields(f), version: seen, remove_photos: f.getAll("remove_photos").map(Number) };
+          const files = f.getAll("file").filter((file): file is File => file instanceof File && file.size > 0);
+          if (files.length) {
+            const upload = new FormData();
+            upload.set("homework", JSON.stringify(body));
+            files.forEach((file) => upload.append("file", file));
+            await get(school.PUT("/api/v1/homework/{id}/photos", {
+              params: { path: { id: d.id } }, body: { homework: "", file: [] }, bodySerializer: () => upload,
+            }));
+          } else {
+            await get(school.PUT("/api/v1/homework/{id}", { params: { path: { id: d.id } }, body }));
+          }
         } catch (e) {
           if (e instanceof Failure && e.code === "homework_changed") {
             const now = await load(d.id);
@@ -278,6 +290,7 @@ function Assignment({ d }: { d: Detail }) {
           </div>
         )}
       </div>
+      <HomeworkPhotos homework={d.id} photoIds={d.photo_ids} canEdit={false} />
       <div className="grid gap-1">
         <p className="tabular-nums">{t("homeworkPanel.dueOn")}: <b>{weekdayText(d.due_on)} {dayText(d.due_on)}</b></p>
         {noSchool && <Note>{noSchool}</Note>}

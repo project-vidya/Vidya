@@ -1229,6 +1229,7 @@
     "back": "Back to schools"
   },
   "error": {
+    "homework_photo_limit": "Attach up to three photos with a combined upload size under 5 MB.",
     "already_reversed": "This payment was reversed already.",
     "concession_wrong": "A concession is a percent from 1 to 100, or an amount in rupees above zero.",
     "due_day_wrong": "The last day to pay is a day from 1 to 28 of the month.",
@@ -2748,6 +2749,14 @@
     "children": "Children",
     "noChildren": "There are no students in this class yet.",
     "hidden": "You cannot see the students of this class.",
+    "photos": "Homework photos",
+    "addPhotos": "Add photos",
+    "removePhoto": "Remove photo {{n}}",
+    "keepPhoto": "Keep photo {{n}}",
+    "photoAlt": "Homework photo {{n}}",
+    "photoHelp": "Up to 3 JPEG, PNG or WebP photos, 5 MB total.",
+    "photoCount": "{{n}} of {{max}} photos",
+    "photoWillBeRemoved": "Removed when you save",
     "other": "Check and remark for {{name}}",
     "remark": "Remark",
     "remarkHelp": "The family of this child sees it.",

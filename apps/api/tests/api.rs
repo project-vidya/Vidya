@@ -646,6 +646,12 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("GET /me/payslips", "ARCTDO", "", "PAYROLL"),
     ("GET /me/payslips/{id}", "ARCTDO", "", "PAYROLL"),
     ("GET /homework", "ART", "SEE_HOMEWORK", "ASSIGNMENTS"),
+    (
+        "GET /homework/{id}/photos/{file_id}",
+        "ART",
+        "SEE_HOMEWORK",
+        "ASSIGNMENTS",
+    ),
     ("GET /homework/{id}", "ART", "SEE_HOMEWORK", "ASSIGNMENTS"),
     // ── Gradebook ──
     ("GET /grade-scales", "A", "MANAGE_EXAMS", "EXAMS"),
@@ -753,6 +759,13 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("POST /imports/marks", "AT", "ENTER_MARKS", "EXAMS"),
     ("GET /homework/places", "AT", "SET_HOMEWORK", "ASSIGNMENTS"),
     ("POST /homework", "AT", "SET_HOMEWORK", "ASSIGNMENTS"),
+    ("POST /homework/photos", "AT", "SET_HOMEWORK", "ASSIGNMENTS"),
+    (
+        "PUT /homework/{id}/photos",
+        "AT",
+        "SET_HOMEWORK",
+        "ASSIGNMENTS",
+    ),
     ("PUT /homework/{id}", "AT", "SET_HOMEWORK", "ASSIGNMENTS"),
     ("DELETE /homework/{id}", "AT", "SET_HOMEWORK", "ASSIGNMENTS"),
     (
@@ -762,6 +775,12 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
         "ASSIGNMENTS",
     ),
     ("GET /me/homework", "ARCTDOPS", "", "ASSIGNMENTS"),
+    (
+        "GET /me/homework/{id}/photos/{file_id}",
+        "ARCTDOPS",
+        "",
+        "ASSIGNMENTS",
+    ),
     ("PUT /me/homework/seen", "ARCTDOPS", "", "ASSIGNMENTS"),
     ("PUT /me/homework/{id}/done", "ARCTDOPS", "", "ASSIGNMENTS"),
     ("GET /calendar", "ARCTDOPS", "", "CALENDAR"),
@@ -1134,6 +1153,7 @@ async fn answer(app: &Router, route: &str, token: &str) -> Answer {
         .replace("{code}", "NONE")
         .replace("{token}", "none")
         .replace("{id}", "0")
+        .replace("{file_id}", "0")
         .replace("{return_id}", "0")
         .replace("{user_id}", "0")
         .replace("{section}", "0")
@@ -13899,6 +13919,191 @@ async fn move_to(app: &Router, admin: &str, child: u64, name: &str, section: &st
     assert_eq!(a["errors"], json!([]), "{a}");
 }
 
+async fn upload_homework(
+    app: &Router,
+    token: &str,
+    edit: Option<u64>,
+    homework: &Value,
+    photos: &[&[u8]],
+) -> Answer {
+    let mut body = b"--x\r\nContent-Disposition: form-data; name=\"homework\"\r\n\r\n".to_vec();
+    body.extend(homework.to_string().as_bytes());
+    for photo in photos {
+        body.extend(b"\r\n--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"secret.jpg\"\r\n\r\n");
+        body.extend(*photo);
+    }
+    let (method, path) = match edit {
+        None => (Method::POST, "/homework/photos".to_string()),
+        Some(id) => (Method::PUT, format!("/homework/{id}/photos")),
+    };
+    send_form(app, method, &path, token, body).await
+}
+
+#[tokio::test]
+async fn homework_photos_follow_the_homework_and_only_the_right_child() {
+    use vidya_api::models::Role;
+    let app = app(248).await;
+    let school = "HWP1";
+    let (admin, a, b) = school_with_days(&app, school).await;
+    let maths = new_subject(&app, &admin, "Maths", "").await;
+    let (one, code, mother) = pupil(&app, &admin, "1", "A", "Geeta").await;
+    let (two, _, _) = pupil(&app, &admin, "2", "A", "Kamla").await;
+    let mother = first_login_token(&app, school, &mother).await;
+    let child = token_of(&try_code(&app, school, code_text(&code), json!({})).await);
+    let (u, teacher) = person(&app, school, "T1", Role::Teacher).await;
+    names(&app, &admin, a, &[(maths, u)]).await;
+    let other = login(&app, "XYZ01", "ADMIN1").await;
+    let jpeg = with_exif(&encoded(photo(1800, 900).into(), image::ImageFormat::Jpeg));
+    let request = with(work(&[a, b], maths, "Study"), "tell", json!(true));
+    is(
+        upload_homework(&app, &teacher, None, &request, &[&jpeg]).await,
+        404,
+        "not_found",
+    );
+    let made = upload_homework(&app, &admin, None, &request, &[&jpeg]).await;
+    assert_eq!(made.status, 200, "{}", made.body);
+    let id = made.body["ids"][0].as_u64().unwrap();
+    let second = made.body["ids"][1].as_u64().unwrap();
+    let row = see_work(&app, &teacher, id).await;
+    let file = row["photo_ids"][0].as_u64().unwrap();
+    let list = get(&app, "/homework", &teacher).await;
+    assert_eq!(list["rows"][0]["photo_ids"], json!([file]));
+    let diary = get(&app, &format!("/me/homework?student={one}"), &mother).await;
+    assert_eq!(diary["rows"]["rows"][0]["photo_ids"], json!([file]));
+    let path = format!("/homework/{id}/photos/{file}");
+    let mine = format!("/me{path}?student={one}");
+    let page = fetch(&app, &path, &teacher, "").await;
+    assert_eq!(page.status, 200);
+    assert_eq!(page.size(), (800, 1600));
+    assert_eq!(page.header("cache-control"), "private, no-cache");
+    assert_eq!(page.header("content-type"), "image/webp");
+    assert!(!has(&page.bytes, "SECRET-PLACE"));
+    let etag = page.header("etag");
+    assert_eq!(fetch(&app, &mine, &child, "").await.bytes, page.bytes);
+    assert_eq!(fetch(&app, &mine, &mother, etag).await.status, 304);
+    assert_eq!(fetch(&app, &path, &other, etag).await.status, 404);
+    assert_eq!(
+        fetch(&app, &format!("/me{path}?student={two}"), &mother, etag)
+            .await
+            .status,
+        404
+    );
+    let elsewhere = format!("/homework/{second}/photos/{file}");
+    assert_eq!(fetch(&app, &elsewhere, &teacher, etag).await.status, 404);
+    assert_eq!(
+        fetch(
+            &app,
+            &format!("/me{elsewhere}?student={one}"),
+            &mother,
+            etag
+        )
+        .await
+        .status,
+        404
+    );
+
+    let switch = "/plan/modules/ASSIGNMENTS";
+    ok(&app, "PUT", switch, &admin, json!({"hidden":true})).await;
+    assert_eq!(fetch(&app, &path, &admin, etag).await.status, 304);
+    assert_eq!(fetch(&app, &mine, &mother, etag).await.status, 403);
+    is(
+        upload_homework(&app, &admin, None, &request, &[&jpeg]).await,
+        403,
+        "module_off",
+    );
+    ok(&app, "PUT", switch, &admin, json!({"hidden":false})).await;
+    let withdrawn = send(&app, "DELETE", &format!("/homework/{id}"), &teacher, None).await;
+    assert_eq!(withdrawn.status, 204);
+    assert_eq!(fetch(&app, &path, &admin, etag).await.status, 404);
+    assert_eq!(fetch(&app, &mine, &mother, etag).await.status, 404);
+    assert_eq!(fetch(&app, &elsewhere, &admin, etag).await.status, 304);
+}
+
+#[tokio::test]
+async fn homework_photos_are_saved_together_and_shared_until_the_last_removal() {
+    use sea_orm::EntityTrait;
+    use vidya_api::models::files;
+    let app = app(249).await;
+    let school = "HWP2";
+    let (admin, a, b) = school_with_days(&app, school).await;
+    let maths = new_subject(&app, &admin, "Maths", "").await;
+    let request = work(&[a, b], maths, "Pages");
+    let pic = png(60, 90);
+    let upload =
+        async |photos: &[&[u8]]| upload_homework(&app, &admin, None, &request, photos).await;
+    is(upload(&[]).await, 422, "no_file");
+    is(upload(&[&pic, b"broken"]).await, 422, "picture_wrong");
+    is(
+        upload(&[&pic, &pic, &pic, &pic]).await,
+        422,
+        "homework_photo_limit",
+    );
+    is(
+        upload(&[&vec![0; 5 * 1024 * 1024]]).await,
+        422,
+        "file_too_big",
+    );
+    assert_eq!(get(&app, "/homework", &admin).await["total"], 0);
+    let made = upload(&[&pic, &pic]).await;
+    assert_eq!(made.status, 200, "{}", made.body);
+    is(upload(&[&pic, &pic]).await, 409, "homework_exists");
+    let first = made.body["ids"][0].as_u64().unwrap();
+    let second = made.body["ids"][1].as_u64().unwrap();
+    let load = async |id| see_work(&app, &admin, id).await;
+    let before = load(first).await;
+    let other = load(second).await;
+    let ids = &before["photo_ids"];
+    assert_eq!(ids, &other["photo_ids"]);
+    let (one, two) = (ids[0].as_u64().unwrap(), ids[1].as_u64().unwrap());
+    assert!(one < two);
+    let stored = async || {
+        school_db(school)
+            .await
+            .one(files::Entity::find_by_id(one))
+            .await
+            .unwrap()
+    };
+    let photo = stored().await.unwrap();
+    assert_eq!(photo.original_name, "homework.webp");
+    assert_eq!(photo.purpose, "HOMEWORK_PHOTO");
+    let key = on_disk(&photo.storage_key);
+    assert!(key.exists());
+    let edit =
+        |row: &Value| json!({"version":row["version"], "title":row["title"], "due_on":today()});
+    let change =
+        async |id, body| send(&app, "PUT", &format!("/homework/{id}"), &admin, Some(body)).await;
+    let add =
+        async |body: Value| upload_homework(&app, &admin, Some(first), &body, &[&pic, &pic]).await;
+    is(add(edit(&before)).await, 422, "homework_photo_limit");
+    let remove = |row: &Value| with(edit(row), "remove_photos", json!([one]));
+    assert_eq!(add(remove(&before)).await.status, 204);
+    let now = load(first).await;
+    assert_ne!(now["version"], before["version"]);
+    assert_eq!(now["photo_ids"][0], two);
+    assert_eq!(now["photo_ids"].as_array().unwrap().len(), 3);
+    is(add(remove(&before)).await, 409, "homework_changed");
+    is(change(first, remove(&now)).await, 404, "not_found");
+    assert_eq!(
+        change(first, with(edit(&now), "title", json!("New")))
+            .await
+            .status,
+        204
+    );
+    assert_eq!(load(first).await["photo_ids"], now["photo_ids"]);
+    let get_photo = async |id| {
+        fetch(&app, &format!("/homework/{id}/photos/{one}"), &admin, "")
+            .await
+            .status
+    };
+    assert_eq!(get_photo(first).await, 404);
+    assert_eq!(get_photo(second).await, 200);
+    assert!(key.exists());
+    assert_eq!(change(second, remove(&other)).await.status, 204);
+    assert_eq!(get_photo(second).await, 404);
+    assert!(!key.exists() && stored().await.is_none());
+    assert_eq!(load(second).await["photo_ids"], json!([two]));
+}
+
 /// T1 is class teacher of 5-A, T2 teaches Maths there and Hindi in 5-B.
 #[tokio::test]
 async fn a_teacher_sets_work_only_for_the_own_subjects() {
@@ -13997,7 +14202,7 @@ async fn a_teacher_sets_work_only_for_the_own_subjects() {
         json!({ "id": by_t2, "section_id": a, "class_name": "5", "section_name": "A",
             "subject_id": maths, "subject": "Maths", "subject_hi": "गणित", "title": "Page 5",
             "body": null, "due_on": today(), "by": "Person T2", "checked": 0, "redo": 0,
-            "not_done": 0, "without": 2, "may_change": true })
+            "not_done": 0, "without": 2, "may_change": true, "photo_ids": [] })
     );
     assert_eq!(
         page["students"][0],
@@ -14382,7 +14587,7 @@ async fn a_family_sees_only_the_work_of_the_own_child() {
             row,
             json!({ "id": page_5, "subject": "Maths", "subject_hi": "गणित", "title": "Page 5",
                 "body": null, "due_on": today(), "given_on": today(), "by": "Person T1",
-                "status": "REDO", "remarks": "Write neatly", "said_done_at": null })
+                "status": "REDO", "remarks": "Write neatly", "said_done_at": null, "photo_ids": [] })
         );
         assert_eq!(page["rows"]["rows"][0]["status"], Value::Null);
         assert!(!page.to_string().contains("Kamla"));
@@ -21911,9 +22116,15 @@ async fn homework_of_an_optional_subject_is_for_those_who_take_it() {
         inbox.to_string().contains("Cells")
     };
     let b = with(work(&[a], biology, "Cells"), "tell", json!(true));
-    let made = ok(&app, "POST", "/homework", &t1, b).await;
-    assert_eq!(made["told"], 2);
-    let cells = made["ids"][0].as_u64().unwrap();
+    let made = upload_homework(&app, &t1, None, &b, &[&png(30, 40)]).await;
+    assert_eq!(made.status, 200, "{}", made.body);
+    assert_eq!(made.body["told"], 2);
+    let cells = made.body["ids"][0].as_u64().unwrap();
+    let file = see_work(&app, &t1, cells).await["photo_ids"][0].clone();
+    let page = |student| format!("/me/homework/{cells}/photos/{file}?student={student}");
+    let before = fetch(&app, &page(one), &child, "").await;
+    assert_eq!(before.status, 200);
+    assert_eq!(fetch(&app, &page(two), &kamla, "").await.status, 404);
     assert!(messages(&geeta).await && messages(&child).await);
     assert!(!messages(&kamla).await);
     set_work(&app, &t1, a, english, "Poem").await;
@@ -21961,6 +22172,15 @@ async fn homework_of_an_optional_subject_is_for_those_who_take_it() {
     assert_eq!(seen(&kamla, two).await, ["Cells", "Poem"]);
     assert_eq!(listed().await, [one, two]);
     choose(one, &[]).await;
+    assert_eq!(fetch(&app, &page(two), &kamla, "").await.status, 200);
+    for token in [&geeta, &child] {
+        assert_eq!(
+            fetch(&app, &page(one), token, before.header("etag"))
+                .await
+                .status,
+            404
+        );
+    }
     assert_eq!(seen(&geeta, one).await, ["Poem"]);
     assert_eq!(listed().await, [one, two]);
     assert_eq!(numbers().await, [1, 0, 0, 1]);
