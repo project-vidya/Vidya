@@ -521,6 +521,7 @@ fn api() -> OpenApiRouter<App> {
         .merge(part_of(
             Module::Buses,
             new()
+                .routes(routes!(bus::my_reminders))
                 .routes(routes!(bus::start))
                 .routes(routes!(bus::place)),
         ))

@@ -817,6 +817,7 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("POST /bus-trips", "A", "CHANGE_BUSES", "BUSES"),
     ("PUT /bus-trips/{id}", "A", "CHANGE_BUSES", "BUSES"),
     ("GET /me/bus-trips", "ARCTDOP", "", "BUSES"),
+    ("GET /me/bus-reminders", "D", "", "BUSES"),
     ("POST /me/bus-trips/{id}/start", "D", "", "BUSES"),
     ("POST /me/bus-trips/{id}/stop", "D", "", ""),
     ("POST /me/bus-trips/{id}/place", "D", "", "BUSES"),
@@ -24459,4 +24460,47 @@ async fn a_new_school_keeps_the_office_head_phone() {
     let head = db.one(head).await.unwrap().unwrap();
     assert_eq!(head.phone.as_deref(), Some("9876543210"));
     assert!(head.must_change_password);
+}
+
+#[tokio::test]
+async fn bus_reminders_follow_only_the_drivers_active_assigned_trips() {
+    use vidya_api::models::Role;
+    let app = app(247).await;
+    let admin = new_school(&app, "REM1").await;
+    let (_, driver) = person(&app, "REM1", "D1", Role::Driver).await;
+    let (_, other) = person(&app, "REM1", "D2", Role::Driver).await;
+    let body = json!({
+        "bus_name": "Bus 1", "registration_no": "HR01A1234", "direction": "PICKUP",
+        "driver_login_id": "D1", "weekdays": 127, "track_from": "23:58",
+        "track_to": "23:59", "is_active": true, "student_ids": []
+    });
+    let created = ok(&app, "POST", "/bus-trips", &admin, body.clone()).await;
+    let id = created["id"].as_u64().unwrap();
+    let reminders = get(&app, "/me/bus-reminders", &driver).await;
+    let rows = reminders.as_array().unwrap();
+    assert!(!rows.is_empty());
+    assert!(rows.iter().all(|row| row["trip_id"] == id));
+    assert_eq!(get(&app, "/me/bus-reminders", &other).await, json!([]));
+    new_school(&app, "REM2").await;
+    let (_, other_school) = person(&app, "REM2", "D1", Role::Driver).await;
+    assert_eq!(
+        get(&app, "/me/bus-reminders", &other_school).await,
+        json!([])
+    );
+    let path = format!("/bus-trips/{id}");
+    let mut inactive = body.clone();
+    inactive["is_active"] = json!(false);
+    ok(&app, "PUT", &path, &admin, inactive).await;
+    assert_eq!(get(&app, "/me/bus-reminders", &driver).await, json!([]));
+    let mut assigned = body;
+    assigned["driver_login_id"] = json!("D2");
+    ok(&app, "PUT", &path, &admin, assigned).await;
+    assert_eq!(get(&app, "/me/bus-reminders", &driver).await, json!([]));
+    assert!(
+        !get(&app, "/me/bus-reminders", &other)
+            .await
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
 }
