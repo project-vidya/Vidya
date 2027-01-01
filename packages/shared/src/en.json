@@ -62,7 +62,8 @@
     "vidyaBill": "Vidya bill",
     "parentRequests": "Parents' requests",
     "certificates": "Certificates and TC",
-    "syllabus": "Syllabus"
+    "syllabus": "Syllabus",
+    "ptm": "PTM"
   },
   "login": {
     "title": "Log in",
@@ -141,7 +142,9 @@
       "requests": "Parents' requests waiting: {{n}}",
       "requestsText": "Answer each one, or close it when nothing more is needed.",
       "certificates": "Certificates asked for: {{n}}",
-      "certificatesText": "Issue them, or say why not."
+      "certificatesText": "Issue them, or say why not.",
+      "ptm": "PTM bookings for {{day}}: {{n}}",
+      "ptmText": "See which parent comes at which time."
     },
     "checklist": {
       "title": "Set-up checklist",
@@ -1482,7 +1485,16 @@
     "syllabus_changed": "Somebody else has changed the syllabus of this class in the meantime. Open it again.",
     "open_as_person_only": "Give this permission to an individual staff member.",
     "open_as_no_parent": "This student has no parent login that can receive the notice.",
-    "open_as_reason": "Write why you need to open this login, in 500 characters or fewer."
+    "open_as_reason": "Write why you need to open this login, in 500 characters or fewer.",
+    "ptm_mode": "The school sets PTMs the other way now. Look at “How PTM works in this school”.",
+    "ptm_exists": "There is a PTM on this day already.",
+    "too_many_slots": "Too many times for one PTM. Choose more minutes for each parent, or shorter hours.",
+    "ptm_over": "This PTM is over.",
+    "ptm_cancelled": "This PTM was cancelled.",
+    "ptm_no_booking": "No booking is needed for this PTM. Come any time in its hours.",
+    "ptm_started": "The PTM has started. Times can no longer be booked or taken back.",
+    "slot_taken": "Somebody else has just booked this time. Please choose another.",
+    "already_booked": "This child has a time already. Take it back first to choose another."
   },
   "fees": {
     "tab": {
@@ -2556,6 +2568,14 @@
     "CHANGE_SYLLABUS": {
       "name": "Change the syllabus",
       "line": "The chapters of each subject for each exam of every class. Staff of the class and families read it without this right."
+    },
+    "SEE_PTM": {
+      "name": "See PTMs",
+      "line": "The PTMs of the classes they may see, and the times parents booked. Families see their own without this right."
+    },
+    "SETUP_PTM": {
+      "name": "Set up a PTM",
+      "line": "For the whole school: the PTM day for everybody, and how PTM works. For the own class: “Class teacher can set up PTM”, used while each class teacher sets their own."
     }
   },
   "attendance": {
@@ -3612,6 +3632,83 @@
     "noClass": "{{name}} has no class this year.",
     "myClasses": "My classes",
     "noOwnClass": "You do not teach a class this year."
+  },
+  "ptm": {
+    "title": "PTM",
+    "panelText": "Parent-teacher meetings. The office sets one day for the whole school, or each class teacher sets one for their class. Parents can book a time with the class teacher.",
+    "how": "How PTM works in this school",
+    "modeSchool": "One day for the whole school, set by the office",
+    "modeSchoolText": "Sent as a circular and put in the calendar. Parents meet the class teacher of their child.",
+    "modeClass": "Each class teacher sets their own",
+    "modeClassText": "Class teachers set a PTM from the page of their class. They need the right “Set up a PTM” for their own class, which is on for teachers unless the school changed it in Rights.",
+    "modeAsk": "Change how PTM works?",
+    "modeAskText": "PTMs set up before stay as they are, with their booked times.",
+    "change": "Change",
+    "newDay": "Set the PTM day",
+    "newClass": "Set up a PTM for {{label}}",
+    "day": "Day",
+    "from": "From",
+    "to": "To",
+    "book": "Let parents book a time with the class teacher",
+    "minutes": "Minutes for each parent",
+    "minutesN": "{{n}} min",
+    "room": "Room (optional)",
+    "roomHelp": "Empty: each class teacher's classroom.",
+    "note": "Note for the parents (optional)",
+    "noteHelp": "It shows on the PTM page of the app, not in the circular.",
+    "send": "Send as circular and add to calendar",
+    "sendClass": "Send to parents of {{label}}",
+    "sendAsk": "Send the PTM to the parents?",
+    "sendAskText": "They get a circular at once, and it is put in the calendar. It cannot be changed, only cancelled.",
+    "told": "Set up. People who got the circular: {{n}}",
+    "classes": "PTM of each class",
+    "class": "Class",
+    "classTeacher": "Class teacher",
+    "next": "Next PTM",
+    "notSet": "Not set yet",
+    "noTeacher": "No class teacher yet",
+    "list": "PTMs",
+    "none": "No PTM yet",
+    "wholeSchool": "Whole school",
+    "times": "{{from}} to {{to}}",
+    "slotsLine": "{{minutes}} minutes each · booked {{n}} of {{of}}",
+    "bookedN": "Booked: {{n}}",
+    "noBooking": "Come any time, no booking",
+    "booked": "Booked times",
+    "noBooked": "Nobody has booked a time yet",
+    "time": "Time",
+    "student": "Student",
+    "parent": "Parent",
+    "open": "Booked times",
+    "cancel": "Cancel PTM",
+    "cancelAsk": "Cancel the PTM on {{day}}?",
+    "cancelText": "It leaves the calendar, and its parents get a message. The booked times stay readable.",
+    "keep": "Keep it",
+    "cancelled": "Cancelled",
+    "over": "Over",
+    "setBy": "Set up by {{name}}",
+    "officeSets": "The office sets one PTM day for the whole school. You see it here when it is set.",
+    "wholeTitle": "PTM for the whole school",
+    "classTitle": "PTM set up by the class teacher",
+    "withTeacher": "With {{name}}",
+    "roomLine": "Room: {{room}}",
+    "ownRoom": "In the classroom",
+    "comeAny": "Come any time in these hours. No booking needed.",
+    "pick": "Choose a time",
+    "free": "Book",
+    "taken": "Taken",
+    "yours": "Your time",
+    "yourTime": "Your time: {{time}}",
+    "takeBack": "Take back my time",
+    "takeBackAsk": "Take back {{time}}?",
+    "bookAsk": "Book {{time}}?",
+    "bookAskText": "With {{name}}. You can take it back until the PTM starts.",
+    "closed": "The PTM has started, so times can no longer be booked.",
+    "nothing": "No PTM is planned.",
+    "noClass": "{{name}} has no class this year.",
+    "cancelledLine": "This PTM was cancelled.",
+    "noRight": "You cannot set up a PTM for this class.",
+    "setupLine": "Pick a day and times for the parents of your class"
   },
   "openAs": {
     "twoStep": "First switch on two-step login in My account on the school panel.",

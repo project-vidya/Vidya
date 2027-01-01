@@ -112,6 +112,11 @@ pub enum Permission {
     IssueCertificates,
     /// The chapters of each subject for each exam of a class. Staff of the class and families read it without
     ChangeSyllabus,
+    /// PTMs of the classes and the times parents booked. Families see their own without it
+    SeePtm,
+    /// Set up a PTM and cancel it: with the whole school the day for everybody and how PTM works, a class
+    /// teacher one for the own section while each class teacher sets their own
+    SetupPtm,
     /// Holidays, events, and the weekly days off
     ChangeCalendar,
     /// Of every section and every teacher. A teacher sees the own week without it
@@ -180,6 +185,8 @@ impl Permission {
                 | EnterMarks
                 | LockMarks
                 | WriteRemarks
+                | SeePtm
+                | SetupPtm
         )
     }
 
@@ -226,6 +233,7 @@ impl Permission {
                 SeeSalaries,
                 SeeFees,
                 SeeRequests,
+                SeePtm,
             ],
             // Whoever adds a parent gets the first password, and so sees what a parent sees, also the
             // attendance, the homework, the fees and what the parent wrote to the school. The search also
@@ -240,6 +248,7 @@ impl Permission {
                 SeeHomework,
                 SeeFees,
                 SeeRequests,
+                SeePtm,
             ],
             // Naming a teacher gives that teacher rights for the section
             ChangeClasses => &[
@@ -259,6 +268,8 @@ impl Permission {
                 EnterMarks,
                 LockMarks,
                 WriteRemarks,
+                SeePtm,
+                SetupPtm,
             ],
             // Moving a student into the own section would show the rest
             ManageYear => &[
@@ -318,6 +329,7 @@ impl Permission {
             SeeRequests | AnswerRequests => Some(Module::Requests),
             IssueCertificates => Some(Module::Certificates),
             ChangeSyllabus => Some(Module::Study),
+            SeePtm | SetupPtm => Some(Module::Ptm),
             SeeFees | CollectFees | ManageFees => Some(Module::FeeRecords),
             _ => None,
         }
@@ -341,7 +353,7 @@ fn start(role: Role, permission: Permission) -> Reach {
             Role::Principal,
             SeeLog | SeeAttendance | SeeStudentLeave | SeeHomework | SeeTimetable | SeeStaffLeave
             | SeeMarks | LockMarks | PublishReportCards | SeeFees | SeeRequests | AnswerRequests
-            | ChangeSyllabus,
+            | ChangeSyllabus | SeePtm | SetupPtm,
         ) => Reach::School,
         (
             Role::Principal | Role::Accountant,
@@ -356,7 +368,7 @@ fn start(role: Role, permission: Permission) -> Reach {
         (
             Role::Teacher,
             SeeParentPhones | StudentCodes | SeeAttendance | MarkAttendance | SeeStudentLeave
-            | DecideStudentLeave | LockMarks | WriteRemarks,
+            | DecideStudentLeave | LockMarks | WriteRemarks | SeePtm | SetupPtm,
         ) => Reach::Class,
         _ => Reach::None,
     }

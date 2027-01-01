@@ -220,7 +220,7 @@ pub(crate) async fn lessons(db: &SchoolDb, year: u64, which: SimpleExpr) -> Res<
     Ok(db.rows(q).await?)
 }
 
-#[derive(Serialize, FromQueryResult, ToSchema)]
+#[derive(Clone, Serialize, FromQueryResult, ToSchema)]
 pub struct SectionName {
     pub section_id: u64,
     #[serde(skip)]

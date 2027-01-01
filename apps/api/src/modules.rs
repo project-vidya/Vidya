@@ -146,6 +146,7 @@ impl Module {
                     | BusStops
                     | Requests
                     | Certificates
+                    | Ptm
                     | Study
                     | StaffAttendance
                     | StaffLeave
@@ -340,6 +341,10 @@ async fn old_data(db: &SchoolDb, module: Module) -> Res<bool> {
         Module::Certificates => {
             let asked = certificate_requests::Entity::find().limit(1);
             db.one(asked).await?.is_some()
+        }
+        Module::Ptm => {
+            let set = ptm_events::Entity::find().limit(1);
+            db.one(set).await?.is_some()
         }
         Module::Study => {
             let chapter = syllabus_chapters::Entity::find().limit(1);
