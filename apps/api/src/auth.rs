@@ -13,7 +13,7 @@ use crate::{
     import::clean_phone,
     models::*,
     modules::{self, InModule, Module, Modules},
-    numbers,
+    numbers, open_as,
     rights::{Changes, Permission, Right, Rights},
     staff::{is_staff, roles_today},
 };
@@ -49,7 +49,7 @@ const PASSWORD_MIN: usize = 8;
 
 #[derive(Serialize, Deserialize)]
 struct Claims {
-    /// "school" or "super": one is never accepted as the other.
+    /// "school", "super" or "open_as": none is accepted as another.
     aud: String,
     sub: u64,
     school: u64,
@@ -65,6 +65,10 @@ fn sign(app: &App, aud: &str, sub: u64, school: u64, epoch: u32) -> Res<String> 
         epoch,
         exp: (Utc::now() + TimeDelta::minutes(ACCESS_MINUTES)).timestamp(),
     };
+    encode(app, claims)
+}
+
+fn encode(app: &App, claims: Claims) -> Res<String> {
     let key = EncodingKey::from_secret(app.jwt_secret.as_bytes()).map_err(internal)?;
     jsonwebtoken::encode(&Header::default(), &claims, &key).map_err(internal)
 }
@@ -76,6 +80,10 @@ fn claims(app: &App, parts: &Parts, aud: &str) -> Res<Claims> {
         .and_then(|h| h.to_str().ok())
         .and_then(|h| h.strip_prefix("Bearer "))
         .ok_or(SIGNED_OUT)?;
+    verify_token(app, token, aud)
+}
+
+fn verify_token(app: &App, token: &str, aud: &str) -> Res<Claims> {
     let mut rules = Validation::new(Algorithm::HS256);
     rules.set_audience(&[aud]);
     rules.leeway = 5;
@@ -83,6 +91,48 @@ fn claims(app: &App, parts: &Parts, aud: &str) -> Res<Claims> {
     Ok(jsonwebtoken::decode::<Claims>(token, &key, &rules)
         .map_err(|_| SIGNED_OUT)?
         .claims)
+}
+
+/// A prefix also recognises an expired preview before a public route (notably refresh with a
+/// cookie). Only the signed audience and the live row grant access.
+const PREVIEW: &str = "open-as.";
+
+pub(crate) fn preview_token(app: &App, row: &open_as_sessions::Model) -> Res<String> {
+    let token = encode(
+        app,
+        Claims {
+            aud: "open_as".into(),
+            sub: row.id,
+            school: row.school_id,
+            epoch: row.opener_epoch,
+            exp: row.expires_at.timestamp(),
+        },
+    )?;
+    Ok(format!("{PREVIEW}{token}"))
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Preview {
+    pub school: SchoolId,
+    pub id: u64,
+    pub epoch: u32,
+}
+
+pub(crate) fn preview(app: &App, headers: &HeaderMap) -> Res<Option<Preview>> {
+    let Some(token) = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|h| h.to_str().ok())
+        .and_then(|h| h.strip_prefix("Bearer "))
+        .and_then(|t| t.strip_prefix(PREVIEW))
+    else {
+        return Ok(None);
+    };
+    let claims = verify_token(app, token, "open_as")?;
+    Ok(Some(Preview {
+        school: SchoolId::trusted(claims.school),
+        id: claims.sub,
+        epoch: claims.epoch,
+    }))
 }
 
 pub struct Ip(pub String);
@@ -114,6 +164,7 @@ pub enum Need {
     NotAStudent,
     /// Whoever works here
     Staff,
+    ReviewOpenAs,
     Role(Role),
     OneOf(&'static [Permission]),
 }
@@ -124,6 +175,9 @@ impl Need {
             Need::Anyone => !roles.is_empty(),
             Need::NotAStudent => roles.iter().any(|r| *r != Role::Student),
             Need::Staff => is_staff(roles),
+            Need::ReviewOpenAs => {
+                roles.contains(&Role::SchoolAdmin) || roles.contains(&Role::Principal)
+            }
             Need::Role(role) => roles.contains(&role),
             Need::OneOf(any) => any.iter().any(|p| rights.has(*p)),
         }
@@ -144,6 +198,7 @@ pub struct Auth {
     pub roles: Vec<Role>,
     pub rights: Rights,
     pub actor: Actor,
+    pub(crate) preview: Option<open_as::Scope>,
     /// The module of this route is off, and it only shows what is left from before.
     pub looking_back: bool,
     /// What the route asks, to check again after `away`.
@@ -210,6 +265,7 @@ impl Auth {
             roles: who.roles,
             rights: who.rights,
             actor,
+            preview: None,
             looking_back: who.looking_back,
             asks,
         }
@@ -218,6 +274,10 @@ impl Auth {
     /// Gives the database connection back while something slow runs, because there are only a few.
     /// Nothing may be written before: it would be undone. The user is checked again afterwards.
     pub async fn away<T>(self, app: &App, work: impl Future<Output = Res<T>>) -> Res<(Auth, T)> {
+        // Preview routes only read from their original transaction.
+        if self.preview.is_some() {
+            return Err(FORBIDDEN);
+        }
         let Auth {
             db,
             user,
@@ -237,18 +297,21 @@ impl Auth {
 impl FromRequestParts<App> for Auth {
     type Rejection = ApiError;
     async fn from_request_parts(parts: &mut Parts, app: &App) -> Res<Self> {
-        let c = claims(app, parts, "school")?;
         let Ip(ip) = Ip::from_request_parts(parts, app).await?;
         let Extension(Allowed(need)) = Extension::from_request_parts(parts, app)
             .await
             .map_err(|_| internal("route without rights"))?;
-        let db = app.db.school(SchoolId::trusted(c.school)).await?;
         // Read again on every request
         let asks = Asks {
             need,
             module: parts.extensions.get::<InModule>().copied(),
             first_password: parts.extensions.get::<BeforePasswordChange>().is_some(),
         };
+        if let Some(preview) = parts.extensions.get::<Preview>().copied() {
+            return Box::pin(opened_auth(app, preview, asks, ip)).await;
+        }
+        let c = claims(app, parts, "school")?;
+        let db = app.db.school(SchoolId::trusted(c.school)).await?;
         let who = signed_in(&db, c.sub, c.epoch, asks).await?;
         let actor = Actor {
             id: who.user.id,
@@ -256,6 +319,53 @@ impl FromRequestParts<App> for Auth {
         };
         Ok(Auth::new(db, who, actor, asks))
     }
+}
+
+async fn opened_auth(app: &App, preview: Preview, asks: Asks, ip: String) -> Res<Auth> {
+    let db = app.db.school(preview.school).await?;
+    let row = db
+        .one(open_as_sessions::Entity::find_by_id(preview.id))
+        .await?
+        .filter(|r| {
+            r.ended_at.is_none() && r.expires_at > Utc::now() && r.opener_epoch == preview.epoch
+        })
+        .ok_or(SIGNED_OUT)?;
+    let opener = Asks {
+        need: Need::OneOf(&[Permission::OpenAs]),
+        module: None,
+        first_password: false,
+    };
+    let who = signed_in(&db, row.opener_id, row.opener_epoch, opener)
+        .await
+        .map_err(open_as::revoked)?;
+    let actor = Actor {
+        id: row.opener_id,
+        ip,
+    };
+    let mut a = Auth::new(db, who, actor, opener);
+    let target = open_as::target(&a, row.target_id)
+        .await
+        .map_err(open_as::revoked)?;
+    if target.user.session_epoch != row.target_epoch {
+        return Err(SIGNED_OUT);
+    }
+    if asks
+        .module
+        .is_some_and(|m| !target.scope.modules.contains(&m.module))
+    {
+        return Err(FORBIDDEN);
+    }
+    if let Some(module) = asks.module {
+        a.looking_back = modules::check(&a.db, module).await?;
+    }
+    if !asks.need.met(&target.roles, &target.rights) {
+        return Err(FORBIDDEN);
+    }
+    a.user = target.user;
+    a.roles = target.roles;
+    a.rights = target.rights;
+    a.preview = Some(target.scope);
+    Ok(a)
 }
 
 /// The platform owner. A separate table, login and token kind.
@@ -717,7 +827,7 @@ pub async fn sign_out_everywhere(db: &SchoolDb, user_ids: &[u64]) -> Res<()> {
             .filter(refresh_tokens::Column::RevokedAt.is_null()),
     )
     .await?;
-    Ok(())
+    Box::pin(open_as::signed_out(db, user_ids)).await
 }
 
 // ── School login ────────────────────────────────────────────────────────────
@@ -1382,20 +1492,33 @@ pub async fn me(a: Auth) -> Res<Json<Me>> {
     let mine = my_students(&a).await?;
     let q = crate::people::with_class(&a.db, students::Entity::find().filter(mine)).await?;
     let modules = Modules::load(&a.db).await?;
+    let mut shown = modules.list();
+    let mut students: Vec<MyStudent> = a.db.rows(q).await?;
+    let mut user = a.user;
+    if let Some(scope) = a.preview {
+        shown.retain(|m| scope.modules.contains(m));
+        user.login_number = None;
+        user.totp_enabled = false;
+        user.must_change_password = false;
+        user.photo_file_id = None;
+        for student in &mut students {
+            student.photo = None;
+        }
+    }
     Ok(Json(Me {
-        modules: modules.list(),
+        modules: shown,
         soon: modules.soon(),
         school: brand(&a.db).await?,
-        students: a.db.rows(q).await?,
-        id: a.user.id,
-        name: a.user.name,
-        login_id: a.user.login_id,
-        login_number: a.user.login_number,
+        students,
+        id: user.id,
+        name: user.name,
+        login_id: user.login_id,
+        login_number: user.login_number,
         roles: a.roles,
         rights: a.rights.list(),
-        must_change_password: a.user.must_change_password,
-        two_step: a.user.totp_enabled,
-        photo: a.user.photo_file_id,
+        must_change_password: user.must_change_password,
+        two_step: user.totp_enabled,
+        photo: user.photo_file_id,
     }))
 }
 
@@ -1435,6 +1558,27 @@ fn check_new_password(new: &str, old: &str, number: &str) -> Res<()> {
         return Err(bad("password_easy"));
     }
     Ok(())
+}
+
+/// Recheck the current user's password with the same limits as a password change.
+pub(crate) async fn confirm_password(app: &App, a: Auth, password: String) -> Res<Auth> {
+    if password.is_empty() || password.len() > 128 {
+        return Err(bad("old_password_wrong"));
+    }
+    let (school, id) = (a.db.school_id(), a.user.id);
+    let (number, ip) = (number_of(&a.user), a.actor.ip.clone());
+    let hash = a.user.password_hash.clone();
+    let work = async {
+        let turn = crypto::turn().await?;
+        may_try(app, Some(school), &[(Some(school), id)], &number, &ip).await?;
+        let (right, _turn) = crypto::verify(turn, password, hash).await?;
+        if !right {
+            note_try(app, Some(school), &number, &ip).await?;
+            return Err(bad("old_password_wrong"));
+        }
+        Ok(())
+    };
+    Ok(a.away(app, work).await?.0)
 }
 
 /// Set my own password. Every other device is logged out.
@@ -1568,6 +1712,9 @@ pub async fn two_step(
             .filter(users::Column::Id.eq(a.user.id)),
     )
     .await?;
+    if !b.enabled {
+        open_as::end_by(&a.db, id).await?;
+    }
     let after = Some(json!({ "enabled": b.enabled }));
     a.db.audit(&a.actor, "two_step", "user", Some(a.user.id), None, after)
         .await?;

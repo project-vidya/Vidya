@@ -676,7 +676,14 @@ table!(school password_requests "password_requests" {
     school_id: u64, user_id: u64, created_at: DateTimeUtc,
     done_at: Option<DateTimeUtc>, done_by: Option<u64>,
 });
+table!(school open_as_sessions "open_as_sessions" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, opener_id: u64, target_id: u64, opener_epoch: u32, target_epoch: u32,
+    reason: String, device: String, ip: String,
+    started_at: DateTimeUtc, expires_at: DateTimeUtc, ended_at: Option<DateTimeUtc>,
+});
 table!(school audit_logs "audit_logs" {
+    open_as_id: Option<u64>, target_id: Option<u64>,
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, user_id: Option<u64>, action: String, entity: String, entity_id: Option<u64>,
     before_data: Option<Json>, after_data: Option<Json>, reason: Option<String>, ip: Option<String>,

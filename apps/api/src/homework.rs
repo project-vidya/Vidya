@@ -1090,8 +1090,8 @@ pub async fn my_homework(a: Auth, Query(q): Query<MyHomeworkQuery>) -> Res<Json<
         today: today_in_india(),
         rows,
         seen,
-        may_mark_seen: !student_self,
-        may_say_done: student_self,
+        may_mark_seen: a.preview.is_none() && !student_self,
+        may_say_done: a.preview.is_none() && student_self,
     }))
 }
 

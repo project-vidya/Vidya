@@ -62,4 +62,4 @@ The distance rule is in `apps/api/src/bus_stops.rs` and `packages/shared/src/bus
 - Changing the hours of a trip does not move its stops. The bus page of the panel then says "Some stops are outside the hours of
   the trip", and no message goes for those stops until their times are changed.
 
-A pending reminder that is already due stays eligible until the tracking window ends, so a delayed Android alarm can still appear. After delivery, synchronization does not schedule the same past start again.
+A pending reminder that is already due stays eligible until the tracking window ends, so a delayed Android alarm can still appear. After delivery, synchronization does not schedule the same past start again. An unchanged trip/time keeps its already scheduled alarm and its original language and bus name; changing the wording does not cancel an alarm close to delivery.
