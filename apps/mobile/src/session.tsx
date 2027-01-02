@@ -64,6 +64,8 @@ export const seesCertificates = (me: Me) => me.roles.includes("PARENT") && uses(
 
 /** Parents see the PTMs of their children and book a time. */
 export const seesPtm = (me: Me) => me.roles.includes("PARENT") && uses(me, "PTM");
+/** Everybody of the school, as the calendar. Which events each sees, the server decides. */
+export const seesEvents = (me: Me) => uses(me, "EVENTS");
 
 /** Class teachers, and the office, set one up from the page of a class. */
 export const setsPtm = (me: Me) => uses(me, "PTM") && may(me, "SETUP_PTM");

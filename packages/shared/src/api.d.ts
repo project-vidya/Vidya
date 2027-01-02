@@ -881,6 +881,93 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The events of a school year with their albums. A family sees what is for the whole school or for the
+         *     own classes; with `student`, only for that child's class
+         */
+        get: operations["list_events"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One event with its photos, in their order */
+        get: operations["event_album"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put the photos of an event in a new order
+         * @description 409 `album_changed`: somebody else added, removed or moved a photo since the album was loaded.
+         */
+        put: operations["order_event_photos"];
+        /**
+         * Add one photo to an event
+         * @description At the end of the album. One photo in each call, so the panel sends many one after the other. 422
+         *     `event_photo_limit` at 100 photos, `old_year` for an event that was over before the current year.
+         */
+        post: operations["add_event_photo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/events/{id}/photos/{photo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One photo of an event
+         * @description After the same check as the album: 404 for whoever does not see the event, also for a photo of
+         *     another event typed into the address.
+         */
+        get: operations["photo_of_event"];
+        put?: never;
+        post?: never;
+        /**
+         * Remove one photo of an event
+         * @description For everybody at once, also in an earlier year, as when a parent asks for it.
+         */
+        delete: operations["remove_event_photo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/exams/{id}": {
         parameters: {
             query?: never;
@@ -4659,6 +4746,17 @@ export interface components {
             sure?: boolean;
             who: components["schemas"]["Who"];
         };
+        AddedPhoto: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description Photos of the event now
+             */
+            photos: number;
+            /** Format: int32 */
+            position: number;
+        };
         AdminRow: {
             is_active: boolean;
             login_id: string;
@@ -4728,6 +4826,18 @@ export interface components {
             note?: string | null;
             /** @description In cash */
             returns: components["schemas"]["AdvanceReturn"][];
+        };
+        Album: {
+            event: components["schemas"]["EventRow"];
+            /** @description Photos can be added and ordered. Removing works also in an earlier year */
+            may_change: boolean;
+            may_remove: boolean;
+            /** @description In their order */
+            photos: components["schemas"]["EventPhoto"][];
+            /** Format: int64 */
+            photos_max: number;
+            /** @description Send it back when ordering the photos */
+            version: string;
         };
         /** @description The app and the web panel turn `code` into Hindi or English text. */
         ApiError: {
@@ -6041,6 +6151,54 @@ export interface components {
              */
             free_up_to_daily: number;
         };
+        EventPhoto: {
+            /** Format: int64 */
+            id: number;
+            /** Format: int32 */
+            position: number;
+        };
+        EventPhotoForm: {
+            /** @description One JPEG, PNG or WebP, up to 5 MiB */
+            file: string;
+        };
+        EventRow: {
+            /** @description In their order. Empty: the whole school */
+            classes: components["schemas"]["EntryClass"][];
+            /**
+             * Format: int64
+             * @description The first photo of the album
+             */
+            cover?: number | null;
+            /** Format: date */
+            from_date: string;
+            /**
+             * Format: int64
+             * @description The entry of the calendar
+             */
+            id: number;
+            /** Format: int64 */
+            photos: number;
+            title: string;
+            title_hi?: string | null;
+            /** Format: date */
+            to_date: string;
+        };
+        Events: {
+            /** @description Photos can be added and ordered in this year */
+            may_change: boolean;
+            /** @description First what is on or comes, the nearest first, then what is over, the latest first */
+            rows: components["schemas"]["EventRow"][];
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+            /** Format: int64 */
+            total: number;
+            year: components["schemas"]["CalendarYear"];
+            /** @description Those that can be asked for, oldest first */
+            years: components["schemas"]["CalendarYear"][];
+        };
         Exam: {
             /** Format: int64 */
             id: number;
@@ -7093,7 +7251,7 @@ export interface components {
          *     switches of a school and what it hides can name both.
          * @enum {string}
          */
-        Module: "EVERYDAY" | "ATTENDANCE" | "NOTICES" | "CALENDAR" | "LMS" | "TIMETABLE" | "ASSIGNMENTS" | "EXAMS" | "LIBRARY" | "STUDY" | "TRANSPORT" | "BUSES" | "BUS_STOPS" | "SUPPORT" | "REQUESTS" | "CERTIFICATES" | "PTM" | "FEES" | "FEE_RECORDS" | "FEE_RECEIPTS" | "ONLINE_PAYMENT" | "ADMISSIONS" | "ENQUIRIES" | "ADMISSION_FORMS" | "ENROLMENT" | "STAFF" | "STAFF_ATTENDANCE" | "STAFF_LEAVE" | "PAYROLL";
+        Module: "EVERYDAY" | "ATTENDANCE" | "NOTICES" | "CALENDAR" | "EVENTS" | "LMS" | "TIMETABLE" | "ASSIGNMENTS" | "EXAMS" | "LIBRARY" | "STUDY" | "TRANSPORT" | "BUSES" | "BUS_STOPS" | "SUPPORT" | "REQUESTS" | "CERTIFICATES" | "PTM" | "FEES" | "FEE_RECORDS" | "FEE_RECEIPTS" | "ONLINE_PAYMENT" | "ADMISSIONS" | "ENQUIRIES" | "ADMISSION_FORMS" | "ENROLMENT" | "STAFF" | "STAFF_ATTENDANCE" | "STAFF_LEAVE" | "PAYROLL";
         ModuleInfo: {
             /** @description A plan can already name one that is not built, but no school has it yet */
             built: boolean;
@@ -7917,6 +8075,12 @@ export interface components {
             target_login_id: string;
             target_name: string;
         };
+        OrderPhotos: {
+            /** @description Every photo of the album, by `id`, in the new order */
+            photos: number[];
+            /** @description `version` of the album as it was loaded */
+            version: string;
+        };
         /**
          * @description What becomes of a student at the end of the year
          * @enum {string}
@@ -8466,7 +8630,7 @@ export interface components {
             starts_at: string;
         };
         /** @enum {string} */
-        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "SEE_MARKS" | "ENTER_MARKS" | "LOCK_MARKS" | "CORRECT_MARKS" | "MANAGE_EXAMS" | "WRITE_REMARKS" | "PUBLISH_REPORT_CARDS" | "SEE_FEES" | "COLLECT_FEES" | "MANAGE_FEES" | "SEE_LIBRARY" | "MANAGE_LIBRARY" | "SEE_REQUESTS" | "ANSWER_REQUESTS" | "ISSUE_CERTIFICATES" | "CHANGE_SYLLABUS" | "SEE_PTM" | "SETUP_PTM" | "MANAGE_ADMISSIONS" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "OPEN_AS" | "CHANGE_PERMISSIONS";
+        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "SEE_MARKS" | "ENTER_MARKS" | "LOCK_MARKS" | "CORRECT_MARKS" | "MANAGE_EXAMS" | "WRITE_REMARKS" | "PUBLISH_REPORT_CARDS" | "SEE_FEES" | "COLLECT_FEES" | "MANAGE_FEES" | "SEE_LIBRARY" | "MANAGE_LIBRARY" | "SEE_REQUESTS" | "ANSWER_REQUESTS" | "ISSUE_CERTIFICATES" | "CHANGE_SYLLABUS" | "SEE_PTM" | "SETUP_PTM" | "MANAGE_ADMISSIONS" | "CHANGE_CALENDAR" | "CHANGE_EVENTS" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "OPEN_AS" | "CHANGE_PERMISSIONS";
         PermissionInfo: {
             /** @description Cannot be given to anybody but a school admin */
             admin_only: boolean;
@@ -13135,6 +13299,254 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Dashboard"];
+                };
+            };
+        };
+    };
+    list_events: {
+        parameters: {
+            query?: {
+                /** @description The school year. Empty: the current one */
+                year?: number;
+                /** @description A child of mine, or myself as a student, by `id`: only what is for that class */
+                student?: number;
+                page?: number;
+                /** @description Up to 100 */
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Events"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    event_album: {
+        parameters: {
+            query?: {
+                /** @description A child of mine, or myself as a student: only what is for that class */
+                student?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Album"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    order_event_photos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderPhotos"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    add_event_photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["EventPhotoForm"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddedPhoto"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    photo_of_event: {
+        parameters: {
+            query?: {
+                /** @description A child of mine, or myself as a student */
+                student?: number;
+                /** @description small: the middle square at 320 pixels, for the grid. Without it the whole photo, at most 1600 */
+                size?: "small";
+            };
+            header?: never;
+            path: {
+                id: number;
+                photo_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": number[];
+                };
+            };
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    remove_event_photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                photo_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };

@@ -49,6 +49,8 @@ pub enum Module {
     Notices,
     /// The school calendar with holidays
     Calendar,
+    /// Photos of the events of the calendar
+    Events,
     Lms,
     Timetable,
     Assignments,
@@ -94,7 +96,7 @@ impl Module {
         use Module::*;
         match self {
             Everyday | Lms | Transport | Support | Fees | Admissions | Staff => None,
-            Attendance | Notices | Calendar => Some(Everyday),
+            Attendance | Notices | Calendar | Events => Some(Everyday),
             Timetable | Assignments | Exams | Library | Study => Some(Lms),
             Buses | BusStops => Some(Transport),
             Requests | Certificates | Ptm => Some(Support),
@@ -143,6 +145,7 @@ impl Module {
                 Attendance
                     | Notices
                     | Calendar
+                    | Events
                     | Timetable
                     | Assignments
                     | Exams
