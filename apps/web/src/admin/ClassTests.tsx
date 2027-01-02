@@ -9,7 +9,7 @@ import { Failure, get, school, type Schema } from "@/api";
 import { AskDialog, type Ask } from "@/common/AskDialog";
 import { Heading } from "@/common/DataTable";
 import { Field, SelectField } from "@/common/fields";
-import { Note, today as todayInIndia } from "@/common/modules";
+import { today as todayInIndia } from "@/common/modules";
 import { Empty, FormError, Load } from "@/common/states";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelectOption } from "@/components/ui/native-select";
 import { localName, number } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { useMe, useReload, uses } from "./session";
+import { useMe, useReload } from "./session";
 
 // Class tests of a section on the panel, as on the phone: plan one, enter its marks like a register, share the results.
 // Through the routes of class_tests.rs, with their rights. Plan and rules: docs/CLASS_TESTS.md
@@ -37,7 +37,6 @@ export function ClassTestsPage() {
   return (
     <>
       <Link to={back} className={cn(buttonVariants({ variant: "outline" }), "h-11 justify-self-start")}><ArrowLeft aria-hidden /> {t("app.back")}</Link>
-      {!uses(me, "EXAMS") && <Note>{t("moduleOff.look")}</Note>}
       {test ? <Marks key={test} id={test} /> : <List key={section} section={section} />}
     </>
   );
@@ -62,7 +61,10 @@ function List({ section }: { section: number }) {
   const [ask, setAsk] = useState<Ask | null>(null);
   const plan = (x: Schema["SectionTests"]) => {
     const today = todayInIndia();
-    const last = `${Number(today.slice(0, 4)) + 1}${today.slice(4)}`;
+    // A year on; from 29/02 that is 01/03
+    const ahead = new Date(`${today}T00:00:00Z`);
+    ahead.setUTCFullYear(ahead.getUTCFullYear() + 1);
+    const last = ahead.toISOString().slice(0, 10);
     setAsk({
       title: t("classTests.plan"),
       fields: (

@@ -231,9 +231,12 @@ pub(crate) async fn by_link(
         return Ok(Some(Made::Receipt(Box::new(receipt), lang, head)));
     }
     if let Some(id) = link.certificate_id {
-        let Ok(page) = issued(db, id).await else {
+        let q = certificate_requests::Entity::find_by_id(id);
+        let c = db.one(q).await?;
+        if !c.is_some_and(|c| c.state == CertificateState::Issued) {
             return Ok(None);
-        };
+        }
+        let page = page_of(db, id).await?;
         if !still_parent(db, link.user_id, page.row.student.id).await? {
             return Ok(None);
         }
