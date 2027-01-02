@@ -126,6 +126,8 @@ pub enum Permission {
     ManageAdmissions,
     /// Holidays, events, and the weekly days off
     ChangeCalendar,
+    /// Add, order and remove the photos of events. Who sees them follows the calendar
+    ChangeEvents,
     /// Of every section and every teacher. A teacher sees the own week without it
     SeeTimetable,
     /// Also the times of the periods
@@ -328,6 +330,7 @@ impl Permission {
         match self {
             SendNotifications => Some(Module::Notices),
             ChangeCalendar => Some(Module::Calendar),
+            ChangeEvents => Some(Module::Events),
             SeeBuses | ChangeBuses => Some(Module::Buses),
             SeeAttendance | MarkAttendance | CorrectAttendance => Some(Module::Attendance),
             SeeStudentLeave | DecideStudentLeave => Some(Module::Attendance),
@@ -367,7 +370,8 @@ fn start(role: Role, permission: Permission) -> Reach {
             Role::Principal,
             SeeLog | SeeAttendance | SeeStudentLeave | SeeHomework | SeeTimetable | SeeStaffLeave
             | SeeMarks | LockMarks | PublishReportCards | SeeFees | SeeRequests | AnswerRequests
-            | SeeLibrary | ManageLibrary | ChangeSyllabus | SeePtm | SetupPtm | ManageAdmissions,
+            | SeeLibrary | ManageLibrary | ChangeSyllabus | SeePtm | SetupPtm | ManageAdmissions
+            | ChangeEvents,
         ) => Reach::School,
         (
             Role::Principal | Role::Accountant,

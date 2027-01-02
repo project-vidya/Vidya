@@ -17,7 +17,7 @@ export type Whose = { kind: "student"; id: number } | { kind: "staff"; id: numbe
 const SIDE = 1600;
 
 /** A photo from a phone is often over 5 MB: made smaller here first, the right way up. */
-async function smaller(file: File): Promise<Blob> {
+export async function smaller(file: File): Promise<Blob> {
   const picture = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(() => { throw new Failure("picture_wrong"); });
   const scale = Math.min(1, SIDE / Math.max(picture.width, picture.height));
   const canvas = document.createElement("canvas");
@@ -44,7 +44,7 @@ function fetchPhoto(whose: Whose, photo: number, small: boolean) {
 }
 
 /** Kept as text in memory only, so nothing is left to free. */
-const asDataUrl = (blob: Blob) => new Promise<string>((done, fail) => {
+export const asDataUrl = (blob: Blob) => new Promise<string>((done, fail) => {
   const reader = new FileReader();
   reader.onload = () => done(String(reader.result));
   reader.onerror = () => fail(new Failure("picture_wrong"));

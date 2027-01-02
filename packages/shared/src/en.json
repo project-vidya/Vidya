@@ -35,6 +35,7 @@
     "codes": "Student codes",
     "attendance": "Attendance",
     "calendar": "Calendar",
+    "events": "Events and photos",
     "timetable": "Timetable",
     "substitutes": "Substitute teachers",
     "homework": "Homework",
@@ -1057,6 +1058,9 @@
       "homework_taken_back": "Took back homework",
       "homework_checked": "Checked homework",
       "calendar_added": "Added to the school calendar",
+      "event_photos_ordered": "Photos of an event put in order",
+      "event_photo_removed": "Photo of an event removed",
+      "event_photo_added": "Photo added to an event",
       "calendar_changed": "Changed the school calendar",
       "calendar_deleted": "Removed from the school calendar",
       "days_off_changed": "Changed the weekly days off",
@@ -1437,6 +1441,9 @@
     "dates_wrong": "The last day cannot be before the first day",
     "calendar_entry_exists": "This is in the calendar already. Nothing was added, and no second message was sent.",
     "old_year": "This school year is over. Its calendar cannot be changed any more.",
+    "event_photo_limit": "An event can have up to 100 photos.",
+    "event_has_photos": "This event has photos. Remove its photos in Events and photos first.",
+    "album_changed": "Somebody else changed these photos in the meantime. Look at them again and try once more.",
     "year_closed": "This school year is over. It cannot be changed any more.",
     "not_their_subject": "This teacher is not named for this subject in this section. First name them in School set-up, or choose another teacher.",
     "period_is_break": "This period is a break. No lesson can be put there.",
@@ -1836,6 +1843,7 @@
     "timetable": "Timetable",
     "leave": "Leave application",
     "calendar": "Calendar",
+    "events": "Events",
     "meetings": "PTM",
     "complaints": "Complaints",
     "payslips": "My payslips",
@@ -2200,6 +2208,11 @@
       "name": "Calendar and holidays",
       "line": "Holidays, events and extra school days, for everybody at the school. On a holiday no attendance is needed.",
       "off": "Nobody sees the calendar, and no day is closed for attendance. What was entered stays."
+    },
+    "EVENTS": {
+      "name": "Events and photos",
+      "line": "Photos of the school's events, for the families of the classes each event is for and for everybody who works at the school. Never public.",
+      "off": "Nobody sees the photos, and no photos can be added. What was added stays."
     },
     "LMS": {
       "name": "LMS",
@@ -2595,6 +2608,10 @@
       "name": "Change the school calendar",
       "line": "Holidays, extra school days, events and the weekly days off. On a day without school teachers cannot mark attendance. To send a message about it, “Send circulars” is needed too."
     },
+    "CHANGE_EVENTS": {
+      "name": "Add and remove event photos",
+      "line": "Add photos to the events of the calendar, put them in order and remove them, also when a parent asks. Who sees them follows the calendar. Adding an event itself needs “Change the school calendar”."
+    },
     "SEE_TIMETABLE": {
       "name": "See the timetable",
       "line": "The lessons of every section and every teacher. Teachers, students and parents see their own timetable without this."
@@ -2810,6 +2827,39 @@
     "inMonth": "In this month",
     "none": "No holiday or event is entered for this month.",
     "next": "Next"
+  },
+  "events": {
+    "title": "Events and photos",
+    "panelText": "Photos of the school's events. Families see the photos of events for the whole school or for their child's class, nobody else outside the school.",
+    "addInCalendar": "Add an event in the calendar",
+    "none": "No events yet",
+    "noneText": "Add an event in the calendar first, then its photos here.",
+    "coming": "Coming up",
+    "past": "Past",
+    "photosN": "{{n}} photos",
+    "noPhotos": "No photos",
+    "noPhotosText": "Add the photos of this event. Families of its classes see them in the app.",
+    "noPhotosYet": "No photos yet. The school adds them after the event.",
+    "back": "All events",
+    "oldYear": "This event was in an earlier school year. Its photos can only be removed.",
+    "photoN": "Photo {{n}}",
+    "photoNo": "No. {{id}}",
+    "removeAsk": "Remove photo {{n}}?",
+    "removeText": "It is gone for everybody at once, also from the phones. This cannot be undone.",
+    "remove": "Remove",
+    "removeN": "Remove photo {{n}}",
+    "removed": "Photo removed",
+    "earlier": "Move photo {{n}} earlier",
+    "later": "Move photo {{n}} later",
+    "add": "Add photos",
+    "addHelp": "JPEG, PNG or WebP. Choose many at once: they are sent one after the other. Up to {{n}} photos for each event.",
+    "uploading": "Sending {{n}} of {{of}}",
+    "uploaded": "Photos added: {{n}}",
+    "someFailed": "{{n}} of {{of}} photos could not be added",
+    "countOf": "{{n}} of {{of}} photos",
+    "askHelp": "Open a photo to ask the school to remove it.",
+    "askRemove": "Ask the school to remove this photo",
+    "removeRequest": "Please remove photo no. {{id}} of “{{title}}” ({{date}}) from the app."
   },
   "classes": {
     "all": "All classes",

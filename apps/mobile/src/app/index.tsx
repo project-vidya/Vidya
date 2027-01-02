@@ -36,6 +36,7 @@ const parts: { key: keyof typeof icons; text?: string; to?: Href; roles: Me["rol
   { key: "bus", to: "/bus", roles: ["PARENT"], module: "BUSES" },
   { key: "leave", to: "/student-leave", roles: ["PARENT", "STUDENT", "TEACHER", "SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT", "DRIVER", "OTHER_STAFF"], module: "ATTENDANCE", who: seesStudentLeave },
   { key: "calendar", to: "/calendar", roles: ["PARENT", "STUDENT", "TEACHER", "DRIVER", "OTHER_STAFF"], module: "CALENDAR" },
+  { key: "calendar", text: "events", to: "/events", roles: ["PARENT", "STUDENT", "TEACHER", "DRIVER", "OTHER_STAFF"], module: "EVENTS" },
   { key: "myDays", to: "/my-days", roles: ["SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT", "TEACHER", "DRIVER", "OTHER_STAFF"], module: "STAFF_ATTENDANCE" },
   { key: "myLeave", to: "/my-leave", roles: ["SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT", "TEACHER", "DRIVER", "OTHER_STAFF"], module: "STAFF_LEAVE" },
   { key: "payslips", to: "/payslips", roles: ["SCHOOL_ADMIN", "PRINCIPAL", "ACCOUNTANT", "TEACHER", "DRIVER", "OTHER_STAFF"], module: "PAYROLL" },

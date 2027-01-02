@@ -797,6 +797,22 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("PUT /calendar/{id}", "A", "CHANGE_CALENDAR", "CALENDAR"),
     ("DELETE /calendar/{id}", "A", "CHANGE_CALENDAR", "CALENDAR"),
     ("PUT /calendar/days-off", "A", "CHANGE_CALENDAR", "CALENDAR"),
+    ("GET /events", "ARCTDOPS", "", "EVENTS"),
+    ("GET /events/{id}", "ARCTDOPS", "", "EVENTS"),
+    (
+        "GET /events/{id}/photos/{photo_id}",
+        "ARCTDOPS",
+        "",
+        "EVENTS",
+    ),
+    ("POST /events/{id}/photos", "AR", "CHANGE_EVENTS", "EVENTS"),
+    ("PUT /events/{id}/photos", "AR", "CHANGE_EVENTS", "EVENTS"),
+    (
+        "DELETE /events/{id}/photos/{photo_id}",
+        "AR",
+        "CHANGE_EVENTS",
+        "EVENTS",
+    ),
     ("GET /timetable", "AR", "SEE_TIMETABLE", "TIMETABLE"),
     (
         "GET /timetable/sections/{id}",
@@ -1241,6 +1257,7 @@ const NEEDS: &[(&str, &[&str])] = &[
     ("SETUP_PTM", &[]),
     ("MANAGE_ADMISSIONS", &["SEE_SCHOOL"]),
     ("CHANGE_CALENDAR", &[]),
+    ("CHANGE_EVENTS", &[]),
     ("SEE_TIMETABLE", &[]),
     (
         "CHANGE_TIMETABLE",
@@ -1313,6 +1330,7 @@ async fn answer(app: &Router, route: &str, token: &str) -> Answer {
         .replace("{token}", "none")
         .replace("{id}", "0")
         .replace("{file_id}", "0")
+        .replace("{photo_id}", "0")
         .replace("{return_id}", "0")
         .replace("{user_id}", "0")
         .replace("{section}", "0")
@@ -4770,6 +4788,7 @@ async fn nobody_gets_more_rights_through_somebody_else() {
         "MANAGE_LIBRARY",
         "CHANGE_SYLLABUS",
         "MANAGE_ADMISSIONS",
+        "CHANGE_EVENTS",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
     }
@@ -5269,7 +5288,7 @@ fn routes_of(module: &str) -> Vec<&'static str> {
 
 /// The parts that are in every plan, and more.
 fn everyday_and(more: &[&str]) -> Value {
-    json!([&["ATTENDANCE", "NOTICES", "CALENDAR"], more].concat())
+    json!([&["ATTENDANCE", "NOTICES", "CALENDAR", "EVENTS"], more].concat())
 }
 
 /// The line of a module on the page of a school admin, or of the platform owner.
@@ -5381,6 +5400,7 @@ async fn the_switch_goes_before_the_plan_and_hiding_only_takes_away() {
             everyday("ATTENDANCE"),
             everyday("NOTICES"),
             everyday("CALENDAR"),
+            everyday("EVENTS"),
             row("TRANSPORT", Value::Null, Value::Null),
             row("BUSES", json!("TRANSPORT"), json!(today)),
         ])
@@ -5391,7 +5411,7 @@ async fn the_switch_goes_before_the_plan_and_hiding_only_takes_away() {
     let page = get(&app, "/plan", &admin).await;
     assert_eq!(
         modules_on(&page),
-        json!(["EVERYDAY", "ATTENDANCE", "NOTICES", "CALENDAR"])
+        json!(["EVERYDAY", "ATTENDANCE", "NOTICES", "CALENDAR", "EVENTS"])
     );
     assert_eq!(
         (&page["plan"], &page["student_limit"], &page["students"]),
@@ -5406,7 +5426,7 @@ async fn the_switch_goes_before_the_plan_and_hiding_only_takes_away() {
     );
 
     // Taken away, until the end of the last day, also what is in every plan
-    let quiet = json!(["ATTENDANCE", "CALENDAR"]);
+    let quiet = json!(["ATTENDANCE", "CALENDAR", "EVENTS"]);
     store_switch(school, "NOTICES", false, today).await;
     assert_eq!(on().await, quiet);
     store_switch(school, "NOTICES", false, yesterday).await;
@@ -5416,7 +5436,10 @@ async fn the_switch_goes_before_the_plan_and_hiding_only_takes_away() {
 
     // Another plan: it holds at once, and what was switched for this school stays
     put_on(&app, &owner, school, &with).await;
-    assert_eq!(on().await, json!(["ATTENDANCE", "CALENDAR", "BUSES"]));
+    assert_eq!(
+        on().await,
+        json!(["ATTENDANCE", "CALENDAR", "EVENTS", "BUSES"])
+    );
     switch(&app, &owner, school, "NOTICES", Value::Null).await;
     assert_eq!(on().await, big);
 
@@ -5717,6 +5740,7 @@ async fn a_group_is_hidden_and_shown_and_its_parts_stay_as_they_were() {
         json!([
             "ATTENDANCE",
             "CALENDAR",
+            "EVENTS",
             "BUSES",
             "BUS_STOPS",
             "FEE_RECORDS",
@@ -5737,7 +5761,13 @@ async fn a_group_is_hidden_and_shown_and_its_parts_stay_as_they_were() {
     assert_eq!(hide("TRANSPORT", true).await, 204);
     assert_eq!(
         see(&bus).await.0,
-        json!(["ATTENDANCE", "CALENDAR", "FEE_RECORDS", "FEE_RECEIPTS"])
+        json!([
+            "ATTENDANCE",
+            "CALENDAR",
+            "EVENTS",
+            "FEE_RECORDS",
+            "FEE_RECEIPTS"
+        ])
     );
 }
 
@@ -5815,7 +5845,7 @@ async fn what_is_not_built_is_never_on() {
         let mine = modules_on(&get(&app, "/plan", &admin).await);
         assert_eq!(
             mine,
-            json!(["EVERYDAY", "ATTENDANCE", "NOTICES", "CALENDAR"])
+            json!(["EVERYDAY", "ATTENDANCE", "NOTICES", "CALENDAR", "EVENTS"])
         );
         me["soon"].clone()
     };
@@ -6032,6 +6062,7 @@ async fn every_school_begins_with_everything() {
         let module = match p["permission"].as_str().unwrap() {
             "SEND_NOTIFICATIONS" => json!("NOTICES"),
             "CHANGE_CALENDAR" => json!("CALENDAR"),
+            "CHANGE_EVENTS" => json!("EVENTS"),
             "SEE_BUSES" | "CHANGE_BUSES" => json!("BUSES"),
             "SEE_HOMEWORK" | "SET_HOMEWORK" => json!("ASSIGNMENTS"),
             "SEE_MARKS" | "ENTER_MARKS" | "LOCK_MARKS" | "CORRECT_MARKS" | "MANAGE_EXAMS" => {
@@ -6325,6 +6356,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
         json!([
             "ATTENDANCE",
             "CALENDAR",
+            "EVENTS",
             "TIMETABLE",
             "ASSIGNMENTS",
             "EXAMS",
@@ -6400,6 +6432,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
         json!([
             "ATTENDANCE",
             "CALENDAR",
+            "EVENTS",
             "TIMETABLE",
             "ASSIGNMENTS",
             "EXAMS",
@@ -6477,6 +6510,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
         json!([
             "ATTENDANCE",
             "CALENDAR",
+            "EVENTS",
             "TIMETABLE",
             "ASSIGNMENTS",
             "EXAMS",
@@ -27509,5 +27543,281 @@ async fn new_year_fee_roster_waits_until_start() {
     assert_eq!(
         ok(&app, "POST", "/fee-dues", &admin, billing).await["made"],
         2
+    );
+}
+
+// ── Events and photos ───────────────────────────────────────────────────────
+
+async fn upload_event(app: &Router, token: &str, event: u64, photo: &[u8]) -> Answer {
+    let mut body =
+        b"--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"secret.jpg\"\r\n\r\n"
+            .to_vec();
+    body.extend(photo);
+    let path = format!("/events/{event}/photos");
+    send_form(app, Method::POST, &path, token, body).await
+}
+
+fn event_of(title: &str, classes: &[u64]) -> Value {
+    json!({ "kind": "EVENT", "title": title, "title_hi": null, "from_date": today(),
+        "to_date": today(), "classes": classes, "tell": false })
+}
+
+fn ids_of(rows: &Value, field: &str) -> Vec<u64> {
+    let rows = rows.as_array().unwrap().iter();
+    rows.map(|r| r[field].as_u64().unwrap()).collect()
+}
+
+#[tokio::test]
+async fn event_photos_are_only_for_the_classes_of_the_event() {
+    use vidya_api::models::Role;
+    let app = app(253).await;
+    let school = "EVT1";
+    let (admin, ..) = school_with_days(&app, school).await;
+    ok(
+        &app,
+        "POST",
+        "/classes",
+        &admin,
+        json!({ "name": "6", "sections": ["A"] }),
+    )
+    .await;
+    let classes = get(&app, "/classes", &admin).await;
+    let six = classes
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "6");
+    let six = six.unwrap()["id"].as_u64().unwrap();
+    let (five_child, code, five) = pupil(&app, &admin, "1", "A", "Geeta").await;
+    let five = first_login_token(&app, school, &five).await;
+    let student = token_of(&try_code(&app, school, code_text(&code), json!({})).await);
+    let b = json!({ "id": "2", "name": "Child 2", "class": "6", "section": "A", "roll": "2",
+        "parent": "Kamla", "phone": "9000000002" });
+    let a = save_student(&app, &admin, b).await;
+    assert_eq!(a["errors"], json!([]));
+    let six_child = a["code"]["student"]["id"].as_u64().unwrap();
+    let six_parent = first_login_token(&app, school, &a["logins"][0]).await;
+    let (_, teacher) = person(&app, school, "T1", Role::Teacher).await;
+    let other = login(&app, "XYZ01", "ADMIN1").await;
+
+    let of_six = ok(
+        &app,
+        "POST",
+        "/calendar",
+        &admin,
+        event_of("Science fair", &[six]),
+    )
+    .await;
+    let of_six = of_six["id"].as_u64().unwrap();
+    let of_all = ok(
+        &app,
+        "POST",
+        "/calendar",
+        &admin,
+        event_of("Annual day", &[]),
+    )
+    .await;
+    let of_all = of_all["id"].as_u64().unwrap();
+    let jpeg = with_exif(&encoded(photo(1800, 900).into(), image::ImageFormat::Jpeg));
+    // Only the office adds photos
+    let refused = upload_event(&app, &teacher, of_six, &jpeg).await;
+    assert_eq!(refused.status, 403, "{}", refused.body);
+    let a = upload_event(&app, &admin, of_six, &jpeg).await;
+    assert_eq!(a.status, 200, "{}", a.body);
+    let first = a.body["id"].as_u64().unwrap();
+    assert_eq!(
+        (&a.body["position"], &a.body["photos"]),
+        (&json!(1), &json!(1))
+    );
+    let a = upload_event(&app, &admin, of_six, &jpeg).await;
+    let second = a.body["id"].as_u64().unwrap();
+
+    // The family of class 6, its child too, see it; the office and the staff see all
+    for (token, q) in [
+        (&six_parent, String::new()),
+        (&six_parent, format!("?student={six_child}")),
+    ] {
+        let list = get(&app, &format!("/events{q}"), token).await;
+        assert_eq!(ids_of(&list["rows"], "id"), [of_six, of_all]);
+        assert_eq!(list["rows"][0]["photos"], 2);
+        assert_eq!(list["rows"][0]["cover"], first);
+        assert_eq!(list["rows"][0]["classes"][0]["name"], "6");
+    }
+    for token in [&admin, &teacher] {
+        let list = get(&app, "/events", token).await;
+        assert_eq!(ids_of(&list["rows"], "id"), [of_six, of_all]);
+    }
+    let album = get(&app, &format!("/events/{of_six}"), &six_parent).await;
+    assert_eq!(ids_of(&album["photos"], "id"), [first, second]);
+    assert_eq!(
+        (&album["may_change"], &album["may_remove"]),
+        (&json!(false), &json!(false))
+    );
+    let path = format!("/events/{of_six}/photos/{first}");
+    let page = fetch(&app, &path, &six_parent, "").await;
+    assert_eq!(page.status, 200);
+    assert_eq!(page.header("content-type"), "image/webp");
+    assert_eq!(page.header("cache-control"), "private, no-cache");
+    assert_eq!(page.size(), (800, 1600), "turned as the phone was held");
+    assert!(!has(&page.bytes, "SECRET-PLACE"));
+    let small = fetch(&app, &format!("{path}?size=small"), &six_parent, "").await;
+    assert_eq!((small.status, small.size()), (StatusCode::OK, (320, 320)));
+    let mine = format!("{path}?student={six_child}");
+    assert_eq!(fetch(&app, &mine, &six_parent, "").await.status, 200);
+    assert_eq!(fetch(&app, &path, &teacher, "").await.status, 200);
+
+    // A family of class 5 sees nothing of it, also by a typed address
+    for q in ["", &format!("?student={five_child}")] {
+        let list = get(&app, &format!("/events{q}"), &five).await;
+        assert_eq!(ids_of(&list["rows"], "id"), [of_all]);
+    }
+    assert_eq!(
+        ids_of(&get(&app, "/events", &student).await["rows"], "id"),
+        [of_all]
+    );
+    for token in [&five, &student, &other] {
+        let album = send(&app, "GET", &format!("/events/{of_six}"), token, None).await;
+        assert_eq!(album.status, 404, "{}", album.body);
+        for q in ["", "?size=small"] {
+            assert_eq!(
+                fetch(&app, &format!("{path}{q}"), token, "").await.status,
+                404
+            );
+        }
+    }
+    let theirs = format!("{path}?student={six_child}");
+    assert_eq!(fetch(&app, &theirs, &five, "").await.status, 404);
+    // A photo under another event, even one the family sees
+    let elsewhere = format!("/events/{of_all}/photos/{first}");
+    for token in [&six_parent, &five, &admin] {
+        assert_eq!(fetch(&app, &elsewhere, token, "").await.status, 404);
+    }
+    // Without a login of the school
+    assert_eq!(fetch(&app, &path, "", "").await.status, 401);
+
+    // The order, and somebody who loaded the album before
+    let version = album["version"].clone();
+    let b = json!({ "version": version, "photos": [second, first] });
+    let order = format!("/events/{of_six}/photos");
+    assert_eq!(
+        send(&app, "PUT", &order, &admin, Some(b.clone()))
+            .await
+            .status,
+        204
+    );
+    let album = get(&app, &format!("/events/{of_six}"), &admin).await;
+    assert_eq!(ids_of(&album["photos"], "id"), [second, first]);
+    assert_eq!(
+        (&album["may_change"], &album["may_remove"]),
+        (&json!(true), &json!(true))
+    );
+    is(
+        send(&app, "PUT", &order, &admin, Some(b)).await,
+        409,
+        "album_changed",
+    );
+    let wrong = json!({ "version": album["version"], "photos": [second] });
+    is(
+        send(&app, "PUT", &order, &admin, Some(wrong)).await,
+        422,
+        "not_understood",
+    );
+
+    // An event with photos stays in the calendar until they are gone
+    let entry = format!("/calendar/{of_six}");
+    is(
+        send(&app, "DELETE", &entry, &admin, None).await,
+        422,
+        "event_has_photos",
+    );
+    let holiday = with(event_of("Science fair", &[six]), "kind", json!("HOLIDAY"));
+    is(
+        send(&app, "PUT", &entry, &admin, Some(holiday)).await,
+        422,
+        "event_has_photos",
+    );
+
+    // Removed on a parent's request: gone for everybody at once
+    let gone = format!("/events/{of_six}/photos/{first}");
+    let refused = send(&app, "DELETE", &gone, &teacher, None).await;
+    assert_eq!(refused.status, 403);
+    assert_eq!(send(&app, "DELETE", &gone, &admin, None).await.status, 204);
+    for token in [&six_parent, &admin, &teacher] {
+        for q in ["", "?size=small"] {
+            assert_eq!(
+                fetch(&app, &format!("{path}{q}"), token, "").await.status,
+                404
+            );
+        }
+    }
+    let album = get(&app, &format!("/events/{of_six}"), &six_parent).await;
+    assert_eq!(ids_of(&album["photos"], "id"), [second]);
+    assert_eq!(send(&app, "DELETE", &gone, &admin, None).await.status, 404);
+    let log = log_of(&app, &admin, "event_photo_removed").await;
+    assert_eq!(log.len(), 1);
+    assert_eq!(log_of(&app, &admin, "event_photo_added").await.len(), 2);
+    let last = format!("/events/{of_six}/photos/{second}");
+    assert_eq!(send(&app, "DELETE", &last, &admin, None).await.status, 204);
+    assert_eq!(send(&app, "DELETE", &entry, &admin, None).await.status, 204);
+    let list = get(&app, "/events", &six_parent).await;
+    assert_eq!(ids_of(&list["rows"], "id"), [of_all]);
+
+    // Switched off: families see nothing, the office still removes what is left
+    let kept = upload_event(&app, &admin, of_all, &jpeg).await.body["id"]
+        .as_u64()
+        .unwrap();
+    let switch = "/plan/modules/EVENTS";
+    ok(&app, "PUT", switch, &admin, json!({"hidden":true})).await;
+    is(
+        send(&app, "GET", "/events", &six_parent, None).await,
+        403,
+        "module_off",
+    );
+    let kept_path = format!("/events/{of_all}/photos/{kept}");
+    assert_eq!(fetch(&app, &kept_path, &six_parent, "").await.status, 403);
+    is(
+        upload_event(&app, &admin, of_all, &jpeg).await,
+        403,
+        "module_off",
+    );
+    let album = get(&app, &format!("/events/{of_all}"), &admin).await;
+    assert_eq!(
+        (&album["may_change"], &album["may_remove"]),
+        (&json!(false), &json!(true))
+    );
+    let order = format!("/events/{of_all}/photos");
+    let b = json!({ "version": album["version"], "photos": [kept] });
+    is(
+        send(&app, "PUT", &order, &admin, Some(b)).await,
+        403,
+        "module_off",
+    );
+    assert_eq!(
+        send(&app, "DELETE", &kept_path, &admin, None).await.status,
+        204
+    );
+    ok(&app, "PUT", switch, &admin, json!({"hidden":false})).await;
+    // Not a picture
+    is(
+        upload_event(&app, &admin, of_all, b"not a photo").await,
+        422,
+        "picture_wrong",
+    );
+    // Not an event
+    let holiday = ok(
+        &app,
+        "POST",
+        "/calendar",
+        &admin,
+        with(event_of("Holi", &[]), "kind", json!("HOLIDAY")),
+    )
+    .await;
+    let holiday = holiday["id"].as_u64().unwrap();
+    assert_eq!(upload_event(&app, &admin, holiday, &jpeg).await.status, 404);
+    assert_eq!(
+        send(&app, "GET", &format!("/events/{holiday}"), &admin, None)
+            .await
+            .status,
+        404
     );
 }

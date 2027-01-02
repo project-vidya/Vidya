@@ -203,7 +203,7 @@ fn down(key: &str, e: object_store::Error) -> ApiError {
 }
 
 /// A person's photo is kept twice: `key` for a page of its own, this one for lists.
-fn small_key(key: &str) -> String {
+pub(crate) fn small_key(key: &str) -> String {
     format!("{}-s.webp", key.trim_end_matches(".webp"))
 }
 
@@ -213,6 +213,7 @@ const SIDE_MAX: u32 = 8000;
 const MEMORY_MAX: u64 = 200 * 1024 * 1024;
 const BIG: u32 = 512;
 const SMALL: u32 = 128;
+const EVENT_SMALL: u32 = 320;
 
 const WRONG: ApiError = bad("picture_wrong");
 
@@ -308,6 +309,28 @@ pub(crate) async fn homework_photo(bytes: Bytes) -> Res<Vec<u8>> {
         let mut page = resized(picture, side(w), side(h));
         page.apply_orientation(turn);
         webp_of(&page, 85.0)
+    })
+    .await
+}
+
+/// A photo of an event: the whole picture, at most 1600 pixels on its longest side, and the middle square of
+/// it at 320 for the grid of the album, which a phone loads first. Never the camera metadata.
+pub(crate) async fn event_photo(bytes: Bytes) -> Res<(Vec<u8>, Vec<u8>)> {
+    work(move || {
+        let (picture, turn) = open(&bytes)?;
+        let (w, h) = picture.dimensions();
+        let longest = w.max(h);
+        let fit = |n: u32| (n * longest.min(1600)).div_ceil(longest);
+        // Made small first: a second full-size copy of a phone photo would need much memory
+        let big = resized(picture, fit(w), fit(h));
+        let (w, h) = big.dimensions();
+        let side = w.min(h);
+        let square = big.crop_imm((w - side) / 2, (h - side) / 2, side, side);
+        let mut small = resized(square, EVENT_SMALL, EVENT_SMALL);
+        small.apply_orientation(turn);
+        let mut big = big;
+        big.apply_orientation(turn);
+        Ok((webp_of(&big, 82.0)?, webp_of(&small, 72.0)?))
     })
     .await
 }

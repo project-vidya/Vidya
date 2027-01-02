@@ -14,6 +14,7 @@ pub mod codes;
 pub mod crypto;
 pub mod db;
 pub mod error;
+pub mod events;
 pub mod fee_desk;
 pub mod fee_rules;
 pub mod fees;
@@ -642,6 +643,36 @@ fn ptm_routes() -> OpenApiRouter<App> {
     seen.merge(set).merge(families)
 }
 
+/// Events of the calendar and their photos. Everybody looks, as on the calendar, and `events.rs` decides
+/// which events each sees; the office adds, orders and removes photos. The upload is in `event_uploads`.
+#[inline(never)]
+fn events_routes() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    // With the part off, the office still looks and removes what is left, as when a parent asks
+    let seen = new()
+        .routes(routes!(events::list_events))
+        .routes(routes!(events::event_album))
+        .routes(routes!(events::photo_of_event))
+        .layer(Extension(Allowed(Need::Anyone)));
+    let removed = with(
+        &[ChangeEvents],
+        new().routes(routes!(events::remove_event_photo)),
+    );
+    let ordered = with(
+        &[ChangeEvents],
+        new().routes(routes!(events::order_event_photos)),
+    );
+    past_of(Module::Events, seen.merge(removed)).merge(part_of(Module::Events, ordered))
+}
+
+#[inline(never)]
+fn event_uploads() -> OpenApiRouter<App> {
+    part_of(
+        Module::Events,
+        file(&[ChangeEvents], routes!(events::add_event_photo)),
+    )
+}
+
 /// Vidya's own bill: the platform owner's routes, guarded by `SuperAuth` in each handler, and the page of
 /// the school, which only reads its own.
 #[inline(never)]
@@ -1138,6 +1169,7 @@ fn api() -> OpenApiRouter<App> {
         .merge(library_routes())
         .merge(syllabus_routes())
         .merge(ptm_routes())
+        .merge(events_routes())
         .merge(admissions_routes())
         .merge(new_year_routes())
         .merge(billing_routes())
@@ -1167,6 +1199,7 @@ fn api() -> OpenApiRouter<App> {
             )),
         ))
         .merge(photo_uploads())
+        .merge(event_uploads())
         .layer(from_fn(open_as::guard));
     OpenApiRouter::new().nest("/api/v1", v1)
 }

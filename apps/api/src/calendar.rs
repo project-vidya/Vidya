@@ -755,6 +755,13 @@ async fn save(a: Auth, id: Option<u64>, b: SaveEntry) -> Res<Json<SavedEntry>> {
         None => None,
     };
     let (new, year) = b.check(db, &current, id).await?;
+    // The photos of an event would no longer have an album
+    if let (Some(id), Some(was)) = (id, &before)
+        && was.kind == EntryKind::Event
+        && new.kind != EntryKind::Event
+    {
+        crate::events::no_photos(db, id).await?;
+    }
     let (was, after) = (before.as_ref().map(logged), logged(&new));
     // Saved again as it was is no change
     let changed = was.as_ref() != Some(&after);
@@ -907,6 +914,7 @@ pub async fn delete_entry(a: Auth, Path(id): Path<u64>) -> Res<StatusCode> {
     let db = &a.db;
     let current = hold(db).await?;
     let (row, classes) = changeable(db, &current, id).await?;
+    crate::events::no_photos(db, id).await?;
     let q = calendar_entry_classes::Entity::delete_many().filter(L::EntryId.eq(id));
     db.delete(q).await?;
     db.delete(calendar_entries::Entity::delete_many().filter(C::Id.eq(id)))
@@ -984,6 +992,7 @@ pub(crate) async fn remove_event(a: &Auth, id: u64) -> Res<()> {
     let Some(row) = db.one(q).await? else {
         return Ok(());
     };
+    crate::events::no_photos(db, id).await?;
     let q = calendar_entry_classes::Entity::delete_many().filter(L::EntryId.eq(id));
     db.delete(q).await?;
     db.delete(calendar_entries::Entity::delete_many().filter(C::Id.eq(id)))

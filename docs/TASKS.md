@@ -13,6 +13,7 @@ Use this tracker to pick remaining work and record its status. Feature documents
 | Merged | Library catalog, lending, returns and family loans | PR #47; full CI passed |
 | In review | PTM booking and cancellation, including a school year change | PR #49 on `ptm`, final checks pending |
 | In review | Push notification delivery | Draft PR #48; Android registration and a durable demo worker, with live Firebase delivery pending |
+| In review | Events and photo albums | Branch `events` |
 | Merged | Subject syllabus and exam chapters | PR #44 |
 | Merged | Family requests, certificates and transfer certificates | PR #39 |
 | In progress | Admissions merged; new school year active | PR #50 merged; PR #52 active, including syllabus retry checks |
