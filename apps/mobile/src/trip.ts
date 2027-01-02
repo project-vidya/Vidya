@@ -4,6 +4,7 @@ import * as SecureStore from "expo-secure-store";
 import * as TaskManager from "expo-task-manager";
 import i18n from "i18next";
 import { api, login } from "./api";
+import { forgetTripReminder } from "./busReminders";
 import { c } from "./colors";
 import "./i18n";
 
@@ -44,6 +45,7 @@ export async function startTrip(id: number) {
   const allowed = (await Location.requestForegroundPermissionsAsync()).granted;
   if (!allowed || !(await Location.hasServicesEnabledAsync())) return false;
   await get(api.POST("/api/v1/me/bus-trips/{id}/start", path(id)));
+  void forgetTripReminder(id).catch(() => undefined);
   await SecureStore.setItemAsync(TRIP, String(id));
   try {
     await Location.startLocationUpdatesAsync(TASK, {
@@ -63,7 +65,10 @@ export async function startTrip(id: number) {
 export async function endTrip() {
   const id = await SecureStore.getItemAsync(TRIP);
   await stopSending();
-  if (id) await get(api.POST("/api/v1/me/bus-trips/{id}/stop", path(id)));
+  if (id) {
+    void forgetTripReminder(Number(id)).catch(() => undefined);
+    await get(api.POST("/api/v1/me/bus-trips/{id}/stop", path(id)));
+  }
 }
 
 /** The trip this phone is sending now */

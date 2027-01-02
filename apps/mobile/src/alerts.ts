@@ -6,10 +6,10 @@ import * as TaskManager from "expo-task-manager";
 import i18n from "i18next";
 import { api, login } from "./api";
 import { forgetClass, sendInBackground } from "./attendance";
+import { ALERT_CHANNEL, forgetBusReminders, syncBusReminders } from "./busReminders";
 import "./i18n";
 
 const TASK = "messages";
-const CHANNEL = "school";
 const SHOWN = "last_alert";
 
 Notifications.setNotificationHandler({
@@ -30,7 +30,7 @@ export async function loadInbox() {
     await Notifications.scheduleNotificationAsync({
       identifier: String(newest.id),
       content: { title: i18n.t("notify.alertTitle"), body: i18n.t("notify.alertBody"), data: { screen: "inbox" } },
-      trigger: { channelId: CHANNEL },
+      trigger: { channelId: ALERT_CHANNEL },
     });
   }
   return inbox;
@@ -40,7 +40,7 @@ export async function loadInbox() {
 TaskManager.defineTask(TASK, async () => {
   try {
     // Logged out by the school, perhaps because a child is no longer in this login: its messages go too
-    const work = (await login.ready()) ? [loadInbox(), sendInBackground()] : [forgetAlerts(), forgetClass()];
+    const work = (await login.ready()) ? [loadInbox(), sendInBackground(), syncBusReminders()] : [forgetAlerts(), forgetClass()];
     // Neither stops the other
     const done = await Promise.allSettled(work);
     return done.every((x) => x.status === "fulfilled") ? BackgroundTask.BackgroundTaskResult.Success : BackgroundTask.BackgroundTaskResult.Failed;
@@ -51,7 +51,7 @@ TaskManager.defineTask(TASK, async () => {
 
 /** Asks the person once, after login. */
 export async function startAlerts() {
-  await Notifications.setNotificationChannelAsync(CHANNEL, { name: i18n.t("notify.channel"), importance: Notifications.AndroidImportance.HIGH });
+  await Notifications.setNotificationChannelAsync(ALERT_CHANNEL, { name: i18n.t("notify.channel"), importance: Notifications.AndroidImportance.HIGH });
   await Notifications.requestPermissionsAsync();
 }
 
@@ -61,7 +61,10 @@ export function startInboxPoll() {
 
 /** The next person on this phone must not see the messages of the last one. */
 export async function forgetAlerts() {
-  await Notifications.dismissAllNotificationsAsync();
   Notifications.clearLastNotificationResponse();
-  await SecureStore.deleteItemAsync(SHOWN);
+  await Promise.all([
+    forgetBusReminders(),
+    Notifications.dismissAllNotificationsAsync(),
+    SecureStore.deleteItemAsync(SHOWN),
+  ]);
 }

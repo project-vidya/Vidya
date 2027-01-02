@@ -89,6 +89,117 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Admission enquiries, the newest first */
+        get: operations["list_admissions"];
+        put?: never;
+        /** Add an admission enquiry */
+        post: operations["add_enquiry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admissions/next-number": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The admission no. to suggest for the next student */
+        get: operations["next_admission_no"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admissions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change what is known about an enquiry that is not admitted */
+        put: operations["change_enquiry"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admissions/{id}/admit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admit the child of an enquiry
+         * @description The student form as for one student typed by hand, in the class and year the office chooses there
+         *     and the year of the enquiry. Nothing is saved while the answer has `errors`, or asks in `same` who
+         *     the parent is; then the enquiry stays where it was. Needs `CHANGE_STUDENTS` for the whole school too.
+         */
+        post: operations["admit_enquiry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admissions/{id}/form": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * The family has filled the admission form
+         * @description Also to change what the form said. What is here goes into the student form when the child is admitted.
+         */
+        put: operations["enquiry_form"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admissions/{id}/stage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** The next step of an enquiry, or closing and opening it again */
+        put: operations["enquiry_step"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/advances/{id}": {
         parameters: {
             query?: never;
@@ -1322,6 +1433,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/homework/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Give homework with up to three photos, in one save for all selected sections. */
+        post: operations["set_with_photos"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/homework/places": {
         parameters: {
             query?: never;
@@ -1372,6 +1500,40 @@ export interface paths {
          *     is saved.
          */
         put: operations["check"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homework/{id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change one homework, attaching new photos. To remove photos without adding any, use the JSON edit. */
+        put: operations["change_with_photos"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/homework/{id}/photos/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A picture in a section's homework. The same rights as for the homework itself. */
+        get: operations["photo"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1562,6 +1724,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/library/copies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search physical copies by accession number, title or author. */
+        get: operations["library_catalog"];
+        put?: never;
+        post: operations["add_library_copy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/copies/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["edit_library_copy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/copies/{id}/loans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Keep the history of each copy, including returns. A borrower is named only within the viewer's
+         *     student-list rights.
+         */
+        get: operations["library_history"];
+        put?: never;
+        post: operations["issue_library_copy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/library/loans/{id}/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Return this particular loan. Repeating its return after the copy is lent out again is harmless. */
+        put: operations["return_library_copy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -1610,6 +1842,23 @@ export interface paths {
          *     Without push messages a closed app may show them late.
          */
         put: operations["set_alert"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/bus-reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Starts of the driver's active trips. Today's unstarted trip remains until its tracking window ends. */
+        get: operations["my_reminders"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -1903,6 +2152,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/homework/{id}/photos/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A picture in the chosen child's diary. Check today's enrolment and optional subjects each time. */
+        get: operations["my_photo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/leaves": {
         parameters: {
             query?: never;
@@ -1934,6 +2200,22 @@ export interface paths {
         get?: never;
         /** Take back my own leave, as long as it is not decided or has not begun */
         put: operations["cancel_my_leave"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/library": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["my_library_loans"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -3840,6 +4122,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/super/billing/schools/{id}/price": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Change the agreed rate for new invoices. Existing invoices retain their recorded amount. */
+        put: operations["set_school_price"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/super/payroll-rules": {
         parameters: {
             query?: never;
@@ -4215,6 +4514,25 @@ export interface components {
             /** Format: int64 */
             user_id: number;
         };
+        /** @description What the admission form adds. Each field as the form has it: empty is not known */
+        AdmissionFormBody: {
+            /** Format: date */
+            date_of_birth?: string | null;
+            /** @description FEMALE, MALE or OTHER */
+            gender?: string | null;
+            /** @description MOTHER, FATHER or GUARDIAN */
+            relation?: string | null;
+        };
+        AdmissionNo: {
+            /** @description A free admission no. after the one given last. Empty when none can be worked out */
+            admission_no?: string | null;
+        };
+        AdmittedStudent: {
+            /** @description The admission no. */
+            admission_no: string;
+            /** Format: int64 */
+            id: number;
+        };
         AdvanceChange: {
             /** @description Such as 2026-12. Later, to leave out some months */
             first_month: string;
@@ -4456,6 +4774,17 @@ export interface components {
             on: boolean;
             /** @description Admission no. of my child */
             student_id: string;
+        };
+        BusReminder: {
+            /**
+             * Format: date-time
+             * @description The scheduled start, in UTC
+             */
+            at: string;
+            bus_name: string;
+            direction: string;
+            /** Format: int64 */
+            trip_id: number;
         };
         /** @description A stop of a trip */
         BusStop: {
@@ -4712,6 +5041,8 @@ export interface components {
              * @description From today to the end of the school year. The day that stands there now may be over
              */
             due_on: string;
+            /** @description Only photos of this homework can be removed. Omit to keep all of them. */
+            remove_photos?: number[];
             /** @description Up to 150 letters */
             title: string;
             /** @description Of what was changed. 409 `homework_changed` when it is not the newest */
@@ -5385,6 +5716,98 @@ export interface components {
              */
             to_date: string;
         };
+        Enquiries: {
+            /**
+             * Format: int64
+             * @description New enquiries nobody has taken a step on, whatever is filtered
+             */
+            new: number;
+            /**
+             * Format: int64
+             * @description How many are open, whatever is filtered
+             */
+            open: number;
+            rows: components["schemas"]["EnquiryRow"][];
+            /** Format: int64 */
+            total: number;
+            /** @description The years a new enquiry can be for: the current one first */
+            years: components["schemas"]["YearChoice"][];
+        };
+        /** @description What the office knows after the first call or visit */
+        EnquiryForm: {
+            /**
+             * Format: int64
+             * @description The school year wanted: the current one or the next one
+             */
+            academic_year_id: number;
+            /**
+             * Format: int64
+             * @description The class wanted
+             */
+            class_id: number;
+            /** @description Of the child */
+            name: string;
+            name_hi?: string | null;
+            /** @description Up to 500 letters, for the office only */
+            notes?: string | null;
+            parent_name: string;
+            phone: string;
+            /** @description MOTHER, FATHER or GUARDIAN. Empty: not known yet */
+            relation?: string | null;
+            source: components["schemas"]["EnquirySource"];
+        };
+        EnquiryRow: {
+            /** Format: int64 */
+            academic_year_id: number;
+            /** Format: date */
+            admitted_on?: string | null;
+            /** Format: int64 */
+            class_id: number;
+            class_name: string;
+            /** Format: date */
+            closed_on?: string | null;
+            /** Format: date */
+            date_of_birth?: string | null;
+            /** Format: date */
+            enquired_on: string;
+            /** Format: date */
+            form_on?: string | null;
+            gender?: string | null;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            name_hi?: string | null;
+            notes?: string | null;
+            parent_name: string;
+            phone: string;
+            relation?: string | null;
+            source: components["schemas"]["EnquirySource"];
+            stage: components["schemas"]["EnquiryStage"];
+            student?: components["schemas"]["AdmittedStudent"] | null;
+            /** Format: date-time */
+            updated_at: string;
+            /** Format: date */
+            visited_on?: string | null;
+            year_name: string;
+        };
+        /**
+         * @description How the family came to ask
+         * @enum {string}
+         */
+        EnquirySource: "VISIT" | "PHONE" | "WEBSITE" | "REFERRED" | "OTHER";
+        /**
+         * @description Where an admission enquiry stands. Each step is one way, except that a closed one can be opened again
+         * @enum {string}
+         */
+        EnquiryStage: "NEW" | "VISITED" | "FORM_FILLED" | "ADMITTED" | "CLOSED";
+        /**
+         * @description A step that needs nothing else
+         * @enum {string}
+         */
+        EnquiryStep: "VISITED" | "CLOSED" | "OPEN";
+        EnquiryStepBody: {
+            to: components["schemas"]["EnquiryStep"];
+        };
         EnterLeave: {
             /** Format: date */
             from_date: string;
@@ -5816,6 +6239,12 @@ export interface components {
              */
             students: components["schemas"]["HomeworkStudent"][];
         };
+        HomeworkPhotoForm: {
+            /** @description Repeat this field for each JPEG, PNG or WebP. Up to 5 MiB for the whole form. */
+            file: string[];
+            /** @description JSON: SetHomework when giving homework, ChangeHomework when editing it. */
+            homework: string;
+        };
         HomeworkPlaces: {
             /** @description In the order of the classes, only those where I may set work */
             sections: components["schemas"]["HomeworkSection"][];
@@ -5855,6 +6284,8 @@ export interface components {
             may_change: boolean;
             /** Format: int64 */
             not_done: number;
+            /** @description In the order attached. Open each through the homework. */
+            photo_ids: number[];
             /** Format: int64 */
             redo: number;
             /** Format: int64 */
@@ -5865,7 +6296,7 @@ export interface components {
             /** Format: int64 */
             subject_id: number;
             title: string;
-            /** @description Of title, text and last day. To send back with a change */
+            /** @description Of title, text, last day and photos. To send back with a change */
             version: string;
             /**
              * Format: int64
@@ -6182,6 +6613,43 @@ export interface components {
             /** Format: int64 */
             subject_id: number;
         };
+        LibraryBorrower: {
+            name: string;
+            name_hi?: string | null;
+            student_id: string;
+        };
+        LibraryCatalog: components["schemas"]["Page_LibraryCopy"] & {
+            /**
+             * Format: date
+             * @description Today's date in India, used to decide whether an open loan is overdue.
+             */
+            today: string;
+        };
+        LibraryCopyForm: {
+            accession_no: string;
+            author?: string | null;
+            title: string;
+        };
+        LibraryDates: {
+            /** Format: date */
+            due_on: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: date */
+            issued_on: string;
+            /** Format: date */
+            returned_on?: string | null;
+        };
+        LibraryHistoryRow: components["schemas"]["LibraryDates"] & {
+            borrower?: components["schemas"]["LibraryBorrower"] | null;
+        };
+        LibraryIssue: {
+            client_id: string;
+            /** Format: date */
+            due_on: string;
+            /** Format: int64 */
+            student_id: number;
+        };
         /** @description A child of a parent, or one who has left */
         LinkedChild: components["schemas"]["MyStudent"] & {
             /**
@@ -6395,7 +6863,7 @@ export interface components {
          *     switches of a school and what it hides can name both.
          * @enum {string}
          */
-        Module: "EVERYDAY" | "ATTENDANCE" | "NOTICES" | "CALENDAR" | "LMS" | "TIMETABLE" | "ASSIGNMENTS" | "EXAMS" | "STUDY" | "TRANSPORT" | "BUSES" | "BUS_STOPS" | "SUPPORT" | "REQUESTS" | "CERTIFICATES" | "PTM" | "FEES" | "FEE_RECORDS" | "FEE_RECEIPTS" | "ONLINE_PAYMENT" | "ADMISSIONS" | "ENQUIRIES" | "ADMISSION_FORMS" | "ENROLMENT" | "STAFF" | "STAFF_ATTENDANCE" | "STAFF_LEAVE" | "PAYROLL";
+        Module: "EVERYDAY" | "ATTENDANCE" | "NOTICES" | "CALENDAR" | "LMS" | "TIMETABLE" | "ASSIGNMENTS" | "EXAMS" | "LIBRARY" | "STUDY" | "TRANSPORT" | "BUSES" | "BUS_STOPS" | "SUPPORT" | "REQUESTS" | "CERTIFICATES" | "PTM" | "FEES" | "FEE_RECORDS" | "FEE_RECEIPTS" | "ONLINE_PAYMENT" | "ADMISSIONS" | "ENQUIRIES" | "ADMISSION_FORMS" | "ENROLMENT" | "STAFF" | "STAFF_ATTENDANCE" | "STAFF_LEAVE" | "PAYROLL";
         ModuleInfo: {
             /** @description A plan can already name one that is not built, but no school has it yet */
             built: boolean;
@@ -6584,6 +7052,10 @@ export interface components {
             today: string;
             /** @description The school years in which a new one can lie, oldest first. It lies in one of them */
             years: components["schemas"]["LeaveYear"][];
+        };
+        MyLibrary: components["schemas"]["Page_MyLibraryLoan"] & {
+            /** Format: date */
+            today: string;
         };
         MyModule: {
             /**
@@ -6889,6 +7361,10 @@ export interface components {
              * @description Percent up to 100, or rupees
              */
             value: number;
+        };
+        NewEnquiry: components["schemas"]["EnquiryForm"] & {
+            /** @description A UUID made for this enquiry. The same one again changes nothing */
+            client_id: string;
         };
         NewExam: {
             /** @description Up to 80 letters, such as Half-yearly */
@@ -7237,6 +7713,8 @@ export interface components {
                 may_change: boolean;
                 /** Format: int64 */
                 not_done: number;
+                /** @description In the order attached. Open each through the homework. */
+                photo_ids: number[];
                 /** Format: int64 */
                 redo: number;
                 /** Format: int64 */
@@ -7247,7 +7725,7 @@ export interface components {
                 /** Format: int64 */
                 subject_id: number;
                 title: string;
-                /** @description Of title, text and last day. To send back with a change */
+                /** @description Of title, text, last day and photos. To send back with a change */
                 version: string;
                 /**
                  * Format: int64
@@ -7255,6 +7733,31 @@ export interface components {
                  */
                 without: number;
             }[];
+            /** Format: int64 */
+            total: number;
+        };
+        Page_LibraryCopy: {
+            rows: {
+                accession_no: string;
+                author?: string | null;
+                /** Format: date */
+                due_on?: string | null;
+                /** Format: int64 */
+                id: number;
+                /**
+                 * Format: int64
+                 * @description Both fields are empty when the copy is available.
+                 */
+                open_loan_id?: number | null;
+                title: string;
+            }[];
+            /** Format: int64 */
+            total: number;
+        };
+        Page_LibraryHistoryRow: {
+            rows: (components["schemas"]["LibraryDates"] & {
+                borrower?: components["schemas"]["LibraryBorrower"] | null;
+            })[];
             /** Format: int64 */
             total: number;
         };
@@ -7277,6 +7780,8 @@ export interface components {
                 given_on: string;
                 /** Format: int64 */
                 id: number;
+                /** @description In the order attached. Open each through this child's diary. */
+                photo_ids: number[];
                 remarks?: string | null;
                 /**
                  * Format: date-time
@@ -7288,6 +7793,15 @@ export interface components {
                 subject_hi?: string | null;
                 title: string;
             }[];
+            /** Format: int64 */
+            total: number;
+        };
+        Page_MyLibraryLoan: {
+            rows: (components["schemas"]["LibraryDates"] & {
+                accession_no: string;
+                author?: string | null;
+                title: string;
+            })[];
             /** Format: int64 */
             total: number;
         };
@@ -7694,7 +8208,7 @@ export interface components {
             starts_at: string;
         };
         /** @enum {string} */
-        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "SEE_MARKS" | "ENTER_MARKS" | "LOCK_MARKS" | "CORRECT_MARKS" | "MANAGE_EXAMS" | "WRITE_REMARKS" | "PUBLISH_REPORT_CARDS" | "SEE_FEES" | "COLLECT_FEES" | "MANAGE_FEES" | "SEE_REQUESTS" | "ANSWER_REQUESTS" | "ISSUE_CERTIFICATES" | "CHANGE_SYLLABUS" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "OPEN_AS" | "CHANGE_PERMISSIONS";
+        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "SEE_MARKS" | "ENTER_MARKS" | "LOCK_MARKS" | "CORRECT_MARKS" | "MANAGE_EXAMS" | "WRITE_REMARKS" | "PUBLISH_REPORT_CARDS" | "SEE_FEES" | "COLLECT_FEES" | "MANAGE_FEES" | "SEE_LIBRARY" | "MANAGE_LIBRARY" | "SEE_REQUESTS" | "ANSWER_REQUESTS" | "ISSUE_CERTIFICATES" | "CHANGE_SYLLABUS" | "MANAGE_ADMISSIONS" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "OPEN_AS" | "CHANGE_PERMISSIONS";
         PermissionInfo: {
             /** @description Cannot be given to anybody but a school admin */
             admin_only: boolean;
@@ -8926,6 +9440,13 @@ export interface components {
         SetRoles: {
             roles: components["schemas"]["Role"][];
         };
+        SetSchoolPrice: {
+            /**
+             * Format: double
+             * @description Rupees for one student and month. Explicit null restores the default for new invoices.
+             */
+            price: number | null;
+        };
         SetSheetState: {
             /** @description HANDED_IN by its teacher. OPEN, giving it back, or LOCKED by the class teacher or the office */
             state: components["schemas"]["SheetState"];
@@ -10030,6 +10551,12 @@ export interface components {
             /** Format: int64 */
             user_id: number;
         };
+        YearChoice: {
+            /** Format: int64 */
+            id: number;
+            is_current: boolean;
+            name: string;
+        };
         YearRow: {
             /** Format: date */
             ends_on: string;
@@ -10202,6 +10729,273 @@ export interface operations {
                 content?: never;
             };
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    list_admissions: {
+        parameters: {
+            query?: {
+                /** @description Empty: the open ones */
+                view?: "OPEN" | "ADMITTED" | "CLOSED";
+                /** @description Only this stage of the open ones */
+                stage?: components["schemas"]["EnquiryStage"];
+                class_id?: number;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Enquiries"];
+                };
+            };
+        };
+    };
+    add_enquiry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewEnquiry"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    next_admission_no: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdmissionNo"];
+                };
+            };
+        };
+    };
+    change_enquiry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnquiryForm"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    admit_enquiry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StudentForm"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Saved"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    enquiry_form: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdmissionFormBody"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    enquiry_step: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnquiryStepBody"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13232,6 +14026,61 @@ export interface operations {
             };
         };
     };
+    set_with_photos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["HomeworkPhotoForm"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomeworkSet"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     places: {
         parameters: {
             query?: never;
@@ -13384,6 +14233,105 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    change_with_photos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["HomeworkPhotoForm"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    photo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                file_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": number[];
+                };
+            };
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13719,6 +14667,236 @@ export interface operations {
             };
         };
     };
+    library_catalog: {
+        parameters: {
+            query?: {
+                search?: string;
+                status?: "AVAILABLE" | "ON_LOAN" | "OVERDUE";
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryCatalog"];
+                };
+            };
+        };
+    };
+    add_library_copy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryCopyForm"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    edit_library_copy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryCopyForm"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    library_history: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_LibraryHistoryRow"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    issue_library_copy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LibraryIssue"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    return_library_copy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Made"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     me: {
         parameters: {
             query?: never;
@@ -13803,6 +14981,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    my_reminders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusReminder"][];
                 };
             };
         };
@@ -14297,6 +15494,52 @@ export interface operations {
             };
         };
     };
+    my_photo: {
+        parameters: {
+            query: {
+                student: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+                file_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": number[];
+                };
+            };
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     my_leaves: {
         parameters: {
             query?: never;
@@ -14389,6 +15632,37 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    my_library_loans: {
+        parameters: {
+            query: {
+                student: number;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyLibrary"];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -18883,6 +20157,45 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_school_price: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetSchoolPrice"];
+            };
+        };
         responses: {
             204: {
                 headers: {

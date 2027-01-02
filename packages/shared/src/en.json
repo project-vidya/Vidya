@@ -28,24 +28,8 @@
     "saved": "Saved",
     "change": "Change"
   },
-  "openAs": {
-    "twoStep": "First switch on two-step login in My account on the school panel.",
-    "title": "Open as another user",
-    "info": "Read only for up to 15 minutes. The person or the student’s parents will see your name and reason.",
-    "password": "Your own password",
-    "reason": "Reason for opening",
-    "search": "Student name or admission no.",
-    "start": "Open as {{name}}",
-    "viewing": "Viewing as {{name}}",
-    "stop": "Stop",
-    "ended": "This view has ended.",
-    "empty": "There are no pages you can view here.",
-    "stopFailed": "Closed on this device. The server could not confirm Stop. The session expires within 15 minutes.",
-    "history": "Open as sessions",
-    "auditWho": "{{opener}} viewing as {{target}}"
-  },
   "nav": {
-    "openAsSessions": "Open as sessions",
+    "library": "Library",
     "home": "Home",
     "students": "Students",
     "codes": "Student codes",
@@ -78,7 +62,9 @@
     "vidyaBill": "Vidya bill",
     "parentRequests": "Parents' requests",
     "certificates": "Certificates and TC",
-    "syllabus": "Syllabus"
+    "openAsSessions": "Open as sessions",
+    "syllabus": "Syllabus",
+    "admissions": "Admissions"
   },
   "login": {
     "title": "Log in",
@@ -157,7 +143,9 @@
       "requests": "Parents' requests waiting: {{n}}",
       "requestsText": "Answer each one, or close it when nothing more is needed.",
       "certificates": "Certificates asked for: {{n}}",
-      "certificatesText": "Issue them, or say why not."
+      "certificatesText": "Issue them, or say why not.",
+      "enquiries": "New admission enquiries: {{n}}",
+      "enquiriesText": "Families who asked about a place. Take the next step with each."
     },
     "checklist": {
       "title": "Set-up checklist",
@@ -1003,10 +991,6 @@
     "ip": "Address",
     "system": "System",
     "action": {
-      "open_as_start": "Started viewing as another user",
-      "open_as_end": "Stopped viewing as another user",
-      "open_as_view": "Viewed a page as another user",
-      "open_as_refused": "Open as request refused",
       "logo_changed": "Changed the logo",
       "logo_removed": "Removed the logo",
       "color_changed": "Changed the colour of the school",
@@ -1113,6 +1097,10 @@
       "salary_not_paid": "Took back that salaries were paid",
       "payroll_rule_added": "Added a rate for payroll",
       "payroll_rule_deleted": "Removed a rate for payroll",
+      "library_copy_added": "Added a library copy",
+      "library_copy_edited": "Edited a library copy",
+      "library_copy_issued": "Issued a library copy",
+      "library_copy_returned": "Recorded a library return",
       "request_written": "A parent wrote to the school",
       "request_written_again": "A parent wrote again about a request",
       "request_answered": "Answered a parent's request",
@@ -1123,7 +1111,12 @@
       "certificate_taken_back": "A parent took back a certificate request",
       "certificate_issued": "Issued a certificate",
       "certificate_refused": "Did not issue a certificate",
-      "syllabus_saved": "Saved chapters of the syllabus"
+      "school_billing_price_changed": "Changed the school's billing price",
+      "syllabus_saved": "Saved chapters of the syllabus",
+      "open_as_start": "Started viewing as another user",
+      "open_as_end": "Stopped viewing as another user",
+      "open_as_view": "Viewed a page as another user",
+      "open_as_refused": "Open as request refused"
     },
     "markedAt": "Marked on the phone on {{at}}, received later",
     "reason": "Reason: {{reason}}",
@@ -1152,6 +1145,8 @@
       "counts_days_off": "Holidays count too",
       "taken_by": "Who takes the lesson",
       "title": "Title",
+      "accession_no": "Accession no.",
+      "author": "Author",
       "title_hi": "Title in Hindi",
       "kind": "What",
       "from_date": "From",
@@ -1267,10 +1262,44 @@
     "madeText": "Give the office head this login number and first password yourself: no SMS is sent. The password is shown only now.",
     "back": "Back to schools"
   },
+  "library": {
+    "catalog": "Find and manage physical copies. Each copy has its own accession number.",
+    "search": "Search by title, author or accession number",
+    "all": "All copies",
+    "addCopy": "Add copy",
+    "editCopy": "Edit copy",
+    "actions": "Actions",
+    "accession": "Accession no.",
+    "bookTitle": "Book title",
+    "author": "Author",
+    "dueOn": "Due date",
+    "issue": "Issue copy",
+    "issued": "Copy issued",
+    "returnCopy": "Record return",
+    "returned": "Return recorded",
+    "copyName": "{{title}} ({{accession}})",
+    "history": "Loan history",
+    "borrower": "Borrower",
+    "issuedOn": "Issued on",
+    "returnedOn": "Returned on",
+    "emptyCatalog": "No copies found",
+    "emptyLoans": "No loans recorded",
+    "loanIssued": "Issued on {{date}}",
+    "loanDue": "Due on {{date}}",
+    "loanReturned": "Returned on {{date}}",
+    "status": {
+      "AVAILABLE": "Available",
+      "ON_LOAN": "On loan",
+      "OVERDUE": "Overdue",
+      "RETURNED": "Returned"
+    }
+  },
   "error": {
-    "open_as_person_only": "Give this permission to an individual staff member.",
-    "open_as_no_parent": "This student has no parent login that can receive the notice.",
-    "open_as_reason": "Write why you need to open this login, in 500 characters or fewer.",
+    "library_bad_accession": "Enter an accession number of up to 40 characters.",
+    "library_bad_title": "Enter a book title of up to 200 characters.",
+    "library_bad_author": "Enter an author of up to 160 characters.",
+    "library_bad_due": "Choose a due date from today onwards.",
+    "library_already_issued": "This copy is already on loan.",
     "already_reversed": "This payment was reversed already.",
     "concession_wrong": "A concession is a percent from 1 to 100, or an amount in rupees above zero.",
     "due_day_wrong": "The last day to pay is a day from 1 to 28 of the month.",
@@ -1496,9 +1525,17 @@
     "certificate_changed": "Somebody else has answered this in the meantime. Open it again.",
     "fees_open": "This student still has fees to pay. Write why the TC is issued all the same.",
     "student_gone": "This student is no longer at the school.",
+    "bill_total_wrong": "This school's invoice exceeds the supported total. Reduce its agreed per-student price.",
+    "billing_price_wrong": "Enter a non-negative price with at most two decimal places.",
     "too_many_chapters": "A list has at most 60 chapters.",
     "chapter_needed": "Give each chapter a name, up to 200 letters.",
-    "syllabus_changed": "Somebody else has changed the syllabus of this class in the meantime. Open it again."
+    "syllabus_changed": "Somebody else has changed the syllabus of this class in the meantime. Open it again.",
+    "open_as_person_only": "Give this permission to an individual staff member.",
+    "open_as_no_parent": "This student has no parent login that can receive the notice.",
+    "open_as_reason": "Write why you need to open this login, in 500 characters or fewer.",
+    "homework_photo_limit": "Attach up to three photos with a combined upload size under 5 MB.",
+    "already_admitted": "This child has been admitted already.",
+    "stage_wrong": "This step does not fit where the enquiry stands now. Load the page again."
   },
   "fees": {
     "tab": {
@@ -1701,6 +1738,11 @@
     "noneText": "Vidya's bills to your school will show here."
   },
   "billing": {
+    "resetPrice": "Restore the default rate for {{name}}",
+    "useDefault": "Use default rate",
+    "changePrice": "Change the monthly price for {{name}}",
+    "monthlyPrice": "₹ per student per month",
+    "priceHelp": "This rate applies to invoices made after you save. Existing invoices keep their recorded amounts.",
     "title": "Billing",
     "text": "{{price}} for each student each month. A bill is only a record: the money comes outside the app.",
     "month": "Month",
@@ -1751,6 +1793,7 @@
     "right": "Does nothing now: this part is switched off at your school."
   },
   "home": {
+    "library": "Library",
     "soonTag": "Soon",
     "actions": "Quick actions",
     "callSchool": "Call school",
@@ -1942,6 +1985,8 @@
     "settings": "Open settings",
     "running": "The bus is on the way",
     "runningText": "Parents and the school can see this bus.",
+    "reminder": "Time to start your bus trip",
+    "reminderText": "{{bus}} · {{direction}}. Open the app to start the trip.",
     "noMine": "No bus here",
     "noMineText": "The school office decides who rides on which bus.",
     "hours": "{{from}} to {{to}}",
@@ -2123,6 +2168,11 @@
       "line": "Homework for each class, and who has done it.",
       "off": "Nobody can give homework or note who has done it, and families see none. What is there stays, and the office can still look at it."
     },
+    "LIBRARY": {
+      "name": "Library",
+      "line": "Book copies, lending, and returns.",
+      "off": "The library catalog and loans will be unavailable in the panel and app."
+    },
     "EXAMS": {
       "name": "Exams and report cards",
       "line": "Gradebook of each class, and report cards."
@@ -2169,15 +2219,18 @@
     },
     "ENQUIRIES": {
       "name": "Enquiries",
-      "line": "Families who ask about a place at the school."
+      "line": "Families who ask about a place at the school.",
+      "off": "New enquiries cannot be added or taken a step further. What is there stays, and the office can still read it."
     },
     "ADMISSION_FORMS": {
       "name": "Admission forms",
-      "line": "The form that a family fills in for a new student."
+      "line": "The form that a family fills in for a new student.",
+      "off": "There is no step Form filled. The office admits straight after the visit."
     },
     "ENROLMENT": {
       "name": "Applicant to student",
-      "line": "An applicant with a place becomes a student, without typing everything again."
+      "line": "An applicant with a place becomes a student, without typing everything again.",
+      "off": "Nobody can be admitted from an enquiry. Students are still added by hand or from Excel."
     },
     "STAFF": {
       "name": "Staff",
@@ -2336,10 +2389,6 @@
     }
   },
   "rights": {
-    "OPEN_AS": {
-      "name": "Open as another user",
-      "line": "Preview an eligible school login for support. The school admin grants this right to individual staff members."
-    },
     "title": "Roles and rights",
     "text": "Decide what each role may do. Every change is saved at once.",
     "lookOnly": "You can look, but not change",
@@ -2547,6 +2596,14 @@
       "name": "Publish report cards",
       "line": "Look at the report cards of every class before they go out, publish them to the families, and publish a corrected one with a reason."
     },
+    "SEE_LIBRARY": {
+      "name": "See the library",
+      "line": "Find copies, see their availability, and look at their loans. Borrowers are named only where you can see their student records."
+    },
+    "MANAGE_LIBRARY": {
+      "name": "Manage the library",
+      "line": "Add and edit copies, and record returns. To issue a copy you also need permission to see the student borrowing it."
+    },
     "SEE_FEES": {
       "name": "See fees",
       "line": "What each student has to pay, what was paid, the receipts, and the fees of the day."
@@ -2571,9 +2628,17 @@
       "name": "Issue certificates",
       "line": "Bonafide and character certificates, with a number. A TC also needs the right to change students: the student leaves with it."
     },
+    "OPEN_AS": {
+      "name": "Open as another user",
+      "line": "Preview an eligible school login for support. The school admin grants this right to individual staff members."
+    },
     "CHANGE_SYLLABUS": {
       "name": "Change the syllabus",
       "line": "The chapters of each subject for each exam of every class. Staff of the class and families read it without this right."
+    },
+    "MANAGE_ADMISSIONS": {
+      "name": "Manage admissions",
+      "line": "Admission enquiries, from the first call to the form. Admitting a child needs Change students for the whole school too."
     }
   },
   "attendance": {
@@ -2797,6 +2862,7 @@
     "lessonsInPanel": "Who takes them is chosen in the school panel on a computer, under “Substitute teachers”."
   },
   "homework": {
+    "photoConflict": "The homework changed. Review the current photos and select any new photos again before saving.",
     "today": "Today",
     "tomorrow": "Tomorrow",
     "due": "Last day: {{day}}",
@@ -2847,6 +2913,14 @@
     "children": "Children",
     "noChildren": "There are no students in this class yet.",
     "hidden": "You cannot see the students of this class.",
+    "photos": "Homework photos",
+    "addPhotos": "Add photos",
+    "removePhoto": "Remove photo {{n}}",
+    "keepPhoto": "Keep photo {{n}}",
+    "photoAlt": "Homework photo {{n}}",
+    "photoHelp": "Up to 3 JPEG, PNG or WebP photos, 5 MB total.",
+    "photoCount": "{{n}} of {{max}} photos",
+    "photoWillBeRemoved": "Removed when you save",
     "other": "Check and remark for {{name}}",
     "remark": "Remark",
     "remarkHelp": "The family of this child sees it.",
@@ -3621,5 +3695,88 @@
     "noClass": "{{name}} has no class this year.",
     "myClasses": "My classes",
     "noOwnClass": "You do not teach a class this year."
+  },
+  "openAs": {
+    "twoStep": "First switch on two-step login in My account on the school panel.",
+    "title": "Open as another user",
+    "info": "Read only for up to 15 minutes. The person or the student’s parents will see your name and reason.",
+    "password": "Your own password",
+    "reason": "Reason for opening",
+    "search": "Student name or admission no.",
+    "start": "Open as {{name}}",
+    "viewing": "Viewing as {{name}}",
+    "stop": "Stop",
+    "ended": "This view has ended.",
+    "empty": "There are no pages you can view here.",
+    "stopFailed": "Closed on this device. The server could not confirm Stop. The session expires within 15 minutes.",
+    "history": "Open as sessions",
+    "auditWho": "{{opener}} viewing as {{target}}"
+  },
+  "admissions": {
+    "text": "Every family who asks about a place comes here, whether they call, come to the gate or write. Take each one a step further as the family comes closer.",
+    "add": "Add enquiry",
+    "show": "Show",
+    "view": {
+      "OPEN": "Open enquiries",
+      "ADMITTED": "Admitted",
+      "CLOSED": "Not coming"
+    },
+    "stageLabel": "Stage",
+    "stage": {
+      "NEW": "New enquiry",
+      "VISITED": "Visited the school",
+      "FORM_FILLED": "Form filled",
+      "ADMITTED": "Admitted",
+      "CLOSED": "Not coming"
+    },
+    "next": {
+      "NEW": "Visited the school",
+      "VISITED": "Form filled"
+    },
+    "admit": "Admit",
+    "formChange": "Change the form",
+    "close": "Not coming",
+    "openAgain": "Open again",
+    "counts": "Open: {{open}}. New, with no step yet: {{new}}.",
+    "none": {
+      "OPEN": "No open enquiries",
+      "ADMITTED": "Nobody has been admitted from an enquiry yet",
+      "CLOSED": "No enquiry is closed"
+    },
+    "noneText": "Add an enquiry when a family calls or comes to the gate.",
+    "child": "Child",
+    "childName": "Name of the child",
+    "classWanted": "Class wanted",
+    "asked": "Asked on",
+    "year": "School year",
+    "thisYear": "{{year}}, this year",
+    "nextYear": "{{year}}, next year",
+    "phoneHelp": "The parent's mobile number, 10 digits.",
+    "source": "How they came",
+    "sources": {
+      "VISIT": "At the school",
+      "PHONE": "Phone call",
+      "WEBSITE": "Website",
+      "REFERRED": "Another family told them",
+      "OTHER": "Other"
+    },
+    "notes": "Notes of the office",
+    "notesHelp": "Only the office sees them. Up to 500 letters.",
+    "editTitle": "Enquiry about {{name}}",
+    "formText": "What the family told you. The child gets a place only when you admit.",
+    "visitedAsk": "Has the family of {{name}} visited the school?",
+    "visitedSaid": "Marked as visited",
+    "closeAsk": "Is {{name}} not coming?",
+    "closeText": "The enquiry leaves the open list. You can open it again later.",
+    "closed": "Closed",
+    "openAsk": "Open the enquiry about {{name}} again?",
+    "opened": "Opened again",
+    "formTitle": "Admission form of {{name}}",
+    "formFilledText": "What the form says. It fills the student form when you admit.",
+    "formSaid": "The form is noted",
+    "admitTitle": "Admit {{name}}",
+    "admitText": "The student form, filled from the enquiry. Check it and the admission no. The child joins in {{year}}.",
+    "admitted": "{{name}} is added to class {{class}}. The admission no. and the student's code slip are ready to print.",
+    "yearOver": "The year {{year}} is over. Choose the year the child wants now."
   }
 }

@@ -5,14 +5,17 @@ import { Stack, router } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import { AppState } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import "@/i18n";
 import { startAlerts, startInboxPoll } from "@/alerts";
 import { useSending } from "@/attendance";
+import { isBusReminder, syncBusReminders } from "@/busReminders";
 import { pageOf } from "@/messages";
 import { syncPush, watchPush } from "@/push";
-import { SessionProvider, hasPassword, may, seesAnyWeek, seesAttendance, seesBus, seesChildLeave, seesFeeDesk, seesFees, seesHomework, seesResults, seesSyllabus, seesMyDays, seesMyLeave, seesParentRequests, seesTimetable, useSession, uses, worksHere } from "@/session";
+import { startPushSession } from "@/pushLifecycle";
+import { SessionProvider, hasPassword, may, seesAnyWeek, seesAttendance, seesBus, seesChildLeave, seesFeeDesk, seesFees, seesHomework, seesLibrary, seesResults, seesMyDays, seesMyLeave, seesParentRequests, seesTimetable, useSession, uses, worksHere, seesSyllabus } from "@/session";
 import { c } from "@/colors";
 
 void SplashScreen.preventAutoHideAsync();
@@ -34,32 +37,49 @@ AppState.addEventListener("change", (state) => focusManager.setFocused(state ===
 
 function Screens() {
   const me = useSession();
+  const { i18n } = useTranslation();
   const ready = !!me && !me.must_change_password;
+  const driver = !!me && uses(me, "BUSES") && me.roles.includes("DRIVER");
   const works = !!me && worksHere(me);
   // The app works without alerts, so a problem here stops nothing
   useEffect(() => {
     if (!ready) return;
     void startInboxPoll().catch(() => undefined);
-    void startAlerts().catch(() => undefined);
-    void syncPush().catch(() => undefined);
-    return watchPush();
+    return startPushSession(startAlerts, syncPush, watchPush);
   }, [ready]);
+  useEffect(() => {
+    if (!ready) return;
+    const sync = () => { void syncBusReminders(driver).catch(() => undefined); };
+    sync();
+    if (!driver) return;
+    const foreground = AppState.addEventListener("change", (state) => { if (state === "active") sync(); });
+    const interval = setInterval(() => { if (AppState.currentState === "active") sync(); }, 60_000);
+    return () => { foreground.remove(); clearInterval(interval); };
+  }, [driver, i18n.language, ready]);
   useSending(ready);
   const pressed = useLastNotificationResponse();
   useEffect(() => {
     if (!ready || !pressed) return;
     clearLastNotificationResponse();
-    const data = pressed.notification.request.content.data;
-    if (data?.screen === "inbox") {
+    const { identifier, content } = pressed.notification.request;
+    if (isBusReminder(identifier)) {
+      const trip = content.data?.busTrip;
+      if (driver && typeof trip === "number") {
+        void client.invalidateQueries({ queryKey: ["bus"] });
+        router.navigate({ pathname: "/bus", params: { trip } });
+      }
+      return;
+    }
+    if (content.data?.screen === "inbox") {
       void client.invalidateQueries({ queryKey: ["inbox"] });
       router.navigate("/notifications");
       return;
     }
-    const about = data?.about as About | undefined;
+    const about = content.data?.about as About | undefined;
     // The page can be open already, with what was there before the message
     void client.invalidateQueries({ queryKey: [about === "SUBSTITUTE" ? "timetable" : about === "PAYSLIP" ? "payslips" : about?.startsWith("STUDENT_") ? "studentLeave" : "leave"] });
     router.navigate(pageOf(me, about ?? null) ?? "/notifications");
-  }, [me, ready, pressed]);
+  }, [driver, me, ready, pressed]);
   return (
     <Stack screenOptions={{ headerShown: false, animation: "fade", contentStyle: { backgroundColor: c.ink } }}>
       <Stack.Protected guard={!me}>
@@ -103,6 +123,9 @@ function Screens() {
       </Stack.Protected>
       <Stack.Protected guard={ready && seesHomework(me)}>
         <Stack.Screen name="homework" />
+      </Stack.Protected>
+      <Stack.Protected guard={ready && seesLibrary(me)}>
+        <Stack.Screen name="library" />
       </Stack.Protected>
       <Stack.Protected guard={ready && seesFees(me)}>
         <Stack.Screen name="fees" />

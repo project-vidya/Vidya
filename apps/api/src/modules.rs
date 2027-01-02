@@ -54,6 +54,8 @@ pub enum Module {
     Assignments,
     /// Gradebook and report cards, always together
     Exams,
+    Library,
+    /// The platform's own content
     /// The syllabus of each class: chapters for each subject and exam
     Study,
     Transport,
@@ -74,7 +76,9 @@ pub enum Module {
     FeeReceipts,
     OnlinePayment,
     Admissions,
+    /// Families who ask about a place, and where each stands
     Enquiries,
+    /// The admission form of a family who wants the place
     AdmissionForms,
     /// An applicant becomes a student
     Enrolment,
@@ -91,7 +95,7 @@ impl Module {
         match self {
             Everyday | Lms | Transport | Support | Fees | Admissions | Staff => None,
             Attendance | Notices | Calendar => Some(Everyday),
-            Timetable | Assignments | Exams | Study => Some(Lms),
+            Timetable | Assignments | Exams | Library | Study => Some(Lms),
             Buses | BusStops => Some(Transport),
             Requests | Certificates | Ptm => Some(Support),
             FeeRecords | FeeReceipts | OnlinePayment => Some(Fees),
@@ -142,6 +146,7 @@ impl Module {
                     | Timetable
                     | Assignments
                     | Exams
+                    | Library
                     | Buses
                     | BusStops
                     | Requests
@@ -152,6 +157,9 @@ impl Module {
                     | Payroll
                     | FeeRecords
                     | FeeReceipts
+                    | Enquiries
+                    | AdmissionForms
+                    | Enrolment
             ),
         }
     }
@@ -348,6 +356,10 @@ async fn old_data(db: &SchoolDb, module: Module) -> Res<bool> {
         Module::FeeRecords => {
             let due = student_fees::Entity::find().limit(1);
             db.one(due).await?.is_some()
+        }
+        Module::Enquiries => {
+            let asked = admission_enquiries::Entity::find().limit(1);
+            db.one(asked).await?.is_some()
         }
         // Groups, parts that are not built, and those with nothing to look back at
         _ => false,

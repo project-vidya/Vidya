@@ -83,6 +83,7 @@ const config: ExpoConfig = {
       android: { fonts: [{ fontFamily: "Poppins", fontDefinitions: Object.entries(fonts).map(([name, weight]) => ({ path: poppins(name), weight })) }, { fontFamily: "Amita", fontDefinitions: [{ path: amita, weight: 700 }] }] },
       ios: { fonts: [...Object.keys(fonts).map(poppins), amita] },
     }],
+    ["expo-image-picker", { photosPermission: "Choose photos to attach to homework.", cameraPermission: false, microphonePermission: false }],
     // Android gets its Firebase configuration above. Keep the inbox poll for every build.
     ["expo-notifications", { icon: `${folder}/mark.png`, color: "#0A0C11", enableRemoteNotifications: false }],
     "expo-background-task",

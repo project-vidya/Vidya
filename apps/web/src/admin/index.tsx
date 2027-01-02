@@ -1,6 +1,6 @@
 import { startsFromClasses } from "@vidya/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Award, Banknote, ReceiptIndianRupee, IndianRupee, Bell, Bus, CalendarCheck, CalendarDays, CalendarMinus, CalendarOff, FileBadge, FileSpreadsheet, FileText, GraduationCap, History, IdCard, KeyRound, Layers, LayoutDashboard, ListOrdered, MessagesSquare, NotebookPen, School, ShieldCheck, Table2, UserRound, UserRoundCheck, UserRoundPen, UsersRound } from "lucide-react";
+import { Award, Banknote, Bell, Bus, CalendarCheck, CalendarDays, CalendarMinus, CalendarOff, FileBadge, FileSpreadsheet, FileText, GraduationCap, History, IdCard, IndianRupee, KeyRound, Layers, LayoutDashboard, LibraryBig, ListOrdered, MessagesSquare, NotebookPen, ReceiptIndianRupee, School, ShieldCheck, Table2, UserRound, UserRoundCheck, UserRoundPen, UserRoundPlus, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes } from "react-router";
 import { get, school } from "@/api";
@@ -9,6 +9,7 @@ import { Audit } from "@/common/Audit";
 import { Shell, type NavItem } from "@/common/Shell";
 import { localName } from "@/i18n";
 import { AccountPage } from "./Account";
+import { AdmissionsPage, useNewEnquiries } from "./Admissions";
 import { AttendancePage } from "./Attendance";
 import { BusesPage } from "./Buses";
 import { CalendarPage } from "./Calendar";
@@ -21,6 +22,7 @@ import { GradebookPage } from "./Gradebook";
 import { ReportCardsPage } from "./ReportCards";
 import { HomeworkPage } from "./Homework";
 import { ImportPage } from "./Import";
+import { LibraryPage } from "./Library";
 import { OpenAsHost, OpenAsSessions } from "./OpenAs";
 import { NotificationsPage } from "./Notifications";
 import { ParentRequestsPage, loadRequests } from "./ParentRequests";
@@ -55,9 +57,11 @@ function Panel() {
   // The server checks every one of these again. A part that is off has no line in the menu, but its page still opens to look at what is there
   const requests = useQuery({ queryKey: ["admin", "parent-requests", "waiting"], queryFn: () => loadRequests(false, { status: "WAITING", size: 1 }), enabled: may(me, "SEE_REQUESTS") && uses(me, "REQUESTS") });
   const certificates = useQuery({ queryKey: ["admin", "certificates", "waiting"], queryFn: () => loadCertificates(false, { state: "WAITING", size: 1 }), enabled: may(me, "ISSUE_CERTIFICATES") && uses(me, "CERTIFICATES") });
+  const enquiries = useNewEnquiries(may(me, "MANAGE_ADMISSIONS") && uses(me, "ENQUIRIES"));
   const work = [
     { show: startsFromClasses(me), path: "", icon: LayoutDashboard, text: "home", page: <StartPage /> },
     { show: may(me, "SEE_STUDENTS"), path: "students", icon: GraduationCap, text: "students", page: <StudentsPage /> },
+    { show: may(me, "MANAGE_ADMISSIONS"), path: "admissions", icon: UserRoundPlus, text: "admissions", page: <AdmissionsPage />, module: "ENQUIRIES" as const, count: enquiries.data?.new },
     { show: seesCodes(me), path: "codes", icon: IdCard, text: "codes", page: <CodesPage /> },
     { show: may(me, "SEE_ATTENDANCE"), path: "attendance", icon: CalendarCheck, text: "attendance", page: <AttendancePage />, module: "ATTENDANCE" as const },
     { show: may(me, "SEE_STUDENT_LEAVE"), path: "student-leave", icon: CalendarMinus, text: "studentLeave", page: <StudentLeavePage />, module: "ATTENDANCE" as const, count: students.data?.waiting },
@@ -69,6 +73,7 @@ function Panel() {
     { show: may(me, "SEE_MARKS"), path: "gradebook", icon: Award, text: "gradebook", page: <GradebookPage />, module: "EXAMS" as const },
     { show: may(me, "SEE_SCHOOL") || may(me, "SEE_STUDENTS"), path: "syllabus", icon: ListOrdered, text: "syllabus", page: <SyllabusPage />, module: "STUDY" as const },
     { show: may(me, "WRITE_REMARKS") || may(me, "PUBLISH_REPORT_CARDS"), path: "report-cards", icon: FileText, text: "reportCards", page: <ReportCardsPage />, module: "EXAMS" as const },
+    { show: may(me, "SEE_LIBRARY"), path: "library", icon: LibraryBig, text: "library", page: <LibraryPage />, module: "LIBRARY" as const },
     { show: may(me, "SEE_REQUESTS"), path: "parent-requests", icon: MessagesSquare, text: "parentRequests", page: <ParentRequestsPage />, module: "REQUESTS" as const, count: requests.data?.waiting },
     { show: may(me, "ISSUE_CERTIFICATES"), path: "certificates", icon: FileBadge, text: "certificates", page: <CertificatesPage />, module: "CERTIFICATES" as const, count: certificates.data?.waiting },
     { show: may(me, "SEE_FEES"), path: "fees", icon: IndianRupee, text: "fees", page: <FeesPages />, module: "FEE_RECORDS" as const, deep: true },

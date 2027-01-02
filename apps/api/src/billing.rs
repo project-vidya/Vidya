@@ -390,6 +390,10 @@ pub async fn make_bills(a: SuperAuth, Json(b): Json<MakeBills>) -> Res<Json<Bill
         let price = s.price.unwrap_or(PRICE);
         let amount = price * Decimal::from(students);
         let tax_amount = (amount * TAX_PERCENT / Decimal::ONE_HUNDRED).round_dp(2);
+        // Invoice amounts share the DECIMAL(12,2) database range.
+        if amount + tax_amount > Decimal::new(999_999_999_999, 2) {
+            return Err(bad("bill_total_wrong"));
+        }
         rows.push(subscription_invoices::ActiveModel {
             school_id: Set(s.school_id),
             invoice_no: Set(invoice_no(s.school_id, first)),
@@ -602,12 +606,73 @@ pub async fn my_bills(a: Auth) -> Res<Json<Vec<Bill>>> {
     Ok(Json(bills.map(|i| Bill::of(i, today)).collect()))
 }
 
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetSchoolPrice {
+    /// Rupees for one student and month. Explicit null restores the default for new invoices.
+    #[serde(deserialize_with = "Option::<Decimal>::deserialize")]
+    #[schema(required = true, value_type = Option<f64>)]
+    price: Option<Decimal>,
+}
+
+/// Change the agreed rate for new invoices. Existing invoices retain their recorded amount.
+#[utoipa::path(put, path = "/super/billing/schools/{id}/price", tag = "billing",
+    params(("id" = u64, Path)), request_body = SetSchoolPrice,
+    responses((status = 204), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
+pub async fn set_school_price(
+    a: SuperAuth,
+    Path(id): Path<u64>,
+    Json(b): Json<SetSchoolPrice>,
+) -> Res<StatusCode> {
+    use subscriptions::Column as Sub;
+    let maximum = Decimal::new(999_999_999_999, 2);
+    if b.price.is_some_and(|price| {
+        price < Decimal::ZERO || price > maximum || price.normalize().scale() > 2
+    }) {
+        return Err(bad("billing_price_wrong"));
+    }
+    let row =
+        a.db.one(subscriptions::Entity::find_by_id(id).lock_exclusive())
+            .await?
+            .ok_or(NOT_FOUND)?;
+    if row.price == b.price {
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    a.db.update(
+        subscriptions::Entity::update_many()
+            .col_expr(Sub::Price, Expr::value(b.price))
+            .filter(Sub::SchoolId.eq(id)),
+    )
+    .await?;
+    a.db.audit(
+        &a.actor,
+        "school_billing_price_changed",
+        "subscription",
+        None,
+        Some(id),
+        Change {
+            before: None,
+            after: Some(json!({"fields": ["price"]})),
+        },
+    )
+    .await?;
+    a.db.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn day(y: i32, m: u32, d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    #[test]
+    fn changing_a_price_requires_an_explicit_value_or_null() {
+        assert!(serde_json::from_value::<SetSchoolPrice>(json!({})).is_err());
+        let reset = serde_json::from_value::<SetSchoolPrice>(json!({"price": null})).unwrap();
+        assert_eq!(reset.price, None);
     }
 
     #[test]

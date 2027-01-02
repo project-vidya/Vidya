@@ -104,6 +104,10 @@ pub enum Permission {
     CollectFees,
     /// Fees of each class, making the dues, concessions, and reversing a payment
     ManageFees,
+    /// The copy catalog and circulation history
+    SeeLibrary,
+    /// Add or edit copies, and issue or return them
+    ManageLibrary,
     /// What parents wrote to the school, the answers and the notes of the office
     SeeRequests,
     /// Answer parents, write a note that stays in the office, and close a request
@@ -112,6 +116,9 @@ pub enum Permission {
     IssueCertificates,
     /// The chapters of each subject for each exam of a class. Staff of the class and families read it without
     ChangeSyllabus,
+    /// Admission enquiries, from the first call to the form. Admitting a child needs `ChangeStudents` too,
+    /// which `admissions.rs` asks for
+    ManageAdmissions,
     /// Holidays, events, and the weekly days off
     ChangeCalendar,
     /// Of every section and every teacher. A teacher sees the own week without it
@@ -226,10 +233,11 @@ impl Permission {
                 SeeSalaries,
                 SeeFees,
                 SeeRequests,
+                SeeLibrary,
             ],
             // Whoever adds a parent gets the first password, and so sees what a parent sees, also the
-            // attendance, the homework, the fees and what the parent wrote to the school. The search also
-            // finds people who work here
+            // attendance, homework, fees, library loans and what the parent wrote to the school. The
+            // search also finds people who work here
             LinkParents => &[
                 SeeStudents,
                 SeeParentPhones,
@@ -240,6 +248,7 @@ impl Permission {
                 SeeHomework,
                 SeeFees,
                 SeeRequests,
+                SeeLibrary,
             ],
             // Naming a teacher gives that teacher rights for the section
             ChangeClasses => &[
@@ -290,8 +299,11 @@ impl Permission {
             // A certificate prints the details of the student. The TC, which ends the student's place,
             // needs `ChangeStudents` too, which `certificates.rs` asks for
             IssueCertificates => &[SeeStudents, SeePrivateDetails, SeeSchool],
+            ManageLibrary => &[SeeLibrary],
             // Classes, subjects and exams are chosen from a list
             ChangeSyllabus => &[SeeSchool],
+            // An enquiry is for a class chosen from a list
+            ManageAdmissions => &[SeeSchool],
             // A payment is taken for a student found in a list
             CollectFees => &[SeeFees, SeeStudents],
             // Fees are set for the classes of a year, concessions for a student
@@ -318,7 +330,9 @@ impl Permission {
             SeeRequests | AnswerRequests => Some(Module::Requests),
             IssueCertificates => Some(Module::Certificates),
             ChangeSyllabus => Some(Module::Study),
+            ManageAdmissions => Some(Module::Enquiries),
             SeeFees | CollectFees | ManageFees => Some(Module::FeeRecords),
+            SeeLibrary | ManageLibrary => Some(Module::Library),
             _ => None,
         }
     }
@@ -341,7 +355,7 @@ fn start(role: Role, permission: Permission) -> Reach {
             Role::Principal,
             SeeLog | SeeAttendance | SeeStudentLeave | SeeHomework | SeeTimetable | SeeStaffLeave
             | SeeMarks | LockMarks | PublishReportCards | SeeFees | SeeRequests | AnswerRequests
-            | ChangeSyllabus,
+            | SeeLibrary | ManageLibrary | ChangeSyllabus | ManageAdmissions,
         ) => Reach::School,
         (
             Role::Principal | Role::Accountant,
