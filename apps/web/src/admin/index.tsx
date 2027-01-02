@@ -16,6 +16,7 @@ import { CalendarPage } from "./Calendar";
 import { CertificatesPage, loadCertificates } from "./Certificates";
 import { PtmPage } from "./Ptm";
 import { ClassPage } from "./Classes";
+import { ClassTestsPage } from "./ClassTests";
 import { CodesPage, seesCodes } from "./Codes";
 import { StartPage } from "./Dashboard";
 import { FeesPages } from "./Fees";
@@ -97,7 +98,11 @@ function Panel() {
   ].filter((p) => p.show);
   const inMenu = work.filter((p) => (!p.module || uses(me, p.module)) && (!p.also || uses(me, p.also)));
   // Opened from the first page, so without a line of its own
-  const inside = startsFromClasses(me) ? [{ path: "class", page: <ClassPage />, deep: false }] : [];
+  const inside = [
+    ...(startsFromClasses(me) ? [{ path: "class", page: <ClassPage />, deep: false }] : []),
+    // From the page of a class or the gradebook
+    ...(may(me, "SEE_MARKS") ? [{ path: "class-tests", page: <ClassTestsPage />, deep: false }] : []),
+  ];
   const account = { path: "account", icon: UserRound, text: "account", page: <AccountPage onlyPage={inMenu.every((p) => p.path === "calendar")} />, count: undefined, deep: false };
   const items: NavItem[] = [...inMenu, account].map((p) => ({ to: `/admin/${p.path}`.replace(/\/$/, ""), text: t(`nav.${p.text}`), icon: p.icon, count: p.count, deep: p.deep }));
   return (
