@@ -4,6 +4,8 @@ White-label school platform. `apps/api` Rust (Axum, SeaORM, MySQL), `apps/web` R
 
 Now in work on 02/01/2027. Codex submitted the PTM integration for review on `ptm` (PR #49), including booking during school year changes. See [PTM](docs/PTM.md). Please avoid duplicating this work.
 
+Also in work on 02/01/2027 (Claude, branch `gaps`): class tests on the panel, copying a gradebook's set-up from another class or year, and PDFs of fee receipts and certificates (panel and phone). Please avoid duplicating this work.
+
 Payroll, the third part of the group Staff, is built in a first version: `docs/PAYROLL.md`. Its rates and rules wait for an accountant: do not change one because it looks wrong, ask the owner.
 
 ## Commands
