@@ -2111,7 +2111,7 @@ async fn push_demo_uses_the_current_device_and_only_unread_deliveries() {
         models::{Role, device_tokens as d, jobs as j},
         push::{DemoResult, run_demo_once},
     };
-    let app = app(147).await;
+    let app = app(148).await;
     let session = Arc::new(Settings::from_env().await.unwrap());
     let school = "PUSH01";
     let other_school = "PUSH02";
@@ -2273,7 +2273,7 @@ async fn push_demo_checks_child_links_again_after_an_attendance_message() {
         models::{guardians as g, student_guardians as l},
         push::{DemoResult, run_demo_once},
     };
-    let app = app(148).await;
+    let app = app(149).await;
     let school = "PUSH03";
     let (admin, section, _) = school_with_days(&app, school).await;
     let (student, _, mother) = pupil(&app, &admin, "1", "A", "Geeta").await;

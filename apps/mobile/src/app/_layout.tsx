@@ -12,9 +12,9 @@ import "@/i18n";
 import { startAlerts, startInboxPoll } from "@/alerts";
 import { useSending } from "@/attendance";
 import { isBusReminder, syncBusReminders } from "@/busReminders";
-import { pageOf } from "@/messages";
 import { syncPush, watchPush } from "@/push";
 import { startPushSession } from "@/pushLifecycle";
+import { pageOf } from "@/messages";
 import { SessionProvider, hasPassword, may, seesAnyWeek, seesAttendance, seesBus, seesChildLeave, seesFeeDesk, seesFees, seesHomework, seesLibrary, seesResults, seesMyDays, seesMyLeave, seesParentRequests, seesTimetable, useSession, uses, worksHere, seesSyllabus } from "@/session";
 import { c } from "@/colors";
 

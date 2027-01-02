@@ -11,7 +11,7 @@ Use this tracker to pick remaining work and record its status. Feature documents
 | Merged | Driver trip start reminder | PR #43; full CI passed |
 | Merged | Per-school monthly billing price | PR #45; full CI passed |
 | Merged | Library catalog, lending, returns and family loans | PR #47; full CI passed |
-| In review | Push notification delivery | [Draft PR #48](PUSH.md) on `notification-push`. Codex is integrating Android registration and the demo worker with main. Live Firebase delivery remains pending. |
+| In review | Push notification delivery | Draft PR #48; Android registration and a durable demo worker, with live Firebase delivery pending |
 | Merged | Subject syllabus and exam chapters | PR #44 |
 | Merged | Family requests, certificates and transfer certificates | PR #39 |
 | In progress | Admissions merged; new school year active | PR #50 merged; PR #52 active |
@@ -44,6 +44,8 @@ See [Homework](ASSIGNMENTS.md).
 See [Bus stops](BUS_STOPS.md). Closed-app delivery depends on push work below.
 
 ### Push delivery
+
+[Android demo registration and delivery](PUSH.md) are in review on `notification-push` (#48). The branch includes bus reminders and inbox polling. Live delivery is pending.
 
 - [ ] Implement demo-mode push registration, send, token refresh/removal and failure handling for existing notification kinds, while preserving school, recipient and permission scoping.
 - [ ] Cover attendance alerts, homework/request messages and existing bus alerts. Keep polling as the fallback when push is unavailable.
