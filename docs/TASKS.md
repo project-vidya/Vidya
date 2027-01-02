@@ -6,6 +6,7 @@ Use this tracker to pick remaining work and record its status. Feature documents
 
 | Status | Task | Branch or pull request |
 | --- | --- | --- |
+| In progress | Teacher and family workflows on Android | `phone-usability` |
 | Merged | Open as another user | PR #41; full CI passed |
 | Merged | Homework photo attachments, teacher uploads and family viewing | PR #42; full CI passed |
 | Merged | Driver trip start reminder | PR #43; full CI passed |
