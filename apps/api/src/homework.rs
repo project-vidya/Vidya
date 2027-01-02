@@ -1045,7 +1045,7 @@ async fn seen_days(
     let mut seen = BTreeMap::new();
     for row in db.all(q).await? {
         let at = seen.entry(row.set_on).or_insert(row.seen_at);
-        *at = (*at).max(row.seen_at);
+        *at = std::cmp::max(*at, row.seen_at);
     }
     if seen.is_empty() {
         return Ok(vec![]);
@@ -1215,7 +1215,7 @@ pub async fn mark_seen(a: Auth, Json(b): Json<SeenDay>) -> Res<StatusCode> {
     let (_, all) = of_child(db, year.id, student).await?.ok_or(NOT_FOUND)?;
     let that_day = all.filter(on_day(b.day)).order_by_desc(H::CreatedAt);
     let latest = db.one(that_day).await?.ok_or(NOT_FOUND)?.created_at;
-    let seen_at = tapped.max(latest);
+    let seen_at = std::cmp::max(tapped, latest);
     let q = homework_seen::Entity::find()
         .filter(Seen::StudentId.eq(student))
         .filter(Seen::SetOn.eq(b.day))
