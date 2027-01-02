@@ -15135,7 +15135,11 @@ async fn families_mark_the_diary_and_the_check_stays_what_counts() {
         .collect();
     db.insert_many(pages).await.unwrap();
     db.commit().await.unwrap();
-    let mark = async || put("/me/homework/seen", &geeta, seen(one, day)).await.status;
+    let mark = async || {
+        put("/me/homework/seen", &geeta, seen(one, day))
+            .await
+            .status
+    };
     assert_eq!(mark().await, 204);
     let db = school_db(school).await;
     let q = homework_seen::Entity::update_many()
