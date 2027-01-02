@@ -14,7 +14,7 @@ Use this tracker to pick remaining work and record its status. Feature documents
 | In review | Push notification delivery | Draft PR #48; Android registration and a durable demo worker, with live Firebase delivery pending |
 | Merged | Subject syllabus and exam chapters | PR #44 |
 | Merged | Family requests, certificates and transfer certificates | PR #39 |
-| In progress | Admissions merged; new school year active | PR #50 merged; PR #52 active |
+| In progress | Admissions merged; new school year active | PR #50 merged; PR #52 active, including syllabus retry checks |
 
 ## Application work
 

@@ -26908,6 +26908,74 @@ async fn new_year_copies_module_data_only_when_enabled_and_authorized() {
 }
 
 #[tokio::test]
+async fn new_year_retries_only_missing_lists_for_offered_subjects() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
+    use vidya_api::models::syllabus_chapters::{Column, Entity};
+
+    let app = app(126).await;
+    let school = "YEAR11";
+    let (admin, _, _) = school_with_sections(&app, school).await;
+    let class = class_id(&app, &admin, "5").await;
+    let year = year_now(&app, &admin).await;
+    let kept = subject_of_nobody(&app, &admin, "Hindi").await;
+    let dropped = subject_of_nobody(&app, &admin, "Music").await;
+    let subjects = format!("/classes/{class}/subjects");
+    let b = of_class(year, &[(kept, false), (dropped, false)]);
+    ok(&app, "PUT", &subjects, &admin, b).await;
+    let exam = exam_of(&app, &admin, class, None, "Term").await;
+    let path = format!("/classes/{class}/syllabus");
+    let mut saved = get(&app, &path, &admin).await;
+    let b = chapters(kept, None, &["Original"], &saved["version"]);
+    saved = ok(&app, "PUT", &path, &admin, b).await;
+    let b = chapters(kept, Some(exam), &["A", "B"], &saved["version"]);
+    saved = ok(&app, "PUT", &path, &admin, b).await;
+    let b = chapters(dropped, None, &["Omit"], &saved["version"]);
+    saved = ok(&app, "PUT", &path, &admin, b).await;
+
+    let next = ok(&app, "POST", "/years", &admin, json!({})).await["id"]
+        .as_u64()
+        .unwrap();
+    let b = of_class(next, &[(kept, false)]);
+    ok(&app, "PUT", &subjects, &admin, b).await;
+    let step = format!("/years/{next}/steps/SUBJECTS");
+    let copied = async || {
+        let db = school_db(school).await;
+        let q = Entity::find()
+            .filter(Column::AcademicYearId.eq(next))
+            .order_by_asc(Column::Id);
+        db.all(q).await.unwrap()
+    };
+    ok(&app, "POST", &step, &admin, json!({})).await;
+    let first = copied().await;
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].title, "Original");
+
+    // A later change in the old year must not replace the target list on a retry.
+    let b = chapters(kept, None, &["Changed"], &saved["version"]);
+    ok(&app, "PUT", &path, &admin, b).await;
+    let book = format!("/classes/{class}/gradebook");
+    let b = json!({ "year": next, "grade_scale_id": null });
+    let id = ok(&app, "PUT", &book, &admin, b).await["id"].clone();
+    let exams = format!("/gradebooks/{id}/exams");
+    let b = json!({ "name": "Term", "name_hi": null, "weight": 50 });
+    let new_exam = ok(&app, "POST", &exams, &admin, b).await["id"].as_u64();
+    assert!(new_exam.is_some());
+    for _ in 0..2 {
+        ok(&app, "POST", &step, &admin, json!({})).await;
+        let rows = copied().await;
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].id, first[0].id);
+        assert_eq!(rows[0].title, "Original");
+        assert!(rows.iter().all(|r| r.subject_id == kept));
+        assert!(rows[1..].iter().all(|r| r.exam_id == new_exam));
+        let titles = rows[1..].iter().map(|r| (r.position, r.title.as_str()));
+        let mut titles: Vec<_> = titles.collect();
+        titles.sort_unstable();
+        assert_eq!(titles, [(1, "A"), (2, "B")]);
+    }
+}
+
+#[tokio::test]
 async fn new_year_fee_roster_waits_until_start() {
     use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
     use vidya_api::models::{student_enrollments as en, student_optional_fees as of};

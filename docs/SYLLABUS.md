@@ -12,7 +12,7 @@ and its defaults. Module: `STUDY`, now called Syllabus, a part of the group Lear
 | 2 | Who keeps it? | Those with "Change the syllabus" (admin and principal at the start), on the panel. A whole list is saved at once; a list someone else changed in the meantime is refused |
 | 3 | Who reads it? | Staff who see the school, teachers of a section of the class, and families: a parent for each own child, a student the own one, and only the subjects the child takes |
 | 4 | Limits | Up to 60 chapters in a list, each up to 200 letters. Only subjects of the class and exams of its gradebook |
-| 5 | A new year | Nothing is copied by itself. `syllabus::copy_to(db, from, to)` copies a year's lists to the next one, for stream S7 (new year) to call |
+| 5 | A new year | Step 5 of [the new year](NEW_YEAR.md) copies missing lists for subjects offered in the new year. Exams match by name within a class. Repeat the step after adding an exam to fill its lists without replacing any existing list. |
 | 6 | Progress | Not built: no ticking of chapters as done, and no messages when a syllabus changes |
 
 ## Data

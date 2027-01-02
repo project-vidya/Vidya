@@ -17,6 +17,8 @@ pick them", for the plan of wave 3 and its defaults.
 | 6 | Fees | "Do this step" copies each fee of each class with its cycle, amount, last day and late fee, where the new year has none of that head. Choose who takes optional fees and press “Make dues” after the new year starts. Copying fees needs “Manage fees” for the whole school. A school that does not keep fees in Vidya only marks it done |
 | 7 | Start | Locked until all six are done. Cannot be undone. Last year's attendance, homework and marks stay to read |
 
+If you set up an exam after copying subjects, run step 5 again. It adds missing chapter lists for subjects the class offers in the new year. It keeps any list already present for that class, subject and exam, including whole-year lists.
+
 Each step copies only into the new year and only what is not there yet, so the current year stays as it was, and a step can be
 done again after a change. A step can be completed while its module is off and leaves that module’s records alone. Who did each step and when is kept, and the log says what was copied.
 

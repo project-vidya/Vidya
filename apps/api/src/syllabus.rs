@@ -434,18 +434,24 @@ pub async fn mine(a: Auth, Query(q): Query<MySyllabusQuery>) -> Res<Json<Vec<Chi
 
 // ── A new year ──────────────────────────────────────────────────────────────
 
-/// Copies the syllabus of every class from one year into the next, for the new school year (stream S7):
-/// the lists for the whole year as they are, and those of an exam to the exam of the same name in the new
-/// gradebook of the class. A class that has a syllabus in the new year already keeps it. The caller holds
-/// the years.
+/// Copy missing lists only for subjects offered in the target year. Match exams by name so another
+/// run after setting up a gradebook can add its lists without replacing earlier work. The caller
+/// holds the year lock.
 pub(crate) async fn copy_to(db: &SchoolDb, from: u64, to: u64) -> Res<u64> {
+    let offered = crate::class_subjects::offerings(db, to).await?;
     let q = syllabus_chapters::Entity::find().filter(Ch::AcademicYearId.eq(from));
-    let old = db.all(q).await?;
+    let mut old = db.all(q).await?;
+    old.retain(|r| offered.contains(&(r.class_id, r.subject_id)));
     let q = syllabus_chapters::Entity::find().filter(Ch::AcademicYearId.eq(to));
-    let there: HashSet<u64> = db.all(q).await?.into_iter().map(|r| r.class_id).collect();
+    let there: HashSet<_> = db
+        .all(q)
+        .await?
+        .into_iter()
+        .map(|r| (r.class_id, r.subject_id, r.exam_id))
+        .collect();
     let classes: HashSet<u64> = old.iter().map(|r| r.class_id).collect();
     let mut rows = vec![];
-    for class in classes.into_iter().filter(|c| !there.contains(c)) {
+    for class in classes {
         let before: HashMap<u64, String> = exams_of(db, from, class)
             .await?
             .into_iter()
@@ -465,6 +471,9 @@ pub(crate) async fn copy_to(db: &SchoolDb, from: u64, to: u64) -> Res<u64> {
                     None => continue,
                 },
             };
+            if there.contains(&(class, r.subject_id, exam)) {
+                continue;
+            }
             rows.push(syllabus_chapters::ActiveModel {
                 academic_year_id: Set(to),
                 class_id: Set(class),

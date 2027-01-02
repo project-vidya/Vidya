@@ -83,6 +83,13 @@ fn of_year(year: u64) -> Select<class_subjects::Entity> {
     class_subjects::Entity::find().filter(Cs::AcademicYearId.eq(year))
 }
 
+/// The class and subject pairs that a syllabus can refer to in the target year.
+pub(crate) async fn offerings(db: &SchoolDb, year: u64) -> Res<HashSet<(u64, u64)>> {
+    let rows = db.all(of_year(year)).await?;
+    let pairs = rows.into_iter().map(|r| (r.class_id, r.subject_id));
+    Ok(pairs.collect())
+}
+
 /// What each class has in a year.
 fn by_class(rows: &[class_subjects::Model]) -> HashMap<u64, OfClass> {
     let mut all: HashMap<u64, OfClass> = HashMap::new();
