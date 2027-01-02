@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import type { ClassCard, Coming } from "./classes";
 import type { Schema } from "./client";
 import {
+  startsWithChild, todayStatus,
   aboutChild, extraToday, givenThisWeek, glance, homeBlocks, laterLine, newCirculars, rolesAs, splitTiles, takenText, takesAttendance, todayHomework, todayLast, todayMark, homeAs, usesBoth, weekStart,
 } from "./home";
 import { textSettings } from "./text";
@@ -16,6 +17,27 @@ const me = (roles: Schema["Role"][], rights: Schema["Permission"][] = []): Me =>
 
 // A Wednesday
 const TODAY = "2026-12-30";
+
+test("a teacher visiting a child's home opens the child pages, but a class link still opens that class", () => {
+  const both = me(["TEACHER", "PARENT"]);
+  expect(startsWithChild(both, "family")).toBe(true);
+  expect(startsWithChild(both, "family", 8)).toBe(false);
+  expect(startsWithChild(both, "staff")).toBe(false);
+  expect(startsWithChild(both, undefined)).toBe(false);
+  expect(startsWithChild(me(["TEACHER"]), "family")).toBe(false);
+  expect(startsWithChild(me(["STUDENT"]), undefined)).toBe(true);
+  expect(startsWithChild(me(["PARENT"]), "staff")).toBe(true);
+});
+
+test("Today distinguishes waiting, failed, offline and background refresh from a successful empty result", () => {
+  const done = { isPending: false, isError: false, isPaused: false, isFetching: false };
+  expect(todayStatus(done)).toBe("ready");
+  expect(todayStatus({ ...done, isFetching: true })).toBe("ready");
+  expect(todayStatus({ ...done, isPending: true, isFetching: true })).toBe("loading");
+  expect(todayStatus({ ...done, isPending: true, isPaused: true })).toBe("retry");
+  expect(todayStatus({ ...done, isError: true })).toBe("retry");
+  expect(todayStatus({ ...done, isError: true, isFetching: true })).toBe("loading");
+});
 
 test("a login that is staff and family chooses, all others have one way", () => {
   const both = me(["TEACHER", "PARENT"]);

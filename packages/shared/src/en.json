@@ -1577,6 +1577,7 @@
     "copy_wrong": "Only the set-up of another class of the same year, or of this class in an earlier year, can be copied."
   },
   "fees": {
+    "receiptUnavailable": "This receipt is unavailable. You can check the payment in Fees.",
     "tab": {
       "dues": "Who has to pay",
       "desk": "Fee desk",
@@ -1870,6 +1871,8 @@
     "syllabus": "Syllabus"
   },
   "homes": {
+    "couldNotLoad": "Couldn’t load this update.",
+    "noHomeworkToday": "No homework today",
     "useAs": "Use the app as",
     "parentOf": "Parent of {{name}}",
     "today": "Today, {{day}}",
@@ -1915,6 +1918,11 @@
     "requests": "Requests from parents: {{n}}"
   },
   "notify": {
+    "readAll": "Mark all as read ({{n}})",
+    "readScope": "Includes both tabs and older messages.",
+    "readOlder": "Includes older messages.",
+    "chooseChild": "Which child is this for?",
+    "moreMayFollow": "Older messages may be on the next page.",
     "none": "No circulars yet",
     "noneText": "Messages from the school come here.",
     "noneSent": "Nothing sent yet",
@@ -2984,6 +2992,7 @@
     "lessonsInPanel": "Who takes them is chosen in the school panel on a computer, under “Substitute teachers”."
   },
   "homework": {
+    "noSection": "You can’t give homework to this class. Check with the school office.",
     "photoConflict": "The homework changed. Review the current photos and select any new photos again before saving.",
     "today": "Today",
     "tomorrow": "Tomorrow",
@@ -3139,6 +3148,9 @@
     "noStudents": "No student of this section takes this subject."
   },
   "termMarks": {
+    "fix": "Fix errors ({{n}})",
+    "newer": "The saved marks have changed. Your edits are still here. Check them before loading the latest marks.",
+    "discard": "Discard edits and reload",
     "title": "Term exam marks",
     "line": "Half-yearly and annual marks of your subject",
     "noBook": "No gradebook for this class yet",

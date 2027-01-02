@@ -348,14 +348,14 @@ export function Problem({ error, retry }: { error: unknown; retry: () => void })
 export const Loading = () => <View style={s.middle}><ActivityIndicator color={c.ink} size="large" /></View>;
 
 /** A sheet from the bottom, for small questions and choices. */
-export function Popup({ open, title, onClose, children }: { open: boolean; title: string; onClose: () => void; children: ReactNode }) {
+export function Popup({ open, title, onClose, children, bounded }: { open: boolean; title: string; onClose: () => void; children: ReactNode; bounded?: boolean }) {
   const { t } = useTranslation();
-  const { bottom } = useSafeAreaInsets();
+  const { top, bottom } = useSafeAreaInsets();
   return (
     <Modal visible={open} transparent statusBarTranslucent navigationBarTranslucent animationType="fade" onRequestClose={onClose}>
       <KeyboardAvoidingView behavior="padding" style={s.shade}>
         <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel={t("app.close")} onPress={onClose} />
-        <Comes how="up" ms={380} style={[s.sheet, { marginBottom: bottom + 12 }]} accessibilityViewIsModal>
+        <Comes how="up" ms={380} style={[s.sheet, { marginBottom: bottom + 12 }, bounded && { flexShrink: 1, marginTop: top + 32 }]} accessibilityViewIsModal>
           <View style={s.grip} />
           <Heading>{title}</Heading>
           {children}

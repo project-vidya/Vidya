@@ -77,7 +77,7 @@ export default function Home() {
   // Without a class, or without internet, the tiles lead on
   const inClasses = shows("classes") && (classes.isPending || !!classes.data?.classes.length);
   const phone = me.school.phone;
-  const sends = may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES");
+  const sends = use === "staff" && may(me, "SEND_NOTIFICATIONS") && uses(me, "NOTICES");
   // A part comes on home once it is built and the school has it: no tile says "Soon"
   const all = parts.filter((x) => x.to && is(...x.roles.filter((r) => !inClasses || besides.includes(r))) && (!x.module || uses(me, x.module)) && (!x.who || x.who(me)));
   const { shown, more } = splitTiles(use === "family" ? todayLast(all) : all);
@@ -117,7 +117,7 @@ export default function Home() {
       refreshControl={usePull(() => client.refetchQueries())}
     >
       {usesBoth(me) && <UseAs use={use} onUse={setAs} />}
-      <Unsent />
+      {(use === "staff" || !usesBoth(me)) && <Unsent />}
       {blocks.map(at)}
     </Screen>
   );
@@ -139,8 +139,15 @@ function Tiles({ shown, more }: { shown: Part[]; more: Part[] }) {
         {shown.map(({ key, text = key, to }, i) => <Tile key={text} icon={icons[key]} text={t(`home.${text}`)} big={i < 2} onPress={() => go(to)} />)}
       </Rise>
       {more.length > 0 && <Button kind="quiet" text={t("homes.more")} onPress={() => setOpen(true)} />}
-      <Popup open={open} title={t("homes.moreTitle")} onClose={() => setOpen(false)}>
-        <View style={s.more}>{more.map(({ key, text = key, to }) => <Card key={text} icon={icons[key]} text={t(`home.${text}`)} onPress={() => go(to)} />)}</View>
+      <Popup open={open} title={t("homes.moreTitle")} onClose={() => setOpen(false)} bounded>
+        <ScrollView contentContainerStyle={s.more}>
+          {more.map(({ key, text = key, to }) => (
+            <View key={text} style={s.pair}>
+              <Card icon={icons[key]} text={t(`home.${text}`)} onPress={() => go(to)} />
+            </View>
+          ))}
+        </ScrollView>
+        <Button kind="quiet" text={t("app.close")} onPress={() => setOpen(false)} />
       </Popup>
     </View>
   );
@@ -156,7 +163,7 @@ function UseAs({ use, onUse }: { use: "staff" | "family"; onUse: (use: "staff" |
   return (
     <View style={s.part}>
       <T kind="small" color={c.muted}>{t("homes.useAs")}</T>
-      <View style={s.pair} accessibilityRole="radiogroup">
+      <View style={[s.pair, s.wrap]} accessibilityRole="radiogroup">
         <Choice text={t(`role.${staff}`)} on={use === "staff"} onPress={() => onUse("staff")} />
         <Choice text={family} on={use === "family"} onPress={() => onUse("family")} />
       </View>
@@ -394,6 +401,7 @@ const s = StyleSheet.create({
   more: { gap: 12 },
   glance: { borderRadius: 32, borderCurve: "continuous", padding: 22, gap: 4, overflow: "hidden" },
   pair: { flexDirection: "row", gap: 12 },
+  wrap: { flexWrap: "wrap" },
   big: { fontSize: 36, lineHeight: 44 },
   name: { maxWidth: "70%" },
   dots: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 },

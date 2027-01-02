@@ -1,4 +1,4 @@
-import { byDay, errorText, familyLine, get, givenText, localName, type Schema } from "@vidya/shared";
+import { byDay, errorText, familyLine, get, givenText, isFamily, localName, startsWithChild, type Schema } from "@vidya/shared";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import Check from "lucide-react-native/icons/check";
@@ -15,20 +15,21 @@ import { c } from "@/colors";
 import { Body, codeOf, LastDay, Noted, nextPage, rowsOf, useNotSaved } from "@/homework";
 import { icons } from "@/icons";
 import { Who } from "@/MonthGrid";
-import { may, useChild, useMe } from "@/session";
+import { may, useAs, useChild, useMe } from "@/session";
 import { TopBar } from "@/TopBar";
 import { Box, Button, Choice, ErrorLine, Heading, Loading, Picture, Problem, Screen, T, usePull } from "@/ui";
 
 /** Teachers set and check, families look. With `id` it is the page of one, with `form` the one to set or change it. `section`: for this class. */
 export default function Homework() {
   const { t } = useTranslation();
-  const { id, form, section: asked } = useLocalSearchParams<{ id?: string; form?: string; section?: string }>();
+  const { id, form, section: asked, view } = useLocalSearchParams<{ id?: string; form?: string; section?: string; view?: string }>();
   /** Opened from a class */
   const section = Number(asked) || undefined;
   const me = useMe();
   const teaches = may(me, "SEE_HOMEWORK");
-  const both = teaches && me.roles.some((r) => r === "PARENT" || r === "STUDENT");
-  const [children, setChildren] = useState(!teaches);
+  const both = teaches && isFamily(me);
+  const [as] = useAs();
+  const [children, setChildren] = useState(!teaches || startsWithChild(me, view === "family" ? "family" : as, section));
   if (teaches && form) return <AssignmentForm id={id ? Number(id) : undefined} section={section} />;
   if (teaches && id) return <Assignment key={id} id={Number(id)} />;
   const top = both && (
