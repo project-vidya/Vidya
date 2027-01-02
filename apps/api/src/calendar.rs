@@ -35,6 +35,24 @@ use student_enrollments::Column as En;
 use utoipa::{IntoParams, ToSchema};
 
 const ENTRIES_MAX: u64 = 300;
+
+/// The yearly limit covers all kinds of entries. Callers hold the year and admins.
+pub(crate) async fn check_entry_limit(
+    db: &SchoolDb,
+    year: &academic_years::Model,
+    own: Option<u64>,
+    adding: u64,
+) -> Res<()> {
+    let mut others =
+        calendar_entries::Entity::find().filter(C::FromDate.between(year.starts_on, year.ends_on));
+    if let Some(id) = own {
+        others = others.filter(C::Id.ne(id));
+    }
+    if db.count(others).await? + adding > ENTRIES_MAX {
+        return Err(bad("too_many_rows"));
+    }
+    Ok(())
+}
 /// Letters of a title
 const NAME_MAX: usize = 100;
 
@@ -666,14 +684,7 @@ impl SaveEntry {
         if classes.len() != wanted.len() {
             return Err(NOT_FOUND);
         }
-        let mut others = calendar_entries::Entity::find()
-            .filter(C::FromDate.between(year.starts_on, year.ends_on));
-        if let Some(own) = own {
-            others = others.filter(C::Id.ne(own));
-        }
-        if db.count(others).await? >= ENTRIES_MAX {
-            return Err(bad("too_many_rows"));
-        }
+        check_entry_limit(db, &year, own, 1).await?;
         let said = Said {
             kind: self.kind,
             title,
@@ -913,6 +924,82 @@ pub async fn delete_entry(a: Auth, Path(id): Path<u64>) -> Res<StatusCode> {
     .await?;
     a.db.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+// ── Entries of other parts ──────────────────────────────────────────────────
+
+/// An event that another part adds with what it saves, such as a PTM: for the whole school, or for one
+/// class. It sends no message, the part sends its own. An event closes no day, so substitutes stay as they
+/// are. The caller holds `shared_year`, then `locked_admins`, as whoever changes an entry.
+pub(crate) async fn add_event(
+    a: &Auth,
+    title: String,
+    title_hi: Option<String>,
+    on: NaiveDate,
+    class: Option<u64>,
+) -> Res<u64> {
+    let db = &a.db;
+    let year = year_on(db, on).await?.ok_or(bad("day_outside_year"))?;
+    let q =
+        calendar_entries::Entity::find().filter(C::FromDate.between(year.starts_on, year.ends_on));
+    if db.count(q).await? >= ENTRIES_MAX {
+        return Err(bad("too_many_rows"));
+    }
+    let row = calendar_entries::ActiveModel {
+        kind: Set(EntryKind::Event),
+        title: Set(title.clone()),
+        title_hi: Set(title_hi.clone()),
+        from_date: Set(on),
+        to_date: Set(on),
+        created_by: Set(Some(a.user.id)),
+        ..Default::default()
+    };
+    let id = db.insert(row).await?;
+    if let Some(class) = class {
+        let link = calendar_entry_classes::ActiveModel {
+            entry_id: Set(id),
+            class_id: Set(class),
+            ..Default::default()
+        };
+        db.insert_many(vec![link]).await?;
+    }
+    let after = json!({ "kind": EntryKind::Event, "title": title, "title_hi": title_hi,
+        "from_date": on, "to_date": on, "class_id": class });
+    db.audit(
+        &a.actor,
+        "calendar_added",
+        "calendar_entry",
+        Some(id),
+        None,
+        Some(after),
+    )
+    .await?;
+    Ok(id)
+}
+
+/// Takes away an entry that `add_event` added, if it is still there. The same holds as there.
+pub(crate) async fn remove_event(a: &Auth, id: u64) -> Res<()> {
+    let db = &a.db;
+    let q = calendar_entries::Entity::find_by_id(id);
+    let Some(row) = db.one(q).await? else {
+        return Ok(());
+    };
+    let q = calendar_entry_classes::Entity::delete_many().filter(L::EntryId.eq(id));
+    db.delete(q).await?;
+    db.delete(calendar_entries::Entity::delete_many().filter(C::Id.eq(id)))
+        .await?;
+    let before = json!({ "kind": row.kind, "title": row.title, "title_hi": row.title_hi,
+        "from_date": row.from_date, "to_date": row.to_date });
+    db.audit(
+        &a.actor,
+        "calendar_deleted",
+        "calendar_entry",
+        Some(id),
+        Some(before),
+        None,
+    )
+    .await?;
+    Ok(())
 }
 
 #[derive(Deserialize, ToSchema)]

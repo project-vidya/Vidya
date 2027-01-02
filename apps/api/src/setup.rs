@@ -39,7 +39,11 @@ pub struct Made {
 /// The current year, held until the end of the transaction. Starting a year, moving up and leaving
 /// all take it first, so two admins cannot cross each other.
 pub(crate) async fn locked_year(db: &SchoolDb) -> Res<academic_years::Model> {
-    let id = current_year(db).await?.id;
+    locked_year_by_id(db, current_year(db).await?.id).await
+}
+
+/// Lock the requested year exclusively if it is still current.
+pub(crate) async fn locked_year_by_id(db: &SchoolDb, id: u64) -> Res<academic_years::Model> {
     let q = academic_years::Entity::find_by_id(id).lock_exclusive();
     // Another admin may have started the next year while we waited
     db.one(q)
@@ -75,7 +79,7 @@ pub(crate) async fn next_year(
 
 /// Present students for whom nothing is decided, those without a class this year among them. A child
 /// admitted from an enquiry for the next year has a class there and nothing to decide here.
-async fn not_moved(db: &SchoolDb, year: &academic_years::Model) -> Res<u64> {
+pub(crate) async fn not_moved(db: &SchoolDb, year: &academic_years::Model) -> Res<u64> {
     let present = students::Entity::find().filter(students::Column::Status.eq("ACTIVE"));
     let decided = active_enrolled(year.id).filter(En::Outcome.ne("STUDYING"));
     let present = db.count(present).await?;
@@ -206,6 +210,9 @@ pub async fn start_year(a: Auth, Path(id): Path<u64>) -> Res<StatusCode> {
     }
     if not_moved(db, &old).await? > 0 {
         return Err(bad("students_not_moved"));
+    }
+    if !crate::new_year::all_done(db, new.id).await? {
+        return Err(bad("year_steps_open"));
     }
     // Clear the old one first: a school has one current year
     for (year, current) in [(old.id, false), (new.id, true)] {
@@ -657,7 +664,7 @@ pub async fn delete_subject(a: Auth, Path(id): Path<u64>) -> Res<StatusCode> {
 // ── Who teaches what ────────────────────────────────────────────────────────
 
 /// Those of these users who may teach: an active login with the TEACHER role, who has not left. User ID to teacher ID.
-async fn teaching(db: &SchoolDb, users: Vec<u64>) -> Res<HashMap<u64, u64>> {
+pub(crate) async fn teaching(db: &SchoolDb, users: Vec<u64>) -> Res<HashMap<u64, u64>> {
     let q = roles_now(db)
         .filter(user_roles::Column::UserId.is_in(users))
         .filter(user_roles::Column::Role.eq(Role::Teacher));
@@ -1020,6 +1027,16 @@ pub async fn move_up(a: Auth, Path(id): Path<u64>, Json(b): Json<MoveUp>) -> Res
         .map(|s| (s.id, s.class_id))
         .collect();
 
+    let q = student_enrollments::Entity::find()
+        .filter(En::AcademicYearId.eq(next.id))
+        .filter(En::StudentId.is_in(ids));
+    let planned: HashMap<_, _> = db
+        .all(q)
+        .await?
+        .into_iter()
+        .map(|e| (e.student_id, e))
+        .collect();
+    let mut remove = vec![];
     let mut rows = vec![];
     for s in &b.students {
         let to = match s.section_id {
@@ -1035,6 +1052,12 @@ pub async fn move_up(a: Auth, Path(id): Path<u64>, Json(b): Json<MoveUp>) -> Res
         if !right {
             return Err(bad("move_up_wrong"));
         }
+        if let Some(had) = planned.get(&s.id) {
+            if to == Some((had.section_id, had.class_id)) {
+                continue;
+            }
+            remove.push(had.id);
+        }
         if let Some((section_id, class_id)) = to {
             rows.push(student_enrollments::ActiveModel {
                 student_id: Set(s.id),
@@ -1046,6 +1069,7 @@ pub async fn move_up(a: Auth, Path(id): Path<u64>, Json(b): Json<MoveUp>) -> Res
         }
     }
 
+    crate::fees::check_enrollment_removal(db, &remove).await?;
     for outcome in [
         Outcome::Studying,
         Outcome::Promoted,
@@ -1060,9 +1084,7 @@ pub async fn move_up(a: Auth, Path(id): Path<u64>, Json(b): Json<MoveUp>) -> Res
             .filter(En::StudentId.is_in(these.map(|s| s.id).collect::<Vec<_>>()));
         db.update(q).await?;
     }
-    let q = student_enrollments::Entity::delete_many()
-        .filter(En::AcademicYearId.eq(next.id))
-        .filter(En::StudentId.is_in(ids));
+    let q = student_enrollments::Entity::delete_many().filter(En::Id.is_in(remove));
     db.delete(q).await?;
     db.insert_many(rows).await?;
     let plan: Vec<_> = b

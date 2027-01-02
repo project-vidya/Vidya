@@ -1,8 +1,10 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { CalendarCheck, CalendarMinus, CalendarOff, CircleCheck, FileBadge, IndianRupee, KeyRound, MessagesSquare, UserRoundPlus, type LucideIcon } from "lucide-react";
+import { nextBookings } from "@vidya/shared";
+import { CalendarCheck, CalendarMinus, CalendarOff, CircleCheck, FileBadge, Handshake, IndianRupee, KeyRound, MessagesSquare, UserRoundPlus, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Failure, get, school } from "@/api";
+import { day } from "@/common/modules";
 import { Problem, Spinner } from "@/common/states";
 import { buttonVariants } from "@/components/ui/button";
 import { number } from "@/i18n";
@@ -12,6 +14,7 @@ import { loadCertificates } from "./Certificates";
 import { useFeeSummary } from "./Fees";
 import { loadLeaves } from "./leaves";
 import { loadRequests } from "./ParentRequests";
+import { loadPtm } from "./Ptm";
 import { loadStudentLeaves } from "./StudentLeave";
 import { may, useMe, uses } from "./session";
 
@@ -103,6 +106,20 @@ function useParentRequests(): Found {
   return { q, thing: n ? { key: "requests", icon: MessagesSquare, title: t("office.todo.requests", { n: number(n) }), text: t("office.todo.requestsText"), to: "/admin/parent-requests" } : null };
 }
 
+function usePtm(): Found {
+  const { t } = useTranslation();
+  const me = useMe();
+  const q = useQuery({
+    queryKey: ["admin", "ptm", "overview", false],
+    queryFn: () => loadPtm(false),
+    enabled: (may(me, "SEE_PTM") || may(me, "SETUP_PTM")) && uses(me, "PTM"),
+  });
+  if (!q.isEnabled) return { q, thing: null };
+  if (!q.data) return { q };
+  const next = nextBookings(q.data.today, q.data.ptms);
+  return { q, thing: next ? { key: "ptm", icon: Handshake, title: t("office.todo.ptm", { day: day(next.on_date), n: number(next.booked) }), text: t("office.todo.ptmText"), to: "/admin/ptm" } : null };
+}
+
 function useCertificates(): Found {
   const { t } = useTranslation();
   const me = useMe();
@@ -138,7 +155,7 @@ function useEnquiries(): Found {
 }
 
 /** In the order the cards show. Each is a hook, always called in this order */
-const ENTRIES = [useAttendance, useStudentLeave, useStaffLeave, usePasswords, useFeesLate, useParentRequests, useCertificates, useEnquiries];
+const ENTRIES = [useAttendance, useStudentLeave, useStaffLeave, usePasswords, useFeesLate, useParentRequests, useCertificates, usePtm, useEnquiries];
 
 /** Whether this person has any entry at all: else the first page shows no "To do today". */
 export const hasTodo = (me: ReturnType<typeof useMe>) =>
@@ -149,6 +166,7 @@ export const hasTodo = (me: ReturnType<typeof useMe>) =>
   (may(me, "SEE_FEES") && uses(me, "FEE_RECORDS")) ||
   (may(me, "SEE_REQUESTS") && may(me, "ANSWER_REQUESTS") && uses(me, "REQUESTS")) ||
   (may(me, "ISSUE_CERTIFICATES") && uses(me, "CERTIFICATES")) ||
+  ((may(me, "SEE_PTM") || may(me, "SETUP_PTM")) && uses(me, "PTM")) ||
   (may(me, "MANAGE_ADMISSIONS") && uses(me, "ENQUIRIES"));
 
 export function TodoToday() {

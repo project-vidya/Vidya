@@ -950,6 +950,14 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
         "STUDY",
     ),
     ("GET /me/syllabus", "ARCTDOPS", "", "STUDY"),
+    ("GET /ptm", "ART", "SEE_PTM|SETUP_PTM", "PTM"),
+    ("GET /ptm/{id}", "ART", "SEE_PTM|SETUP_PTM", "PTM"),
+    ("PUT /ptm/mode", "ART", "SETUP_PTM", "PTM"),
+    ("POST /ptm", "ART", "SETUP_PTM", "PTM"),
+    ("PUT /ptm/{id}/cancel", "ART", "SETUP_PTM", "PTM"),
+    ("GET /me/ptm", "P", "", "PTM"),
+    ("POST /me/ptm/{id}/bookings", "P", "", "PTM"),
+    ("PUT /me/ptm/{id}/take-back", "P", "", "PTM"),
     ("GET /admissions", "AR", "MANAGE_ADMISSIONS", "ENQUIRIES"),
     ("POST /admissions", "AR", "MANAGE_ADMISSIONS", "ENQUIRIES"),
     (
@@ -985,6 +993,8 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("GET /years", "ARC", "SEE_SCHOOL", ""),
     ("POST /years", "A", "MANAGE_YEAR", ""),
     ("POST /years/{id}/start", "A", "MANAGE_YEAR", ""),
+    ("GET /years/{id}/steps", "A", "MANAGE_YEAR", ""),
+    ("POST /years/{id}/steps/{step}", "A", "MANAGE_YEAR", ""),
     ("POST /classes", "A", "CHANGE_CLASSES", ""),
     ("PUT /classes/{id}", "A", "CHANGE_CLASSES", ""),
     ("DELETE /classes/{id}", "A", "CHANGE_CLASSES", ""),
@@ -1169,6 +1179,7 @@ const NEEDS: &[(&str, &[&str])] = &[
             "SEE_SALARIES",
             "SEE_FEES",
             "SEE_REQUESTS",
+            "SEE_PTM",
             "SEE_LIBRARY",
         ],
     ),
@@ -1184,6 +1195,7 @@ const NEEDS: &[(&str, &[&str])] = &[
             "SEE_HOMEWORK",
             "SEE_FEES",
             "SEE_REQUESTS",
+            "SEE_PTM",
             "SEE_LIBRARY",
         ],
     ),
@@ -1227,6 +1239,8 @@ const NEEDS: &[(&str, &[&str])] = &[
         &["SEE_STUDENTS", "SEE_PRIVATE_DETAILS", "SEE_SCHOOL"],
     ),
     ("CHANGE_SYLLABUS", &["SEE_SCHOOL"]),
+    ("SEE_PTM", &[]),
+    ("SETUP_PTM", &[]),
     ("MANAGE_ADMISSIONS", &["SEE_SCHOOL"]),
     ("CHANGE_CALENDAR", &[]),
     ("SEE_TIMETABLE", &[]),
@@ -1254,6 +1268,8 @@ const NEEDS: &[(&str, &[&str])] = &[
             "ENTER_MARKS",
             "LOCK_MARKS",
             "WRITE_REMARKS",
+            "SEE_PTM",
+            "SETUP_PTM",
         ],
     ),
     (
@@ -4137,6 +4153,7 @@ async fn the_school_moves_to_the_next_year() {
 
     let first = format!("/years/{old}/start");
     refused(&app, "POST", &first, &t, json!({}), "year_order").await;
+    steps_done(&app, &t, &next).await;
     ok(&app, "POST", &start, &t, json!({})).await;
     refused(&app, "POST", &start, &t, json!({}), "year_order").await;
 
@@ -4842,6 +4859,7 @@ async fn nobody_gets_more_rights_through_somebody_else() {
         "WRITE_REMARKS",
         "SEE_STAFF_LEAVE",
         "SEE_REQUESTS",
+        "SEE_PTM",
         "SEE_LIBRARY",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
@@ -4891,7 +4909,11 @@ async fn nobody_gets_more_rights_through_somebody_else() {
         "Person PRIN1"
     );
     let b = json!({ "user_ids": [parent, teacher] });
-    ok(&app, "POST", "/users/reset-passwords", &office, b).await;
+    // Seeing bookings alone does not cover the teacher's right to set up a PTM.
+    let reset = "/users/reset-passwords";
+    refused(&app, "POST", reset, &office, b.clone(), more).await;
+    give(&app, &admin, user, "SETUP_PTM", "SCHOOL").await;
+    ok(&app, "POST", reset, &office, b).await;
     let path = format!("/users/{teacher}/active");
     ok(&app, "PUT", &path, &office, json!({ "is_active": false })).await;
     ok(&app, "PUT", &path, &office, json!({ "is_active": true })).await;
@@ -5010,6 +5032,8 @@ async fn rights_that_rest_today_protect_a_login_too() {
         "SEE_STAFF_LEAVE",
         "SEE_TIMETABLE",
         "SEE_REQUESTS",
+        "SEE_PTM",
+        "SETUP_PTM",
         "SEE_LIBRARY",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
@@ -5108,6 +5132,8 @@ async fn excel_adds_classes_only_with_the_right_for_it() {
         "ENTER_MARKS",
         "LOCK_MARKS",
         "WRITE_REMARKS",
+        "SEE_PTM",
+        "SETUP_PTM",
         "CHANGE_CLASSES",
     ] {
         give(&app, &admin, user, right, "SCHOOL").await;
@@ -5181,6 +5207,7 @@ async fn a_needed_right_for_some_sections_is_not_enough() {
         "SEE_SALARIES",
         "SEE_FEES",
         "SEE_REQUESTS",
+        "SEE_PTM",
     ] {
         give(&app, &admin, teacher, right, "SCHOOL").await;
     }
@@ -6152,6 +6179,7 @@ async fn every_school_begins_with_everything() {
         "BUS_STOPS",
         "REQUESTS",
         "CERTIFICATES",
+        "PTM",
         "FEE_RECORDS",
         "FEE_RECEIPTS",
         "ENQUIRIES",
@@ -6161,7 +6189,7 @@ async fn every_school_begins_with_everything() {
         "STAFF_LEAVE",
         "PAYROLL",
     ]);
-    let soon = json!(["PTM", "ONLINE_PAYMENT"]);
+    let soon = json!(["ONLINE_PAYMENT"]);
     let see = async |token: &str| {
         let me = get(&app, "/me", token).await;
         assert_eq!((&me["modules"], &me["soon"]), (&all, &soon));
@@ -6246,6 +6274,7 @@ async fn every_school_begins_with_everything() {
             "SEE_LIBRARY" | "MANAGE_LIBRARY" => json!("LIBRARY"),
             "ISSUE_CERTIFICATES" => json!("CERTIFICATES"),
             "CHANGE_SYLLABUS" => json!("STUDY"),
+            "SEE_PTM" | "SETUP_PTM" => json!("PTM"),
             "MANAGE_ADMISSIONS" => json!("ENQUIRIES"),
             _ => Value::Null,
         };
@@ -6530,6 +6559,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "BUS_STOPS",
             "REQUESTS",
             "CERTIFICATES",
+            "PTM",
             "FEE_RECORDS",
             "FEE_RECEIPTS",
             "ENQUIRIES",
@@ -6552,6 +6582,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "BUS_STOPS",
             "REQUESTS",
             "CERTIFICATES",
+            "PTM",
             "FEE_RECORDS",
             "FEE_RECEIPTS",
             "ENQUIRIES",
@@ -6602,6 +6633,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "BUS_STOPS",
             "REQUESTS",
             "CERTIFICATES",
+            "PTM",
             "FEE_RECORDS",
             "FEE_RECEIPTS",
             "ENQUIRIES",
@@ -6624,6 +6656,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "BUS_STOPS",
             "REQUESTS",
             "CERTIFICATES",
+            "PTM",
             "FEE_RECORDS",
             "FEE_RECEIPTS",
             "ENQUIRIES",
@@ -6677,6 +6710,7 @@ async fn a_school_changes_only_what_it_hides_itself() {
             "BUS_STOPS",
             "REQUESTS",
             "CERTIFICATES",
+            "PTM",
             "FEE_RECORDS",
             "FEE_RECEIPTS",
             "ENQUIRIES",
@@ -9196,6 +9230,7 @@ async fn nobody_links_themself_or_somebody_with_more_rights() {
         "SEE_STUDENT_LEAVE",
         "SEE_HOMEWORK",
         "SEE_REQUESTS",
+        "SEE_PTM",
         "SEE_LIBRARY",
     ] {
         not_changed(&app, &office, &path, link(&kamla["user_id"]), "forbidden").await;
@@ -10550,6 +10585,7 @@ async fn a_change_of_links_waits_for_what_is_going_on() {
         "SEE_STUDENT_LEAVE",
         "SEE_HOMEWORK",
         "SEE_REQUESTS",
+        "SEE_PTM",
         "SEE_LIBRARY",
         "LINK_PARENTS",
     ] {
@@ -13120,6 +13156,7 @@ async fn only_this_school_year_and_later_ones_change() {
     let path_of = format!("/students/{one}/status");
     ok(&app, "PUT", &path_of, &admin, json!({ "status": "LEFT" })).await;
     let start = format!("/years/{next}/start");
+    steps_done(&app, &admin, &next).await;
     ok(&app, "POST", &start, &admin, json!({})).await;
     for (method, path, b) in [
         ("POST", "/calendar", good()),
@@ -13512,6 +13549,7 @@ async fn a_week_that_changed_meanwhile_is_not_overwritten() {
     let old = version().await;
     let next = ok(&app, "POST", "/years", &admin, json!({})).await["id"].clone();
     let start = format!("/years/{next}/start");
+    steps_done(&app, &admin, &next).await;
     ok(&app, "POST", &start, &admin, json!({})).await;
     is(put(&old, &two).await, 409, "timetable_changed");
     assert_eq!(put(&version().await, &two).await.status, 200);
@@ -13699,6 +13737,7 @@ async fn the_periods_change_together() {
 
     // Lessons of an earlier year hold their period as well
     let next = ok(&app, "POST", "/years", &admin, json!({})).await["id"].clone();
+    steps_done(&app, &admin, &next).await;
     ok(
         &app,
         "POST",
@@ -13851,6 +13890,7 @@ async fn a_new_year_keeps_the_timetable() {
     let answer = during_year_change(school, old, next, call).await;
     is(answer, 422, "year_order");
 
+    steps_done(&app, &admin, &next).await;
     ok(&app, "POST", &start, &admin, json!({})).await;
     let after = section_week(&app, &admin, a).await;
     // T1 is the only one left for Maths, and teaches 5-B in the third period
@@ -13912,6 +13952,7 @@ async fn a_new_year_keeps_the_timetable() {
         db.insert(row).await.unwrap();
     }
     db.commit().await.unwrap();
+    steps_done(&app, &admin, &next).await;
     ok(&app, "POST", &start, &admin, json!({})).await;
     for (section, user) in [(a, u2), (b, u1)] {
         let page = section_week(&app, &admin, section).await;
@@ -20910,13 +20951,13 @@ async fn everybody_who_works_here_starts_from_the_classes() {
 
     let teacher = "STUDENTS ASSIGNMENTS NEW_ASSIGNMENT TIMETABLE CLASS_TESTS TERM_MARKS";
     let all =
-        "STUDENTS ATTENDANCE ASSIGNMENTS NEW_ASSIGNMENT TIMETABLE LEAVE CLASS_TESTS TERM_MARKS";
+        "STUDENTS ATTENDANCE ASSIGNMENTS NEW_ASSIGNMENT TIMETABLE LEAVE CLASS_TESTS TERM_MARKS PTM";
     let of_a = card(&app, t1, a).await;
     assert_eq!(parts(&of_a), teacher);
     assert_eq!(parts(&card(&app, t2, a).await), all);
     assert_eq!(parts(&card(&app, t2, b).await), teacher);
     assert_eq!(parts(&card(&app, admin, a).await), all);
-    let looks = "STUDENTS ATTENDANCE ASSIGNMENTS TIMETABLE LEAVE CLASS_TESTS TERM_MARKS";
+    let looks = "STUDENTS ATTENDANCE ASSIGNMENTS TIMETABLE LEAVE CLASS_TESTS TERM_MARKS PTM";
     assert_eq!(parts(&card(&app, &principal, b).await), looks);
     assert_eq!(parts(&card(&app, &accountant, a).await), "STUDENTS");
     let week = format!("/me/timetable?section={a}");
@@ -21006,6 +21047,7 @@ async fn everybody_who_works_here_starts_from_the_classes() {
         "TIMETABLE",
         "CALENDAR",
         "EXAMS",
+        "PTM",
     ] {
         assert_eq!(hide(&app, admin, module, true).await, 204);
     }
@@ -22504,6 +22546,7 @@ async fn what_waits_is_closed_when_the_child_leaves_or_the_year_ends() {
         ok(&app, "PUT", &path, &s.admin, b).await;
     }
     let start = format!("/years/{next}/start");
+    steps_done(&app, &s.admin, &next).await;
     ok(&app, "POST", &start, &s.admin, json!({})).await;
     assert_eq!(stored(s.school, second).await, (json!("CANCELLED"), None));
     // What was answered stays as it was
@@ -23057,6 +23100,7 @@ async fn an_optional_subject_is_taken_by_those_the_office_names() {
     decide(x, moves).await;
     decide(a, json!([{ "id": small, "outcome": "LEFT" }])).await;
     let start = format!("/years/{next}/start");
+    steps_done(&app, &admin, &next).await;
     ok(&app, "POST", &start, &admin, json!({})).await;
 
     assert_eq!(
@@ -23131,9 +23175,12 @@ async fn a_subject_that_is_optional_in_the_next_class_goes_along() {
         assert_eq!(a["errors"], json!([]));
         a["code"]["student"]["id"].as_u64().unwrap()
     };
-    let (one, two) = (add("1").await, add("2").await);
+    let (one, two, three) = (add("1").await, add("2").await, add("3").await);
     let path = format!("/sections/{x}/student-subjects");
-    let students = json!([{ "id": two, "subject_ids": [biology] }]);
+    let students = json!([
+        { "id": two, "subject_ids": [biology] },
+        { "id": three, "subject_ids": [biology] },
+    ]);
     let b = json!({ "year": year, "students": students });
     ok(&app, "PUT", &path, &admin, b).await;
 
@@ -23143,6 +23190,7 @@ async fn a_subject_that_is_optional_in_the_next_class_goes_along() {
     let moves = json!([
         { "id": one, "outcome": "PROMOTED", "section_id": y },
         { "id": two, "outcome": "PROMOTED", "section_id": y },
+        { "id": three, "outcome": "PROMOTED", "section_id": y },
     ]);
     let path = format!("/sections/{x}/move-up");
     ok(&app, "PUT", &path, &admin, json!({ "students": moves })).await;
@@ -23152,6 +23200,18 @@ async fn a_subject_that_is_optional_in_the_next_class_goes_along() {
     let twelfth = [(english, true), (maths, true), (biology, true)];
     give(twelve, next, &twelfth).await;
     let start = format!("/years/{next}/start");
+    steps_done(&app, &admin, &next).await;
+    // A choice from today's roster can still change after the subjects step.
+    let path = format!("/sections/{x}/student-subjects");
+    let students = json!([{ "id": three, "subject_ids": [] }]);
+    ok(
+        &app,
+        "PUT",
+        &path,
+        &admin,
+        json!({ "year": year, "students": students }),
+    )
+    .await;
     ok(&app, "POST", &start, &admin, json!({})).await;
 
     let page = get(&app, &format!("/sections/{y}/student-subjects"), &admin).await;
@@ -23164,6 +23224,7 @@ async fn a_subject_that_is_optional_in_the_next_class_goes_along() {
         [
             (one, json!([english, maths])),
             (two, json!([english, maths, biology])),
+            (three, json!([english, maths])),
         ]
     );
 }
@@ -26493,6 +26554,387 @@ async fn open_as_rechecks_the_teachers_sections_permission_and_both_logins() {
     assert_eq!(status(&app, "/me", &preview).await, 401);
 }
 
+// ── Parent-teacher meetings ─────────────────────────────────────────────────
+
+/// What must never reach a message or the log: the note of a PTM.
+const PTM_NOTE: &str = "please bring the diary of the term";
+
+fn new_ptm(section: Option<u64>, day: chrono::NaiveDate, slot: Option<u8>) -> Value {
+    json!({ "client_id": uuid(), "section_id": section, "on_date": day, "starts_at": "10:00",
+        "ends_at": "11:00", "slot_minutes": slot, "room": null, "note": PTM_NOTE })
+}
+
+fn booking(student: u64, at: &str) -> Value {
+    json!({ "student_id": student, "slot_at": at })
+}
+
+async fn calendar_events_on(school: &str, day: chrono::NaiveDate) -> Vec<String> {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
+    use vidya_api::models::calendar_entries::{Column, Entity};
+    let db = school_db(school).await;
+    let q = Entity::find().filter(Column::FromDate.eq(day));
+    db.all(q)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| e.title)
+        .collect()
+}
+
+async fn nothing_logged_of_the_note(school: &str) {
+    use sea_orm::EntityTrait;
+    let db = school_db(school).await;
+    let all = db
+        .all(vidya_api::models::audit_logs::Entity::find())
+        .await
+        .unwrap();
+    let text = format!("{all:?}");
+    assert!(!text.contains(PTM_NOTE));
+}
+
+#[tokio::test]
+async fn the_office_sets_one_ptm_day_and_parents_book_a_time() {
+    use vidya_api::models::Role;
+    let app = app(144).await;
+    let s = Homes::new(&app, "PTM1").await;
+    let (_, accountant) = person(&app, s.school, "ACC1", Role::Accountant).await;
+    let day = ahead(3);
+    let first = get(&app, "/ptm", &s.admin).await;
+    assert_eq!(
+        (&first["mode"], &first["may_set_school"]),
+        (&json!("SCHOOL"), &json!(true))
+    );
+    assert_eq!(get(&app, "/ptm", &s.t1).await["may_set_school"], false);
+    assert_eq!(status(&app, "/ptm", &accountant).await, 403);
+    // While the office sets one day, a class teacher sets none
+    let b = new_ptm(None, day, Some(10));
+    is(
+        send(&app, "POST", "/ptm", &s.t1, Some(b.clone())).await,
+        403,
+        "forbidden",
+    );
+    let own = new_ptm(Some(s.a), day, Some(10));
+    refused(&app, "POST", "/ptm", &s.t1, own, "ptm_mode").await;
+    refused(
+        &app,
+        "POST",
+        "/ptm",
+        &s.admin,
+        new_ptm(None, days_ago(1), Some(10)),
+        "day_outside_year",
+    )
+    .await;
+
+    let made = ok(&app, "POST", "/ptm", &s.admin, b.clone()).await;
+    let id = made["id"].as_u64().unwrap();
+    assert_eq!(made["told"], 5, "three parents and two class teachers");
+    let (to, title, body) = newest_message(s.school).await;
+    for who in [&s.mother, &s.aunt, "T1", "T2"] {
+        assert!(to.iter().any(|t| t == who), "{who}: {to:?}");
+    }
+    assert!(title.starts_with("PTM on "), "{title}");
+    assert!(body.contains("10:00") && !body.contains(PTM_NOTE), "{body}");
+    assert_eq!(calendar_events_on(s.school, day).await, ["PTM"]);
+    // Sent again, it is the same one; another for the same day is refused
+    assert_eq!(
+        ok(&app, "POST", "/ptm", &s.admin, b.clone()).await["id"],
+        id
+    );
+    let again = new_ptm(None, day, None);
+    is(
+        send(&app, "POST", "/ptm", &s.admin, Some(again)).await,
+        409,
+        "ptm_exists",
+    );
+
+    let mine = get(&app, "/me/ptm", &s.geeta).await;
+    let ptm = &mine[0]["ptms"][0];
+    assert_eq!(
+        (&ptm["id"], &ptm["open"], &ptm["whole_school"]),
+        (&json!(id), &json!(true), &json!(true))
+    );
+    assert_eq!(ptm["slots"].as_array().unwrap().len(), 6);
+    assert_eq!(ptm["class_teacher"], "Person T1");
+    let book = format!("/me/ptm/{id}/bookings");
+    let took = send(&app, "POST", &book, &s.geeta, Some(booking(s.one, "10:00"))).await;
+    assert_eq!(took.status, 204);
+    // The same time of the same class teacher is gone; another class teacher has it free
+    let b = booking(s.two, "10:00");
+    is(
+        send(&app, "POST", &book, &s.kamla, Some(b)).await,
+        409,
+        "slot_taken",
+    );
+    let b = booking(s.two, "10:10");
+    assert_eq!(
+        send(&app, "POST", &book, &s.kamla, Some(b)).await.status,
+        204
+    );
+    let b = booking(s.three, "10:00");
+    assert_eq!(
+        send(&app, "POST", &book, &s.sunita, Some(b)).await.status,
+        204
+    );
+    // One time for each child; the same press again is no second booking
+    let b = booking(s.one, "10:20");
+    is(
+        send(&app, "POST", &book, &s.geeta, Some(b)).await,
+        409,
+        "already_booked",
+    );
+    let b = booking(s.one, "10:00");
+    assert_eq!(
+        send(&app, "POST", &book, &s.geeta, Some(b)).await.status,
+        204
+    );
+    refused(
+        &app,
+        "POST",
+        &book,
+        &s.geeta,
+        booking(s.one, "10:05"),
+        "hours_wrong",
+    )
+    .await;
+    // Not for a child of somebody else
+    for child in [s.two, s.three] {
+        let b = booking(child, "10:30");
+        is(
+            send(&app, "POST", &book, &s.geeta, Some(b)).await,
+            404,
+            "not_found",
+        );
+    }
+    let slots = get(&app, "/me/ptm", &s.geeta).await[0]["ptms"][0]["slots"].clone();
+    let states: Vec<_> = slots
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["state"].clone())
+        .collect();
+    assert_eq!(states[..3], [json!("YOURS"), json!("TAKEN"), json!("FREE")]);
+    assert_eq!(
+        get(&app, "/me/ptm", &s.geeta).await[0]["ptms"][0]["booked"],
+        "10:00"
+    );
+
+    // Each class teacher sees the own class, the office all
+    let one = format!("/ptm/{id}");
+    let count = |v: &Value| v["bookings"].as_array().unwrap().len();
+    assert_eq!(count(&get(&app, &one, &s.t1).await), 2);
+    assert_eq!(count(&get(&app, &one, &s.t2).await), 1);
+    let all = get(&app, &one, &s.admin).await;
+    assert_eq!((count(&all), &all["booked"]), (3, &json!(3)));
+    assert_eq!(all["bookings"][0]["student"], "Child 1");
+
+    // Taken back, the time is free again
+    let back = format!("/me/ptm/{id}/take-back");
+    let b = json!({ "student_id": s.one });
+    assert_eq!(
+        send(&app, "PUT", &back, &s.geeta, Some(b)).await.status,
+        204
+    );
+    assert_eq!(count(&get(&app, &one, &s.t1).await), 1);
+
+    // Cancelled, it leaves the calendar, the parents hear of it, and it stays readable
+    let cancel = format!("/ptm/{id}/cancel");
+    is(
+        send(&app, "PUT", &cancel, &s.t1, Some(json!({}))).await,
+        403,
+        "forbidden",
+    );
+    assert_eq!(send(&app, "PUT", &cancel, &s.admin, None).await.status, 204);
+    let (to, title, _) = newest_message(s.school).await;
+    assert!(
+        title.contains("cancelled") && to.contains(&s.mother),
+        "{title}"
+    );
+    assert!(calendar_events_on(s.school, day).await.is_empty());
+    let ptm = get(&app, "/me/ptm", &s.geeta).await[0]["ptms"][0].clone();
+    assert_eq!(
+        (&ptm["state"], &ptm["open"]),
+        (&json!("CANCELLED"), &json!(false))
+    );
+    let b = booking(s.one, "10:30");
+    refused(&app, "POST", &book, &s.geeta, b, "ptm_cancelled").await;
+    assert_eq!(count(&get(&app, &one, &s.admin).await), 2);
+    nothing_logged_of_the_note(s.school).await;
+}
+
+#[tokio::test]
+async fn each_class_teacher_sets_the_ptm_of_the_own_section() {
+    let app = app(145).await;
+    let s = Homes::new(&app, "PTM2").await;
+    let early = ok(
+        &app,
+        "POST",
+        "/ptm",
+        &s.admin,
+        new_ptm(None, ahead(2), Some(15)),
+    )
+    .await;
+    let mode = json!({ "mode": "CLASS" });
+    is(
+        send(&app, "PUT", "/ptm/mode", &s.t1, Some(mode.clone())).await,
+        403,
+        "forbidden",
+    );
+    assert_eq!(
+        send(&app, "PUT", "/ptm/mode", &s.admin, Some(mode))
+            .await
+            .status,
+        204
+    );
+    assert_eq!(get(&app, "/ptm", &s.t1).await["mode"], "CLASS");
+    // What was set up before stays readable
+    let list = get(&app, "/ptm", &s.admin).await;
+    assert_eq!(list["ptms"][0]["id"], early["id"]);
+    assert_eq!(
+        get(&app, "/me/ptm", &s.sunita).await[0]["ptms"][0]["id"],
+        early["id"]
+    );
+    refused(
+        &app,
+        "POST",
+        "/ptm",
+        &s.admin,
+        new_ptm(None, ahead(4), None),
+        "ptm_mode",
+    )
+    .await;
+
+    // Only for the own section
+    let b = new_ptm(Some(s.b), ahead(4), None);
+    is(
+        send(&app, "POST", "/ptm", &s.t1, Some(b)).await,
+        403,
+        "forbidden",
+    );
+    let made = ok(
+        &app,
+        "POST",
+        "/ptm",
+        &s.t1,
+        new_ptm(Some(s.a), ahead(4), None),
+    )
+    .await;
+    let (to, title, body) = newest_message(s.school).await;
+    let mut parents = vec![s.aunt.clone(), s.mother.clone()];
+    parents.sort();
+    assert_eq!(to, parents);
+    assert!(title.starts_with("PTM 5-A on "), "{title}");
+    assert!(body.contains("No booking needed"), "{body}");
+    assert_eq!(made["told"], 2);
+    let mine = get(&app, "/me/ptm", &s.geeta).await[0]["ptms"].clone();
+    assert_eq!(mine.as_array().unwrap().len(), 2);
+    assert_eq!(
+        get(&app, "/me/ptm", &s.sunita).await[0]["ptms"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let id = made["id"].as_u64().unwrap();
+    let book = format!("/me/ptm/{id}/bookings");
+    refused(
+        &app,
+        "POST",
+        &book,
+        &s.geeta,
+        booking(s.one, "10:00"),
+        "ptm_no_booking",
+    )
+    .await;
+
+    // The class page of the own section leads there
+    let classes = get(&app, "/me/classes", &s.t1).await["classes"].clone();
+    let a = classes
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["section_id"] == s.a)
+        .unwrap();
+    assert!(a["parts"].as_array().unwrap().contains(&json!("PTM")));
+    // The other class teacher sees nothing of it, and cannot cancel it
+    let one = format!("/ptm/{id}");
+    assert_eq!(status(&app, &one, &s.t2).await, 404);
+    let cancel = format!("/ptm/{id}/cancel");
+    is(
+        send(&app, "PUT", &cancel, &s.t2, None).await,
+        404,
+        "not_found",
+    );
+    assert_eq!(send(&app, "PUT", &cancel, &s.t1, None).await.status, 204);
+    assert_eq!(get(&app, &one, &s.t1).await["state"], "CANCELLED");
+    nothing_logged_of_the_note(s.school).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn two_parents_who_book_the_same_time_at_once_get_one_each() {
+    let app = busy_app(146).await;
+    let s = Homes::new(&app, "PTM3").await;
+    let made = ok(
+        &app,
+        "POST",
+        "/ptm",
+        &s.admin,
+        new_ptm(None, ahead(5), Some(10)),
+    )
+    .await;
+    let id = made["id"].as_u64().unwrap();
+    let book = format!("/me/ptm/{id}/bookings");
+    let back = format!("/me/ptm/{id}/take-back");
+    for at in ["10:00", "10:10", "10:20", "10:30", "10:40"] {
+        let (x, y) = tokio::join!(
+            send(&app, "POST", &book, &s.geeta, Some(booking(s.one, at))),
+            send(&app, "POST", &book, &s.kamla, Some(booking(s.two, at))),
+        );
+        let mut codes = [x.status.as_u16(), y.status.as_u16()];
+        codes.sort_unstable();
+        assert_eq!(codes, [204, 409], "{at}");
+        let lost = if x.status == 409 { &x } else { &y };
+        assert_eq!(lost.body["code"], "slot_taken");
+        let one = get(&app, &format!("/ptm/{id}"), &s.admin).await;
+        assert_eq!(one["bookings"].as_array().unwrap().len(), 1);
+        let (token, child) = match x.status.as_u16() {
+            204 => (&s.geeta, s.one),
+            _ => (&s.kamla, s.two),
+        };
+        let b = json!({ "student_id": child });
+        assert_eq!(send(&app, "PUT", &back, token, Some(b)).await.status, 204);
+    }
+}
+
+#[tokio::test]
+async fn a_ptm_booking_waits_for_the_new_school_year() {
+    let app = app(147).await;
+    let s = Homes::new(&app, "PTM4").await;
+    let meeting = new_ptm(None, ahead(5), Some(10));
+    let made = ok(&app, "POST", "/ptm", &s.admin, meeting).await;
+    let id = made["id"].as_u64().unwrap();
+    let book = format!("/me/ptm/{id}/bookings");
+    let back = format!("/me/ptm/{id}/take-back");
+    let years = get(&app, "/years", &s.admin).await;
+    let old = years[0]["id"].as_u64().unwrap();
+    let made = ok(&app, "POST", "/years", &s.admin, json!({})).await;
+    let next = made["id"].as_u64().unwrap();
+
+    // After the switch, a parent cannot book or remove a time in the previous year.
+    let b = booking(s.one, "10:00");
+    let call = send(&app, "POST", &book, &s.geeta, Some(b.clone()));
+    let a = during_year_change(s.school, old, next, call).await;
+    assert_eq!(a.status, 404);
+    // The helper restores the old year, so the same booking is now valid.
+    let booked = send(&app, "POST", &book, &s.geeta, Some(b)).await;
+    assert_eq!(booked.status, 204);
+    let take = json!({ "student_id": s.one });
+    let call = send(&app, "PUT", &back, &s.geeta, Some(take));
+    let a = during_year_change(s.school, old, next, call).await;
+    assert_eq!(a.status, 404);
+    let one = get(&app, &format!("/ptm/{id}"), &s.admin).await;
+    assert_eq!(one["bookings"].as_array().unwrap().len(), 1);
+}
+
 // ── Admissions ──────────────────────────────────────────────────────────────
 
 /// An enquiry for class 5 in the current year, or the year given. Its `id`.
@@ -26767,6 +27209,7 @@ async fn a_child_admitted_for_the_next_year_holds_up_nothing() {
     let plan = json!({ "students": [{ "id": old, "outcome": "REPEATED", "section_id": a }] });
     ok(&app, "PUT", &up, &admin, plan).await;
     assert_eq!(get(&app, "/years", &admin).await[0]["not_moved"], 0);
+    steps_done(&app, &admin, &next).await;
     ok(&app, "POST", &start, &admin, json!({})).await;
     let found = get(&app, "/students?search=Dev", &admin).await;
     assert_eq!(found["rows"][0]["class_name"], "5");
@@ -26801,4 +27244,495 @@ async fn a_child_admitted_for_the_next_year_is_not_billed_before_it() {
     let make = json!({ "month": this_month() });
     ok(&app, "POST", "/super/billing/bills", &owner, make).await;
     assert_eq!(bill_row(&app, &owner, code).await["bill"]["students"], 1);
+}
+
+// ── The new school year in six steps ────────────────────────────────────────
+
+const YEAR_STEPS: [&str; 5] = ["DATES", "LEAVERS", "SECTIONS", "SUBJECTS", "FEES"];
+
+/// The five steps of the new year that are stored, as the office does them before the start.
+async fn steps_done(app: &Router, token: &str, next: &impl std::fmt::Display) {
+    for step in YEAR_STEPS {
+        let path = format!("/years/{next}/steps/{step}");
+        ok(app, "POST", &path, token, json!({})).await;
+    }
+}
+
+#[tokio::test]
+async fn the_new_year_starts_only_after_its_six_steps() {
+    use vidya_api::models::Role;
+    let app = app(97).await;
+    let school = "YEAR7";
+    let (admin, _, year) = school_with_a_fee(&app, school).await;
+    let (child, _, _) = pupil(&app, &admin, "1", "A", "Geeta").await;
+    let sections = get(&app, "/classes", &admin).await[0]["sections"].clone();
+    let a = sections[0]["id"].as_u64().unwrap();
+    let b = sections[1]["id"].as_u64().unwrap();
+    let (teacher, _) = person(&app, school, "T1", Role::Teacher).await;
+    teaches(&app, &admin, a, Some(teacher), Some(teacher)).await;
+    let (left, _) = person(&app, school, "T2", Role::Teacher).await;
+    teaches(&app, &admin, b, Some(left), None).await;
+    store_last_day(school, left, days_ago(1)).await;
+    let holiday = entry(
+        "HOLIDAY",
+        today() + chrono::Days::new(5),
+        today() + chrono::Days::new(6),
+        &[],
+    );
+    ok(&app, "POST", "/calendar", &admin, holiday).await;
+    let dues = json!({ "year_id": year });
+    assert_eq!(ok(&app, "POST", "/fee-dues", &admin, dues).await["made"], 1);
+    // A second child leaves now, with a TC
+    let (second, _, _) = pupil(&app, &admin, "2", "A", "Kamla").await;
+    let tc =
+        json!({ "client_id": uuid(), "student_id": second, "kind": "TC", "purpose": "we move" });
+    // Made by the office, it is issued at once
+    ok(&app, "POST", "/certificates", &admin, tc).await;
+    let old_fees = get(&app, "/fee-structures", &admin).await;
+    let old_calendar = get(&app, "/calendar", &admin).await;
+
+    let next = ok(&app, "POST", "/years", &admin, json!({})).await["id"].clone();
+    let path = format!("/years/{next}/steps");
+    let (_, principal) = person(&app, school, "PRIN1", Role::Principal).await;
+    assert_eq!(status(&app, &path, &principal).await, 403);
+    assert_eq!(
+        status(&app, &format!("/years/{year}/steps"), &admin).await,
+        422
+    );
+    let steps = get(&app, &path, &admin).await;
+    assert_eq!(steps["ready"], false);
+    assert!(
+        steps["steps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|s| s["done"] == false)
+    );
+    assert_eq!(
+        (&steps["holidays_before"], &steps["holidays_now"]),
+        (&json!(1), &json!(0))
+    );
+    assert_eq!(
+        (&steps["fees_before"], &steps["fees_now"]),
+        (&json!(1), &json!(0))
+    );
+    assert_eq!(steps["not_moved"], 1);
+    assert_eq!(steps["sections"][0]["class_teacher"], "Person T1");
+    assert_eq!(steps["sections"][1]["class_teacher"], Value::Null);
+    assert_eq!(
+        (&steps["subjects_before"], &steps["subjects_now"]),
+        (&json!(1), &json!(0))
+    );
+
+    // The start waits for moving up, then for every step
+    let start = format!("/years/{next}/start");
+    refused(
+        &app,
+        "POST",
+        &start,
+        &admin,
+        json!({}),
+        "students_not_moved",
+    )
+    .await;
+    let up = format!("/sections/{a}/move-up");
+    let plan = json!({ "students": [{ "id": child, "outcome": "LEFT", "section_id": null }] });
+    ok(&app, "PUT", &up, &admin, plan).await;
+    refused(&app, "POST", &start, &admin, json!({}), "year_steps_open").await;
+    let steps = get(&app, &path, &admin).await;
+    assert_eq!(
+        (&steps["not_moved"], &steps["leavers_total"]),
+        (&json!(0), &json!(2))
+    );
+    let leavers = steps["leavers"].as_array().unwrap();
+    let tc_of = |id: u64| leavers.iter().find(|l| l["id"] == id).unwrap()["tc"].clone();
+    assert_eq!((tc_of(child), tc_of(second)), (json!(false), json!(true)));
+    for step in &YEAR_STEPS[..4] {
+        ok(&app, "POST", &format!("{path}/{step}"), &admin, json!({})).await;
+        // Twice is once: nothing is copied again
+        ok(&app, "POST", &format!("{path}/{step}"), &admin, json!({})).await;
+    }
+    refused(&app, "POST", &start, &admin, json!({}), "year_steps_open").await;
+    ok(&app, "POST", &format!("{path}/FEES"), &admin, json!({})).await;
+    let steps = get(&app, &path, &admin).await;
+    assert_eq!(steps["ready"], true, "{steps}");
+    assert_eq!(
+        (&steps["holidays_before"], &steps["holidays_now"]),
+        (&json!(1), &json!(1))
+    );
+    assert_eq!(
+        (&steps["fees_before"], &steps["fees_now"]),
+        (&json!(1), &json!(1))
+    );
+    assert_eq!(
+        (&steps["subjects_before"], &steps["subjects_now"]),
+        (&json!(1), &json!(1))
+    );
+    assert_eq!(steps["steps"][0]["done_by"], "Office");
+
+    // Last year is as it was, and the fees of the new year make no dues until "Make dues"
+    assert_eq!(get(&app, "/fee-structures", &admin).await, old_fees);
+    let now = get(&app, "/calendar", &admin).await;
+    assert_eq!(now["entries"], old_calendar["entries"]);
+    let new_fees = get(&app, &format!("/fee-structures?year_id={next}"), &admin).await;
+    assert_eq!(new_fees["fees"][0]["amount"], old_fees["fees"][0]["amount"]);
+    assert_eq!(new_fees["fees"][0]["dues"], 0);
+    {
+        use sea_orm::EntityTrait;
+        let db = school_db(school).await;
+        let q = vidya_api::models::student_fees::Entity::find();
+        assert_eq!(db.count(q).await.unwrap(), 1, "only the dues of last year");
+    }
+    ok(&app, "POST", &start, &admin, json!({})).await;
+    assert_eq!(status(&app, &path, &admin).await, 404, "no next year now");
+}
+
+#[tokio::test]
+async fn new_year_holiday_copy_skips_leap_day_and_respects_calendar_limit() {
+    use chrono::NaiveDate;
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
+    use vidya_api::models::{EntryKind, calendar_entries as ce};
+
+    let app = app(98).await;
+    let school = "YEAR8";
+    let (admin, _, _) = school_with_sections(&app, school).await;
+    let day = |y, m, d| NaiveDate::from_ymd_opt(y, m, d).unwrap();
+    set_year(school, day(2023, 4, 1), day(2024, 3, 31)).await;
+    let next = ok(&app, "POST", "/years", &admin, json!({})).await["id"].clone();
+    for (from, to) in [
+        (day(2024, 2, 28), day(2024, 2, 29)),
+        (day(2024, 2, 29), day(2024, 3, 1)),
+        (day(2024, 3, 3), day(2024, 3, 4)),
+        (day(2024, 3, 6), day(2024, 3, 6)),
+    ] {
+        ok(
+            &app,
+            "POST",
+            "/calendar",
+            &admin,
+            entry("HOLIDAY", from, to, &[]),
+        )
+        .await;
+    }
+
+    let db = school_db(school).await;
+    let event = || ce::ActiveModel {
+        kind: Set(EntryKind::Event),
+        title: Set("Existing event".into()),
+        from_date: Set(day(2024, 7, 1)),
+        to_date: Set(day(2024, 7, 1)),
+        ..Default::default()
+    };
+    let last_event = db.insert(event()).await.unwrap();
+    db.insert_many((0..298).map(|_| event()).collect())
+        .await
+        .unwrap();
+    db.commit().await.unwrap();
+
+    let steps = format!("/years/{next}/steps");
+    let dates = format!("{steps}/DATES");
+    refused(&app, "POST", &dates, &admin, json!({}), "too_many_rows").await;
+    let view = get(&app, &steps, &admin).await;
+    assert_eq!(view["holidays_now"], 0);
+    assert_eq!(view["steps"][0]["done"], false);
+
+    let db = school_db(school).await;
+    db.delete(ce::Entity::delete_many().filter(ce::Column::Id.eq(last_event)))
+        .await
+        .unwrap();
+    db.commit().await.unwrap();
+    ok(&app, "POST", &dates, &admin, json!({})).await;
+    ok(&app, "POST", &dates, &admin, json!({})).await;
+    let db = school_db(school).await;
+    let q = ce::Entity::find().filter(ce::Column::FromDate.gte(day(2024, 4, 1)));
+    assert_eq!(db.count(q.clone()).await.unwrap(), 300);
+    let mut copied: Vec<_> = db
+        .all(q.filter(ce::Column::Kind.eq(EntryKind::Holiday)))
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|e| (e.from_date, e.to_date))
+        .collect();
+    copied.sort();
+    assert_eq!(
+        copied,
+        [
+            (day(2025, 3, 3), day(2025, 3, 4)),
+            (day(2025, 3, 6), day(2025, 3, 6)),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn new_year_copies_module_data_only_when_enabled_and_authorized() {
+    use vidya_api::models::Role;
+
+    let app = app(99).await;
+    let school = "YEAR9";
+    let (admin, _, _) = school_with_sections(&app, school).await;
+    let (person_id, delegated) = person(&app, school, "D1", Role::Driver).await;
+    let (_, needs) = NEEDS
+        .iter()
+        .find(|(right, _)| *right == "MANAGE_YEAR")
+        .unwrap();
+    for right in needs.iter().copied().chain(["MANAGE_YEAR"]) {
+        give(&app, &admin, person_id, right, "SCHOOL").await;
+    }
+    let day = |y, m, d| chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap();
+    set_year(school, day(2024, 4, 1), day(2025, 3, 31)).await;
+    let holiday = day(2024, 8, 15);
+    ok(
+        &app,
+        "POST",
+        "/calendar",
+        &admin,
+        entry("HOLIDAY", holiday, holiday, &[]),
+    )
+    .await;
+    let class = class_id(&app, &admin, "5").await;
+    let year = year_now(&app, &admin).await;
+    let subject = subject_of_nobody(&app, &admin, "Hindi").await;
+    ok(
+        &app,
+        "PUT",
+        &format!("/classes/{class}/subjects"),
+        &admin,
+        of_class(year, &[(subject, false)]),
+    )
+    .await;
+    let syllabus = format!("/classes/{class}/syllabus");
+    let version = get(&app, &syllabus, &admin).await["version"].clone();
+    let body = json!({ "subject_id": subject, "version": version, "chapters": [{ "title": "Chapter one" }] });
+    ok(&app, "PUT", &syllabus, &admin, body).await;
+    let next = ok(&app, "POST", "/years", &admin, json!({})).await["id"].clone();
+
+    let path = format!("/years/{next}/steps");
+    let dates = format!("{path}/DATES");
+    let subjects = format!("{path}/SUBJECTS");
+    for step in [&dates, &subjects] {
+        assert_eq!(
+            send(&app, "POST", step, &delegated, Some(json!({})))
+                .await
+                .status,
+            403
+        );
+    }
+    for part in ["CALENDAR", "STUDY"] {
+        assert_eq!(hide(&app, &admin, part, true).await, 204);
+    }
+    for step in [&dates, &subjects] {
+        ok(&app, "POST", step, &delegated, json!({})).await;
+    }
+    let view = get(&app, &path, &delegated).await;
+    assert_eq!(view["holidays_before"], 0);
+    assert_eq!(view["syllabus_before"], 0);
+    assert_eq!(view["subjects_now"], 1, "class offerings still copy");
+    assert_eq!(view["steps"][0]["done"], true);
+    assert_eq!(view["steps"][3]["done"], true);
+
+    for part in ["CALENDAR", "STUDY"] {
+        assert_eq!(hide(&app, &admin, part, false).await, 204);
+    }
+    let view = get(&app, &path, &admin).await;
+    assert_eq!(view["holidays_before"], 1);
+    assert_eq!(view["syllabus_before"], 1);
+    assert_eq!(view["holidays_now"], 0);
+    assert_eq!(view["syllabus_now"], 0);
+    for (right, step) in [("CHANGE_CALENDAR", dates), ("CHANGE_SYLLABUS", subjects)] {
+        give(&app, &admin, person_id, right, "SCHOOL").await;
+        ok(&app, "POST", &step, &delegated, json!({})).await;
+    }
+    let view = get(&app, &path, &admin).await;
+    assert_eq!(view["holidays_now"], 1);
+    assert_eq!(view["syllabus_now"], 1);
+}
+
+#[tokio::test]
+async fn new_year_retries_only_missing_lists_for_offered_subjects() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
+    use vidya_api::models::syllabus_chapters::{Column, Entity};
+
+    let app = app(126).await;
+    let school = "YEAR11";
+    let (admin, _, _) = school_with_sections(&app, school).await;
+    let class = class_id(&app, &admin, "5").await;
+    let year = year_now(&app, &admin).await;
+    let kept = subject_of_nobody(&app, &admin, "Hindi").await;
+    let dropped = subject_of_nobody(&app, &admin, "Music").await;
+    let subjects = format!("/classes/{class}/subjects");
+    let b = of_class(year, &[(kept, false), (dropped, false)]);
+    ok(&app, "PUT", &subjects, &admin, b).await;
+    let exam = exam_of(&app, &admin, class, None, "Term").await;
+    let path = format!("/classes/{class}/syllabus");
+    let mut saved = get(&app, &path, &admin).await;
+    let b = chapters(kept, None, &["Original"], &saved["version"]);
+    saved = ok(&app, "PUT", &path, &admin, b).await;
+    let b = chapters(kept, Some(exam), &["A", "B"], &saved["version"]);
+    saved = ok(&app, "PUT", &path, &admin, b).await;
+    let b = chapters(dropped, None, &["Omit"], &saved["version"]);
+    saved = ok(&app, "PUT", &path, &admin, b).await;
+
+    let next = ok(&app, "POST", "/years", &admin, json!({})).await["id"]
+        .as_u64()
+        .unwrap();
+    let b = of_class(next, &[(kept, false)]);
+    ok(&app, "PUT", &subjects, &admin, b).await;
+    let step = format!("/years/{next}/steps/SUBJECTS");
+    let copied = async || {
+        let db = school_db(school).await;
+        let q = Entity::find()
+            .filter(Column::AcademicYearId.eq(next))
+            .order_by_asc(Column::Id);
+        db.all(q).await.unwrap()
+    };
+    ok(&app, "POST", &step, &admin, json!({})).await;
+    let first = copied().await;
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].title, "Original");
+
+    // A later change in the old year must not replace the target list on a retry.
+    let b = chapters(kept, None, &["Changed"], &saved["version"]);
+    ok(&app, "PUT", &path, &admin, b).await;
+    let book = format!("/classes/{class}/gradebook");
+    let b = json!({ "year": next, "grade_scale_id": null });
+    let id = ok(&app, "PUT", &book, &admin, b).await["id"].clone();
+    let exams = format!("/gradebooks/{id}/exams");
+    let b = json!({ "name": "Term", "name_hi": null, "weight": 50 });
+    let new_exam = ok(&app, "POST", &exams, &admin, b).await["id"].as_u64();
+    assert!(new_exam.is_some());
+    for _ in 0..2 {
+        ok(&app, "POST", &step, &admin, json!({})).await;
+        let rows = copied().await;
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].id, first[0].id);
+        assert_eq!(rows[0].title, "Original");
+        assert!(rows.iter().all(|r| r.subject_id == kept));
+        assert!(rows[1..].iter().all(|r| r.exam_id == new_exam));
+        let titles = rows[1..].iter().map(|r| (r.position, r.title.as_str()));
+        let mut titles: Vec<_> = titles.collect();
+        titles.sort_unstable();
+        assert_eq!(titles, [(1, "A"), (2, "B")]);
+    }
+}
+
+#[tokio::test]
+async fn new_year_fee_roster_waits_until_start() {
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
+    use vidya_api::models::{student_enrollments as en, student_optional_fees as of};
+
+    let app = app(100).await;
+    let school = "YEAR10";
+    let (admin, _, current) = school_with_a_fee(&app, school).await;
+    let (student, _, _) = pupil(&app, &admin, "1", "A", "Geeta").await;
+    let class = class_id(&app, &admin, "5").await;
+    let section = get(&app, "/classes", &admin).await[0]["sections"][0]["id"].clone();
+    let next = ok(&app, "POST", "/years", &admin, json!({})).await["id"]
+        .as_u64()
+        .unwrap();
+    let up = format!("/sections/{section}/move-up");
+    let planned =
+        json!({ "students": [{ "id": student, "outcome": "REPEATED", "section_id": section }] });
+    ok(&app, "PUT", &up, &admin, planned.clone()).await;
+    steps_done(&app, &admin, &next).await;
+
+    let head = ok(
+        &app,
+        "POST",
+        "/fee-heads",
+        &admin,
+        json!({ "name": "Transport", "is_optional": true }),
+    )
+    .await;
+    let bus = json!({ "year_id": next, "class_id": class, "fee_head_id": head["id"], "cycle": "ONE_TIME",
+        "amount": 3000, "due_day": 28, "fine_type": "NONE" });
+    let bus = ok(&app, "PUT", "/fee-structures", &admin, bus).await["id"]
+        .as_u64()
+        .unwrap();
+    let takers = format!("/fee-structures/{bus}/students");
+    let choosing = json!({ "students": [{ "student_id": student }] });
+    let billing = json!({ "year_id": next });
+    refused(
+        &app,
+        "PUT",
+        &takers,
+        &admin,
+        choosing.clone(),
+        "fee_year_not_started",
+    )
+    .await;
+    refused(
+        &app,
+        "POST",
+        "/fee-dues",
+        &admin,
+        billing.clone(),
+        "fee_year_not_started",
+    )
+    .await;
+    assert_eq!(
+        get(&app, &format!("/fee-structures?year_id={next}"), &admin).await["dues_missing"],
+        false
+    );
+
+    for year in [current, next] {
+        let call = send(
+            &app,
+            "POST",
+            "/fee-dues",
+            &admin,
+            Some(json!({ "year_id": year })),
+        );
+        let answer = during_year_change(school, current, next, call).await;
+        assert_eq!(
+            answer.body["code"], "year_order",
+            "billing year {year}: {}",
+            answer.body
+        );
+    }
+
+    // An older server could already have saved a fee choice against this provisional enrolment.
+    let db = school_db(school).await;
+    let q = en::Entity::find()
+        .filter(en::Column::AcademicYearId.eq(next))
+        .filter(en::Column::StudentId.eq(student));
+    let enrollment = db.one(q.clone()).await.unwrap().unwrap().id;
+    db.insert_many(vec![of::ActiveModel {
+        enrollment_id: Set(enrollment),
+        fee_structure_id: Set(bus),
+        from_date: Set(today()),
+        ..Default::default()
+    }])
+    .await
+    .unwrap();
+    db.commit().await.unwrap();
+
+    ok(&app, "PUT", &up, &admin, planned).await;
+    let leaving = json!({ "students": [{ "id": student, "outcome": "LEFT" }] });
+    refused(&app, "PUT", &up, &admin, leaving, "move_up_has_fees").await;
+    refused(
+        &app,
+        "PUT",
+        &format!("/students/{student}/status"),
+        &admin,
+        json!({ "status": "LEFT" }),
+        "move_up_has_fees",
+    )
+    .await;
+    let db = school_db(school).await;
+    assert_eq!(db.one(q).await.unwrap().unwrap().id, enrollment);
+    drop(db);
+
+    ok(
+        &app,
+        "POST",
+        &format!("/years/{next}/start"),
+        &admin,
+        json!({}),
+    )
+    .await;
+    ok(&app, "PUT", &takers, &admin, choosing).await;
+    assert_eq!(
+        ok(&app, "POST", "/fee-dues", &admin, billing).await["made"],
+        2
+    );
 }
