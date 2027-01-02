@@ -1,4 +1,4 @@
-import { Failure, aboutOf, get } from "@vidya/shared";
+import { Failure, get } from "@vidya/shared";
 import * as BackgroundTask from "expo-background-task";
 import * as Notifications from "expo-notifications";
 import * as SecureStore from "expo-secure-store";
@@ -23,17 +23,20 @@ export async function loadInbox() {
   const last = Number(await SecureStore.getItemAsync(SHOWN));
   // The messages of the last person, who has logged out while they were on their way
   if (ended !== login.ended) throw new Failure("signed_out");
-  const fresh = inbox.rows.filter((r) => !r.read_at && r.id > last);
-  if (fresh.length) {
-    await SecureStore.setItemAsync(SHOWN, String(fresh[0]!.id));
-    // After a long time away three are enough, the rest is in the app
-    for (const r of fresh.slice(0, 3).reverse())
-      await Notifications.scheduleNotificationAsync({ identifier: String(r.id), content: { title: r.title, body: r.body, data: { about: aboutOf(r) } }, trigger: { channelId: ALERT_CHANNEL } });
+  const newest = inbox.rows.find((r) => !r.read_at && r.id > last);
+  if (newest) {
+    await SecureStore.setItemAsync(SHOWN, String(newest.id));
+    if (ended !== login.ended) throw new Failure("signed_out");
+    await Notifications.scheduleNotificationAsync({
+      identifier: String(newest.id),
+      content: { title: i18n.t("notify.alertTitle"), body: i18n.t("notify.alertBody"), data: { screen: "inbox" } },
+      trigger: { channelId: ALERT_CHANNEL },
+    });
   }
   return inbox;
 }
 
-// shortcut: the phone looks about every 15 minutes while the app is closed, use Firebase push when messages must arrive at once
+// The phone also checks its inbox about every 15 minutes while the app is closed.
 TaskManager.defineTask(TASK, async () => {
   try {
     // Logged out by the school, perhaps because a child is no longer in this login: its messages go too
@@ -50,7 +53,10 @@ TaskManager.defineTask(TASK, async () => {
 export async function startAlerts() {
   await Notifications.setNotificationChannelAsync(ALERT_CHANNEL, { name: i18n.t("notify.channel"), importance: Notifications.AndroidImportance.HIGH });
   await Notifications.requestPermissionsAsync();
-  await BackgroundTask.registerTaskAsync(TASK, { minimumInterval: 15 });
+}
+
+export function startInboxPoll() {
+  return BackgroundTask.registerTaskAsync(TASK, { minimumInterval: 15 });
 }
 
 /** The next person on this phone must not see the messages of the last one. */

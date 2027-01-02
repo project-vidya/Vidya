@@ -38,6 +38,7 @@ pub mod payroll_rules;
 pub mod pdf;
 pub mod people;
 pub mod ptm;
+pub mod push;
 pub mod report_cards;
 pub mod requests;
 pub mod rights;
@@ -694,6 +695,10 @@ fn api() -> OpenApiRouter<App> {
     let everyone = new()
         .routes(routes!(notify::inbox))
         .routes(routes!(notify::seen))
+        .routes(routes!(
+            push::register_push_device,
+            push::remove_push_device
+        ))
         .merge(part_of(
             Module::Attendance,
             new()

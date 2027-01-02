@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { resolve } from "node:path";
 import type { ExpoConfig } from "expo/config";
 import { AndroidConfig, withAndroidManifest } from "expo/config-plugins";
 
@@ -33,6 +34,18 @@ if (!local && process.env.EAS_BUILD && !process.env.EXPO_PUBLIC_API_URL?.startsW
 /** Without a key Google shows an empty map, so then the app takes the free one, see src/BusMap.tsx */
 const google = process.env.GOOGLE_MAPS_KEY;
 
+const googleServices = process.env.GOOGLE_SERVICES_JSON;
+const pushDemo = process.env.PUSH_DEMO === "1";
+if (googleServices && pushDemo) throw Error("Choose Firebase or PUSH_DEMO for this app build");
+const googleServicesFile = googleServices && resolve(__dirname, googleServices);
+if (googleServicesFile) {
+  const firebase = JSON.parse(readFileSync(googleServicesFile, "utf8")) as {
+    client?: { client_info?: { android_client_info?: { package_name?: string } } }[];
+  };
+  if (!firebase.client?.some((client) => client.client_info?.android_client_info?.package_name === appId))
+    throw Error("GOOGLE_SERVICES_JSON must include the Android app package " + appId);
+}
+
 const poppins = (name: string) => `../../node_modules/@expo-google-fonts/poppins/${name}/Poppins_${name}.ttf`;
 /** For names and titles. It has English and Hindi letters. */
 const amita = "../../node_modules/@expo-google-fonts/amita/700Bold/Amita_700Bold.ttf";
@@ -47,10 +60,11 @@ const config: ExpoConfig = {
   userInterfaceStyle: "light",
   backgroundColor: "#FFFFFF",
   icon: `${folder}/icon.png`,
-  extra: { google: !!google },
+  extra: { google: !!google, push: pushDemo ? "demo" : googleServicesFile ? "fcm" : undefined },
   android: {
     config: google ? { googleMaps: { apiKey: google } } : undefined,
     package: appId,
+    googleServicesFile: googleServicesFile || undefined,
     adaptiveIcon: { foregroundImage: `${folder}/mark.png`, monochromeImage: `${folder}/mark.png`, backgroundColor: school.color },
     // Children's data and logins must not end up in somebody's cloud backup
     allowBackup: false,
@@ -69,8 +83,8 @@ const config: ExpoConfig = {
       android: { fonts: [{ fontFamily: "Poppins", fontDefinitions: Object.entries(fonts).map(([name, weight]) => ({ path: poppins(name), weight })) }, { fontFamily: "Amita", fontDefinitions: [{ path: amita, weight: 700 }] }] },
       ios: { fonts: [...Object.keys(fonts).map(poppins), amita] },
     }],
-    // The phone itself looks for new messages, so no Google or Apple push service is needed
     ["expo-image-picker", { photosPermission: "Choose photos to attach to homework.", cameraPermission: false, microphonePermission: false }],
+    // Android gets its Firebase configuration above. Keep the inbox poll for every build.
     ["expo-notifications", { icon: `${folder}/mark.png`, color: "#0A0C11", enableRemoteNotifications: false }],
     "expo-background-task",
     // For the bus driver only, while a trip runs. "While using the app" is enough, the phone shows it all the time

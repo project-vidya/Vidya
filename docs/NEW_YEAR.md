@@ -1,6 +1,6 @@
 # The new school year in six steps: the plan
 
-Status: **built, pending review and merge** on 01/01/2027 (branch `new-school-year`). The panel page was not yet seen by you. It extends the year flow
+Status: **merged** on 02/01/2027 in PR #52. The panel page was not yet seen by you. It extends the year flow
 of phase 2 (add the next year, move every section up, start). You said yes on 31/12/2026: "dont wait for my approval after plan
 pick them", for the plan of wave 3 and its defaults.
 

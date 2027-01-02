@@ -528,6 +528,7 @@ macro_rules! table {
             }
         }
     };
+    (@worker) => {};
     (@platform) => {
         impl Table<Platform> for Entity {
             fn limit(_: &Platform) -> Condition { Condition::all() }
@@ -659,6 +660,18 @@ table!(school refresh_tokens "refresh_tokens" {
     school_id: u64, user_id: u64, family: String, token_hash: String, device: Option<String>,
     expires_at: DateTimeUtc, used_at: Option<DateTimeUtc>, revoked_at: Option<DateTimeUtc>,
     created_at: DateTimeUtc,
+});
+table!(school device_tokens "device_tokens" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, user_id: u64, token: Option<String>, platform: String,
+    installation_hash: Option<String>, session_family: Option<String>, session_order: u64,
+    generation: u64, demo: bool, last_seen_at: DateTimeUtc,
+});
+table!(worker jobs "jobs" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: Option<u64>, kind: String, payload: Json, dedupe_key: Option<String>,
+    status: String, run_at: DateTimeUtc, attempts: u8, locked_until: Option<DateTimeUtc>,
+    last_error: Option<String>, created_at: DateTimeUtc,
 });
 table!(school student_codes "student_codes" {
     #[sea_orm(primary_key)] id: u64,

@@ -2347,6 +2347,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/push-device": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Register or rotate the Android alert token for this signed-in device. */
+        put: operations["register_push_device"];
+        post?: never;
+        /** Remove this session's Android alert token. */
+        delete: operations["remove_push_device"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/report-cards": {
         parameters: {
             query?: never;
@@ -8756,6 +8774,18 @@ export interface components {
             reason?: string | null;
             /** Format: int32 */
             version: number;
+        };
+        /** @enum {string} */
+        PushProvider: "fcm" | "demo";
+        PushRegistration: {
+            /** @description The private random installation key, kept only on this device. */
+            installation: string;
+            provider: components["schemas"]["PushProvider"];
+            /** @description The Android device token. Leave this out when using the development demo. */
+            token?: string | null;
+        };
+        PushRemoval: {
+            installation: string;
         };
         /**
          * @description How far a right goes. Ordered: a later one includes the earlier ones.
@@ -16276,6 +16306,64 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiError"];
                 };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    register_push_device: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushRegistration"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    remove_push_device: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushRemoval"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             422: {
                 headers: {

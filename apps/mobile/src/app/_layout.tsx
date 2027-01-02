@@ -9,9 +9,11 @@ import { useTranslation } from "react-i18next";
 import { AppState } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import "@/i18n";
-import { startAlerts } from "@/alerts";
+import { startAlerts, startInboxPoll } from "@/alerts";
 import { useSending } from "@/attendance";
 import { isBusReminder, syncBusReminders } from "@/busReminders";
+import { syncPush, watchPush } from "@/push";
+import { startPushSession } from "@/pushLifecycle";
 import { pageOf } from "@/messages";
 import { SessionProvider, hasPassword, may, seesAnyWeek, seesAttendance, seesBus, seesChildLeave, seesFeeDesk, seesFees, seesHomework, seesLibrary, seesPtm, seesResults, seesSyllabus, setsPtm, seesMyDays, seesMyLeave, seesParentRequests, seesTimetable, useSession, uses, worksHere } from "@/session";
 import { c } from "@/colors";
@@ -40,7 +42,11 @@ function Screens() {
   const driver = !!me && uses(me, "BUSES") && me.roles.includes("DRIVER");
   const works = !!me && worksHere(me);
   // The app works without alerts, so a problem here stops nothing
-  useEffect(() => { if (ready) startAlerts().catch(() => undefined); }, [ready]);
+  useEffect(() => {
+    if (!ready) return;
+    void startInboxPoll().catch(() => undefined);
+    return startPushSession(startAlerts, syncPush, watchPush);
+  }, [ready]);
   useEffect(() => {
     if (!ready) return;
     const sync = () => { void syncBusReminders(driver).catch(() => undefined); };
@@ -62,6 +68,11 @@ function Screens() {
         void client.invalidateQueries({ queryKey: ["bus"] });
         router.navigate({ pathname: "/bus", params: { trip } });
       }
+      return;
+    }
+    if (content.data?.screen === "inbox") {
+      void client.invalidateQueries({ queryKey: ["inbox"] });
+      router.navigate("/notifications");
       return;
     }
     const about = content.data?.about as About | undefined;
