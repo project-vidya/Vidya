@@ -1534,7 +1534,10 @@
     "open_as_reason": "Write why you need to open this login, in 500 characters or fewer.",
     "homework_photo_limit": "Attach up to three photos with a combined upload size under 5 MB.",
     "already_admitted": "This child has been admitted already.",
-    "stage_wrong": "This step does not fit where the enquiry stands now. Load the page again."
+    "stage_wrong": "This step does not fit where the enquiry stands now. Load the page again.",
+    "fee_year_not_started": "Start this school year before selecting students for optional fees or making dues.",
+    "move_up_has_fees": "This student's place in the next year already has fee records.",
+    "year_steps_open": "Some steps of the new year are not done yet. Do each of them first."
   },
   "fees": {
     "tab": {
@@ -1594,6 +1597,7 @@
     "dueOn": "{{amount}} by {{date}}",
     "dues": "Dues",
     "duesComplete": "Every student has the dues of these fees.",
+    "rosterAfterStart": "You can select students for optional fees and make dues once this school year starts.",
     "duesMade": "Dues made",
     "duesMadeCount": "dues made: {{n}}",
     "duesMissing": "Some students or fees have no dues yet. Press Make dues.",
@@ -2130,6 +2134,40 @@
     "early": "The new year begins only on {{date}}.",
     "startText": "From then on all lists show the new classes. Those who passed out or left can no longer log in. This cannot be undone.",
     "started": "{{year}} has started"
+  },
+  "newYear": {
+    "title": "Move to {{year}}",
+    "text": "Six steps. Each one copies from {{from}} only into the new year and only what is not there yet, so {{from}} stays as it is, and a step can be done again after a change. The new year starts when all six are done.",
+    "done": "Done",
+    "doIt": "Do this step",
+    "again": "Do it again",
+    "saidDone": "The step is done",
+    "needsPermission": "This step requires the “{{name}}” permission.",
+    "step": {
+      "DATES": "1. Dates of {{year}}",
+      "MOVE_UP": "2. Move students up",
+      "LEAVERS": "3. Students who leave",
+      "SECTIONS": "4. Sections and class teachers",
+      "SUBJECTS": "5. Subjects, teachers and timetable",
+      "FEES": "6. Fees of {{year}}"
+    },
+    "dates": "From {{from}} to {{to}}.",
+    "holidays": "Holidays of last year: {{before}}. In the new year: {{now}}. This step moves last year's holidays one year on, while the new year has none. Change their days in the calendar afterwards.",
+    "leaversText": "Students with a TC, and those who leave or have passed out, come off the lists when the year starts. Their records stay.",
+    "withTc": "TC issued",
+    "noLeavers": "Nobody leaves.",
+    "sectionsText": "The sections stay, and each class teacher goes on in the new year. Change them now under Classes if they differ; what is there at the start is taken over.",
+    "noClassTeacher": "No class teacher",
+    "changeClasses": "Classes and class teachers",
+    "subjects": "Subjects of the classes: {{before}} now, {{now}} in the new year. This step copies the subjects.",
+    "syllabus": "Classes with a syllabus: {{before}} now, {{now}} in the new year. This step copies the syllabus.",
+    "atStart": "Subject teachers ({{teachers}}) and the lessons of the timetable ({{lessons}}) are copied when the year starts. Then change only what differs.",
+    "fees": "Fees of the classes: {{before}} now, {{now}} in {{year}}. This step copies each fee with its last day. After {{year}} starts, press Make dues to bill students.",
+    "changeFees": "Fees of the new year",
+    "noFees": "The school does not keep its fees in Vidya.",
+    "startTitle": "Start {{year}}",
+    "locked": "Start stays locked until all six steps are done.",
+    "ready": "The year starts on {{date}}. Last year's attendance, homework and marks stay to read."
   },
   "modules": {
     "EVERYDAY": {

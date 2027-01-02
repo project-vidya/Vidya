@@ -35,6 +35,24 @@ use student_enrollments::Column as En;
 use utoipa::{IntoParams, ToSchema};
 
 const ENTRIES_MAX: u64 = 300;
+
+/// The yearly limit covers all kinds of entries. Callers hold the year and admins.
+pub(crate) async fn check_entry_limit(
+    db: &SchoolDb,
+    year: &academic_years::Model,
+    own: Option<u64>,
+    adding: u64,
+) -> Res<()> {
+    let mut others =
+        calendar_entries::Entity::find().filter(C::FromDate.between(year.starts_on, year.ends_on));
+    if let Some(id) = own {
+        others = others.filter(C::Id.ne(id));
+    }
+    if db.count(others).await? + adding > ENTRIES_MAX {
+        return Err(bad("too_many_rows"));
+    }
+    Ok(())
+}
 /// Letters of a title
 const NAME_MAX: usize = 100;
 
@@ -666,14 +684,7 @@ impl SaveEntry {
         if classes.len() != wanted.len() {
             return Err(NOT_FOUND);
         }
-        let mut others = calendar_entries::Entity::find()
-            .filter(C::FromDate.between(year.starts_on, year.ends_on));
-        if let Some(own) = own {
-            others = others.filter(C::Id.ne(own));
-        }
-        if db.count(others).await? >= ENTRIES_MAX {
-            return Err(bad("too_many_rows"));
-        }
+        check_entry_limit(db, &year, own, 1).await?;
         let said = Said {
             kind: self.kind,
             title,

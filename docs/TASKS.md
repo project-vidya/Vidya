@@ -14,7 +14,7 @@ Use this tracker to pick remaining work and record its status. Feature documents
 | In review | Push notification delivery | Draft PR #48; Android registration and a durable demo worker, with live Firebase delivery pending |
 | Merged | Subject syllabus and exam chapters | PR #44 |
 | Merged | Family requests, certificates and transfer certificates | PR #39 |
-| In progress | Admissions merged; new school year active | PR #50 merged; PR #52 active |
+| In progress | Admissions merged; new school year active | PR #50 merged; PR #52 active, including syllabus retry checks |
 
 ## Application work
 
@@ -123,7 +123,7 @@ These are not implementation completion criteria and must not be marked done by 
 - [ ] [Staff attendance](STAFF_ATTENDANCE.md), [staff leave](STAFF_LEAVE.md), and [payroll](PAYROLL.md)
 - [ ] [Fees](FEES.md), [platform billing](BILLING.md), [files and report-card PDF](FILES.md), and [bus stops](BUS_STOPS.md)
 - [ ] [Family requests](REQUESTS.md), [certificates and TC](CERTIFICATES.md), and [syllabus](SYLLABUS.md)
-- [ ] [Admissions](ADMISSIONS.md)
+- [ ] [Admissions](ADMISSIONS.md) and [the new school year](NEW_YEAR.md)
 
 ## Recommended next task
 

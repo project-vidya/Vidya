@@ -83,6 +83,13 @@ fn of_year(year: u64) -> Select<class_subjects::Entity> {
     class_subjects::Entity::find().filter(Cs::AcademicYearId.eq(year))
 }
 
+/// The class and subject pairs that a syllabus can refer to in the target year.
+pub(crate) async fn offerings(db: &SchoolDb, year: u64) -> Res<HashSet<(u64, u64)>> {
+    let rows = db.all(of_year(year)).await?;
+    let pairs = rows.into_iter().map(|r| (r.class_id, r.subject_id));
+    Ok(pairs.collect())
+}
+
 /// What each class has in a year.
 fn by_class(rows: &[class_subjects::Model]) -> HashMap<u64, OfClass> {
     let mut all: HashMap<u64, OfClass> = HashMap::new();
@@ -148,9 +155,8 @@ fn chosen_row(enrolment: u64, subject: u64) -> student_subjects::ActiveModel {
     }
 }
 
-/// A new year begins with the subjects of the classes of the one before. A class that has some there
-/// already keeps those. A student goes on with what they took, where the new class has it as optional.
-pub(crate) async fn take_over(db: &SchoolDb, old: u64, new: u64) -> Res<()> {
+/// Copy the offerings of classes that have none yet in the new year.
+pub(crate) async fn copy_offerings(db: &SchoolDb, old: u64, new: u64) -> Res<u64> {
     let before = db.all(of_year(old)).await?;
     let there = db.all(of_year(new)).await?;
     let there: HashSet<u64> = there.into_iter().map(|c| c.class_id).collect();
@@ -162,8 +168,17 @@ pub(crate) async fn take_over(db: &SchoolDb, old: u64, new: u64) -> Res<()> {
         optional: Set(c.optional),
         ..Default::default()
     });
-    db.insert_many(rows.collect()).await?;
+    let rows: Vec<_> = rows.collect();
+    let copied = rows.len() as u64;
+    db.insert_many(rows).await?;
+    Ok(copied)
+}
 
+/// When the new year starts, a student goes on with what they take now, where the new class offers
+/// it as optional.
+pub(crate) async fn take_over(db: &SchoolDb, old: u64, new: u64) -> Res<()> {
+    copy_offerings(db, old, new).await?;
+    let before = db.all(of_year(old)).await?;
     let enrolled = |year| student_enrollments::Entity::find().filter(En::AcademicYearId.eq(year));
     let was = db.all(enrolled(old)).await?;
     let now = db.all(enrolled(new)).await?;
