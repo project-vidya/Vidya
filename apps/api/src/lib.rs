@@ -1,3 +1,4 @@
+pub mod admissions;
 pub mod attendance;
 pub mod auth;
 pub mod billing;
@@ -20,6 +21,7 @@ pub mod files;
 pub mod gradebook;
 pub mod homework;
 pub mod import;
+pub mod library;
 mod limits;
 pub mod look;
 pub mod models;
@@ -546,6 +548,38 @@ fn certificates_of_office() -> OpenApiRouter<App> {
     seen.merge(issued)
 }
 
+/// Admissions, in a function of its own as the gradebook. The list also shows while the part is off;
+/// the steps are of the parts Enquiries, AdmissionForms and Enrolment. Admitting asks for
+/// `ChangeStudents` too, in `admissions.rs`.
+#[inline(never)]
+fn admissions_routes() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    let seen = past_of(Module::Enquiries, new().routes(routes!(admissions::list)));
+    let asked = part_of(
+        Module::Enquiries,
+        new()
+            .routes(routes!(admissions::add))
+            .routes(routes!(admissions::change))
+            .routes(routes!(admissions::step)),
+    );
+    let form = part_of_both(
+        Module::AdmissionForms,
+        Module::Enquiries,
+        new().routes(routes!(admissions::form)),
+    );
+    let admit = part_of_both(
+        Module::Enrolment,
+        Module::Enquiries,
+        new()
+            .routes(routes!(admissions::next_number))
+            .routes(routes!(admissions::admit)),
+    );
+    with(
+        &[ManageAdmissions],
+        seen.merge(asked).merge(form).merge(admit),
+    )
+}
+
 /// The syllabus of a class: the office changes it, staff of the class and families read it.
 #[inline(never)]
 fn syllabus_routes() -> OpenApiRouter<App> {
@@ -607,6 +641,29 @@ fn billing_routes() -> OpenApiRouter<App> {
         .routes(routes!(billing::send_bill))
         .routes(routes!(billing::mark_bill_paid));
     owner.merge(with(&[SeeSchool], new().routes(routes!(billing::my_bills))))
+}
+
+#[inline(never)]
+fn library_routes() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    let catalog = with(
+        &[SeeLibrary],
+        new()
+            .routes(routes!(library::library_catalog))
+            .routes(routes!(library::library_history)),
+    );
+    let circulation = with(
+        &[ManageLibrary],
+        new()
+            .routes(routes!(library::add_library_copy))
+            .routes(routes!(library::edit_library_copy))
+            .routes(routes!(library::issue_library_copy))
+            .routes(routes!(library::return_library_copy)),
+    );
+    let family = new()
+        .routes(routes!(library::my_library_loans))
+        .layer(Extension(Allowed(Need::Anyone)));
+    part_of(Module::Library, catalog.merge(circulation).merge(family))
 }
 
 /// Every route, who may use it, and its module when it has one. A school route without `Allowed` answers 500, never data.
@@ -1065,8 +1122,10 @@ fn api() -> OpenApiRouter<App> {
         .merge(results_of_families())
         .merge(bus_stop_routes())
         .merge(family_desk_routes())
+        .merge(library_routes())
         .merge(syllabus_routes())
         .merge(ptm_routes())
+        .merge(admissions_routes())
         .merge(billing_routes())
         .merge(not_students)
         .merge(parents)

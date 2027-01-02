@@ -1,6 +1,6 @@
 # PTM (parent-teacher meetings): the plan
 
-Status: **built** on 01/01/2027 (branch `ptm`). The screens on the phone and the panel were not yet seen by you. It is part of
+Status: **in integration testing** on 02/01/2027, PR #49 (branch `ptm`). The screens on the phone and the panel were not yet seen by you. It is part of
 phase 7 "Support" in [PLAN.md](PLAN.md), stream S4 of the wave 3 plan. You said yes on 31/12/2026: "dont wait for my approval after
 plan pick them", for the plan of wave 3 and its defaults, and on 01/01/2027 "Start both now". Module: `PTM`, a part of the group
 Family desk (`SUPPORT`), with `REQUESTS` ([REQUESTS.md](REQUESTS.md)) and `CERTIFICATES` ([CERTIFICATES.md](CERTIFICATES.md)).

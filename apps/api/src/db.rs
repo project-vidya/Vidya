@@ -597,7 +597,8 @@ impl PlatformDb {
     }
 
     /// How many students each school had on this day in India: added by its end and not left before it.
-    /// Numbers only, for Vidya's bill (`billing.rs`).
+    /// A child admitted only for a school year that begins later is not there yet. Numbers only, for
+    /// Vidya's bill (`billing.rs`).
     pub async fn students_on(&self, day: NaiveDate) -> Result<HashMap<u64, u64>, DbErr> {
         use sea_orm::sea_query::{Alias, Expr};
         use students::Column as S;
@@ -611,8 +612,34 @@ impl PlatformDb {
         let end = end.ok_or_else(|| DbErr::Custom("no next day".into()))?;
         let end = end.and_utc() - chrono::TimeDelta::minutes(330);
         let added = Expr::col((students::Entity, Alias::new("created_at"))).lt(end);
+        // Not enrolled in a year that begins after this day while in none that has begun by then
+        let enrolled = |later: bool| {
+            use sea_orm::sea_query::Query;
+            use {academic_years::Column as Y, student_enrollments::Column as En};
+            let (e, y) = (student_enrollments::Entity, academic_years::Entity);
+            let starts = Expr::col((y, Y::StartsOn));
+            let mut q = Query::select();
+            q.expr(Expr::val(1))
+                .from(e)
+                .inner_join(
+                    y,
+                    Condition::all()
+                        .add(Expr::col((y, Y::SchoolId)).equals((e, En::SchoolId)))
+                        .add(Expr::col((y, Y::Id)).equals((e, En::AcademicYearId))),
+                )
+                .and_where(Expr::col((e, En::SchoolId)).equals((students::Entity, S::SchoolId)))
+                .and_where(Expr::col((e, En::StudentId)).equals((students::Entity, S::Id)))
+                .and_where(if later {
+                    starts.gt(day)
+                } else {
+                    starts.lte(day)
+                });
+            Expr::exists(q)
+        };
+        let later = enrolled(true).and(enrolled(false).not()).not();
         let counts = students::Entity::find()
             .filter(added)
+            .filter(later)
             .filter(
                 Condition::any()
                     .add(S::Status.eq("ACTIVE"))
