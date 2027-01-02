@@ -706,6 +706,12 @@ table!(school calendar_entry_classes "calendar_entry_classes" {
     #[sea_orm(primary_key, auto_increment = false)] entry_id: u64,
     #[sea_orm(primary_key, auto_increment = false)] class_id: u64,
 });
+// A photo of an event of the calendar, in its place in the album (`events.rs`)
+table!(school event_photos "event_photos" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, entry_id: u64, file_id: u64, position: u32, uploaded_by: u64,
+    created_at: DateTimeUtc,
+});
 table!(school classes "classes" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, name: String, sort_order: i16, is_active: bool,

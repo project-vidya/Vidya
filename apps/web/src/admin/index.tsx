@@ -1,6 +1,6 @@
 import { startsFromClasses } from "@vidya/shared";
 import { useQuery } from "@tanstack/react-query";
-import { Award, Banknote, Bell, Bus, CalendarCheck, CalendarDays, CalendarMinus, CalendarOff, FileBadge, FileSpreadsheet, FileText, GraduationCap, Handshake, History, IdCard, IndianRupee, KeyRound, Layers, LayoutDashboard, LibraryBig, ListOrdered, MessagesSquare, NotebookPen, ReceiptIndianRupee, School, ShieldCheck, Table2, UserRound, UserRoundCheck, UserRoundPen, UserRoundPlus, UsersRound } from "lucide-react";
+import { Award, Banknote, Bell, Bus, CalendarCheck, CalendarDays, CalendarMinus, CalendarOff, FileBadge, FileSpreadsheet, FileText, GraduationCap, Handshake, History, IdCard, Images, IndianRupee, KeyRound, Layers, LayoutDashboard, LibraryBig, ListOrdered, MessagesSquare, NotebookPen, ReceiptIndianRupee, School, ShieldCheck, Table2, UserRound, UserRoundCheck, UserRoundPen, UserRoundPlus, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Route, Routes } from "react-router";
 import { get, school } from "@/api";
@@ -15,6 +15,7 @@ import { BusesPage } from "./Buses";
 import { CalendarPage } from "./Calendar";
 import { CertificatesPage, loadCertificates } from "./Certificates";
 import { PtmPage } from "./Ptm";
+import { EventsPage } from "./Events";
 import { ClassPage } from "./Classes";
 import { ClassTestsPage } from "./ClassTests";
 import { CodesPage, seesCodes } from "./Codes";
@@ -69,6 +70,7 @@ function Panel() {
     { show: may(me, "SEE_STUDENT_LEAVE"), path: "student-leave", icon: CalendarMinus, text: "studentLeave", page: <StudentLeavePage />, module: "ATTENDANCE" as const, count: students.data?.waiting },
     // Everybody may look
     { show: true, path: "calendar", icon: CalendarDays, text: "calendar", page: <CalendarPage />, module: "CALENDAR" as const },
+    { show: true, path: "events", icon: Images, text: "events", page: <EventsPage />, module: "EVENTS" as const },
     { show: may(me, "SEE_TIMETABLE"), path: "timetable", icon: Table2, text: "timetable", page: <TimetablePage />, module: "TIMETABLE" as const },
     { show: may(me, "SEE_TIMETABLE"), path: "substitutes", icon: UserRoundPen, text: "substitutes", page: <SubstitutesPage />, module: "STAFF_LEAVE" as const, also: "TIMETABLE" as const },
     { show: may(me, "SEE_HOMEWORK"), path: "homework", icon: NotebookPen, text: "homework", page: <HomeworkPage />, module: "ASSIGNMENTS" as const },

@@ -49,6 +49,8 @@ pub enum Module {
     Notices,
     /// The school calendar with holidays
     Calendar,
+    /// Photos of the events of the calendar
+    Events,
     Lms,
     Timetable,
     Assignments,
@@ -94,7 +96,7 @@ impl Module {
         use Module::*;
         match self {
             Everyday | Lms | Transport | Support | Fees | Admissions | Staff => None,
-            Attendance | Notices | Calendar => Some(Everyday),
+            Attendance | Notices | Calendar | Events => Some(Everyday),
             Timetable | Assignments | Exams | Library | Study => Some(Lms),
             Buses | BusStops => Some(Transport),
             Requests | Certificates | Ptm => Some(Support),
@@ -143,6 +145,7 @@ impl Module {
                 Attendance
                     | Notices
                     | Calendar
+                    | Events
                     | Timetable
                     | Assignments
                     | Exams
@@ -310,6 +313,10 @@ async fn old_data(db: &SchoolDb, module: Module) -> Res<bool> {
                 .filter(notifications::Column::Kind.eq("manual"))
                 .limit(1);
             db.one(sent).await?.is_some()
+        }
+        Module::Events => {
+            let photo = event_photos::Entity::find().limit(1);
+            db.one(photo).await?.is_some()
         }
         Module::Buses => {
             let trip = bus_trips::Entity::find().limit(1);

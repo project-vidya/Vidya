@@ -30,11 +30,11 @@ const loadWaiting = () => get(api.GET("/api/v1/requests", { params: { query: { s
 export default function RequestsPage() {
   const { t } = useTranslation();
   const me = useMe();
-  const { view, form } = useLocalSearchParams<{ view?: string; form?: string }>();
+  const { view, form, about } = useLocalSearchParams<{ view?: string; form?: string; about?: string }>();
   const family = seesOwnRequests(me);
   const office = seesParentRequests(me);
   const waiting = useQuery({ queryKey: ["requests", "waiting"], queryFn: loadWaiting, enabled: office });
-  if (family && form) return <WriteForm />;
+  if (family && form) return <WriteForm key={about ?? ""} about={about} />;
   const staff = office && (!family || view === "staff");
   const n = waiting.data?.waiting ?? 0;
   const top = office && family && (
@@ -98,13 +98,14 @@ function Said({ who, at, text, school }: { who: string; at: string; text: string
   );
 }
 
-function WriteForm() {
+/** `about`: a first text, such as the photo of an event that a parent wants removed. */
+function WriteForm({ about }: { about?: string }) {
   const { t } = useTranslation();
   const me = useMe();
   const client = useQueryClient();
-  const [kind, setKind] = useState<Kind>("COMPLAINT");
+  const [kind, setKind] = useState<Kind>(about ? "REQUEST" : "COMPLAINT");
   const [child, setChild] = useState<number | null>(me.students.length === 1 ? me.students[0]!.id : null);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(about ?? "");
   const [missing, setMissing] = useState(false);
   const sent = useRef<{ kind: Kind; student_id: number | null; message: string; client_id: string }>(undefined);
   const m = useMutation({
