@@ -5,6 +5,7 @@ import { get, school, type Schema } from "@/api";
 import { DataTable, Heading, type Columns } from "@/common/DataTable";
 import { Empty, Load } from "@/common/states";
 import { number } from "@/i18n";
+import { BillPdf } from "@/common/BillPdf";
 import { BillState } from "@/common/BillState";
 
 type Bill = Schema["Bill"];
@@ -38,6 +39,16 @@ export function VidyaBillPage() {
             <span className="text-sm text-muted-foreground">{t("billing.paidHow", { day: dayText(b.paid_on), mode: t(`fees.modes.${b.paid_by_mode}`) })}</span>
           )}
         </span>
+      ),
+    },
+    {
+      id: "pdf",
+      header: "",
+      cell: ({ row: { original: b } }) => (
+        <BillPdf no={b.invoice_no} load={(lang) => {
+          const call = school.GET("/api/v1/vidya-bills/{id}/pdf", { params: { path: { id: b.id }, query: { lang } }, parseAs: "blob" });
+          return get(call as Promise<{ data?: Blob; error?: unknown; response: Response }>);
+        }} />
       ),
     },
   ];

@@ -13,11 +13,14 @@ Below it stay the classes and the numbers of the school.
 | Attendance not marked: the sections by name | `SEE_ATTENDANCE`, part Attendance | `GET /attendance` of today: sections without a save, with school today, that this person may mark. None between two school years |
 | Leave applications of students | `SEE_STUDENT_LEAVE` and `DECIDE_STUDENT_LEAVE` | `waiting` of `GET /student-leaves`: those this person can answer |
 | Staff leave waiting | `SEE_STAFF_LEAVE` and `DECIDE_STAFF_LEAVE`, part Staff leave | `GET /staff-leaves?status=PENDING`, without the person's own |
+| Term marks missing: the exam, section and subject of each sheet | `SEE_MARKS`, part Exams | `GET /marks-missing`: sheets of the current year that this person sees, not handed in or locked, of an exam held before today by the date sheet (a subject without a day counts from the last day of its exam; an exam without any day not at all), and only where somebody in the section takes the subject |
 | Waiting for a new password | `MANAGE_LOGINS` | `total` of `GET /password-requests` |
 
 Every count comes from the route of the page that the card opens, so each person counts only what their rights reach:
-a teacher sees the own sections, and nobody sees a card for a page they cannot open. There is no route of its own.
-A new part adds one hook to `ENTRIES` in `Todo.tsx` (missing term marks with the gradebook, then parents' requests,
+a teacher sees the own sections, and nobody sees a card for a page they cannot open. Only the term marks have a route of
+their own (`marks_missing.rs`, 02/01/2027, branch `panel-gaps`), because the gradebook's pages show one section of one exam
+at a time; it asks the same rights as those pages and names no student.
+A new part adds one hook to `ENTRIES` in `Todo.tsx` (parents' requests,
 certificates, fee dues, admission enquiries and PTM bookings), and nothing else. A card shows only while something waits;
 with nothing at all the page says so. Whoever has no card at all sees no "To do today".
 

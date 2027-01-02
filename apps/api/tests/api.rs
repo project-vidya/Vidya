@@ -376,7 +376,10 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("POST /super/billing/bills/{id}/send", "super", "", ""),
     ("PUT /super/billing/bills/{id}/paid", "super", "", ""),
     ("PUT /super/billing/schools/{id}/price", "super", "", ""),
+    ("PUT /super/billing/bills/{id}/cancel", "super", "", ""),
+    ("GET /super/billing/bills/{id}/pdf", "super", "", ""),
     ("GET /vidya-bills", "ARC", "SEE_SCHOOL", ""),
+    ("GET /vidya-bills/{id}/pdf", "ARC", "SEE_SCHOOL", ""),
     ("POST /people/{id}/open-as", "A", "OPEN_AS", ""),
     ("DELETE /open-as/{id}", "ARCTDO", "", ""),
     ("GET /open-as/sessions", "AR", "", ""),
@@ -667,6 +670,7 @@ const RIGHTS: &[(&str, &str, &str, &str)] = &[
     ("POST /grade-scales", "A", "MANAGE_EXAMS", "EXAMS"),
     ("PUT /grade-scales/{id}", "A", "MANAGE_EXAMS", "EXAMS"),
     ("GET /gradebooks", "ART", "SEE_MARKS", "EXAMS"),
+    ("GET /marks-missing", "ART", "SEE_MARKS", "EXAMS"),
     ("GET /gradebooks/{id}", "ART", "SEE_MARKS", "EXAMS"),
     ("PUT /classes/{id}/gradebook", "A", "MANAGE_EXAMS", "EXAMS"),
     ("POST /gradebooks/{id}/exams", "A", "MANAGE_EXAMS", "EXAMS"),
@@ -25634,6 +25638,288 @@ async fn vidya_bills_are_made_once_a_month_for_the_students_on_the_first() {
     assert!(!log.contains("UTR123"));
     let school_log = get(&app, "/audit-logs", &t).await.to_string();
     assert!(school_log.contains("vidya_bill_sent") && !school_log.contains("UTR123"));
+}
+
+#[tokio::test]
+async fn a_vidya_bill_is_cancelled_billed_again_and_printed() {
+    let app = app(237).await;
+    let owner = owner(&app, "cancel@vidya.test").await;
+    let t = new_school(&app, "BILL3").await;
+    let class = json!({ "name": "5", "sections": ["A"] });
+    ok(&app, "POST", "/classes", &t, class).await;
+    add_student(&app, &t, "1", "5", ("Geeta", "9111111201")).await;
+    add_student(&app, &t, "2", "5", ("Rita", "9111111202")).await;
+    added_long_ago("BILL3").await;
+    let paid_school = new_school(&app, "BILL4").await;
+    ok(
+        &app,
+        "POST",
+        "/classes",
+        &paid_school,
+        json!({ "name": "5", "sections": ["A"] }),
+    )
+    .await;
+    add_student(&app, &paid_school, "1", "5", ("Sita", "9111111203")).await;
+    added_long_ago("BILL4").await;
+    let month = this_month();
+    ok(
+        &app,
+        "POST",
+        "/super/billing/bills",
+        &owner,
+        json!({ "month": month }),
+    )
+    .await;
+    let first = bill_row(&app, &owner, "BILL3").await["bill"].clone();
+    let id = first["id"].as_u64().unwrap();
+    let no = first["invoice_no"].as_str().unwrap().to_string();
+    ok(
+        &app,
+        "POST",
+        &format!("/super/billing/bills/{id}/send"),
+        &owner,
+        json!({}),
+    )
+    .await;
+
+    // Only the owner cancels, and only with a reason
+    let cancel = format!("/super/billing/bills/{id}/cancel");
+    let a = send(
+        &app,
+        "PUT",
+        &cancel,
+        &t,
+        Some(json!({ "reason": "Agreed price" })),
+    )
+    .await;
+    assert_eq!(a.status, 401);
+    assert_eq!(
+        fetch(&app, &format!("/super/billing/bills/{id}/pdf"), &t, "")
+            .await
+            .status,
+        401
+    );
+    refused(
+        &app,
+        "PUT",
+        &cancel,
+        &owner,
+        json!({ "reason": " x " }),
+        "bill_reason_wrong",
+    )
+    .await;
+
+    // Both print it; another school does not see it
+    let got = fetch(
+        &app,
+        &format!("/super/billing/bills/{id}/pdf?lang=hi"),
+        &owner,
+        "",
+    )
+    .await;
+    assert_eq!(got.status, 200);
+    assert_eq!(got.header("content-type"), "application/pdf");
+    assert!(got.bytes.starts_with(b"%PDF"));
+    let mine = format!("/vidya-bills/{id}/pdf");
+    let got = fetch(&app, &mine, &t, "").await;
+    assert_eq!(got.status, 200);
+    assert!(got.bytes.starts_with(b"%PDF"));
+    let abc = login(&app, "ABC01", "ADMIN1").await;
+    assert_eq!(fetch(&app, &mine, &abc, "").await.status, 404);
+
+    // An agreed price, then the bill of the month again at that price
+    let price = format!("/super/billing/schools/{}/price", school_id("BILL3").await);
+    ok(&app, "PUT", &price, &owner, json!({ "price": 25 })).await;
+    let b = json!({ "reason": "Agreed price of 25", "new_bill": true });
+    let made = ok(&app, "PUT", &cancel, &owner, b.clone()).await;
+    let new = made["new_bill"].as_u64().unwrap();
+    // Twice changes nothing
+    assert_eq!(ok(&app, "PUT", &cancel, &owner, b).await["new_bill"], new);
+    let row = bill_row(&app, &owner, "BILL3").await;
+    let bill = &row["bill"];
+    assert_eq!(bill["id"], new, "{row}");
+    assert_eq!(bill["invoice_no"], format!("{no}-2"));
+    assert_eq!(bill["price_per_student"], 25.0);
+    assert_eq!(bill["total"], 50.0);
+    assert_eq!(bill["state"], "DUE");
+    let bills = get(&app, "/vidya-bills", &t).await;
+    let ids: Vec<&Value> = bills.as_array().unwrap().iter().map(|b| &b["id"]).collect();
+    assert_eq!(ids, [&json!(new)]);
+    // The cancelled one prints only for the owner, and says so
+    assert_eq!(fetch(&app, &mine, &t, "").await.status, 404);
+    let got = fetch(&app, &format!("/super/billing/bills/{id}/pdf"), &owner, "").await;
+    let letters = letters_of(&got.bytes);
+    assert!("Cancelled".chars().all(|c| letters.contains(c)));
+    let a = send(
+        &app,
+        "POST",
+        &format!("/super/billing/bills/{id}/send"),
+        &owner,
+        None,
+    )
+    .await;
+    assert_eq!(a.body["code"], "bill_cancelled");
+    let paid = json!({ "paid_on": today(), "mode": "CASH" });
+    let a = send(
+        &app,
+        "PUT",
+        &format!("/super/billing/bills/{id}/paid"),
+        &owner,
+        Some(paid.clone()),
+    )
+    .await;
+    assert_eq!(a.body["code"], "bill_cancelled");
+    // The admins who had the bill hear of it, without amount or reason
+    let inbox = get(&app, "/me/notifications", &t).await.to_string();
+    assert!(
+        inbox.contains("cancelled") && inbox.contains(&format!("{no}-2")),
+        "{inbox}"
+    );
+    assert!(!inbox.contains("₹") && !inbox.contains("Agreed"), "{inbox}");
+
+    // Cancelled without a new one, the month stays without a bill
+    let cancel_new = format!("/super/billing/bills/{new}/cancel");
+    let none = ok(
+        &app,
+        "PUT",
+        &cancel_new,
+        &owner,
+        json!({ "reason": "Free month" }),
+    )
+    .await;
+    assert_eq!(none["new_bill"], Value::Null);
+    let again = ok(
+        &app,
+        "POST",
+        "/super/billing/bills",
+        &owner,
+        json!({ "month": month }),
+    )
+    .await;
+    assert!(again["cancelled"].as_u64().unwrap() >= 1, "{again}");
+    let row = bill_row(&app, &owner, "BILL3").await;
+    assert_eq!(row["bill"]["id"], new);
+    assert_eq!(row["bill"]["state"], "CANCELLED");
+    assert_eq!(row["bill"]["cancel_reason"], "Free month");
+    assert_eq!(get(&app, "/vidya-bills", &t).await, json!([]));
+
+    // A paid bill is not cancelled
+    let other = bill_row(&app, &owner, "BILL4").await["bill"]["id"]
+        .as_u64()
+        .unwrap();
+    ok(
+        &app,
+        "PUT",
+        &format!("/super/billing/bills/{other}/paid"),
+        &owner,
+        paid,
+    )
+    .await;
+    let path = format!("/super/billing/bills/{other}/cancel");
+    refused(
+        &app,
+        "PUT",
+        &path,
+        &owner,
+        json!({ "reason": "Agreed price" }),
+        "bill_paid",
+    )
+    .await;
+
+    // The logs have the numbers, never the reason
+    let log = get(&app, "/super/audit-logs", &owner).await.to_string();
+    assert!(log.contains("vidya_bill_cancelled"));
+    assert!(!log.contains("Agreed") && !log.contains("Free month"));
+    let school_log = get(&app, "/audit-logs", &t).await.to_string();
+    assert!(school_log.contains("vidya_bill_cancelled") && !school_log.contains("Free month"));
+}
+
+/// T2 teaches Maths in 5-A and Hindi in 5-B. The Half-yearly has Maths on the date sheet yesterday.
+#[tokio::test]
+async fn term_marks_that_wait_count_for_whoever_sees_them() {
+    use vidya_api::models::Role;
+    let app = app(238).await;
+    let school = "MISS1";
+    let (admin, a, b) = school_with_days(&app, school).await;
+    let maths = new_subject(&app, &admin, "Maths", "गणित").await;
+    let hindi = new_subject(&app, &admin, "Hindi", "हिंदी").await;
+    let (u2, t2) = person(&app, school, "T2", Role::Teacher).await;
+    for (section, subject) in [(a, maths), (b, hindi)] {
+        let b = json!({ "class_teacher": null, "subjects": [{ "subject_id": subject, "user_id": u2 }] });
+        ok(
+            &app,
+            "PUT",
+            &format!("/sections/{section}/teachers"),
+            &admin,
+            b,
+        )
+        .await;
+    }
+    let one = pupil(&app, &admin, "1", "A", "Geeta").await.0;
+    pupil(&app, &admin, "2", "B", "Meena").await;
+    let class = class_id(&app, &admin, "5").await;
+    let exam = exam_of(&app, &admin, class, None, "Half-yearly").await;
+    let all = [(maths, "", Some(100)), (hindi, "", Some(100))];
+    assert_eq!(exam_subjects(&app, &admin, exam, &all).await.status, 204);
+    let sheets = async |token: &str| {
+        let got = get(&app, "/marks-missing", token).await;
+        let rows = got["sheets"].as_array().unwrap().iter();
+        let rows =
+            rows.map(|s| format!("{}-{} {}", s["class_name"], s["section_name"], s["subject"]));
+        let mut rows: Vec<String> = rows.map(|r| r.replace('"', "")).collect();
+        rows.sort();
+        assert_eq!(got["total"], rows.len());
+        rows
+    };
+    // No day on the date sheet: nothing waits yet
+    assert!(sheets(&admin).await.is_empty());
+
+    let p = exam_parts(&app, &admin, exam).await;
+    let pm = p[&(maths, String::new())];
+    let day = json!({ "days": [{ "id": pm, "exam_date": days_ago(1), "starts_at": "09:00", "ends_at": "12:00" }] });
+    ok(
+        &app,
+        "PUT",
+        &format!("/exams/{exam}/date-sheet"),
+        &admin,
+        day,
+    )
+    .await;
+    // Hindi has no day of its own: the last day of the exam counts
+    assert_eq!(
+        sheets(&admin).await,
+        ["5-A Hindi", "5-A Maths", "5-B Hindi", "5-B Maths"]
+    );
+    assert_eq!(sheets(&t2).await, ["5-A Maths", "5-B Hindi"]);
+
+    // A locked sheet waits no more
+    assert_eq!(
+        enter(&app, &t2, (exam, a, maths), 0, &[(one, pm, "50")], None)
+            .await
+            .status,
+        200
+    );
+    lock_sheet(&app, &admin, (exam, a, maths)).await;
+    assert_eq!(
+        sheets(&admin).await,
+        ["5-A Hindi", "5-B Hindi", "5-B Maths"]
+    );
+    assert_eq!(sheets(&t2).await, ["5-B Hindi"]);
+
+    // An exam of today is not over yet
+    let annual = exam_of(&app, &admin, class, None, "Annual").await;
+    assert_eq!(exam_subjects(&app, &admin, annual, &all).await.status, 204);
+    let pa = exam_parts(&app, &admin, annual).await[&(maths, String::new())];
+    let day = json!({ "days": [{ "id": pa, "exam_date": today(), "starts_at": "09:00", "ends_at": "12:00" }] });
+    ok(
+        &app,
+        "PUT",
+        &format!("/exams/{annual}/date-sheet"),
+        &admin,
+        day,
+    )
+    .await;
+    assert_eq!(sheets(&admin).await.len(), 3);
 }
 
 #[tokio::test]

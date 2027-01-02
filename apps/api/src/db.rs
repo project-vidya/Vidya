@@ -428,8 +428,8 @@ impl SchoolDb {
         }))
     }
 
-    /// Vidya's own bills to this school, newest first. The only way from a school to them, and it
-    /// only reads.
+    /// Vidya's own bills to this school, newest first. With `vidya_bill` the only way from a school to
+    /// them, and it only reads.
     pub async fn vidya_bills(&self) -> Result<Vec<subscription_invoices::Model>, DbErr> {
         use subscription_invoices::Column as I;
         subscription_invoices::Entity::find()
@@ -439,6 +439,17 @@ impl SchoolDb {
             .order_by_desc(I::Id)
             .limit(100)
             .all(&self.tx)
+            .await
+    }
+
+    /// One of this school's own bills from Vidya, not a cancelled one. Only reads.
+    pub async fn vidya_bill(&self, id: u64) -> Result<Option<subscription_invoices::Model>, DbErr> {
+        use subscription_invoices::Column as I;
+        subscription_invoices::Entity::find()
+            .filter(I::SchoolId.eq(self.scope.0))
+            .filter(I::Id.eq(id))
+            .filter(I::Status.ne("VOID"))
+            .one(&self.tx)
             .await
     }
 
