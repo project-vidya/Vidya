@@ -21,6 +21,8 @@ export const isStaff = (me: Pick<Me, "roles">) => me.roles.some((r) => !FAMILY.i
 export const usesBoth = (me: Pick<Me, "roles">) => isFamily(me) && isStaff(me);
 /** What somebody is on home now. Only a login that is both chooses. */
 export const homeAs = (me: Pick<Me, "roles">, chosen?: Use): Use => (usesBoth(me) ? (chosen ?? "staff") : isStaff(me) ? "staff" : "family");
+/** Attendance, homework and timetable follow the home choice unless opened from a specific class. */
+export const startsWithChild = (me: Pick<Me, "roles">, chosen: Use | undefined, section?: number) => !section && homeAs(me, chosen) === "family";
 /** The roles that count on home, the other half of somebody who is both stays out. */
 export const rolesAs = (me: Pick<Me, "roles">, use: Use) => (usesBoth(me) ? me.roles.filter((r) => FAMILY.includes(r) === (use === "family")) : me.roles);
 
@@ -82,6 +84,14 @@ export const todayLast = <T extends { key: string }>(tiles: T[]) => [...tiles.fi
 
 // ---- The Today card of a child
 
+type Update = { isPending: boolean; isError: boolean; isPaused: boolean; isFetching: boolean };
+
+/** Keep each line independent. A paused request may be waiting for the phone to get back online. */
+export function todayStatus(q: Update): "ready" | "loading" | "retry" {
+  if (q.isPaused || (q.isError && !q.isFetching)) return "retry";
+  return q.isPending || q.isError ? "loading" : "ready";
+}
+
 export type TodayMark = { mark: Schema["Mark"] } | { closed: Schema["MyClosedDay"] } | null;
 
 /** The mark of today, or no school today, or `null`: not marked yet. */
@@ -122,8 +132,9 @@ export function newCirculars(inbox: Pick<Schema["Inbox"], "rows" | "unseen">): {
 
 // ---- Circulars
 
-/** Kinds of message about the own child: absent, homework, leave, a new phone. Everything else is from the school. */
-const ABOUT_CHILD = ["absent", "absent_corrected", "homework", "student_leave_answer", "new_phone"];
+/** School-wide notices stay separate from personal updates. */
+const ABOUT_CHILD = ["absent", "absent_corrected", "homework", "student_leave_answer", "new_phone",
+  "fee_receipt", "fee_receipt_cancelled", "fee_reminder", "report_card", "class_test", "class_test_result"];
 export const aboutChild = (m: Pick<Schema["InboxRow"], "kind">) => ABOUT_CHILD.includes(m.kind);
 /** Families see two tabs, those who only work here one list. */
 export const circularTabs = (me: Pick<Me, "roles">) => isFamily(me);

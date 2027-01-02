@@ -1,17 +1,17 @@
-import { changedTestMarks, dayText, get, isLost, localName, marksText, number, testMarkText, testState, type Schema } from "@vidya/shared";
+import { changedTestMarks, dayText, get, isLost, localName, markProgress, marksText, number, testMarkText, testState, type Schema } from "@vidya/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { router } from "expo-router";
 import Check from "lucide-react-native/icons/check";
 import Plus from "lucide-react-native/icons/plus";
 import Send from "lucide-react-native/icons/send";
-import { useState } from "react";
+import { useRef, useState, type ComponentRef } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, Switch, TextInput, View } from "react-native";
 import { api } from "./api";
 import { useToday } from "./attendance";
 import { c } from "./colors";
 import { DayField } from "./DayField";
-import { useAsk, useNotSaved } from "./homework";
+import { codeOf, useAsk, useNotSaved } from "./homework";
 import { Bar } from "./marks";
 import { TopBar } from "./TopBar";
 import { Box, Button, Choice, ErrorLine, Field, Heading, Loading, Popup, Press, Problem, Rows, Screen, T, usePull } from "./ui";
@@ -113,49 +113,72 @@ export function ClassTestMarks({ id }: { id: number }) {
       </Screen>
     );
   }
-  return <Entry key={q.data.version} test={q.data} reload={() => void q.refetch()} />;
+  return <Entry key={id} test={q.data} reload={q.refetch} error={q.error} />;
 }
 
-function Entry({ test: x, reload }: { test: Test; reload: () => void }) {
+function Entry({ test, reload, error }: { test: Test; reload: () => Promise<unknown>; error: unknown }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const notSaved = useNotSaved();
+  const [editing, setEditing] = useState<{ base: Test; draft: Map<number, string> }>();
+  const x = editing?.base ?? test;
   const stored = new Map(x.students.map((st) => [st.id, { marks: st.marks, absent: st.absent }]));
-  const [draft, setDraft] = useState(() => new Map(x.students.map((st) => [st.id, testMarkText(stored.get(st.id)!)])));
-  const [ask, setAsk] = useState<"share" | "back">();
-  const { marks, wrong } = changedTestMarks(draft, stored, x.max_marks);
-  const done = () => { void client.invalidateQueries({ queryKey: ["classTests"] }); reload(); };
+  const draft = editing?.draft ?? new Map(x.students.map((st) => [st.id, testMarkText(st)]));
+  const [ask, setAsk] = useState<{ action: "share" | "back"; version: number }>();
+  const confirmation = test.may_enter && ask?.version === test.version ? ask : undefined;
+  const changes = changedTestMarks(draft, stored, x.max_marks);
+  const { marks, wrong } = changes;
+  const { filled, dirty, invalid } = markProgress(draft, changes, x.students.map((st) => [st.id]));
+  const firstWrong = useRef<ComponentRef<typeof TextInput>>(null);
+  if (editing && !dirty && x !== test) setEditing(undefined);
+  const newer = x.version !== test.version;
+  const done = async () => {
+    void client.invalidateQueries({ queryKey: listKey(x.section_id) });
+    await reload();
+    setEditing(undefined);
+  };
   const save = useMutation({
     mutationFn: () => get(api.PUT("/api/v1/class-tests/{id}/marks", { params: { path: { id: x.id } }, body: { version: x.version, marks } })),
     onSuccess: done,
+    onError: (e) => { if (codeOf(e) === "marks_changed") void reload(); },
   });
   const share = useMutation({
-    mutationFn: () => get(api.POST("/api/v1/class-tests/{id}/share", { params: { path: { id: x.id } }, body: { version: x.version } })),
-    onSuccess: () => { setAsk(undefined); done(); },
+    mutationFn: (version: number) => get(api.POST("/api/v1/class-tests/{id}/share", { params: { path: { id: x.id } }, body: { version } })),
+    onSuccess: () => { setAsk(undefined); return done(); },
   });
   const back = useMutation({
-    mutationFn: () => get(api.DELETE("/api/v1/class-tests/{id}", { params: { path: { id: x.id }, query: { version: x.version } } })),
+    mutationFn: (version: number) => get(api.DELETE("/api/v1/class-tests/{id}", { params: { path: { id: x.id }, query: { version } } })),
     onSuccess: () => void client.invalidateQueries({ queryKey: ["classTests", "section"] }),
   });
-  const { question, free } = useAsk(marks.length > 0 && !back.isSuccess, save.isPending || share.isPending || back.isPending);
-  const takeBack = () => back.mutate(undefined, { onSuccess: () => { free(); router.back(); } });
-  const filled = x.students.filter((st) => (draft.get(st.id) ?? "").trim()).length;
+  const busy = save.isPending || share.isPending || back.isPending;
+  const { question, free } = useAsk(dirty && !back.isSuccess, busy);
+  const takeBack = () => {
+    if (confirmation?.action === "back") back.mutate(confirmation.version, { onSuccess: () => { free(); router.back(); } });
+  };
   const subject = localName({ name: x.subject, name_hi: x.subject_hi });
+  const pull = usePull(reload);
+  // After a successful write the previous version cannot be edited again if the read failed.
+  if (error && !dirty) return <Screen row={<TopBar />}><Problem error={error} retry={() => void reload()} /></Screen>;
   return (
     <Screen
       row={<TopBar />}
       title={`${x.class_name}-${x.section_name} · ${subject}`}
-      refreshControl={usePull(async () => reload())}
+      refreshControl={pull}
       bar={x.may_enter && (
         <View style={s.bar}>
-          {save.isError && <Box><ErrorLine error={notSaved(save.error)} /></Box>}
+          {newer && !busy ? <Box>
+            <T>{t("termMarks.newer")}</T>
+            <Button kind="quiet" text={t("termMarks.discard")} onPress={() => { save.reset(); setEditing(undefined); }} />
+          </Box> : save.isError && <Box><ErrorLine error={notSaved(save.error)} /></Box>}
           <Bar n={filled} text={t("classTests.entered", { n: number(filled), of: number(x.students.length) })}>
-            {marks.length > 0 || wrong.length > 0 ? <Button kind="quiet" icon={Check} text={t("classTests.save", { n: number(marks.length) })} busy={save.isPending} onPress={() => !wrong.length && save.mutate()} />
-              : <Button kind="quiet" icon={Send} text={t("classTests.share")} onPress={() => setAsk("share")} />}
+            {wrong.length > 0 ? <Button kind="quiet" text={t("termMarks.fix", { n: number(wrong.length) })} onPress={() => firstWrong.current?.focus()} />
+              : !newer && (dirty ? <Button kind="quiet" icon={Check} text={t("classTests.save", { n: number(marks.length) })} busy={busy} onPress={() => save.mutate()} />
+                : <Button kind="quiet" icon={Send} text={t("classTests.share")} busy={busy} onPress={() => setAsk({ action: "share", version: x.version })} />)}
           </Bar>
         </View>
       )}
     >
+      {!!error && <Problem error={error} retry={() => void reload()} />}
       <Box>
         <T kind="small" color={c.muted}>{subject} · {dayText(x.held_on)}</T>
         <T kind="heading">{x.topic}</T>
@@ -174,13 +197,15 @@ function Entry({ test: x, reload }: { test: Test; reload: () => void }) {
               const name = localName(st);
               const value = draft.get(st.id) ?? "";
               return (
-                <View key={st.id} style={[s.child, wrong.includes(st.id) && s.wrong]}>
+                <View key={st.id} style={[s.child, invalid.has(st.id) && s.wrong]}>
                   <T kind="strong" style={s.roll}>{st.roll_no ?? ""}</T>
                   <T kind="strong" style={s.fill} numberOfLines={2}>{name}</T>
                   {x.may_enter ? (
                     <TextInput
                       accessibilityLabel={`${name}, ${t("classTests.max")} ${marksText(x.max_marks)}`}
-                      style={s.input} value={value} onChangeText={(v) => setDraft(new Map(draft).set(st.id, v))}
+                      ref={st.id === wrong[0] ? firstWrong : undefined} editable={!busy}
+                      style={s.input} value={value}
+                      onChangeText={(v) => setEditing((old) => ({ base: x, draft: new Map(old?.draft ?? draft).set(st.id, v) }))}
                       keyboardType="default" autoCapitalize="characters" maxLength={7} selectTextOnFocus
                     />
                   ) : <T kind="strong">{st.absent ? t("results.absent") : st.marks != null ? marksText(st.marks) : "—"}</T>}
@@ -189,15 +214,15 @@ function Entry({ test: x, reload }: { test: Test; reload: () => void }) {
             })}
           </View>
         )}
-        {x.may_enter && <Button kind="quiet" text={t("classTests.takeBack")} onPress={() => setAsk("back")} />}
+        {x.may_enter && !newer && !busy && <Button kind="quiet" text={t("classTests.takeBack")} onPress={() => setAsk({ action: "back", version: x.version })} />}
       </View>
-      <Popup open={ask === "share"} title={t("classTests.shareSure")} onClose={() => !share.isPending && setAsk(undefined)}>
+      <Popup open={confirmation?.action === "share"} title={t("classTests.shareSure")} onClose={() => !share.isPending && setAsk(undefined)}>
         <T>{t("classTests.shareText")}</T>
         <ErrorLine error={isLost(share.error) ? t("homework.lost") : share.error} />
-        <Button icon={Send} text={t("classTests.share")} busy={share.isPending} onPress={() => share.mutate()} />
+        <Button icon={Send} text={t("classTests.share")} busy={share.isPending} onPress={() => { if (confirmation?.action === "share") share.mutate(confirmation.version); }} />
         <Button kind="quiet" text={t("app.cancel")} onPress={() => !share.isPending && setAsk(undefined)} />
       </Popup>
-      <Popup open={ask === "back"} title={t("classTests.takeBackSure")} onClose={() => !back.isPending && setAsk(undefined)}>
+      <Popup open={confirmation?.action === "back"} title={t("classTests.takeBackSure")} onClose={() => !back.isPending && setAsk(undefined)}>
         <T>{t("classTests.takeBackText")}</T>
         <ErrorLine error={isLost(back.error) ? t("homework.lost") : back.error} />
         <Button kind="danger" text={t("classTests.takeBack")} busy={back.isPending} onPress={takeBack} />

@@ -1,4 +1,4 @@
-import { dayPlan, dayText, dayToOpen, isOn, localName, nextOn, timeText, weekdayName, weekdayOf, weekdays, whyClosed, withCovering, type Period, type Schema, type ShownLesson } from "@vidya/shared";
+import { dayPlan, dayText, dayToOpen, isFamily, isOn, localName, nextOn, startsWithChild, timeText, weekdayName, weekdayOf, weekdays, whyClosed, withCovering, type Period, type Schema, type ShownLesson } from "@vidya/shared";
 import { useLocalSearchParams } from "expo-router";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import { useState } from "react";
@@ -10,18 +10,20 @@ import { c } from "@/colors";
 import { icons } from "@/icons";
 import { LessonLine } from "@/Lesson";
 import { Who } from "@/MonthGrid";
-import { useChild, useMe } from "@/session";
+import { useAs, useChild, useMe } from "@/session";
 import { TopBar } from "@/TopBar";
 import { Box, Choice, ErrorLine, Heading, Loading, Picture, Press, Problem, Rows, Screen, T, black, usePull } from "@/ui";
 
 /** The week, a day at a time. A family sees the class of the child, a teacher the own lessons or a whole section. With `section` it was opened from a class. */
 export default function Timetable() {
   const { t } = useTranslation();
-  const { roles, students } = useMe();
-  const { section: asked } = useLocalSearchParams<{ section?: string }>();
+  const me = useMe();
+  const { roles, students } = me;
+  const { section: asked, view } = useLocalSearchParams<{ section?: string; view?: string }>();
   const teacher = roles.includes("TEACHER");
-  const both = teacher && roles.some((r) => r === "PARENT" || r === "STUDENT");
-  const [teaches, setTeaches] = useState(teacher || !!asked);
+  const both = teacher && isFamily(me);
+  const [as] = useAs();
+  const [teaches, setTeaches] = useState(!!asked || (teacher && !startsWithChild(me, view === "staff" ? "staff" : as)));
   const [childId, setChild] = useChild();
   const [sectionId, setSection] = useState(Number(asked) || undefined);
   /** Empty: the day that dayToOpen finds. Stays for another child or section */

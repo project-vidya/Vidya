@@ -1,5 +1,7 @@
 # Phone homes
 
+In progress on 02/01/2027 on `phone-usability`. Check family and teacher navigation, homework, marks, receipts, unread circulars and small screens. Keep the approved look and English and Hindi support.
+
 Built 31/12/2026 on the branch `phone-homes`, from the proposed prototype (changes 2, 5, 6, 7, 15, 26, 27, 30, 33, 34, 37, 38, 41, 42, 43, 44, 45, 48).
 The Current theme and layout stay: sky, glass, the running Thought, the tiles grid. The screens were not yet checked by the owner.
 

@@ -10,6 +10,22 @@ export type HomeworkStudent = Schema["HomeworkStudent"];
 /** In the order in which they are offered. `null`, nothing noted yet, comes after them */
 export const allChecks = ["CHECKED", "REDO", "NOT_DONE"] as const satisfies readonly HomeworkCheck[];
 
+/** A class shortcut always includes that class. Other classes are opt-in, even after a change of subject. */
+export function homeworkRecipients(
+  places: Pick<Schema["HomeworkPlaces"], "sections" | "subjects">,
+  section: number | undefined,
+  subjectId: number | undefined,
+  chosen: number[],
+) {
+  const anchor = places.sections.find((x) => x.section_id === section);
+  const subjects = section === undefined ? places.subjects : places.subjects.filter((x) => anchor?.subject_ids.includes(x.id));
+  const subject = subjects.length === 1 ? subjects[0] : subjects.find((x) => x.id === subjectId);
+  const here = places.sections.filter((x) => subject && x.subject_ids.includes(subject.id));
+  const required = anchor ?? (here.length === 1 ? here[0] : undefined);
+  const sections = here.filter((x) => x === required || chosen.includes(x.section_id));
+  return { subjects, subject, here, required, sections };
+}
+
 /** Nobody knows whether it was saved: the answer never came. */
 export const isLost = (e: unknown) => e instanceof Failure && ["offline", "server_error", "unknown"].includes(e.code);
 

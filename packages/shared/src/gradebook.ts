@@ -32,6 +32,18 @@ export type Cell = { student_id: number; exam_subject_id: number };
 export type Draft = Map<string, string>;
 export const cellKey = (c: Cell) => `${c.student_id}:${c.exam_subject_id}`;
 
+/** An invalid mark still needs saving, but it never counts towards a completed row. */
+export function markProgress<K extends number | string>(
+  draft: Map<K, string>,
+  changes: { marks: unknown[]; wrong: K[] },
+  rows: K[][],
+) {
+  const invalid = new Set(changes.wrong);
+  const filled = rows.filter((row) => row.length && row.every((key) => !invalid.has(key) && draft.get(key)?.trim())).length;
+  const dirty = changes.marks.length > 0 || invalid.size > 0;
+  return { filled, dirty, invalid };
+}
+
 /** The cells whose text differs from what is stored, as the server takes them, and whether every one fits. */
 export function changedMarks(
   draft: Draft,

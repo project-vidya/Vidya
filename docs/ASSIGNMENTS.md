@@ -25,7 +25,8 @@ You asked for it on 28/12/2026 as "assignments": "First we will build the calend
 The prototype's change 3 and 40: families read homework as a daily diary.
 
 - Grouped by the day it was given (in India), the newest day first. Each homework shows subject, teacher, title, text, the last day and what the teacher noted.
-- A parent taps **Mark as seen** under a day. It then reads "Seen by parent", also for the other parent and the child. Each parent's tap is kept for themselves. A day without homework of this child cannot be marked.
+- A parent taps **Mark as seen** under a day. It then reads "Seen by parent" for both parents and the child. If another assignment for this child arrives later that day, **Mark as seen** comes back. The whole day counts, even when its homework spans two pages. Work in other sections, subjects the child does not take and withdrawn assignments do not count.
+- Each parent has one acknowledgement per child and day. A second tap updates it only when there is newer homework. The day is seen if any current parent acknowledged it at or after the latest assignment was created. Editing an existing assignment leaves the acknowledgement unchanged. A day without homework for this child cannot be marked.
 - A student taps **I've done it** on homework the teacher has not checked yet. It reads "Done. Your teacher still checks it.", and "Not done yet" takes it back. The parent reads "Your child says it is done". Once the teacher has noted anything, that counts and the child's word cannot be changed any more (`homework_checked`).
 - The teacher sees "Says done" beside the child on the check page, in the app and on the panel. It is only a sign: the check is still the teacher's.
 

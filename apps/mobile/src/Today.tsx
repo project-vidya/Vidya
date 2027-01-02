@@ -1,5 +1,5 @@
-import { Failure, dayText, get, localName, rupees, marksText, newCirculars, subjectName, testsComing, todayHomework, todayMark, weekdayText, whyClosed, type SubjectToday } from "@vidya/shared";
-import { useQuery } from "@tanstack/react-query";
+import { Failure, dayText, get, localName, rupees, marksText, newCirculars, subjectName, testsComing, todayHomework, todayMark, todayStatus, weekdayText, whyClosed, type SubjectToday } from "@vidya/shared";
+import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { router, type Href } from "expo-router";
 import ChevronRight from "lucide-react-native/icons/chevron-right";
 import type { ReactNode } from "react";
@@ -52,7 +52,8 @@ export function Today() {
   const marks = seesAttendance(me);
   const homework = seesHomework(me);
   const month = useQuery({ queryKey: ["today", "month", id], queryFn: () => loadMonth(id), enabled: !!child && marks });
-  const week = useWeek({ student: id }, !!child && seesTimetable(me));
+  const timetable = seesTimetable(me);
+  const week = useWeek({ student: id }, !!child && timetable);
   const given = useQuery({ queryKey: ["today", "homework", id], queryFn: () => loadHomework(id), enabled: !!child && homework });
   const results = seesResults(me);
   const tests = useQuery({ queryKey: ["results", "tests", id], queryFn: () => loadTests(id), enabled: !!child && results });
@@ -61,8 +62,9 @@ export function Today() {
   const inbox = useQuery({ queryKey: ["inbox"], queryFn: loadInbox, refetchInterval: 30_000 });
   if (!child) return null;
   const mark = month.data && todayMark(month.data, today);
-  const closed = week.data?.today === today ? week.data.closed_today : undefined;
-  const subjects = homework && given.data ? todayHomework(week.data ?? { periods: [], lessons: [] }, given.data.rows.rows, today) : [];
+  const plan = timetable && todayStatus(week) === "ready" ? week.data : undefined;
+  const closed = plan?.today === today ? plan.closed_today : undefined;
+  const subjects = homework && given.data ? todayHomework(plan ?? { periods: [], lessons: [] }, given.data.rows.rows, today) : [];
   const fresh = inbox.data && newCirculars(inbox.data);
   const coming = tests.data ? testsComing(tests.data.coming, today) : [];
   const markText = mark && "mark" in mark ? t(`attendance.mark.${mark.mark}`)
@@ -76,35 +78,38 @@ export function Today() {
         <T kind="heading" color={c.white} style={s.grow}>{t("homes.today", { day: weekdayText(today) })}</T>
         {child.photo != null && <Avatar whose={{ kind: "student", id: child.id }} photo={child.photo} name={child.name} size={44} />}
       </View>
-      {marks && markText && <Line title={t("home.attendance")} to="/attendance">{<T kind="strong" color={c.white}>{markText}</T>}</Line>}
-      {homework && given.data && (
-        <Line title={t("home.homework")} to="/homework">
-          {subjects.length ? subjects.map((x) => <Subject key={x.subject.name} of={x} />) : <T color={c.white}>{t("homes.noLessons")}</T>}
+      {marks && (
+        <Line title={t("home.attendance")} to={{ pathname: "/attendance", params: { view: "family" } }} query={month}>
+          <T kind="strong" color={c.white}>{markText}</T>
         </Line>
       )}
-      {results && tests.data && (
-        <Line title={t("results.todayTests")} to={{ pathname: "/report-card", params: { tab: "tests" } }}>
+      {homework && (
+        <Line title={t("home.homework")} to={{ pathname: "/homework", params: { view: "family" } }} query={given}>
+          {subjects.length ? subjects.map((x) => <Subject key={x.subject.name} of={x} />) : <T color={c.white}>{t(plan ? "homes.noLessons" : "homes.noHomeworkToday")}</T>}
+        </Line>
+      )}
+      {homework && timetable && !plan && <Line title={t("home.timetable")} to="/timetable" query={week} />}
+      {results && (
+        <Line title={t("results.todayTests")} to={{ pathname: "/report-card", params: { tab: "tests" } }} query={tests}>
           {coming.length ? coming.map((x, i) => (
             <T key={i} color={c.white}>{t("results.testOn", { subject: localName({ name: x.subject, name_hi: x.subject_hi }), day: dayText(x.held_on), topic: x.topic, max: marksText(x.max_marks) })}</T>
           )) : <T color={c.line}>{t("results.noTestsComing")}</T>}
         </Line>
       )}
-      {fees.data && (
-        <Line title={t("home.fees")} to="/fees">
-          <T kind="strong" color={c.white}>
+      {seesFees(me) && fees.data !== null && (
+        <Line title={t("home.fees")} to="/fees" query={fees}>
+          {fees.data && <T kind="strong" color={c.white}>
             {fees.data.to_pay.now <= 0
               ? t("fees.nothingToPay")
               : fees.data.to_pay.last_day
                 ? t(fees.data.to_pay.late ? "fees.dueLate" : "fees.dueOn", { amount: rupees(fees.data.to_pay.now), date: dayText(fees.data.to_pay.last_day) })
                 : t("fees.toPayNow", { amount: rupees(fees.data.to_pay.now) })}
-          </T>
+          </T>}
         </Line>
       )}
-      {inbox.data && (
-        <Line title={t("home.notices")} to="/notifications">
-          <T color={c.white} numberOfLines={2}>{fresh ? t("homes.circulars", { n: fresh.n, title: fresh.latest ?? "" }) : t("homes.noCirculars")}</T>
-        </Line>
-      )}
+      <Line title={t("home.notices")} to="/notifications" query={inbox}>
+        <T color={c.white} numberOfLines={2}>{fresh ? t("homes.circulars", { n: fresh.n, title: fresh.latest ?? "" }) : t("homes.noCirculars")}</T>
+      </Line>
     </View>
   );
 }
@@ -114,20 +119,32 @@ function Subject({ of: x }: { of: SubjectToday }) {
   return (
     <View style={s.subject}>
       <T kind="strong" color={c.white} style={s.name} numberOfLines={1}>{subjectName(x)}</T>
-      <T color={x.titles.length ? c.white : c.line} style={s.fill}>{x.titles.length ? x.titles.join(", ") : t("homes.noHomework")}</T>
+      <T color={x.titles.length ? c.white : c.line} style={s.fill} accessibilityLabel={x.titles.length ? undefined : t("homes.noHomeworkToday")}>{x.titles.length ? x.titles.join(", ") : t("homes.noHomework")}</T>
     </View>
   );
 }
 
-function Line({ title, to, children }: { title: string; to: Href; children: ReactNode }) {
+type Update = Pick<UseQueryResult, "isPending" | "isError" | "isPaused" | "isFetching" | "refetch">;
+
+function Line({ title, to, query, children }: { title: string; to: Href; query: Update; children?: ReactNode }) {
+  const { t } = useTranslation();
+  const status = todayStatus(query);
+  // Let the screen reader combine the title and details. A label with just the title hides the actual update.
   return (
-    <Press onPress={() => router.push(to)} style={s.line} accessibilityLabel={title}>
-      <View style={s.fill}>
-        <T kind="small" color={c.line}>{title}</T>
-        {children}
-      </View>
-      <ChevronRight size={20} color={c.line} />
-    </Press>
+    <View>
+      <Press onPress={() => router.push(to)} style={s.line} accessibilityState={{ busy: status === "loading" }}>
+        <View style={s.fill}>
+          <T kind="small" color={c.line}>{title}</T>
+          {status === "ready" ? children : <T color={c.white} accessibilityLiveRegion="polite">{t(status === "loading" ? "app.loading" : "homes.couldNotLoad")}</T>}
+        </View>
+        <ChevronRight size={20} color={c.line} />
+      </Press>
+      {status === "retry" && (
+        <Press onPress={() => void query.refetch()} style={s.retry} accessibilityLabel={`${t("app.retry")}, ${title}`}>
+          <T kind="strong" color={c.white}>{t("app.retry")}</T>
+        </Press>
+      )}
+    </View>
   );
 }
 
@@ -135,6 +152,7 @@ const s = StyleSheet.create({
   top: { flexDirection: "row", alignItems: "center", gap: 12 },
   grow: { flex: 1 },
   fill: { flex: 1 },
+  retry: { minHeight: 48, justifyContent: "center" },
   card: { borderRadius: 32, padding: 22, gap: 6, overflow: "hidden" },
   line: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingVertical: 8, borderTopWidth: 1, borderTopColor: "rgba(255,255,255,0.14)" },
   subject: { flexDirection: "row", gap: 10 },

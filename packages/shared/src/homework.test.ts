@@ -1,10 +1,23 @@
 import i18n from "i18next";
 import { expect, test } from "vitest";
 import { Failure } from "./client";
-import { allDone, byDay, changedChecks, checkOf, dueText, familyLine, givenText, isLost, nextCheck, nextSchoolDay, noSchool, textParts, withCheck, withSaved, type HomeworkStudent } from "./homework";
+import { allDone, byDay, changedChecks, checkOf, dueText, familyLine, givenText, homeworkRecipients, isLost, nextCheck, nextSchoolDay, noSchool, textParts, withCheck, withSaved, type HomeworkStudent } from "./homework";
 import { textSettings } from "./text";
 
 const links = (text: string) => textParts(text).flatMap((p) => p.link ?? []);
+
+test("homework from class A cannot silently switch to B but can explicitly include B too", () => {
+  const a = { class_name: "5", section_name: "A", section_id: 1, subject_ids: [10, 11] };
+  const b = { class_name: "5", section_name: "B", section_id: 2, subject_ids: [10, 12] };
+  const places = { sections: [a, b], subjects: [10, 11, 12].map((id) => ({ id, name: String(id) })) };
+  expect(homeworkRecipients(places, 1, 12, [1]).sections).toEqual([]);
+  expect(homeworkRecipients(places, 1, 10, []).sections).toEqual([a]);
+  expect(homeworkRecipients(places, 1, 10, [2]).sections).toEqual([a, b]);
+  expect(homeworkRecipients(places, 1, 11, [2]).sections).toEqual([a]);
+  expect(homeworkRecipients(places, 3, 12, [2]).subjects).toEqual([]);
+  expect(homeworkRecipients(places, undefined, 12, []).sections).toEqual([b]);
+  expect(homeworkRecipients(places, undefined, 10, []).sections).toEqual([]);
+});
 
 test("a text is cut into words and links", () => {
   expect(textParts("Read https://ncert.nic.in/a.pdf\nand learn")).toEqual([

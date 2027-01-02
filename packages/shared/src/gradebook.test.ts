@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import { changedMarks, markOf, markText, sheetSteps } from "./gradebook";
+import { changedMarks, markOf, markProgress, markText, sheetSteps } from "./gradebook";
+import { changedTestMarks } from "./results";
 
 const marked = { max_marks: 80 };
 const graded = { max_marks: null };
@@ -28,6 +29,25 @@ test("only what changed is sent, and what does not fit is named", () => {
     marks: [{ student_id: 2, exam_subject_id: 10 }, { student_id: 3, exam_subject_id: 11, grade: "B" }],
     wrong: ["3:10"],
   });
+});
+
+test("invalid edits alone block hand-in, and a row needs every part to be valid", () => {
+  const draft = new Map([["1:10", "21"], ["1:11", "AB"], ["2:10", "0"], ["2:11", "EX"]]);
+  const rows = [["1:10", "1:11"], ["2:10", "2:11"]];
+  const stored = new Map([["1:10", { marks: 13 }], ["1:11", { absent: true }], ["2:10", { marks: 0 }], ["2:11", { excused: true }]]);
+  const parts = new Map([[10, { max_marks: 20 }], [11, { max_marks: 20 }]]);
+  const progress = () => markProgress(draft, changedMarks(draft, stored, parts, []), rows);
+  expect(progress()).toMatchObject({ dirty: true, filled: 1, invalid: new Set(["1:10"]) });
+  draft.set("1:10", "13");
+  expect(progress()).toMatchObject({ dirty: false, filled: 2 });
+  draft.set("2:11", "");
+  expect(progress()).toMatchObject({ dirty: true, filled: 1 });
+});
+
+test("class tests count zero and AB, but not blanks or invalid entries", () => {
+  const draft = new Map([[1, "0"], [2, "ab"], [3, ""], [4, "21"]]);
+  const changes = changedTestMarks(draft, new Map(), 20);
+  expect(markProgress(draft, changes, [[1], [2], [3], [4]])).toEqual({ dirty: true, filled: 2, invalid: new Set([4]) });
 });
 
 test("a sheet goes from open to handed in to locked", () => {

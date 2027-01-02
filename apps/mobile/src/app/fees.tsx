@@ -8,9 +8,10 @@ import { api } from "@/api";
 import { c } from "@/colors";
 import { icons } from "@/icons";
 import { PdfButton } from "@/PdfButton";
+import { seesFees, useMe, uses } from "@/session";
 import { ChildSwitch, useChosenChild } from "@/Today";
 import { TopBar } from "@/TopBar";
-import { Box, ErrorLine, Heading, Loading, Picture, Press, Problem, Rise, Screen, Shine, T, black, usePull } from "@/ui";
+import { Box, Button, ErrorLine, Heading, Loading, Picture, Press, Problem, Rise, Screen, Shine, T, black, usePull } from "@/ui";
 
 // Fees of a child of mine: what is open, the late fee, and the receipts. Paying in the app is not built: the school takes it at its
 // fee desk. Plan: docs/FEES.md
@@ -23,7 +24,8 @@ const off = (e: unknown) => {
   throw e;
 };
 export const loadMyFees = (student: number) => get(api.GET("/api/v1/me/fees", { params: { query: { student } } })).catch(off);
-const loadReceipt = (id: number) => get(api.GET("/api/v1/me/fee-receipts/{id}", { params: { path: { id } } }));
+const loadReceipt = (id: number) => get(api.GET("/api/v1/me/fee-receipts/{id}", { params: { path: { id } } }))
+  .catch((e: unknown) => e instanceof Failure && e.code === "forbidden" ? null : off(e));
 
 export function usePeriod() {
   const { t } = useTranslation();
@@ -41,6 +43,7 @@ export default function Fees() {
 
 function All() {
   const { t } = useTranslation();
+  const canOpen = uses(useMe(), "FEE_RECEIPTS");
   const child = useChosenChild();
   const period = usePeriod();
   const id = child?.id ?? 0;
@@ -49,9 +52,9 @@ function All() {
   // The late fee that comes next: of the first due that is not late yet
   const coming = d?.dues.find((x) => !x.late && x.late_fee_after > 0);
   return (
-    <Screen row={<TopBar />} title={t("home.fees")} refreshControl={usePull(q.refetch)}>
+    <Screen row={<TopBar />} title={t("home.fees")} refreshControl={usePull(async () => { if (child) await q.refetch(); })}>
       <ChildSwitch />
-      {q.isPending ? <Loading /> : q.isError && d === undefined ? <Problem error={q.error} retry={() => void q.refetch()} /> : !d ? (
+      {!child ? <Empty text={t("home.noChildren")} /> : q.isPending ? <Loading /> : q.isError && d === undefined ? <Problem error={q.error} retry={() => void q.refetch()} /> : !d ? (
         <Empty text={t("fees.notKept")} />
       ) : (
         <>
@@ -85,18 +88,27 @@ function All() {
           </View>
           <View style={s.part}>
             <Heading>{t("fees.receipts")}</Heading>
-            {d.receipts.length ? d.receipts.map((r, i) => (
-              <Rise key={r.id} at={Math.min(i, 6)}>
-                <Press onPress={() => router.push({ pathname: "/fees", params: { receipt: r.id } })} style={s.row}>
+            {d.receipts.length ? d.receipts.map((r, i) => {
+              const summary = (
+                <>
                   <View style={s.fill}>
                     <T kind="strong">{r.receipt_no}</T>
                     <T kind="small" color={c.muted}>{dayText(r.paid_on)} · {t(`fees.modes.${r.mode}`)}{r.cancelled ? ` · ${t("fees.cancelled")}` : ""}</T>
                   </View>
                   <T kind="strong">{rupees(r.amount)}</T>
-                  <ChevronRight size={20} color={c.muted} />
-                </Press>
-              </Rise>
-            )) : <Box><T color={c.muted}>{t("fees.noReceipts")}</T></Box>}
+                </>
+              );
+              return (
+                <Rise key={r.id} at={Math.min(i, 6)}>
+                  {canOpen ? (
+                    <Press onPress={() => router.push({ pathname: "/fees", params: { receipt: r.id } })} style={s.row}>
+                      {summary}
+                      <ChevronRight size={20} color={c.muted} />
+                    </Press>
+                  ) : <View style={s.row} accessible>{summary}</View>}
+                </Rise>
+              );
+            }) : <Box><T color={c.muted}>{t("fees.noReceipts")}</T></Box>}
           </View>
         </>
       )}
@@ -116,10 +128,19 @@ function Empty({ text }: { text: string }) {
 function OneReceipt({ id }: { id: number }) {
   const { t } = useTranslation();
   const period = usePeriod();
-  const q = useQuery({ queryKey: ["fees", "receipt", id], queryFn: () => loadReceipt(id) });
+  const me = useMe();
+  const enabled = seesFees(me) && uses(me, "FEE_RECEIPTS") && Number.isSafeInteger(id) && id > 0;
+  const q = useQuery({ queryKey: ["fees", "receipt", id], queryFn: () => loadReceipt(id), enabled });
   const r = q.data;
+  const refresh = usePull(q.refetch);
+  if (!enabled || r === null) return (
+    <Screen row={<TopBar />} title={t("fees.receipt")}>
+      <Empty text={t(seesFees(me) ? "fees.receiptUnavailable" : "fees.notKept")} />
+      {seesFees(me) && <Button text={t("home.fees")} onPress={() => router.replace("/fees")} />}
+    </Screen>
+  );
   return (
-    <Screen row={<TopBar />} title={t("fees.receipt")} refreshControl={usePull(q.refetch)}>
+    <Screen row={<TopBar />} title={t("fees.receipt")} refreshControl={refresh}>
       {q.isPending ? <Loading /> : !r ? <Problem error={q.error} retry={() => void q.refetch()} /> : (
         <>
           <View style={[black, s.top]}>

@@ -1,4 +1,4 @@
-import { dayText, get, localName, nextSchoolDay, number, ownSubject, type Schema, type SchoolCalendar } from "@vidya/shared";
+import { dayText, get, homeworkRecipients, localName, nextSchoolDay, number, ownSubject, type Schema, type SchoolCalendar } from "@vidya/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import * as ImagePicker from "expo-image-picker";
@@ -81,10 +81,7 @@ function Form({ places, row, calendar, section }: { places: Schema["HomeworkPlac
   const [began] = useState(row?.version);
   const seen = useRef(began);
 
-  // Where there is only one, nobody has to choose
-  const subject = places.subjects.length === 1 ? places.subjects[0] : places.subjects.find((x) => x.id === subjectId);
-  const here = places.sections.filter((x) => subject && x.subject_ids.includes(subject.id));
-  const sections = here.length === 1 ? here : here.filter((x) => chosen.includes(x.section_id));
+  const { subjects, subject, here, required, sections } = homeworkRecipients(places, section, subjectId, chosen);
   const due_on = picked ?? nextSchoolDay(places.today, places.year_ends_on, calendar?.closed);
   const ready = !!title.trim() && (!!row || sections.length > 0);
 
@@ -138,6 +135,7 @@ function Form({ places, row, calendar, section }: { places: Schema["HomeworkPlac
   const toggle = edit((id: number) => setChosen((all) => (all.includes(id) ? all.filter((x) => x !== id) : [...all, id])));
 
   if (!row && places.today > places.year_ends_on) return <Box><T>{t("homework.yearOver", { day: dayText(places.year_ends_on) })}</T></Box>;
+  if (!row && section !== undefined && !subjects.length) return <Box><T>{t("homework.noSection")}</T></Box>;
   return (
     <>
       {row && row.version !== began && (
@@ -153,12 +151,13 @@ function Form({ places, row, calendar, section }: { places: Schema["HomeworkPlac
           <>
             <T kind="small" style={s.strong}>{t("homework.subject")}</T>
             <View style={s.choices} accessibilityRole="radiogroup">
-              {places.subjects.map((x) => <Choice key={x.id} text={localName(x)} on={x === subject} onPress={() => edit(setSubject)(x.id)} />)}
+              {subjects.map((x) => <Choice key={x.id} text={localName(x)} on={x === subject} onPress={() => edit(setSubject)(x.id)} />)}
             </View>
-            {!places.subjects.length && <T>{t("homework.noPlace")}</T>}
-            {here.length > 0 && <T kind="small" style={s.strong}>{t("homework.classes")}</T>}
+            {!subjects.length && <T>{t("homework.noPlace")}</T>}
+            {(required || here.length > 0) && <T kind="small" style={s.strong}>{t("homework.classes")}</T>}
+            {required && <T kind="strong">{required.class_name}-{required.section_name}</T>}
             <View style={s.choices}>
-              {here.map((x) => <Choice key={x.section_id} many text={`${x.class_name}-${x.section_name}`} on={sections.includes(x)} onPress={() => toggle(x.section_id)} />)}
+              {here.filter((x) => x !== required).map((x) => <Choice key={x.section_id} many text={`${x.class_name}-${x.section_name}`} on={sections.includes(x)} onPress={() => toggle(x.section_id)} />)}
             </View>
           </>
         )}

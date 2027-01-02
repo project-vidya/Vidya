@@ -1,14 +1,14 @@
-import { cellKey, changedMarks, get, localName, markText, number, sheetSteps, type Draft, type ExamMark, type Schema } from "@vidya/shared";
+import { cellKey, changedMarks, get, localName, markProgress, markText, number, sheetSteps, type Draft, type ExamMark, type Schema } from "@vidya/shared";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import Check from "lucide-react-native/icons/check";
-import { useState } from "react";
+import { useRef, useState, type ComponentRef } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, TextInput, View } from "react-native";
 import { api } from "./api";
 import { useClasses } from "./classes";
 import { c } from "./colors";
-import { useAsk, useNotSaved } from "./homework";
+import { codeOf, useAsk, useNotSaved } from "./homework";
 import { Bar } from "./marks";
 import { TopBar } from "./TopBar";
 import { Box, Button, Choice, ErrorLine, Heading, Loading, Press, Problem, Rows, Screen, T, usePull } from "./ui";
@@ -28,18 +28,18 @@ export function TermMarks({ section }: { section: number }) {
     queryFn: () => get(api.GET("/api/v1/gradebooks/{id}", { params: { path: { id: book! } } })),
   });
   const [exam, setExam] = useState<number>();
-  const chosen = exam ?? exams.data?.exams[0]?.id;
+  const chosen = exams.data?.exams.find((e) => e.id === exam)?.id ?? exams.data?.exams[0]?.id;
   const sheets = useQuery({
     queryKey: ["termMarks", "section", chosen, section],
     enabled: !!chosen,
     queryFn: () => get(api.GET("/api/v1/exams/{id}/sections/{section}", { params: { path: { id: chosen!, section } } })),
   });
-  const pull = usePull(() => Promise.all([list.refetch(), exams.refetch(), sheets.refetch()]));
+  const pull = usePull(() => Promise.all([classes.refetch(), list.refetch(), book && exams.refetch(), chosen && sheets.refetch()]));
   const pending = classes.isPending || list.isPending || (!!book && exams.isPending);
-  const failed = classes.error ?? list.error ?? exams.error;
+  const failed = classes.error ? classes : list.error ? list : exams.error ? exams : undefined;
   return (
     <Screen row={<TopBar />} title={card ? `${t("termMarks.title")} · ${card.class_name}-${card.section_name}` : t("termMarks.title")} refreshControl={pull}>
-      {pending ? <Loading /> : failed && !exams.data ? <Problem error={failed} retry={() => void list.refetch()} /> : !book || !exams.data?.exams.length ? (
+      {pending ? <Loading /> : failed && !exams.data ? <Problem error={failed.error} retry={() => void failed.refetch()} /> : !book || !exams.data?.exams.length ? (
         <Box>
           <T kind="strong">{t("termMarks.noBook")}</T>
           <T color={c.muted}>{t("termMarks.noBookText")}</T>
@@ -78,7 +78,7 @@ export function SheetPage({ exam, section, subject }: { exam: number; section: n
   if (!q.data) {
     return <Screen row={<TopBar />}>{q.isPending ? <Loading /> : <Problem error={q.error} retry={() => void q.refetch()} />}</Screen>;
   }
-  return <Entry key={q.data.version} sheet={q.data} reload={() => void q.refetch()} />;
+  return <Entry key={`${exam}:${section}:${subject}`} sheet={q.data} reload={q.refetch} error={q.error} />;
 }
 
 const stored = (s: Sheet) => {
@@ -87,40 +87,57 @@ const stored = (s: Sheet) => {
   return all;
 };
 
-function Entry({ sheet: x, reload }: { sheet: Sheet; reload: () => void }) {
+function Entry({ sheet, reload, error }: { sheet: Sheet; reload: () => Promise<unknown>; error: unknown }) {
   const { t } = useTranslation();
   const notSaved = useNotSaved();
+  // Keep edits and the version they started on together, even when the query refreshes.
+  const [editing, setEditing] = useState<{ base: Sheet; draft: Draft }>();
+  const x = editing?.base ?? sheet;
   const before = stored(x);
-  const [draft, setDraft] = useState<Draft>(() => new Map([...before].map(([k, m]) => [k, markText(m)])));
+  const draft = editing?.draft ?? new Map([...before].map(([k, m]) => [k, markText(m)]));
   const parts = new Map(x.parts.map((p) => [p.id, p]));
-  const { marks, wrong } = changedMarks(draft, before, parts, x.grades);
+  const changes = changedMarks(draft, before, parts, x.grades);
+  const { marks, wrong } = changes;
+  const { filled, dirty, invalid } = markProgress(draft, changes, x.students.map((st) => x.parts.map((p) => cellKey({ student_id: st.id, exam_subject_id: p.id }))));
+  const firstWrong = useRef<ComponentRef<typeof TextInput>>(null);
+  if (editing && !dirty && x !== sheet) setEditing(undefined);
+  const newer = x.version !== sheet.version;
   const path = { params: { path: { id: x.exam_id, section: x.section_id, subject: x.subject_id } } };
   const save = useMutation({
     mutationFn: () => get(api.PUT("/api/v1/exams/{id}/sections/{section}/subjects/{subject}", { ...path, body: { version: x.version, marks } })),
-    onSuccess: reload,
+    onSuccess: async () => { await reload(); setEditing(undefined); },
+    onError: (e) => { if (codeOf(e) === "marks_changed") void reload(); },
   });
   const step = useMutation({
     mutationFn: (state: Schema["SheetState"]) => get(api.PUT("/api/v1/exams/{id}/sections/{section}/subjects/{subject}/state", { ...path, body: { state, version: x.version } })),
-    onSuccess: reload,
+    onSuccess: () => reload(),
   });
-  const { question } = useAsk(marks.length > 0, save.isPending);
+  const busy = save.isPending || step.isPending;
+  const { question } = useAsk(dirty, busy);
   const steps = sheetSteps(x.state, x.may_enter, x.may_lock);
   const subject = localName({ name: x.subject, name_hi: x.subject_hi });
-  const filled = x.students.filter((st) => x.parts.every((p) => (draft.get(cellKey({ student_id: st.id, exam_subject_id: p.id })) ?? "").trim())).length;
+  const pull = usePull(reload);
+  // After a successful write the previous version cannot be edited again if the read failed.
+  if (error && !dirty) return <Screen row={<TopBar />}><Problem error={error} retry={() => void reload()} /></Screen>;
   return (
     <Screen
       row={<TopBar />}
       title={`${x.class_name}-${x.section_name} · ${subject}`}
-      refreshControl={usePull(async () => reload())}
+      refreshControl={pull}
       bar={x.may_enter && (
         <View style={s.bar}>
-          {save.isError && <Box><ErrorLine error={notSaved(save.error)} /></Box>}
+          {newer && !busy ? <Box>
+            <T>{t("termMarks.newer")}</T>
+            <Button kind="quiet" text={t("termMarks.discard")} onPress={() => { save.reset(); setEditing(undefined); }} />
+          </Box> : save.isError && <Box><ErrorLine error={notSaved(save.error)} /></Box>}
           <Bar n={filled} text={t("gradebookPanel.entered", { n: number(filled), of: number(x.students.length) })}>
-            {marks.length > 0 && <Button kind="quiet" icon={Check} text={t("gradebookPanel.save", { n: number(marks.length) })} busy={save.isPending} onPress={() => !wrong.length && save.mutate()} />}
+            {wrong.length > 0 ? <Button kind="quiet" text={t("termMarks.fix", { n: number(wrong.length) })} onPress={() => firstWrong.current?.focus()} />
+              : !newer && marks.length > 0 && <Button kind="quiet" icon={Check} text={t("gradebookPanel.save", { n: number(marks.length) })} busy={busy} onPress={() => save.mutate()} />}
           </Bar>
         </View>
       )}
     >
+      {!!error && <Problem error={error} retry={() => void reload()} />}
       <Box>
         <T kind="small" color={c.muted}>{x.exam}</T>
         <T kind="heading">{subject}</T>
@@ -148,7 +165,9 @@ function Entry({ sheet: x, reload }: { sheet: Sheet; reload: () => void }) {
                     return x.may_enter ? (
                       <TextInput
                         key={p.id} accessibilityLabel={[name, p.part].filter(Boolean).join(", ")}
-                        style={[s.input, wrong.includes(key) && s.wrong]} value={value} onChangeText={(v) => setDraft(new Map(draft).set(key, v))}
+                        ref={key === wrong[0] ? firstWrong : undefined} editable={!busy}
+                        style={[s.input, invalid.has(key) && s.wrong]} value={value}
+                        onChangeText={(v) => setEditing((old) => ({ base: x, draft: new Map(old?.draft ?? draft).set(key, v) }))}
                         autoCapitalize="characters" maxLength={7} selectTextOnFocus
                       />
                     ) : <T key={p.id} kind="strong" style={s.cell}>{value || "—"}</T>;
@@ -159,7 +178,7 @@ function Entry({ sheet: x, reload }: { sheet: Sheet; reload: () => void }) {
           </View>
         )}
         <ErrorLine error={step.error} />
-        {marks.length === 0 && steps.filter((next) => next === "HANDED_IN" || x.may_lock).map((next) => (
+        {!dirty && steps.filter((next) => next === "HANDED_IN" || x.may_lock).map((next) => (
           <Button key={next} kind="quiet" text={t(`gradebookPanel.step.${x.state}_${next}`)} busy={step.isPending} onPress={() => step.mutate(next)} />
         ))}
       </View>
