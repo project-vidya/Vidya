@@ -124,7 +124,8 @@ function Entry({ test, reload, error }: { test: Test; reload: () => Promise<unkn
   const x = editing?.base ?? test;
   const stored = new Map(x.students.map((st) => [st.id, { marks: st.marks, absent: st.absent }]));
   const draft = editing?.draft ?? new Map(x.students.map((st) => [st.id, testMarkText(st)]));
-  const [ask, setAsk] = useState<"share" | "back">();
+  const [ask, setAsk] = useState<{ action: "share" | "back"; version: number }>();
+  const confirmation = test.may_enter && ask?.version === test.version ? ask : undefined;
   const changes = changedTestMarks(draft, stored, x.max_marks);
   const { marks, wrong } = changes;
   const { filled, dirty, invalid } = markProgress(draft, changes, x.students.map((st) => [st.id]));
@@ -142,16 +143,18 @@ function Entry({ test, reload, error }: { test: Test; reload: () => Promise<unkn
     onError: (e) => { if (codeOf(e) === "marks_changed") void reload(); },
   });
   const share = useMutation({
-    mutationFn: () => get(api.POST("/api/v1/class-tests/{id}/share", { params: { path: { id: x.id } }, body: { version: x.version } })),
+    mutationFn: (version: number) => get(api.POST("/api/v1/class-tests/{id}/share", { params: { path: { id: x.id } }, body: { version } })),
     onSuccess: () => { setAsk(undefined); return done(); },
   });
   const back = useMutation({
-    mutationFn: () => get(api.DELETE("/api/v1/class-tests/{id}", { params: { path: { id: x.id }, query: { version: x.version } } })),
+    mutationFn: (version: number) => get(api.DELETE("/api/v1/class-tests/{id}", { params: { path: { id: x.id }, query: { version } } })),
     onSuccess: () => void client.invalidateQueries({ queryKey: ["classTests", "section"] }),
   });
   const busy = save.isPending || share.isPending || back.isPending;
   const { question, free } = useAsk(dirty && !back.isSuccess, busy);
-  const takeBack = () => back.mutate(undefined, { onSuccess: () => { free(); router.back(); } });
+  const takeBack = () => {
+    if (confirmation?.action === "back") back.mutate(confirmation.version, { onSuccess: () => { free(); router.back(); } });
+  };
   const subject = localName({ name: x.subject, name_hi: x.subject_hi });
   const pull = usePull(reload);
   // After a successful write the previous version cannot be edited again if the read failed.
@@ -170,7 +173,7 @@ function Entry({ test, reload, error }: { test: Test; reload: () => Promise<unkn
           <Bar n={filled} text={t("classTests.entered", { n: number(filled), of: number(x.students.length) })}>
             {wrong.length > 0 ? <Button kind="quiet" text={t("termMarks.fix", { n: number(wrong.length) })} onPress={() => firstWrong.current?.focus()} />
               : !newer && (dirty ? <Button kind="quiet" icon={Check} text={t("classTests.save", { n: number(marks.length) })} busy={busy} onPress={() => save.mutate()} />
-                : <Button kind="quiet" icon={Send} text={t("classTests.share")} busy={busy} onPress={() => setAsk("share")} />)}
+                : <Button kind="quiet" icon={Send} text={t("classTests.share")} busy={busy} onPress={() => setAsk({ action: "share", version: x.version })} />)}
           </Bar>
         </View>
       )}
@@ -211,15 +214,15 @@ function Entry({ test, reload, error }: { test: Test; reload: () => Promise<unkn
             })}
           </View>
         )}
-        {x.may_enter && !newer && !busy && <Button kind="quiet" text={t("classTests.takeBack")} onPress={() => setAsk("back")} />}
+        {x.may_enter && !newer && !busy && <Button kind="quiet" text={t("classTests.takeBack")} onPress={() => setAsk({ action: "back", version: x.version })} />}
       </View>
-      <Popup open={ask === "share"} title={t("classTests.shareSure")} onClose={() => !share.isPending && setAsk(undefined)}>
+      <Popup open={confirmation?.action === "share"} title={t("classTests.shareSure")} onClose={() => !share.isPending && setAsk(undefined)}>
         <T>{t("classTests.shareText")}</T>
         <ErrorLine error={isLost(share.error) ? t("homework.lost") : share.error} />
-        <Button icon={Send} text={t("classTests.share")} busy={share.isPending} onPress={() => share.mutate()} />
+        <Button icon={Send} text={t("classTests.share")} busy={share.isPending} onPress={() => { if (confirmation?.action === "share") share.mutate(confirmation.version); }} />
         <Button kind="quiet" text={t("app.cancel")} onPress={() => !share.isPending && setAsk(undefined)} />
       </Popup>
-      <Popup open={ask === "back"} title={t("classTests.takeBackSure")} onClose={() => !back.isPending && setAsk(undefined)}>
+      <Popup open={confirmation?.action === "back"} title={t("classTests.takeBackSure")} onClose={() => !back.isPending && setAsk(undefined)}>
         <T>{t("classTests.takeBackText")}</T>
         <ErrorLine error={isLost(back.error) ? t("homework.lost") : back.error} />
         <Button kind="danger" text={t("classTests.takeBack")} busy={back.isPending} onPress={takeBack} />

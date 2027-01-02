@@ -1918,6 +1918,7 @@
     "requests": "Requests from parents: {{n}}"
   },
   "notify": {
+    "notHere": "This message is no longer in your inbox.",
     "readAll": "Mark all as read ({{n}})",
     "readScope": "Includes both tabs and older messages.",
     "readOlder": "Includes older messages.",

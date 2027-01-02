@@ -19,11 +19,11 @@ export default function Timetable() {
   const { t } = useTranslation();
   const me = useMe();
   const { roles, students } = me;
-  const { section: asked } = useLocalSearchParams<{ section?: string }>();
+  const { section: asked, view } = useLocalSearchParams<{ section?: string; view?: string }>();
   const teacher = roles.includes("TEACHER");
   const both = teacher && isFamily(me);
   const [as] = useAs();
-  const [teaches, setTeaches] = useState(!!asked || (teacher && !startsWithChild(me, as)));
+  const [teaches, setTeaches] = useState(!!asked || (teacher && !startsWithChild(me, view === "staff" ? "staff" : as)));
   const [childId, setChild] = useChild();
   const [sectionId, setSection] = useState(Number(asked) || undefined);
   /** Empty: the day that dayToOpen finds. Stays for another child or section */

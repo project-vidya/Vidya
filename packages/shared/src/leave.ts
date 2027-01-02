@@ -91,10 +91,11 @@ export function byAbsent<L extends Pick<ToCover, "absent" | "covered_by">>(lesso
 // ---- Messages
 
 /** What a message is about, where the app has a page for it: leave of others for who decides, the answer to the own one, a lesson to take for somebody, the own payslip, and the same two for the leave of a student. */
-export type About = "LEAVE_REQUEST" | "LEAVE_ANSWER" | "SUBSTITUTE" | "PAYSLIP" | "STUDENT_LEAVE_REQUEST" | "STUDENT_LEAVE_ANSWER" | "REPORT_CARD" | "CLASS_TEST" | "BUS" | "FEES" | "REQUEST_ANSWER" | "CERTIFICATE" | "PTM";
+export type About = "LEAVE_REQUEST" | "LEAVE_ANSWER" | "SUBSTITUTE" | "PAYSLIP" | "STUDENT_LEAVE_REQUEST" | "STUDENT_LEAVE_ANSWER" | "REPORT_CARD" | "CLASS_TEST" | "BUS" | "FEES" | "REQUEST_ANSWER" | "CERTIFICATE" | "PTM" | "HOMEWORK" | "ATTENDANCE";
 /** By the kind that the server gives them. Every other kind leads nowhere. */
 const ABOUT: Record<string, About | undefined> = { report_card: "REPORT_CARD", class_test: "CLASS_TEST", class_test_result: "CLASS_TEST", leave_request: "LEAVE_REQUEST", leave_taken_back: "LEAVE_REQUEST", leave_answer: "LEAVE_ANSWER", substitute: "SUBSTITUTE", payslip: "PAYSLIP",
   fee_receipt: "FEES", fee_receipt_cancelled: "FEES", fee_reminder: "FEES",
+  homework: "HOMEWORK", absent: "ATTENDANCE", absent_corrected: "ATTENDANCE",
   student_leave_request: "STUDENT_LEAVE_REQUEST", student_leave_taken_back: "STUDENT_LEAVE_REQUEST", student_leave_answer: "STUDENT_LEAVE_ANSWER",
   bus_on: "BUS", bus_near: "BUS", request_answer: "REQUEST_ANSWER", certificate_ready: "CERTIFICATE", certificate_refused: "CERTIFICATE", ptm: "PTM" };
 export const aboutOf = (m: Pick<Schema["InboxRow"], "kind">): About | null => ABOUT[m.kind] ?? null;

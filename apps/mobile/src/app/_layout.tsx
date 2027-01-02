@@ -12,7 +12,7 @@ import "@/i18n";
 import { startAlerts } from "@/alerts";
 import { useSending } from "@/attendance";
 import { isBusReminder, syncBusReminders } from "@/busReminders";
-import { pageOf } from "@/messages";
+import { chooseChild, messageQuery, pageOf } from "@/messages";
 import { SessionProvider, hasPassword, may, seesAnyWeek, seesAttendance, seesBus, seesChildLeave, seesEvents, seesFeeDesk, seesFees, seesHomework, seesLibrary, seesPtm, seesResults, seesSyllabus, setsPtm, seesMyDays, seesMyLeave, seesParentRequests, seesTimetable, useSession, uses, worksHere } from "@/session";
 import { c } from "@/colors";
 
@@ -64,10 +64,16 @@ function Screens() {
       }
       return;
     }
-    const about = content.data?.about as About | undefined;
+    const about = (content.data?.about ?? null) as About | null;
     // The page can be open already, with what was there before the message
-    void client.invalidateQueries({ queryKey: [about === "SUBSTITUTE" ? "timetable" : about === "PAYSLIP" ? "payslips" : about?.startsWith("STUDENT_") ? "studentLeave" : "leave"] });
-    router.navigate(pageOf(me, about ?? null) ?? "/notifications");
+    void client.invalidateQueries({ queryKey: [messageQuery(about)] });
+    void client.invalidateQueries({ queryKey: ["today"] });
+    const page = pageOf(me, about);
+    if (page && chooseChild(me, about)) {
+      void client.invalidateQueries({ queryKey: ["notifications"] });
+      router.navigate({ pathname: "/notifications", params: { delivery: identifier } });
+    } else if (page) router.push(page);
+    else router.navigate("/notifications");
   }, [driver, me, ready, pressed]);
   return (
     <Stack screenOptions={{ headerShown: false, animation: "fade", contentStyle: { backgroundColor: c.ink } }}>

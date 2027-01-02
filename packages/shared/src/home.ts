@@ -132,8 +132,9 @@ export function newCirculars(inbox: Pick<Schema["Inbox"], "rows" | "unseen">): {
 
 // ---- Circulars
 
-/** Kinds of message about the own child: absent, homework, leave, a new phone. Everything else is from the school. */
-const ABOUT_CHILD = ["absent", "absent_corrected", "homework", "student_leave_answer", "new_phone"];
+/** School-wide notices stay separate from personal updates. */
+const ABOUT_CHILD = ["absent", "absent_corrected", "homework", "student_leave_answer", "new_phone",
+  "fee_receipt", "fee_receipt_cancelled", "fee_reminder", "report_card", "class_test", "class_test_result"];
 export const aboutChild = (m: Pick<Schema["InboxRow"], "kind">) => ABOUT_CHILD.includes(m.kind);
 /** Families see two tabs, those who only work here one list. */
 export const circularTabs = (me: Pick<Me, "roles">) => isFamily(me);
