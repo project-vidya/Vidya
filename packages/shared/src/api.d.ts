@@ -1967,6 +1967,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/marks-missing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The term marks that wait in the current school year: sheets that this person sees, of an exam held
+         *     before today by the date sheet, not handed in or locked yet
+         * @description A subject without a day counts from the last day of its exam; an exam without any day counts not
+         *     at all. A sheet of a subject that nobody in the section takes does not count. Empty without a
+         *     current year.
+         */
+        get: operations["missing_marks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me": {
         parameters: {
             query?: never;
@@ -4398,10 +4421,34 @@ export interface paths {
         put?: never;
         /**
          * Make the bills of a month, one for each school that is billed. Made a second time, it adds only
-         *     those that are missing and changes none. 422 `month_wrong`, `month_ahead`, `month_first_day`,
+         *     those that are missing and changes none. A school whose bill was cancelled is left out: a new one
+         *     is made only with the cancel (`new_bill`). 422 `month_wrong`, `month_ahead`, `month_first_day`,
          *     `month_too_old`
          */
         post: operations["make_bills"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/super/billing/bills/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Cancel a bill that is not paid, for instance after an agreed price changed. It stays as a record
+         *     and counts no more; the school no longer sees it. With `new_bill` the month is billed again at once,
+         *     also later for a bill that was cancelled without a new one. The same a second time changes nothing.
+         *     Whatever is refused cancels nothing. 422 `bill_reason_wrong`, `bill_paid`, `bill_month_too_old`,
+         *     `not_billed`, `no_students_on_first`, `bill_total_wrong`
+         */
+        put: operations["cancel_bill"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4419,9 +4466,26 @@ export interface paths {
         /**
          * Mark a bill paid, by hand: the money came outside the app. The same a second time changes
          *     nothing. 422 `bill_mode_wrong`, `reference_needed`, `too_long`, `day_ahead`, `paid_before_month`,
-         *     `bill_paid`
+         *     `bill_paid`, `bill_cancelled`
          */
         put: operations["mark_bill_paid"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/super/billing/bills/{id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One bill as a PDF, also a cancelled one: it says so on top. In English or Hindi */
+        get: operations["bill_pdf"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -4441,7 +4505,7 @@ export interface paths {
         /**
          * Tell the school's admins in the app that a bill is there, again after a reminder. The message names
          *     the month, never the amount, which stands only on the panel. Only a bill that is not paid. 422
-         *     `bill_paid`, `no_admin`
+         *     `bill_paid`, `bill_cancelled`, `no_admin`
          */
         post: operations["send_bill"];
         delete?: never;
@@ -4764,6 +4828,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vidya-bills/{id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * One of this school's own bills as a PDF, in English or Hindi
+         * @description For a bill of `GET /vidya-bills`. 404 for any other, and for a cancelled one.
+         */
+        get: operations["my_bill_pdf"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/years": {
         parameters: {
             query?: never;
@@ -5076,6 +5160,10 @@ export interface components {
         Bill: {
             /** Format: double */
             amount: number;
+            /** @description Why it was cancelled. Only the platform owner sees it */
+            cancel_reason?: string | null;
+            /** Format: date-time */
+            cancelled_at?: string | null;
             /** Format: date */
             due_on: string;
             /** Format: int64 */
@@ -5111,8 +5199,15 @@ export interface components {
             /** Format: double */
             total: number;
         };
+        BillCancelled: {
+            /**
+             * Format: int64
+             * @description The bill of the month that counts now, when one was made
+             */
+            new_bill?: number | null;
+        };
         /** @enum {string} */
-        BillState: "PAID" | "DUE" | "LATE";
+        BillState: "PAID" | "DUE" | "LATE" | "CANCELLED";
         BillingMonth: {
             /** Format: date */
             month: string;
@@ -5133,6 +5228,11 @@ export interface components {
              * @description Schools that had theirs already: they are left as they are
              */
             already: number;
+            /**
+             * Format: int64
+             * @description Schools whose bill of the month was cancelled: they get a new one only when it is cancelled
+             */
+            cancelled: number;
             /**
              * Format: int64
              * @description New bills
@@ -5279,6 +5379,15 @@ export interface components {
             name: string;
             /** Format: date */
             starts_on: string;
+        };
+        CancelBill: {
+            /**
+             * @description Make a new bill for the same month at once: its students of the 1st at the school's price of
+             *     today. Only for this month or the month before, as `POST /super/billing/bills`
+             */
+            new_bill?: boolean;
+            /** @description Why, 3 to 200 letters. It stays with the bill, never in a log or a message */
+            reason: string;
         };
         CancelLeave: {
             /**
@@ -11188,6 +11297,32 @@ export interface components {
              */
             max_excluded: number;
         };
+        WaitingMarks: {
+            /** @description The first 100, the oldest exam day first */
+            sheets: components["schemas"]["WaitingSheet"][];
+            /** @description Every sheet that waits */
+            total: number;
+        };
+        WaitingSheet: {
+            /** @description As the class was called in the gradebook */
+            class_name: string;
+            exam: string;
+            exam_hi?: string | null;
+            /** Format: int64 */
+            exam_id: number;
+            /**
+             * Format: date
+             * @description The day of the subject on the date sheet, else the last day of the exam
+             */
+            held_on: string;
+            /** Format: int64 */
+            section_id: number;
+            section_name: string;
+            subject: string;
+            subject_hi?: string | null;
+            /** Format: int64 */
+            subject_id: number;
+        };
         /** @description Labour welfare fund of the state */
         Welfare: {
             /**
@@ -16014,6 +16149,25 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    missing_marks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitingMarks"];
                 };
             };
         };
@@ -21515,6 +21669,47 @@ export interface operations {
             };
         };
     };
+    cancel_bill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelBill"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillCancelled"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     mark_bill_paid: {
         parameters: {
             query?: never;
@@ -21545,6 +21740,38 @@ export interface operations {
                 };
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    bill_pdf: {
+        parameters: {
+            query?: {
+                /** @description en or hi. Without it en */
+                lang?: "en" | "hi";
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": number[];
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -22377,6 +22604,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Bill"][];
+                };
+            };
+        };
+    };
+    my_bill_pdf: {
+        parameters: {
+            query?: {
+                /** @description en or hi. Without it en */
+                lang?: "en" | "hi";
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": number[];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };

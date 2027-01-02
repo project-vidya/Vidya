@@ -1,13 +1,14 @@
 import { dayText, monthText, rupees } from "@vidya/shared";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleCheck, FilePlus2, Send } from "lucide-react";
+import { CircleCheck, CircleX, FilePlus2, RotateCcw, Send } from "lucide-react";
 import { useCallback, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { get, owner, type Schema } from "@/api";
 import { AskDialog, type Ask } from "@/common/AskDialog";
+import { BillPdf } from "@/common/BillPdf";
 import { BillState } from "@/common/BillState";
 import { DataTable, Heading, PAGE_SIZE, Pager, SearchBox, type Columns } from "@/common/DataTable";
-import { Field, SelectField } from "@/common/fields";
+import { AreaField, Field, SelectField } from "@/common/fields";
 import { Note, today } from "@/common/modules";
 import { Empty, Load } from "@/common/states";
 import { Button } from "@/components/ui/button";
@@ -46,7 +47,7 @@ export function BillingPage() {
     yes: t("billing.make", { month: name }),
     run: async () => {
       const r = await get(owner.POST("/api/v1/super/billing/bills", { body: { month: `${month}-01` } }));
-      setMade(t("billing.made", { made: number(r.made), already: number(r.already), none: number(r.without_students) }));
+      setMade(t("billing.made", { made: number(r.made), already: number(r.already), none: number(r.without_students), cancelled: number(r.cancelled) }));
     },
     said: t("billing.madeDone"),
     done: again,
@@ -80,6 +81,41 @@ export function BillingPage() {
     said: t("billing.paidSaved"),
     done: again,
   });
+  const cancel = (r: Row, bill: Bill) => setAsk({
+    title: t("billing.cancelTitle", { no: bill.invoice_no, name: r.name }),
+    text: t("billing.cancelText"),
+    yes: t("billing.cancel"),
+    danger: true,
+    fields: (
+      <>
+        <AreaField label={t("billing.cancelReason")} help={t("billing.cancelReasonHelp")} name="reason" minLength={3} maxLength={200} required />
+        <label className="flex min-h-11 items-start gap-3 font-semibold">
+          <input type="checkbox" name="new_bill" className="mt-0.5 size-5 shrink-0 accent-primary" defaultChecked /> {t("billing.newBill")}
+        </label>
+      </>
+    ),
+    run: (f) => {
+      const body = { reason: String(f.get("reason") ?? "").trim(), new_bill: f.get("new_bill") === "on" };
+      return get(owner.PUT("/api/v1/super/billing/bills/{id}/cancel", { params: { path: { id: bill.id } }, body }));
+    },
+    said: t("billing.cancelled"),
+    done: again,
+  });
+  // A month whose bill was cancelled without a new one
+  const billAgain = (r: Row, bill: Bill) => setAsk({
+    title: t("billing.billAgainTitle", { month: monthText(bill.month.slice(0, 7)), name: r.name }),
+    text: t("billing.billAgainText"),
+    yes: t("billing.billAgain"),
+    run: () => get(owner.PUT("/api/v1/super/billing/bills/{id}/cancel", {
+      params: { path: { id: bill.id } }, body: { reason: bill.cancel_reason ?? "", new_bill: true },
+    })),
+    said: t("billing.madeDone"),
+    done: again,
+  });
+  const pdf = (bill: Bill) => (lang: "en" | "hi") => {
+    const call = owner.GET("/api/v1/super/billing/bills/{id}/pdf", { params: { path: { id: bill.id }, query: { lang } }, parseAs: "blob" });
+    return get(call as Promise<{ data?: Blob; error?: unknown; response: Response }>);
+  };
   const price = (row: Row, useDefault = false) => setAsk({
     title: t(useDefault ? "billing.resetPrice" : "billing.changePrice", { name: row.name }),
     text: t("billing.priceHelp"),
@@ -131,9 +167,11 @@ export function BillingPage() {
         if (r.bill) return (
           <span className="grid justify-items-start gap-1">
             <BillState bill={r.bill} />
-            {r.bill.state === "PAID" && r.bill.paid_on && r.bill.paid_by_mode
-              ? <span className="text-sm text-muted-foreground">{t("billing.paidHow", { day: dayText(r.bill.paid_on), mode: t(`fees.modes.${r.bill.paid_by_mode}`) })}</span>
-              : r.bill.sent_at && <span className="text-sm text-muted-foreground">{t("billing.sentOn", { day: dayOf(r.bill.sent_at) })}</span>}
+            {r.bill.state === "CANCELLED" && r.bill.cancelled_at
+              ? <span className="text-sm break-words text-muted-foreground">{t("billing.cancelledWhy", { day: dayOf(r.bill.cancelled_at), reason: r.bill.cancel_reason ?? "" })}</span>
+              : r.bill.state === "PAID" && r.bill.paid_on && r.bill.paid_by_mode
+                ? <span className="text-sm text-muted-foreground">{t("billing.paidHow", { day: dayText(r.bill.paid_on), mode: t(`fees.modes.${r.bill.paid_by_mode}`) })}</span>
+                : r.bill.sent_at && <span className="text-sm text-muted-foreground">{t("billing.sentOn", { day: dayOf(r.bill.sent_at) })}</span>}
           </span>
         );
         const billed = r.status === "ACTIVE" && (r.subscription === "ACTIVE" || r.subscription === "GRACE");
@@ -143,10 +181,19 @@ export function BillingPage() {
     {
       id: "do",
       header: "",
-      cell: ({ row: { original: r } }) => r.bill && r.bill.state !== "PAID" && (
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => send(r, r.bill!)}><Send aria-hidden /> {t("billing.send")}<span className="sr-only">: {r.name}</span></Button>
-          <Button variant="outline" onClick={() => paid(r, r.bill!)}><CircleCheck aria-hidden /> {t("billing.markPaid")}<span className="sr-only">: {r.name}</span></Button>
+      cell: ({ row: { original: r } }) => r.bill && (
+        <div className="grid justify-items-start gap-2">
+          {r.bill.state !== "PAID" && r.bill.state !== "CANCELLED" && (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => send(r, r.bill!)}><Send aria-hidden /> {t("billing.send")}<span className="sr-only">: {r.name}</span></Button>
+              <Button variant="outline" onClick={() => paid(r, r.bill!)}><CircleCheck aria-hidden /> {t("billing.markPaid")}<span className="sr-only">: {r.name}</span></Button>
+              <Button variant="outline" onClick={() => cancel(r, r.bill!)}><CircleX aria-hidden /> {t("billing.cancel")}<span className="sr-only">: {r.name}</span></Button>
+            </div>
+          )}
+          {r.bill.state === "CANCELLED" && (
+            <Button variant="outline" onClick={() => billAgain(r, r.bill!)}><RotateCcw aria-hidden /> {t("billing.billAgain")}<span className="sr-only">: {r.name}</span></Button>
+          )}
+          <BillPdf no={r.bill.invoice_no} load={pdf(r.bill)} />
         </div>
       ),
     },

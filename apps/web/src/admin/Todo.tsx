@@ -1,13 +1,13 @@
 import { useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { nextBookings } from "@vidya/shared";
-import { CalendarCheck, CalendarMinus, CalendarOff, CircleCheck, FileBadge, Handshake, IndianRupee, KeyRound, MessagesSquare, UserRoundPlus, type LucideIcon } from "lucide-react";
+import { Award, CalendarCheck, CalendarMinus, CalendarOff, CircleCheck, FileBadge, Handshake, IndianRupee, KeyRound, MessagesSquare, UserRoundPlus, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { Failure, get, school } from "@/api";
 import { day } from "@/common/modules";
 import { Problem, Spinner } from "@/common/states";
 import { buttonVariants } from "@/components/ui/button";
-import { number } from "@/i18n";
+import { localName, number } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useNewEnquiries } from "./Admissions";
 import { loadCertificates } from "./Certificates";
@@ -154,14 +154,33 @@ function useEnquiries(): Found {
   return { q, thing: n ? { key: "enquiries", icon: UserRoundPlus, title: t("office.todo.enquiries", { n: number(n) }), text: t("office.todo.enquiriesText"), to: "/admin/admissions?stage=NEW" } : null };
 }
 
+/** Sheets of term marks of an exam that is over, not handed in yet: only those this person sees */
+function useMarks(): Found {
+  const { t } = useTranslation();
+  const me = useMe();
+  const q = useQuery({
+    queryKey: ["admin", "todo", "marks"],
+    queryFn: () => get(school.GET("/api/v1/marks-missing")),
+    enabled: may(me, "SEE_MARKS") && uses(me, "EXAMS"),
+  });
+  if (!q.isEnabled) return { q, thing: null };
+  if (!q.data) return { q };
+  const n = q.data.total;
+  if (!n) return { q, thing: null };
+  const names = q.data.sheets.map((s) => `${localName({ name: s.exam, name_hi: s.exam_hi })} ${s.class_name}-${s.section_name} ${localName({ name: s.subject, name_hi: s.subject_hi })}`);
+  const shown = names.slice(0, 6).join(", ") + (n > 6 ? ` ${t("office.todo.more", { n: number(n - 6) })}` : "");
+  return { q, thing: { key: "marks", icon: Award, title: t("office.todo.marks", { n: number(n) }), text: shown, to: "/admin/gradebook" } };
+}
+
 /** In the order the cards show. Each is a hook, always called in this order */
-const ENTRIES = [useAttendance, useStudentLeave, useStaffLeave, usePasswords, useFeesLate, useParentRequests, useCertificates, usePtm, useEnquiries];
+const ENTRIES = [useAttendance, useStudentLeave, useStaffLeave, useMarks, usePasswords, useFeesLate, useParentRequests, useCertificates, usePtm, useEnquiries];
 
 /** Whether this person has any entry at all: else the first page shows no "To do today". */
 export const hasTodo = (me: ReturnType<typeof useMe>) =>
   (may(me, "SEE_ATTENDANCE") && uses(me, "ATTENDANCE")) ||
   (may(me, "DECIDE_STUDENT_LEAVE") && may(me, "SEE_STUDENT_LEAVE") && uses(me, "ATTENDANCE")) ||
   (may(me, "DECIDE_STAFF_LEAVE") && may(me, "SEE_STAFF_LEAVE") && uses(me, "STAFF_LEAVE")) ||
+  (may(me, "SEE_MARKS") && uses(me, "EXAMS")) ||
   may(me, "MANAGE_LOGINS") ||
   (may(me, "SEE_FEES") && uses(me, "FEE_RECORDS")) ||
   (may(me, "SEE_REQUESTS") && may(me, "ANSWER_REQUESTS") && uses(me, "REQUESTS")) ||

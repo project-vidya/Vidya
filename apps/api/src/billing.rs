@@ -4,18 +4,22 @@
 //! other rights.
 
 use crate::{
+    App,
     auth::{Auth, SuperAuth, lock_users},
     db::{Change, Page, PlatformDb, SchoolId, held_in_order},
     error::*,
+    files::{PdfQuery, pdf_answer},
     models::*,
     notify::{About, tell},
+    pdf::{self, Lang},
     staff::roles_now,
     superadmin::today_in_india,
 };
 use axum::{
     Json,
-    extract::{Path, Query},
+    extract::{Path, Query, State},
     http::StatusCode,
+    response::Response,
 };
 use chrono::{Datelike, Months, NaiveDate, TimeDelta, Utc};
 use rust_decimal::Decimal;
@@ -38,6 +42,8 @@ const KIND: &str = "SUBSCRIPTION";
 const DUE_DAY: u32 = 15;
 const DAYS_TO_PAY: i64 = 7;
 const REFERENCE_MAX: usize = 80;
+/// Why a bill is cancelled, in letters
+const REASON: std::ops::RangeInclusive<usize> = 3..=200;
 
 /// Subscriptions that are billed. A trial is free; a school that is suspended or has left is not billed.
 const BILLED: [&str; 2] = ["ACTIVE", "GRACE"];
@@ -104,8 +110,13 @@ fn month_to_bill(first: NaiveDate, today: NaiveDate) -> Res<(NaiveDate, NaiveDat
     Ok((first, last))
 }
 
-fn invoice_no(school: u64, first: NaiveDate) -> String {
-    format!("VID-{}-{school:05}", first.format("%Y-%m"))
+/// `before`: the bills of this school and month that were cancelled. The next one gets `-2`, `-3`.
+fn invoice_no(school: u64, first: NaiveDate, before: u64) -> String {
+    let no = format!("VID-{}-{school:05}", first.format("%Y-%m"));
+    match before {
+        0 => no,
+        n => format!("{no}-{}", n + 1),
+    }
 }
 
 fn due_on(first: NaiveDate, today: NaiveDate) -> NaiveDate {
@@ -121,6 +132,8 @@ pub enum BillState {
     Due,
     /// Not paid after the day it was due
     Late,
+    /// Cancelled by the platform owner: it counts no more. A school never sees one
+    Cancelled,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -149,12 +162,16 @@ pub struct Bill {
     pub paid_by_mode: Option<PaymentMode>,
     /// Cheque number or UTR
     pub paid_reference: Option<String>,
+    pub cancelled_at: Option<chrono::DateTime<Utc>>,
+    /// Why it was cancelled. Only the platform owner sees it
+    pub cancel_reason: Option<String>,
 }
 
 impl Bill {
     fn of(i: subscription_invoices::Model, today: NaiveDate) -> Bill {
         let state = match i.status.as_str() {
             "PAID" => BillState::Paid,
+            "VOID" => BillState::Cancelled,
             _ if i.due_on < today => BillState::Late,
             _ => BillState::Due,
         };
@@ -174,6 +191,8 @@ impl Bill {
             paid_on: i.paid_on,
             paid_by_mode: i.paid_by_mode,
             paid_reference: i.paid_reference,
+            cancelled_at: i.cancelled_at,
+            cancel_reason: i.cancel_reason,
         }
     }
 }
@@ -216,7 +235,7 @@ pub struct SchoolBillRow {
     /// Today, without those who have left
     #[sea_orm(skip)]
     pub students_now: u64,
-    /// Empty while no bill was made for the month
+    /// Empty while no bill was made for the month. The one that counts, else the last one cancelled
     #[sea_orm(skip)]
     pub bill: Option<Bill>,
 }
@@ -288,10 +307,10 @@ pub async fn billing(a: SuperAuth, Query(q): Query<BillingQuery>) -> Res<Json<Bi
             .await?;
     let ids: Vec<u64> = page.rows.iter().map(|r| r.school_id).collect();
     let students = a.db.students_by_school(ids.clone()).await?;
-    let all = bills_of_month(first).filter(subscription_invoices::Column::Status.ne("VOID"));
+    let all = bills_of_month(first).order_by_asc(subscription_invoices::Column::Id);
     let all = a.db.all(all).await?;
     let mut totals = MonthTotals {
-        bills: all.len() as u64,
+        bills: 0,
         total: Decimal::ZERO,
         paid: Decimal::ZERO,
         open: Decimal::ZERO,
@@ -301,15 +320,23 @@ pub async fn billing(a: SuperAuth, Query(q): Query<BillingQuery>) -> Res<Json<Bi
     for i in all {
         let school = i.school_id;
         let bill = Bill::of(i, today);
-        totals.total += bill.total;
         match bill.state {
+            BillState::Cancelled => {}
             BillState::Paid => totals.paid += bill.total,
             state => {
                 totals.open += bill.total;
                 totals.late += u64::from(state == BillState::Late);
             }
         }
-        if ids.contains(&school) {
+        if bill.state != BillState::Cancelled {
+            totals.bills += 1;
+            totals.total += bill.total;
+        }
+        // The one that counts wins over those cancelled, and of those the last one
+        let keep = bills
+            .get(&school)
+            .is_none_or(|old| old.state == BillState::Cancelled);
+        if ids.contains(&school) && keep {
             bills.insert(school, bill);
         }
     }
@@ -341,10 +368,13 @@ pub struct BillsMade {
     pub already: u64,
     /// Schools that are billed but had no student on the first day: no bill
     pub without_students: u64,
+    /// Schools whose bill of the month was cancelled: they get a new one only when it is cancelled
+    pub cancelled: u64,
 }
 
 /// Make the bills of a month, one for each school that is billed. Made a second time, it adds only
-/// those that are missing and changes none. 422 `month_wrong`, `month_ahead`, `month_first_day`,
+/// those that are missing and changes none. A school whose bill was cancelled is left out: a new one
+/// is made only with the cancel (`new_bill`). 422 `month_wrong`, `month_ahead`, `month_first_day`,
 /// `month_too_old`
 #[utoipa::path(post, path = "/super/billing/bills", tag = "super admin",
     responses((status = 200, body = BillsMade), (status = 422, body = ApiError)))]
@@ -363,17 +393,20 @@ pub async fn make_bills(a: SuperAuth, Json(b): Json<MakeBills>) -> Res<Json<Bill
         .filter(S::Id.is_in(subscriptions.iter().map(|s| s.school_id)))
         .filter(S::Status.eq("ACTIVE"));
     let open: HashSet<u64> = a.db.all(open).await?.iter().map(|s| s.id).collect();
-    let have: HashSet<u64> =
-        a.db.all(bills_of_month(first))
-            .await?
-            .iter()
-            .map(|i| i.school_id)
-            .collect();
+    let mut have: HashSet<u64> = HashSet::new();
+    let mut cancelled: HashSet<u64> = HashSet::new();
+    for i in a.db.all(bills_of_month(first)).await? {
+        match i.status.as_str() {
+            "VOID" => cancelled.insert(i.school_id),
+            _ => have.insert(i.school_id),
+        };
+    }
     let counts = a.db.students_on(first).await?;
     let mut made = BillsMade {
         made: 0,
         already: 0,
         without_students: 0,
+        cancelled: 0,
     };
     let mut rows = vec![];
     for s in subscriptions.iter().filter(|s| open.contains(&s.school_id)) {
@@ -381,36 +414,17 @@ pub async fn make_bills(a: SuperAuth, Json(b): Json<MakeBills>) -> Res<Json<Bill
             made.already += 1;
             continue;
         }
+        if cancelled.contains(&s.school_id) {
+            made.cancelled += 1;
+            continue;
+        }
         let students = counts.get(&s.school_id).copied().unwrap_or(0);
         if students == 0 {
             made.without_students += 1;
             continue;
         }
-        let students = u32::try_from(students).map_err(internal)?;
-        let price = s.price.unwrap_or(PRICE);
-        let amount = price * Decimal::from(students);
-        let tax_amount = (amount * TAX_PERCENT / Decimal::ONE_HUNDRED).round_dp(2);
-        // Invoice amounts share the DECIMAL(12,2) database range.
-        if amount + tax_amount > Decimal::new(999_999_999_999, 2) {
-            return Err(bad("bill_total_wrong"));
-        }
-        rows.push(subscription_invoices::ActiveModel {
-            school_id: Set(s.school_id),
-            invoice_no: Set(invoice_no(s.school_id, first)),
-            kind: Set(KIND.into()),
-            period_start: Set(Some(first)),
-            period_end: Set(Some(last)),
-            student_count: Set(Some(students)),
-            price_per_student: Set(Some(price)),
-            amount: Set(amount),
-            tax_percent: Set(TAX_PERCENT),
-            tax_amount: Set(tax_amount),
-            total: Set(amount + tax_amount),
-            status: Set("DUE".into()),
-            due_on: Set(due_on(first, today)),
-            made_by: Set(Some(a.admin.id)),
-            ..Default::default()
-        });
+        let made_for = Month { first, last, today };
+        rows.push(new_bill(s, students, made_for, a.admin.id, 0)?);
         made.made += 1;
     }
     a.db.insert_many(rows).await?;
@@ -428,13 +442,57 @@ pub async fn make_bills(a: SuperAuth, Json(b): Json<MakeBills>) -> Res<Json<Bill
     Ok(Json(made))
 }
 
-/// The bill, held to the end of the transaction. Whoever changes one takes it first.
+/// The month a bill is made for, and the day it is made
+#[derive(Clone, Copy)]
+struct Month {
+    first: NaiveDate,
+    last: NaiveDate,
+    today: NaiveDate,
+}
+
+/// A new bill of this subscription for a month: its students of the 1st at the school's price.
+/// `cancelled`: the bills of this school and month that were cancelled before. 422 `bill_total_wrong`
+fn new_bill(
+    s: &subscriptions::Model,
+    students: u64,
+    m: Month,
+    by: u64,
+    cancelled: u64,
+) -> Res<subscription_invoices::ActiveModel> {
+    let students = u32::try_from(students).map_err(internal)?;
+    let price = s.price.unwrap_or(PRICE);
+    let amount = price * Decimal::from(students);
+    let tax_amount = (amount * TAX_PERCENT / Decimal::ONE_HUNDRED).round_dp(2);
+    // Invoice amounts share the DECIMAL(12,2) database range.
+    if amount + tax_amount > Decimal::new(999_999_999_999, 2) {
+        return Err(bad("bill_total_wrong"));
+    }
+    Ok(subscription_invoices::ActiveModel {
+        school_id: Set(s.school_id),
+        invoice_no: Set(invoice_no(s.school_id, m.first, cancelled)),
+        kind: Set(KIND.into()),
+        period_start: Set(Some(m.first)),
+        period_end: Set(Some(m.last)),
+        student_count: Set(Some(students)),
+        price_per_student: Set(Some(price)),
+        amount: Set(amount),
+        tax_percent: Set(TAX_PERCENT),
+        tax_amount: Set(tax_amount),
+        total: Set(amount + tax_amount),
+        status: Set("DUE".into()),
+        due_on: Set(due_on(m.first, m.today)),
+        made_by: Set(Some(by)),
+        ..Default::default()
+    })
+}
+
+/// The bill, also a cancelled one, held to the end of the transaction. Whoever changes one takes it
+/// first.
 async fn held_bill(db: &PlatformDb, id: u64) -> Res<subscription_invoices::Model> {
     use subscription_invoices::Column as I;
     let q = subscription_invoices::Entity::find()
         .filter(I::Id.eq(id))
         .filter(I::Kind.eq(KIND))
-        .filter(I::Status.ne("VOID"))
         .lock_exclusive();
     db.one(q).await?.ok_or(NOT_FOUND)
 }
@@ -450,14 +508,16 @@ fn month_name(first: NaiveDate) -> (String, String) {
 
 /// Tell the school's admins in the app that a bill is there, again after a reminder. The message names
 /// the month, never the amount, which stands only on the panel. Only a bill that is not paid. 422
-/// `bill_paid`, `no_admin`
+/// `bill_paid`, `bill_cancelled`, `no_admin`
 #[utoipa::path(post, path = "/super/billing/bills/{id}/send", tag = "super admin", params(("id" = u64, Path)),
     responses((status = 204), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn send_bill(a: SuperAuth, Path(id): Path<u64>) -> Res<StatusCode> {
     use subscription_invoices::Column as I;
     let bill = held_bill(&a.db, id).await?;
-    if bill.status == "PAID" {
-        return Err(bad("bill_paid"));
+    match bill.status.as_str() {
+        "PAID" => return Err(bad("bill_paid")),
+        "VOID" => return Err(bad("bill_cancelled")),
+        _ => {}
     }
     let q = subscription_invoices::Entity::update_many()
         .col_expr(I::SentAt, Expr::value(Utc::now()))
@@ -526,7 +586,7 @@ pub struct MarkBillPaid {
 
 /// Mark a bill paid, by hand: the money came outside the app. The same a second time changes
 /// nothing. 422 `bill_mode_wrong`, `reference_needed`, `too_long`, `day_ahead`, `paid_before_month`,
-/// `bill_paid`
+/// `bill_paid`, `bill_cancelled`
 #[utoipa::path(put, path = "/super/billing/bills/{id}/paid", tag = "super admin", params(("id" = u64, Path)),
     responses((status = 204), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn mark_bill_paid(
@@ -553,6 +613,9 @@ pub async fn mark_bill_paid(
         return Err(bad("day_ahead"));
     }
     let bill = held_bill(&a.db, id).await?;
+    if bill.status == "VOID" {
+        return Err(bad("bill_cancelled"));
+    }
     if bill.period_start.is_some_and(|first| b.paid_on < first) {
         return Err(bad("paid_before_month"));
     }
@@ -596,6 +659,220 @@ pub async fn mark_bill_paid(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CancelBill {
+    /// Why, 3 to 200 letters. It stays with the bill, never in a log or a message
+    reason: String,
+    /// Make a new bill for the same month at once: its students of the 1st at the school's price of
+    /// today. Only for this month or the month before, as `POST /super/billing/bills`
+    #[serde(default)]
+    new_bill: bool,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct BillCancelled {
+    /// The bill of the month that counts now, when one was made
+    pub new_bill: Option<u64>,
+}
+
+/// The bill of this school and month that counts, not a cancelled one.
+async fn live_bill(
+    db: &PlatformDb,
+    school: u64,
+    first: NaiveDate,
+) -> Res<Option<subscription_invoices::Model>> {
+    use subscription_invoices::Column as I;
+    let q = bills_of_month(first)
+        .filter(I::SchoolId.eq(school))
+        .filter(I::Status.ne("VOID"));
+    Ok(db.one(q).await?)
+}
+
+/// Cancel a bill that is not paid, for instance after an agreed price changed. It stays as a record
+/// and counts no more; the school no longer sees it. With `new_bill` the month is billed again at once,
+/// also later for a bill that was cancelled without a new one. The same a second time changes nothing.
+/// Whatever is refused cancels nothing. 422 `bill_reason_wrong`, `bill_paid`, `bill_month_too_old`,
+/// `not_billed`, `no_students_on_first`, `bill_total_wrong`
+#[utoipa::path(put, path = "/super/billing/bills/{id}/cancel", tag = "super admin", params(("id" = u64, Path)),
+    request_body = CancelBill,
+    responses((status = 200, body = BillCancelled), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
+pub async fn cancel_bill(
+    a: SuperAuth,
+    Path(id): Path<u64>,
+    Json(b): Json<CancelBill>,
+) -> Res<Json<BillCancelled>> {
+    use {schools::Column as S, subscription_invoices::Column as I, subscriptions::Column as Sub};
+    let reason = b.reason.trim().to_string();
+    if !REASON.contains(&reason.chars().count()) {
+        return Err(bad("bill_reason_wrong"));
+    }
+    // The subscription is held before the bill, as when bills are made, so that both take turns
+    let q = subscription_invoices::Entity::find()
+        .filter(I::Id.eq(id))
+        .filter(I::Kind.eq(KIND));
+    let school = a.db.one(q).await?.ok_or(NOT_FOUND)?.school_id;
+    let q = subscriptions::Entity::find()
+        .filter(Sub::SchoolId.eq(school))
+        .lock_exclusive();
+    let subscription = a.db.one(q).await?;
+    let bill = held_bill(&a.db, id).await?;
+    let first = bill.period_start.unwrap_or(bill.due_on);
+    let today = today_in_india();
+    // Checked first, so that nothing is cancelled when the month cannot be billed again
+    let again = match b.new_bill {
+        true => Some(month_to_bill(first, today).map_err(|_| bad("bill_month_too_old"))?),
+        false => None,
+    };
+    let cancelled_now = match bill.status.as_str() {
+        "PAID" => return Err(bad("bill_paid")),
+        "VOID" => {
+            // Twice is no mistake: the answer of the first time. A month cancelled without a new bill
+            // gets one when it is asked for now
+            let live = live_bill(&a.db, school, first).await?;
+            if live.is_some() || again.is_none() {
+                return Ok(Json(BillCancelled {
+                    new_bill: live.map(|i| i.id),
+                }));
+            }
+            false
+        }
+        _ => true,
+    };
+    if cancelled_now {
+        let q = subscription_invoices::Entity::update_many()
+            .col_expr(I::Status, Expr::value("VOID"))
+            .col_expr(I::CancelledAt, Expr::value(Utc::now()))
+            .col_expr(I::CancelledBy, Expr::value(a.admin.id))
+            .col_expr(I::CancelReason, Expr::value(reason))
+            .filter(I::Id.eq(id));
+        a.db.update(q).await?;
+    }
+    let mut made = None;
+    if let Some((first, last)) = again {
+        let billed =
+            subscription.filter(|s| BILLED.contains(&s.status.as_str()) && s.period_start <= last);
+        let s = billed.ok_or(bad("not_billed"))?;
+        let open = schools::Entity::find_by_id(school).filter(S::Status.eq("ACTIVE"));
+        a.db.one(open).await?.ok_or(bad("not_billed"))?;
+        let students = a.db.students_on(first).await?;
+        let students = students.get(&school).copied().unwrap_or(0);
+        if students == 0 {
+            return Err(bad("no_students_on_first"));
+        }
+        let q = bills_of_month(first).filter(I::SchoolId.eq(school));
+        let before = a.db.count(q).await?;
+        let m = Month { first, last, today };
+        let row = new_bill(&s, students, m, a.admin.id, before)?;
+        let no = invoice_no(school, first, before);
+        made = Some((a.db.insert(row).await?, no));
+    }
+    // The numbers only: neither an amount nor the reason
+    let after = json!({
+        "invoice_no": bill.invoice_no,
+        "month": first,
+        "new_bill": made.as_ref().map(|(_, no)| no),
+    });
+    let change = Change {
+        before: None,
+        after: Some(after),
+    };
+    let action = match cancelled_now {
+        true => "vidya_bill_cancelled",
+        false => "vidya_bill_made_again",
+    };
+    a.db.audit(
+        &a.actor,
+        action,
+        "bill",
+        Some(id),
+        Some(school),
+        change.clone(),
+    )
+    .await?;
+    let db = a.db.into_school(SchoolId::trusted(school));
+    db.audit_of_owner(action, "bill", change).await?;
+    // Admins who were told of the bill hear that it is cancelled, without amount or reason
+    if cancelled_now && bill.sent_at.is_some() {
+        let admins = roles_now(&db).filter(user_roles::Column::Role.eq(Role::SchoolAdmin));
+        let admins = db.all(admins).await?.into_iter().map(|r| r.user_id);
+        let to: Vec<u64> = lock_users(&db, admins.collect())
+            .await?
+            .into_iter()
+            .filter(|u| u.is_active)
+            .map(|u| u.id)
+            .collect();
+        if !to.is_empty() {
+            let (en, hi) = month_name(first);
+            let no = &bill.invoice_no;
+            let (then_en, then_hi) = match &made {
+                Some((_, new)) => (
+                    format!(" The bill {new} takes its place."),
+                    format!(" उसकी जगह बिल {new} है।"),
+                ),
+                None => (String::new(), String::new()),
+            };
+            tell(
+                &db,
+                vec![About {
+                    kind: "vidya_bill",
+                    title: "Vidya bill cancelled / Vidya बिल रद्द".into(),
+                    body: format!(
+                        "{hi} का Vidya बिल {no} रद्द कर दिया गया है।{then_hi} पैनल में “Vidya बिल” पर देखें।\n\n\
+                         The Vidya bill {no} for {en} is cancelled.{then_en} See the panel under “Vidya bill”."
+                    ),
+                    student: None,
+                    by: None,
+                    to,
+                }],
+            )
+            .await?;
+        }
+    }
+    db.commit().await?;
+    Ok(Json(BillCancelled {
+        new_bill: made.map(|(id, _)| id),
+    }))
+}
+
+// ── A bill as a PDF ─────────────────────────────────────────────────────────
+
+/// The school a bill is for, as it stands on the PDF.
+fn billed_school(s: schools::Model) -> pdf::BilledSchool {
+    let line = [s.address, s.district]
+        .into_iter()
+        .flatten()
+        .filter(|x| !x.trim().is_empty());
+    pdf::BilledSchool {
+        name: s.name,
+        name_hi: s.name_hi,
+        code: s.code,
+        line: line.collect::<Vec<_>>().join(", "),
+    }
+}
+
+/// One bill as a PDF, also a cancelled one: it says so on top. In English or Hindi
+#[utoipa::path(get, path = "/super/billing/bills/{id}/pdf", tag = "super admin", params(("id" = u64, Path), PdfQuery),
+    responses((status = 200, body = Vec<u8>, content_type = "application/pdf"), (status = 404, body = ApiError)))]
+pub async fn bill_pdf(
+    a: SuperAuth,
+    Path(id): Path<u64>,
+    Query(q): Query<PdfQuery>,
+) -> Res<Response> {
+    use subscription_invoices::Column as I;
+    let bill = subscription_invoices::Entity::find()
+        .filter(I::Id.eq(id))
+        .filter(I::Kind.eq(KIND));
+    let bill = a.db.one(bill).await?.ok_or(NOT_FOUND)?;
+    let school = schools::Entity::find_by_id(bill.school_id);
+    let school = a.db.one(school).await?.ok_or(NOT_FOUND)?;
+    // Nothing more to read: the connection goes back before the PDF is made
+    drop(a);
+    let bill = Bill::of(bill, today_in_india());
+    let bytes = pdf::vidya_bill(&bill, q.lang.unwrap_or(Lang::En), billed_school(school)).await?;
+    Ok(pdf_answer(bytes, "vidya-bill.pdf"))
+}
+
 // ── The school ──────────────────────────────────────────────────────────────
 
 /// What Vidya billed this school, newest month first, the last 100
@@ -604,6 +881,26 @@ pub async fn my_bills(a: Auth) -> Res<Json<Vec<Bill>>> {
     let today = today_in_india();
     let bills = a.db.vidya_bills().await?.into_iter();
     Ok(Json(bills.map(|i| Bill::of(i, today)).collect()))
+}
+
+/// One of this school's own bills as a PDF, in English or Hindi
+///
+/// For a bill of `GET /vidya-bills`. 404 for any other, and for a cancelled one.
+#[utoipa::path(get, path = "/vidya-bills/{id}/pdf", tag = "school", params(("id" = u64, Path), PdfQuery),
+    responses((status = 200, body = Vec<u8>, content_type = "application/pdf"), (status = 404, body = ApiError)))]
+pub async fn my_bill_pdf(
+    State(app): State<App>,
+    a: Auth,
+    Path(id): Path<u64>,
+    Query(q): Query<PdfQuery>,
+) -> Res<Response> {
+    let bill = a.db.vidya_bill(id).await?.ok_or(NOT_FOUND)?;
+    let school = a.db.school().await?.ok_or(NOT_FOUND)?;
+    let bill = Bill::of(bill, today_in_india());
+    let lang = q.lang.unwrap_or(Lang::En);
+    let work = async move { pdf::vidya_bill(&bill, lang, billed_school(school)).await };
+    let (_, bytes) = a.away(&app, work).await?;
+    Ok(pdf_answer(bytes, "vidya-bill.pdf"))
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -689,9 +986,10 @@ mod tests {
 
     #[test]
     fn numbers_name_the_school_and_month() {
-        assert_eq!(invoice_no(12, day(2027, 1, 1)), "VID-2027-01-00012");
+        assert_eq!(invoice_no(12, day(2027, 1, 1), 0), "VID-2027-01-00012");
+        assert_eq!(invoice_no(12, day(2027, 1, 1), 1), "VID-2027-01-00012-2");
         // The column takes 30
-        assert_eq!(invoice_no(9_999_999_999, day(2027, 12, 1)).len(), 22);
+        assert_eq!(invoice_no(9_999_999_999, day(2027, 12, 1), 99).len(), 26);
     }
 
     #[test]

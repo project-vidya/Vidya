@@ -152,7 +152,8 @@
       "ptm": "PTM bookings for {{day}}: {{n}}",
       "ptmText": "See which parent comes at which time.",
       "enquiries": "New admission enquiries: {{n}}",
-      "enquiriesText": "Families who asked about a place. Take the next step with each."
+      "enquiriesText": "Families who asked about a place. Take the next step with each.",
+      "marks": "Term marks missing: {{n}}"
     },
     "checklist": {
       "title": "Set-up checklist",
@@ -1542,6 +1543,11 @@
     "month_first_day": "The bills of a month can be made from its 2nd day on, when every student of the 1st is known.",
     "month_too_old": "Bills can be made only for this month or the month before.",
     "paid_before_month": "The bill's month had not begun on this day.",
+    "bill_cancelled": "This bill is cancelled.",
+    "bill_reason_wrong": "Write why, in 3 to 200 letters.",
+    "not_billed": "This school is not billed now: it is closed, on trial, or its plan is not running. The bill was not cancelled.",
+    "no_students_on_first": "The school had no student on the 1st of that month, so there is nothing to bill. The bill was not cancelled.",
+    "bill_month_too_old": "This bill's month is too old to be billed again. Cancel it without a new bill.",
     "too_many_requests": "You have written many requests today. Please wait until tomorrow, or call the school.",
     "purpose_needed": "Write what the certificate is for, up to 200 letters.",
     "note_needed": "Write why, for the family, up to 300 letters.",
@@ -1774,7 +1780,14 @@
     "total": "Total",
     "state": "State",
     "none": "No bills yet",
-    "noneText": "Vidya's bills to your school will show here."
+    "noneText": "Vidya's bills to your school will show here.",
+    "billedTo": "Billed to",
+    "code": "School code",
+    "dueOn": "Due on",
+    "item": "For",
+    "line": "Vidya for {{month}}: {{n}} students × {{price}}",
+    "cancelledOn": "Cancelled on {{day}}",
+    "pdfNote": "What Vidya bills your school. The app takes no payment: pay Vidya as agreed."
   },
   "billing": {
     "resetPrice": "Restore the default rate for {{name}}",
@@ -1787,8 +1800,8 @@
     "month": "Month",
     "make": "Make bills for {{month}}",
     "makeTitle": "Make the bills for {{month}}?",
-    "makeText": "Each school that is billed gets one bill, for the students it had on 1 {{month}}. A school that has its bill already keeps it as it is. A school on trial is not billed. A bill cannot be taken back.",
-    "made": "New bills: {{made}}. Already there: {{already}}. Without students: {{none}}.",
+    "makeText": "Each school that is billed gets one bill, for the students it had on 1 {{month}}. A school that has its bill already keeps it as it is. A school on trial is not billed. A school whose bill of the month was cancelled gets no new one here.",
+    "made": "New bills: {{made}}. Already there: {{already}}. Without students: {{none}}. Cancelled: {{cancelled}}.",
     "bills": "Bills",
     "total": "Billed",
     "paid": "Paid",
@@ -1825,7 +1838,19 @@
     "none": "No schools",
     "noneText": "Add a school first.",
     "tax": "Tax {{percent}}%",
-    "madeDone": "Bills made"
+    "madeDone": "Bills made",
+    "cancel": "Cancel bill",
+    "cancelTitle": "Cancel the bill {{no}} of {{name}}?",
+    "cancelText": "The bill stays as a record and counts no more, and the school no longer sees it. If it was sent, the school's admins get a message in the app, without amount or reason.",
+    "cancelReason": "Why",
+    "cancelReasonHelp": "3 to 200 letters. Only you see it.",
+    "newBill": "Make a new bill for the month now, with today's price and the students of the 1st",
+    "cancelled": "Bill cancelled",
+    "CANCELLED": "Cancelled",
+    "cancelledWhy": "Cancelled on {{day}}: {{reason}}",
+    "billAgain": "Make a new bill",
+    "billAgainTitle": "Make a new bill {{month}} for {{name}}?",
+    "billAgainText": "With today's price and the students of the 1st. It needs to be sent again."
   },
   "moduleOff": {
     "look": "Switched off at your school. You can still look at what is there.",

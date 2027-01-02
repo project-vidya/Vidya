@@ -583,7 +583,8 @@ table!(platform subscription_invoices "subscription_invoices" {
     amount: Decimal, tax_percent: Decimal, tax_amount: Decimal, total: Decimal, status: String,
     due_on: Date, made_by: Option<u64>, sent_at: Option<DateTimeUtc>, sent_by: Option<u64>,
     paid_on: Option<Date>, paid_by_mode: Option<PaymentMode>, paid_reference: Option<String>,
-    marked_paid_by: Option<u64>, created_at: DateTimeUtc,
+    marked_paid_by: Option<u64>, cancelled_at: Option<DateTimeUtc>, cancelled_by: Option<u64>,
+    cancel_reason: Option<String>, created_at: DateTimeUtc,
 });
 table!(platform school_features "school_features" {
     #[sea_orm(primary_key, auto_increment = false)] school_id: u64,

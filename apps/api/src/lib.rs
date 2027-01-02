@@ -26,6 +26,7 @@ pub mod import;
 pub mod library;
 mod limits;
 pub mod look;
+pub mod marks_missing;
 pub mod models;
 pub mod modules;
 pub mod new_year;
@@ -183,6 +184,20 @@ fn gradebook_routes() -> OpenApiRouter<App> {
         .merge(marks_seen())
         .merge(marks_entered())
         .merge(exams_set_up())
+        .merge(marks_waiting())
+}
+
+/// Term marks that wait, for the panel's To do today.
+#[inline(never)]
+fn marks_waiting() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    with(
+        &[SeeMarks],
+        part_of(
+            Module::Exams,
+            new().routes(routes!(marks_missing::missing_marks)),
+        ),
+    )
 }
 
 #[inline(never)]
@@ -730,8 +745,13 @@ fn billing_routes() -> OpenApiRouter<App> {
         .routes(routes!(billing::make_bills))
         .routes(routes!(billing::set_school_price))
         .routes(routes!(billing::send_bill))
-        .routes(routes!(billing::mark_bill_paid));
-    owner.merge(with(&[SeeSchool], new().routes(routes!(billing::my_bills))))
+        .routes(routes!(billing::mark_bill_paid))
+        .routes(routes!(billing::cancel_bill))
+        .routes(routes!(billing::bill_pdf));
+    let school = new()
+        .routes(routes!(billing::my_bills))
+        .routes(routes!(billing::my_bill_pdf));
+    owner.merge(with(&[SeeSchool], school))
 }
 
 #[inline(never)]

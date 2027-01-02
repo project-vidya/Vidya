@@ -6,7 +6,11 @@
 //! `#panic()` stays a name.
 
 use crate::{
-    certificates::CertificatePage, error::*, fee_desk::Receipt, models::CertificateKind,
+    billing::{Bill, BillState},
+    certificates::CertificatePage,
+    error::*,
+    fee_desk::Receipt,
+    models::CertificateKind,
     report_cards::Card,
 };
 use chrono::{DateTime, FixedOffset, NaiveDate, Utc};
@@ -34,6 +38,7 @@ const FONTS: [&[u8]; 4] = [
 const REPORT_CARD: &str = include_str!("../assets/report-card.typ");
 const RECEIPT: &str = include_str!("../assets/fee-receipt.typ");
 const CERTIFICATE: &str = include_str!("../assets/certificate.typ");
+const VIDYA_BILL: &str = include_str!("../assets/vidya-bill.typ");
 
 struct Fonts {
     book: LazyHash<FontBook>,
@@ -335,6 +340,42 @@ const SHARED: &[(&str, &str, &str)] = &[
     ("relation.MOTHER", "Mother", "माता"),
     ("relation.FATHER", "Father", "पिता"),
     ("relation.GUARDIAN", "Guardian", "अभिभावक"),
+    ("vidyaBill.title", "Vidya bill", "Vidya बिल"),
+    ("vidyaBill.billedTo", "Billed to", "बिल किसके नाम"),
+    ("vidyaBill.code", "School code", "स्कूल कोड"),
+    ("vidyaBill.month", "Month", "महीना"),
+    (
+        "vidyaBill.students",
+        "Students on the 1st",
+        "1 तारीख़ को छात्र",
+    ),
+    ("vidyaBill.price", "For each student", "हर छात्र के लिए"),
+    ("vidyaBill.dueOn", "Due on", "देय तिथि"),
+    ("vidyaBill.item", "For", "किसलिए"),
+    (
+        "vidyaBill.line",
+        "Vidya for {{month}}: {{n}} students × {{price}}",
+        "{{month}} के लिए Vidya: {{n}} छात्र × {{price}}",
+    ),
+    ("vidyaBill.total", "Total", "कुल"),
+    (
+        "vidyaBill.cancelledOn",
+        "Cancelled on {{day}}",
+        "{{day}} को रद्द",
+    ),
+    (
+        "vidyaBill.pdfNote",
+        "What Vidya bills your school. The app takes no payment: pay Vidya as agreed.",
+        "Vidya आपके स्कूल का कितना बिल बनाता है। ऐप कोई भुगतान नहीं लेता: Vidya को भुगतान तय तरीके से करें।",
+    ),
+    ("billing.tax", "Tax {{percent}}%", "टैक्स {{percent}}%"),
+    ("billing.DUE", "Due on {{day}}", "{{day}} तक देना है"),
+    ("billing.LATE", "Late since {{day}}", "{{day}} से देर"),
+    (
+        "billing.paidHow",
+        "Paid on {{day}}, {{mode}}",
+        "{{day}} को मिला, {{mode}}",
+    ),
 ];
 
 /// The name of an enum as the app has it, such as `HALF_YEARLY`
@@ -700,6 +741,111 @@ pub async fn receipt(r: &Receipt, lang: Lang, school: Letterhead) -> Res<Vec<u8>
         main: Source::new(*MAIN, RECEIPT.into()),
         data: Bytes::new(data),
         logo: school.logo.map(Bytes::new),
+    })
+    .await
+}
+
+// ── Vidya's own bill ────────────────────────────────────────────────────────
+
+/// The school a bill of Vidya is for
+pub struct BilledSchool {
+    pub name: String,
+    pub name_hi: Option<String>,
+    pub code: String,
+    /// Address and district
+    pub line: String,
+}
+
+#[derive(Serialize)]
+struct VidyaBillPrinted {
+    lang: &'static str,
+    title: String,
+    state: String,
+    cancelled: bool,
+    facts: Vec<[String; 2]>,
+    head: [String; 2],
+    lines: Vec<[String; 2]>,
+    total: [String; 2],
+    note: String,
+}
+
+/// What a bill of Vidya says, in one language: the same as the panel's list of bills.
+fn vidya_bill_printed(b: &Bill, lang: Lang, school: &BilledSchool) -> VidyaBillPrinted {
+    let s = |path| lang.said(path).to_string();
+    let mut to = lang.name(&school.name, &school.name_hi);
+    if !school.line.is_empty() {
+        to = format!("{to}, {}", school.line);
+    }
+    let month = month(lang, b.month);
+    let facts = vec![
+        [s("vidyaBill.billedTo"), to],
+        [s("vidyaBill.code"), school.code.clone()],
+        [s("vidyaBill.month"), month.clone()],
+        [s("vidyaBill.students"), b.students.to_string()],
+        [s("vidyaBill.price"), rupees(b.price_per_student)],
+        [s("vidyaBill.dueOn"), day(b.due_on)],
+    ];
+    let state = match b.state {
+        BillState::Cancelled => lang.said_with(
+            "vidyaBill.cancelledOn",
+            &[("day", &b.cancelled_at.map_or("—".into(), day_in_india))],
+        ),
+        BillState::Paid => {
+            let mode = b.paid_by_mode.map_or(String::new(), |m| {
+                lang.said(&format!("fees.modes.{}", key_of(m))).to_string()
+            });
+            let paid = b.paid_on.map_or("—".into(), day);
+            let mut text = lang.said_with("billing.paidHow", &[("day", &paid), ("mode", &mode)]);
+            if let Some(reference) = &b.paid_reference {
+                text = format!("{text} · {reference}");
+            }
+            text
+        }
+        BillState::Due => lang.said_with("billing.DUE", &[("day", &day(b.due_on))]),
+        BillState::Late => {
+            let since = b.due_on.succ_opt().unwrap_or(b.due_on);
+            lang.said_with("billing.LATE", &[("day", &day(since))])
+        }
+    };
+    let n = b.students.to_string();
+    let mut lines = vec![[
+        lang.said_with(
+            "vidyaBill.line",
+            &[
+                ("month", &month),
+                ("n", &n),
+                ("price", &rupees(b.price_per_student)),
+            ],
+        ),
+        rupees(b.amount),
+    ]];
+    if b.tax_amount > Decimal::ZERO {
+        let percent = b.tax_percent.normalize().to_string();
+        lines.push([
+            lang.said_with("billing.tax", &[("percent", &percent)]),
+            rupees(b.tax_amount),
+        ]);
+    }
+    VidyaBillPrinted {
+        lang: lang.code(),
+        title: format!("{} {}", s("vidyaBill.title"), b.invoice_no),
+        state,
+        cancelled: b.state == BillState::Cancelled,
+        facts,
+        head: [s("vidyaBill.item"), s("fees.amount")],
+        lines,
+        total: [s("vidyaBill.total"), rupees(b.total)],
+        note: s("vidyaBill.pdfNote"),
+    }
+}
+
+/// A bill of Vidya to a school as a PDF, also a cancelled one: it says so on top.
+pub async fn vidya_bill(b: &Bill, lang: Lang, school: BilledSchool) -> Res<Vec<u8>> {
+    let data = serde_json::to_vec(&vidya_bill_printed(b, lang, &school)).map_err(internal)?;
+    made(Document {
+        main: Source::new(*MAIN, VIDYA_BILL.into()),
+        data: Bytes::new(data),
+        logo: None,
     })
     .await
 }
@@ -1116,6 +1262,65 @@ mod tests {
         {
             assert!(english.contains(c), "{c} is not in the PDF");
         }
+    }
+
+    #[tokio::test]
+    async fn a_vidya_bill_in_hindi_has_its_letters() {
+        use crate::billing::{Bill, BillState};
+        use crate::models::PaymentMode;
+        let on = |s: &str| NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+        let mut b = Bill {
+            id: 1,
+            invoice_no: "VID-2027-01-00012".into(),
+            month: on("2027-01-01"),
+            students: 1234,
+            price_per_student: Decimal::from(20),
+            amount: Decimal::from(24680),
+            tax_percent: Decimal::ZERO,
+            tax_amount: Decimal::ZERO,
+            total: Decimal::from(24680),
+            state: BillState::Paid,
+            due_on: on("2027-01-15"),
+            sent_at: None,
+            paid_on: Some(on("2027-01-10")),
+            paid_by_mode: Some(PaymentMode::Upi),
+            paid_reference: Some("UTR778".into()),
+            cancelled_at: None,
+            cancel_reason: None,
+        };
+        let school = || BilledSchool {
+            name: "Model School #panic()".into(),
+            name_hi: Some("मॉडल स्कूल".into()),
+            code: "MOD01".into(),
+            line: "Main Road, Jaipur".into(),
+        };
+        let hindi = letters_of(&vidya_bill(&b, Lang::Hi, school()).await.unwrap());
+        for word in [
+            "मॉडल स्कूल",
+            "जनवरी 2027",
+            "₹24,680",
+            "मिला",
+            "UTR778",
+            "VID-2027-01-00012",
+        ] {
+            for c in word.chars().filter(|c| !c.is_whitespace()) {
+                assert!(hindi.contains(c), "{c} of {word} is not in the PDF");
+            }
+        }
+        b.state = BillState::Cancelled;
+        b.cancelled_at = Some(Utc::now());
+        b.cancel_reason = Some("Agreed price".into());
+        let english = letters_of(&vidya_bill(&b, Lang::En, school()).await.unwrap());
+        for c in "Model School#panic()CancelledMOD01"
+            .chars()
+            .filter(|c| !c.is_whitespace())
+        {
+            assert!(english.contains(c), "{c} is not in the PDF");
+        }
+        // The reason is for the owner only
+        let printed = vidya_bill_printed(&b, Lang::En, &school());
+        let printed = serde_json::to_string(&printed).unwrap();
+        assert!(!printed.contains("Agreed"), "{printed}");
     }
 
     #[tokio::test]
