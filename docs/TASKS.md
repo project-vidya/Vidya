@@ -11,13 +11,18 @@ Use this tracker to pick remaining work and record its status. Feature documents
 | Merged | Driver trip start reminder | PR #43; full CI passed |
 | Merged | Per-school monthly billing price | PR #45; full CI passed |
 | Merged | Library catalog, lending, returns and family loans | PR #47; full CI passed |
-| In review | PTM booking and cancellation, including a school year change | PR #49 on `ptm`, final checks pending |
+| Merged | PTM booking and cancellation, including a school year change | PR #49 |
 | In review | Push notification delivery | Draft PR #48; Android registration and a durable demo worker, with live Firebase delivery pending |
-| In review | Events and photo albums | Branch `events` |
+| Merged | Events and photo albums | PR #53 |
 | Merged | Subject syllabus and exam chapters | PR #44 |
 | Merged | Family requests, certificates and transfer certificates | PR #39 |
-| In progress | Admissions merged; new school year active | PR #50 merged; PR #52 active, including syllabus retry checks |
+| Merged | Admissions, from the enquiry to the student | PR #50 |
+| Merged | New school year in six steps, including syllabus retry checks | PR #52 |
 | Merged | Fee receipt and certificate PDFs, class tests on the panel, copying a gradebook's set-up | PR #54 |
+| Merged | Bus stops, who got on and the bus-near alert | PR #33 |
+| Merged | Fee records, server and screens | PR #34, PR #37 |
+| Merged | Student and staff photos, report card PDF | PR #35 |
+| Merged | Super panel: add a school and Vidya's monthly bill | PR #38, PR #40 |
 
 ## Application work
 
@@ -85,13 +90,15 @@ See [Syllabus](SYLLABUS.md), which currently specifies chapter lists and read ac
 
 ### Support and school setup
 
-- [ ] Finish integration of [PTM](PTM.md) in PR #49 and verify booking, cancellation, capacity, access and reminders.
+- [x] [PTM](PTM.md) booking, cancellation, capacity and access merged through PR #49.
+- [ ] Add PTM reminders (on the day, and to families who have not booked) and changing a PTM that was sent. See [PTM](PTM.md#not-built).
 - [x] Admissions and applicant-to-student conversion merged through PR #50. See [Admissions](ADMISSIONS.md).
-- [ ] Complete the new school year flow in PR #52.
+- [x] New school year flow merged through PR #52. See [New school year](NEW_YEAR.md).
+- [ ] Allow changing the new year's dates, and setting subject teachers and the timetable before it starts. See [New school year](NEW_YEAR.md#not-built).
 - [ ] Define and implement UDISE+ export against the required current school/year format and validation rules.
 - [ ] Finish school branding review and specify the paid study-content scope, licensing and plan price before building content distribution.
 
-Family requests, certificates, admissions and the library are merged. PTM and the new school year remain active. UDISE+ still needs field and format requirements. See [Plan](PLAN.md), [Requests](REQUESTS.md), [Syllabus](SYLLABUS.md) and [Legal questions](LEGAL_TO_CONFIRM.md).
+Family requests, certificates, admissions, the library, PTM and the new school year are merged. UDISE+ still needs field and format requirements. See [Plan](PLAN.md), [Requests](REQUESTS.md), [Syllabus](SYLLABUS.md) and [Legal questions](LEGAL_TO_CONFIRM.md).
 
 ## Phase inventory
 
@@ -102,11 +109,11 @@ Family requests, certificates, admissions and the library are merged. PTM and th
 | 2. School setup | Core setup, class subjects and student/staff photos built; billing price PR #45 is merged | Branding and study-content decisions; school billing price is merged; other plan pricing remains. See [Class subjects](CLASS_SUBJECTS.md), [Files](FILES.md) and [Billing](BILLING.md). |
 | 3. Mobile app | Android built | Choose app ID prefix and finish store setup before first upload. |
 | Notifications | In-app inbox/polling built | Demo push implementation, then Firebase account configuration and delivery test. |
-| 4. Every day | Attendance, calendar, timetable, homework and phone homes built | Homework photos PR #42 is merged; notice/student-leave attachments and read receipts; push delivery and any fixes found in owner review. |
+| 4. Every day | Attendance, calendar, timetable, homework, phone homes, and events with photo albums built | Homework photos PR #42 and events PR #53 are merged; notice/student-leave attachments and read receipts; push delivery and any fixes found in owner review. |
 | 5. Buses | Live tracking, stops and alerts built | Start reminder PR #43 is merged; remaining bus alerts are listed above. |
 | 6. Money | Fee records and Vidya billing built | Billing price PR #45 is merged; payment demo, autopay, settlement, corrections, cancellations and PDFs; live provider setup separately. |
-| 7. Support | Family requests, certificates, TC and syllabus merged | PTM scheduling and syllabus progress/messages. |
-| 8. More | Staff attendance, leave, payroll, admissions and library merged | UDISE+ requirements/implementation; new school year PR #52. |
+| 7. Support | Family requests, certificates, TC, syllabus and PTM merged | PTM reminders and syllabus progress/messages. |
+| 8. More | Staff attendance, leave, payroll, admissions, library and the new school year merged | UDISE+ requirements/implementation. |
 | 9. Launch | Not started | Production hosting, backups, security/load checks and store release; see [Resources](RESOURCES.md) and [Legal questions](LEGAL_TO_CONFIRM.md). |
 
 ## Owner and provider checks
@@ -129,6 +136,7 @@ These are not implementation completion criteria and must not be marked done by 
 - [ ] [Fees](FEES.md), [platform billing](BILLING.md), [files and report-card PDF](FILES.md), and [bus stops](BUS_STOPS.md)
 - [ ] [Family requests](REQUESTS.md), [certificates and TC](CERTIFICATES.md), and [syllabus](SYLLABUS.md)
 - [ ] [Admissions](ADMISSIONS.md) and [the new school year](NEW_YEAR.md)
+- [ ] [PTM](PTM.md) and [events and photos](EVENTS.md)
 
 ## Recommended next task
 
