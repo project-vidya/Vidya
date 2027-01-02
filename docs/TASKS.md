@@ -6,18 +6,18 @@ Use this tracker to pick remaining work and record its status. Feature documents
 
 | Status | Task | Branch or pull request |
 | --- | --- | --- |
-| In progress | Teacher and family workflows on Android | `phone-usability` |
+| In progress | Teacher and family workflows on Android | Codex · [draft #55](https://github.com/project-vidya/Vidya/pull/55) · `phone-usability` |
 | Merged | Open as another user | PR #41; full CI passed |
 | Merged | Homework photo attachments, teacher uploads and family viewing | PR #42; full CI passed |
 | Merged | Driver trip start reminder | PR #43; full CI passed |
 | Merged | Per-school monthly billing price | PR #45; full CI passed |
 | Merged | Library catalog, lending, returns and family loans | PR #47; full CI passed |
-| In review | PTM booking and cancellation, including a school year change | PR #49 on `ptm`, final checks pending |
+| Merged | PTM booking and cancellation, including a school year change | PR #49 |
 | In review | Push notification delivery | Draft PR #48; Android registration and a durable demo worker, with live Firebase delivery pending |
-| In review | Events and photo albums | Branch `events` |
+| Merged | Events and photo albums | PR #53 |
 | Merged | Subject syllabus and exam chapters | PR #44 |
 | Merged | Family requests, certificates and transfer certificates | PR #39 |
-| In progress | Admissions merged; new school year active | PR #50 merged; PR #52 active, including syllabus retry checks |
+| Merged | Admissions and new school year, including syllabus retry checks | PRs #50 and #52 |
 | Merged | Fee receipt and certificate PDFs, class tests on the panel, copying a gradebook's set-up | PR #54 |
 
 ## Application work
@@ -86,13 +86,14 @@ See [Syllabus](SYLLABUS.md), which currently specifies chapter lists and read ac
 
 ### Support and school setup
 
-- [ ] Finish integration of [PTM](PTM.md) in PR #49 and verify booking, cancellation, capacity, access and reminders.
+- [x] Merge [PTM](PTM.md) in PR #49.
+- [ ] Verify PTM booking, cancellation, capacity, access and reminders on a phone.
 - [x] Admissions and applicant-to-student conversion merged through PR #50. See [Admissions](ADMISSIONS.md).
-- [ ] Complete the new school year flow in PR #52.
+- [x] Merge the new school year flow in PR #52.
 - [ ] Define and implement UDISE+ export against the required current school/year format and validation rules.
 - [ ] Finish school branding review and specify the paid study-content scope, licensing and plan price before building content distribution.
 
-Family requests, certificates, admissions and the library are merged. PTM and the new school year remain active. UDISE+ still needs field and format requirements. See [Plan](PLAN.md), [Requests](REQUESTS.md), [Syllabus](SYLLABUS.md) and [Legal questions](LEGAL_TO_CONFIRM.md).
+Family requests, certificates, admissions, the library, PTM, events and the new school year are merged. UDISE+ still needs field and format requirements. See [Plan](PLAN.md), [Requests](REQUESTS.md), [Syllabus](SYLLABUS.md) and [Legal questions](LEGAL_TO_CONFIRM.md).
 
 ## Phase inventory
 
@@ -106,8 +107,8 @@ Family requests, certificates, admissions and the library are merged. PTM and th
 | 4. Every day | Attendance, calendar, timetable, homework and phone homes built | Homework photos PR #42 is merged; notice/student-leave attachments and read receipts; push delivery and any fixes found in owner review. |
 | 5. Buses | Live tracking, stops and alerts built | Start reminder PR #43 is merged; remaining bus alerts are listed above. |
 | 6. Money | Fee records and Vidya billing built | Billing price PR #45 is merged; payment demo, autopay, settlement, corrections, cancellations and PDFs; live provider setup separately. |
-| 7. Support | Family requests, certificates, TC and syllabus merged | PTM scheduling and syllabus progress/messages. |
-| 8. More | Staff attendance, leave, payroll, admissions and library merged | UDISE+ requirements/implementation; new school year PR #52. |
+| 7. Support | Family requests, certificates, TC, syllabus and PTM merged | Syllabus progress and messages. |
+| 8. More | Staff attendance, leave, payroll, admissions, new school year and library merged | UDISE+ requirements and implementation. |
 | 9. Launch | Not started | Production hosting, backups, security/load checks and store release; see [Resources](RESOURCES.md) and [Legal questions](LEGAL_TO_CONFIRM.md). |
 
 ## Owner and provider checks

@@ -11,6 +11,8 @@ Payroll, the third part of the group Staff, is built in a first version: `docs/P
 - After changing a route or a response type: `npm run types`.
 
 ## Agents
+Read [AGENTS.md](AGENTS.md) for the shared handoff procedure. Check open drafts before editing. Keep the draft PR and its branch up to date after each coherent change so either Claude or Codex can resume if a session stops.
+
 The owner wants this by default for every task, without being asked: the strong model plans and checks, the cheapest model that can do a piece does it. This part is for the main session. An agent reading this does its own piece and starts no others. When these models are unavailable, use a smaller available model for routine inventory and checks, and a stronger one for planning, decisions and review.
 
 - The main session (Opus) leads: understands the task, plans, splits it, writes the briefs, decides. It does not drive the phone, sweep through files or read long logs itself.
