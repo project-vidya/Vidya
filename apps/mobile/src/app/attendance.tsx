@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, View } from "react-native";
 import { sendWaiting, useDay, usePrepare, useToday } from "@/attendance";
-import { Classes } from "@/Classes";
+import { Classes } from "@/AttendanceClasses";
 import { Month } from "@/Month";
 import { Section } from "@/Section";
 import { marksClasses, may, useMe } from "@/session";

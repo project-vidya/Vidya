@@ -2292,6 +2292,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/ptm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The PTMs of my children, with the times to book */
+        get: operations["my_ptms"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/ptm/{id}/bookings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Book a time with the class teacher for my child
+         * @description One time for each child. 409 `slot_taken`: somebody was quicker. 409 `already_booked`: this child has
+         *     another time; take that back first.
+         */
+        post: operations["book_ptm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/ptm/{id}/take-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Take back the time of my child, until the PTM starts */
+        put: operations["take_back_ptm"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/report-cards": {
         parameters: {
             query?: never;
@@ -2910,6 +2965,83 @@ export interface paths {
         get?: never;
         /** Hide a part or a whole group the school does not want, or show it again. 404 for one it does not have */
         put: operations["hide_module"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ptm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** PTMs this person sees, how PTM works, and the PTM of each class */
+        get: operations["ptm_overview"];
+        put?: never;
+        /**
+         * Set up a PTM: it goes into the calendar, and the parents get a circular
+         * @description 409 `ptm_exists`: there is one for the same place on that day already. 422 `ptm_mode`: the school
+         *     works the other way now.
+         */
+        post: operations["set_up_ptm"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ptm/mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change how PTM works in this school
+         * @description PTMs set up before stay as they are, readable and with their bookings. Whether a class teacher may set
+         *     one up is the right `SETUP_PTM` of teachers for their own class, on the page Rights.
+         */
+        put: operations["set_ptm_mode"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ptm/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One PTM with the times booked */
+        get: operations["one_ptm"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ptm/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Cancel a PTM: it leaves the calendar, and its parents hear of it. It stays readable with its bookings */
+        put: operations["cancel_ptm"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4783,6 +4915,27 @@ export interface components {
             /** @description Admission no. of a child on this trip */
             student_id: string;
         };
+        BookPtm: {
+            /** @description One of the times of the PTM, such as 10:20 */
+            slot_at: string;
+            /**
+             * Format: int64
+             * @description My child, by `id`
+             */
+            student_id: number;
+        };
+        BookedTime: {
+            admission_no: string;
+            /** @description The parent who booked it */
+            parent: string;
+            section?: components["schemas"]["SectionName"] | null;
+            /** @description Such as 10:20 */
+            slot_at: string;
+            student: string;
+            student_hi?: string | null;
+            /** Format: int64 */
+            student_id: number;
+        };
         Brand: {
             code: string;
             /** @description Where its picture is, on this server. A new logo has a new address. */
@@ -5116,6 +5269,15 @@ export interface components {
             name: string;
             name_hi?: string | null;
         };
+        ChildPtms: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            name_hi?: string | null;
+            /** @description From today on, the first first, cancelled ones too */
+            ptms: components["schemas"]["FamilyPtm"][];
+            section?: components["schemas"]["SectionName"] | null;
+        };
         ChildSyllabus: components["schemas"]["ClassSyllabus"] & {
             /**
              * Format: int64
@@ -5253,7 +5415,7 @@ export interface components {
          * @description A part of a class that this person can open
          * @enum {string}
          */
-        ClassPart: "STUDENTS" | "ATTENDANCE" | "ASSIGNMENTS" | "NEW_ASSIGNMENT" | "TIMETABLE" | "LEAVE" | "CLASS_TESTS" | "TERM_MARKS";
+        ClassPart: "STUDENTS" | "ATTENDANCE" | "ASSIGNMENTS" | "NEW_ASSIGNMENT" | "TIMETABLE" | "LEAVE" | "CLASS_TESTS" | "TERM_MARKS" | "PTM";
         ClassRow: {
             /** Format: int64 */
             id: number;
@@ -5991,6 +6153,32 @@ export interface components {
             student_id: number;
             /** Format: date */
             to_date: string;
+        };
+        FamilyPtm: {
+            /** @description The time this child has. Such as 10:20 */
+            booked?: string | null;
+            /** @description Of the child's section. Empty: nobody is named yet */
+            class_teacher?: string | null;
+            ends_at: string;
+            /** Format: int64 */
+            id: number;
+            note?: string | null;
+            /** Format: date */
+            on_date: string;
+            /** @description A time can be booked or taken back now */
+            open: boolean;
+            room?: string | null;
+            /**
+             * Format: int32
+             * @description Empty: come any time in these hours, no booking
+             */
+            slot_minutes?: number | null;
+            /** @description In order. Empty without booking */
+            slots: components["schemas"]["PtmSlot"][];
+            starts_at: string;
+            state: components["schemas"]["PtmState"];
+            /** @description For the whole school, not only the child's section */
+            whole_school: boolean;
         };
         FamilyReply: {
             /** @description Up to 1000 letters */
@@ -7476,6 +7664,30 @@ export interface components {
             /** @description Keep it on the phone, also after logging out, and send it with every student login. */
             phone: string;
         };
+        NewPtm: {
+            /** @description A UUID made for this PTM. The same one again changes nothing */
+            client_id: string;
+            ends_at: string;
+            /** @description Up to 300 letters, for the parents */
+            note?: string | null;
+            /** Format: date */
+            on_date: string;
+            /** @description Up to 60 letters. Empty: each class teacher's classroom */
+            room?: string | null;
+            /**
+             * Format: int64
+             * @description Empty: the whole school, while the office sets one day. Else the section, while each class teacher
+             *     sets their own
+             */
+            section_id?: number | null;
+            /**
+             * Format: int32
+             * @description Empty: parents come any time, no booking. Else 5 to 60 minutes for each parent
+             */
+            slot_minutes?: number | null;
+            /** @description Such as 10:00, in India */
+            starts_at: string;
+        };
         NewReturn: {
             /**
              * Format: double
@@ -7643,6 +7855,10 @@ export interface components {
             passing_marks?: number | null;
             /** Format: int64 */
             subject_id: number;
+        };
+        OnePtm: components["schemas"]["PtmRow"] & {
+            /** @description In the sections this person sees, by section and time */
+            bookings: components["schemas"]["BookedTime"][];
         };
         OneRemark: {
             /** @description Up to 300 letters. Empty: taken away */
@@ -8250,7 +8466,7 @@ export interface components {
             starts_at: string;
         };
         /** @enum {string} */
-        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "SEE_MARKS" | "ENTER_MARKS" | "LOCK_MARKS" | "CORRECT_MARKS" | "MANAGE_EXAMS" | "WRITE_REMARKS" | "PUBLISH_REPORT_CARDS" | "SEE_FEES" | "COLLECT_FEES" | "MANAGE_FEES" | "SEE_LIBRARY" | "MANAGE_LIBRARY" | "SEE_REQUESTS" | "ANSWER_REQUESTS" | "ISSUE_CERTIFICATES" | "CHANGE_SYLLABUS" | "MANAGE_ADMISSIONS" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "OPEN_AS" | "CHANGE_PERMISSIONS";
+        Permission: "SEE_STUDENTS" | "SEE_PARENT_PHONES" | "SEE_PRIVATE_DETAILS" | "CHANGE_STUDENTS" | "SEE_STAFF" | "CHANGE_STAFF" | "MANAGE_LOGINS" | "LINK_PARENTS" | "STUDENT_CODES" | "SEE_ATTENDANCE" | "MARK_ATTENDANCE" | "CORRECT_ATTENDANCE" | "SEE_STUDENT_LEAVE" | "DECIDE_STUDENT_LEAVE" | "SEE_STAFF_ATTENDANCE" | "MARK_STAFF_ATTENDANCE" | "SEE_STAFF_LEAVE" | "DECIDE_STAFF_LEAVE" | "SEE_SALARIES" | "PREPARE_PAYROLL" | "APPROVE_PAYROLL" | "SEE_HOMEWORK" | "SET_HOMEWORK" | "SEE_MARKS" | "ENTER_MARKS" | "LOCK_MARKS" | "CORRECT_MARKS" | "MANAGE_EXAMS" | "WRITE_REMARKS" | "PUBLISH_REPORT_CARDS" | "SEE_FEES" | "COLLECT_FEES" | "MANAGE_FEES" | "SEE_LIBRARY" | "MANAGE_LIBRARY" | "SEE_REQUESTS" | "ANSWER_REQUESTS" | "ISSUE_CERTIFICATES" | "CHANGE_SYLLABUS" | "SEE_PTM" | "SETUP_PTM" | "MANAGE_ADMISSIONS" | "CHANGE_CALENDAR" | "SEE_TIMETABLE" | "CHANGE_TIMETABLE" | "SEE_SCHOOL" | "CHANGE_CLASSES" | "MANAGE_YEAR" | "SEND_NOTIFICATIONS" | "SEE_BUSES" | "CHANGE_BUSES" | "SEE_LOG" | "OPEN_AS" | "CHANGE_PERMISSIONS";
         PermissionInfo: {
             /** @description Cannot be given to anybody but a school admin */
             admin_only: boolean;
@@ -8413,6 +8629,96 @@ export interface components {
             /** Format: double */
             monthly: number;
         };
+        PtmClass: {
+            /** @description Empty: nobody is named yet */
+            class_teacher?: string | null;
+            /** @description This person may set one up for this section now */
+            may_set_up: boolean;
+            /**
+             * Format: int64
+             * @description The next PTM of this section, or of the whole school, today or later
+             */
+            next?: number | null;
+            section: components["schemas"]["SectionName"];
+        };
+        PtmMade: {
+            /** Format: int64 */
+            id: number;
+            /**
+             * Format: int64
+             * @description How many people got the circular
+             */
+            told: number;
+        };
+        /**
+         * @description How PTM works in a school
+         * @enum {string}
+         */
+        PtmMode: "SCHOOL" | "CLASS";
+        PtmOverview: {
+            /** @description The sections this person sees, in the order of the classes */
+            classes: components["schemas"]["PtmClass"][];
+            /** @description May change how PTM works, and set up the day of the whole school */
+            may_set_school: boolean;
+            mode: components["schemas"]["PtmMode"];
+            /** @description The newest day first, at most 100 */
+            ptms: components["schemas"]["PtmRow"][];
+            /**
+             * Format: date
+             * @description In India
+             */
+            today: string;
+            /** Format: date */
+            year_ends: string;
+            /**
+             * Format: date
+             * @description The first and the last day of the current year
+             */
+            year_starts: string;
+        };
+        PtmRow: {
+            /**
+             * Format: int64
+             * @description Times booked, in the sections this person sees
+             */
+            booked: number;
+            /** @description Who set it up */
+            by: string;
+            ends_at: string;
+            /** Format: int64 */
+            id: number;
+            /** @description This person may cancel it */
+            may_cancel: boolean;
+            note?: string | null;
+            /** Format: date */
+            on_date: string;
+            over: boolean;
+            /** @description Empty: each class teacher's classroom */
+            room?: string | null;
+            section?: components["schemas"]["SectionName"] | null;
+            /**
+             * Format: int32
+             * @description Empty: parents come any time in these hours, no booking
+             */
+            slot_minutes?: number | null;
+            /**
+             * Format: int64
+             * @description Times there are for each section
+             */
+            slots: number;
+            /** @description Bookings and taking one back have ended */
+            started: boolean;
+            /** @description Such as 10:00, in India */
+            starts_at: string;
+            state: components["schemas"]["PtmState"];
+        };
+        PtmSlot: {
+            /** @description Such as 10:20 */
+            at: string;
+            state: components["schemas"]["SlotState"];
+        };
+        /** @enum {string} */
+        PtmState: "ON" | "CANCELLED";
         Publish: {
             /**
              * Format: int64
@@ -9452,6 +9758,9 @@ export interface components {
             ends_on?: string | null;
             reach?: components["schemas"]["Reach"] | null;
         };
+        SetPtmMode: {
+            mode: components["schemas"]["PtmMode"];
+        };
         SetRemarks: {
             /**
              * Format: int64
@@ -9726,6 +10035,8 @@ export interface components {
              */
             paid_on?: string | null;
         };
+        /** @enum {string} */
+        SlotState: "FREE" | "TAKEN" | "YOURS";
         /** @description The staff form without the ID, the roles and the password */
         StaffChange: {
             email?: string | null;
@@ -10353,6 +10664,13 @@ export interface components {
             reason: string;
             /** Format: int64 */
             section_id: number;
+        };
+        TakeBackPtm: {
+            /**
+             * Format: int64
+             * @description My child, by `id`
+             */
+            student_id: number;
         };
         TakePayment: {
             /** Format: double */
@@ -15864,6 +16182,111 @@ export interface operations {
             };
         };
     };
+    my_ptms: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChildPtms"][];
+                };
+            };
+        };
+    };
+    book_ptm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BookPtm"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    take_back_ptm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TakeBackPtm"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     my_cards: {
         parameters: {
             query?: {
@@ -17155,6 +17578,184 @@ export interface operations {
                 content?: never;
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    ptm_overview: {
+        parameters: {
+            query?: {
+                /** @description Only what is for this section: its own PTMs and those of the whole school */
+                section_id?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PtmOverview"];
+                };
+            };
+        };
+    };
+    set_up_ptm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewPtm"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PtmMade"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    set_ptm_mode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPtmMode"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    one_ptm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnePtm"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    cancel_ptm: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

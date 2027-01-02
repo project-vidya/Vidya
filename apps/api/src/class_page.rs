@@ -52,6 +52,8 @@ pub enum ClassPart {
     ClassTests,
     /// Term exam marks of the gradebook, of the subjects this person sees here
     TermMarks,
+    /// Set up a PTM for the section: where this person may. The page says when the office sets one day
+    Ptm,
 }
 
 /// What this person may see where, for the parts that the school has now.
@@ -68,6 +70,8 @@ struct Reach {
     calendar: bool,
     /// Of the module Exams: the subjects whose marks this person sees
     marks: Option<Subjects>,
+    /// Of the module Ptm: where this person may set up a PTM
+    ptm: Option<Sections>,
 }
 
 impl Reach {
@@ -99,6 +103,10 @@ impl Reach {
             calendar: modules.on(Module::Calendar),
             marks: match modules.on(Module::Exams) {
                 true => Some(a.subjects(Permission::SeeMarks, year).await?),
+                false => None,
+            },
+            ptm: match modules.on(Module::Ptm) {
+                true => Some(a.sections(Permission::SetupPtm, year).await?),
                 false => None,
             },
             named,
@@ -147,6 +155,10 @@ impl Reach {
             ),
             (ClassPart::ClassTests, self.marks(section)),
             (ClassPart::TermMarks, self.marks(section)),
+            (
+                ClassPart::Ptm,
+                self.ptm.as_ref().is_some_and(|s| s.has(Some(section))),
+            ),
         ]
         .into_iter()
         .filter_map(|(part, open)| open.then_some(part))

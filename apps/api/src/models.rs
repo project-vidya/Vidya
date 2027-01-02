@@ -1243,6 +1243,73 @@ table!(school syllabus_chapters "syllabus_chapters" {
     school_id: u64, academic_year_id: u64, class_id: u64, subject_id: u64, exam_id: Option<u64>,
     position: u16, title: String, title_hi: Option<String>,
 });
+/// How PTM works in a school
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(10))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PtmMode {
+    /// One day for the whole school, set by the office
+    School,
+    /// Each class teacher sets one for the own section
+    Class,
+}
+
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    EnumIter,
+    DeriveActiveEnum,
+    serde::Serialize,
+    serde::Deserialize,
+    utoipa::ToSchema,
+)]
+#[sea_orm(
+    rs_type = "String",
+    db_type = "String(StringLen::N(10))",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PtmState {
+    On,
+    Cancelled,
+}
+
+table!(school ptm_settings "ptm_settings" {
+    #[sea_orm(primary_key, auto_increment = false)] school_id: u64,
+    mode: PtmMode, changed_by: u64, changed_at: DateTimeUtc,
+});
+table!(school ptm_events "ptm_events" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, client_id: String, academic_year_id: u64, section_id: Option<u64>, on_date: Date,
+    starts_at: Time, ends_at: Time, slot_minutes: Option<u8>, room: Option<String>, note: Option<String>,
+    calendar_entry_id: Option<u64>, state: PtmState, created_by: u64, created_at: DateTimeUtc,
+    cancelled_by: Option<u64>, cancelled_at: Option<DateTimeUtc>,
+});
+table!(school ptm_bookings "ptm_bookings" {
+    #[sea_orm(primary_key)] id: u64,
+    school_id: u64, event_id: u64, section_id: u64, student_id: u64, booked_by: u64, slot_at: Time,
+    created_at: DateTimeUtc,
+});
 table!(school lesson_substitutes "lesson_substitutes" {
     #[sea_orm(primary_key)] id: u64,
     school_id: u64, on_date: Date, academic_year_id: u64, section_id: u64, period_id: u64,

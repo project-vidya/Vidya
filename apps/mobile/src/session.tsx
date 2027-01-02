@@ -62,6 +62,12 @@ export const seesRequests = (me: Me) => seesOwnRequests(me) || seesParentRequest
 /** Parents ask for certificates of their children. */
 export const seesCertificates = (me: Me) => me.roles.includes("PARENT") && uses(me, "CERTIFICATES");
 
+/** Parents see the PTMs of their children and book a time. */
+export const seesPtm = (me: Me) => me.roles.includes("PARENT") && uses(me, "PTM");
+
+/** Class teachers, and the office, set one up from the page of a class. */
+export const setsPtm = (me: Me) => uses(me, "PTM") && may(me, "SETUP_PTM");
+
 /** Families read the syllabus of the class, only the subjects taken. */
 export const seesSyllabus = (me: Me) => uses(me, "STUDY") && me.roles.some((r) => r === "PARENT" || r === "STUDENT");
 

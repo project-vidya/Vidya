@@ -11,6 +11,7 @@ Use this tracker to pick remaining work and record its status. Feature documents
 | Merged | Driver trip start reminder | PR #43; full CI passed |
 | Merged | Per-school monthly billing price | PR #45; full CI passed |
 | Merged | Library catalog, lending, returns and family loans | PR #47; full CI passed |
+| In review | PTM booking and cancellation, including a school year change | PR #49 on `ptm`, final checks pending |
 | In review | Push notification delivery | Draft PR #48; Android registration and a durable demo worker, with live Firebase delivery pending |
 | Merged | Subject syllabus and exam chapters | PR #44 |
 | Merged | Family requests, certificates and transfer certificates | PR #39 |
@@ -80,7 +81,7 @@ See [Syllabus](SYLLABUS.md), which currently specifies chapter lists and read ac
 
 ### Support and school setup
 
-- [ ] Complete PTM meeting scheduling in PR #49 and verify booking, cancellation, capacity, access and reminders.
+- [ ] Finish integration of [PTM](PTM.md) in PR #49 and verify booking, cancellation, capacity, access and reminders.
 - [x] Admissions and applicant-to-student conversion merged through PR #50. See [Admissions](ADMISSIONS.md).
 - [ ] Complete the new school year flow in PR #52.
 - [ ] Define and implement UDISE+ export against the required current school/year format and validation rules.

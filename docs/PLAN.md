@@ -148,6 +148,8 @@ docs/            PLAN, PHASE_1_REDESIGN, RESOURCES, LEGAL_TO_CONFIRM, and one fo
 
 ## 4. Phases
 
+[Parent-teacher meetings](PTM.md) are in integration testing on branch `ptm` (PR #49). The library catalog and loans merged in PR #47. See [the task tracker](TASKS.md) for current status.
+
 On 01/01/2027, the owner authorized continuing the remaining application tasks. Provider integrations use demo mode until accounts are configured. The task checklist is maintained in [TASKS.md](TASKS.md); live rollout and owner reviews remain separate checks.
 
 | Phase | Content |

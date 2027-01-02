@@ -37,6 +37,7 @@ mod payroll_month;
 pub mod payroll_rules;
 pub mod pdf;
 pub mod people;
+pub mod ptm;
 pub mod report_cards;
 pub mod requests;
 pub mod rights;
@@ -607,6 +608,40 @@ fn syllabus_routes() -> OpenApiRouter<App> {
     staff.merge(change).merge(families)
 }
 
+/// Parent-teacher meetings: staff who see them or set them up, and families who book a time.
+#[inline(never)]
+fn ptm_routes() -> OpenApiRouter<App> {
+    let new = OpenApiRouter::new;
+    let seen = with(
+        &[SeePtm, SetupPtm],
+        past_of(
+            Module::Ptm,
+            new()
+                .routes(routes!(ptm::overview))
+                .routes(routes!(ptm::one)),
+        ),
+    );
+    let set = with(
+        &[SetupPtm],
+        part_of(
+            Module::Ptm,
+            new()
+                .routes(routes!(ptm::set_mode))
+                .routes(routes!(ptm::set_up))
+                .routes(routes!(ptm::cancel)),
+        ),
+    );
+    let families = past_of(Module::Ptm, new().routes(routes!(ptm::mine)))
+        .merge(part_of(
+            Module::Ptm,
+            new()
+                .routes(routes!(ptm::book))
+                .routes(routes!(ptm::take_back)),
+        ))
+        .layer(Extension(Allowed(Need::Role(Role::Parent))));
+    seen.merge(set).merge(families)
+}
+
 /// Vidya's own bill: the platform owner's routes, guarded by `SuperAuth` in each handler, and the page of
 /// the school, which only reads its own.
 #[inline(never)]
@@ -1102,6 +1137,7 @@ fn api() -> OpenApiRouter<App> {
         .merge(family_desk_routes())
         .merge(library_routes())
         .merge(syllabus_routes())
+        .merge(ptm_routes())
         .merge(admissions_routes())
         .merge(new_year_routes())
         .merge(billing_routes())

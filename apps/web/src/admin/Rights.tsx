@@ -49,6 +49,8 @@ const GROUP: Record<Permission, (typeof GROUPS)[number]> = {
   SEE_REQUESTS: "families",
   ANSWER_REQUESTS: "families",
   ISSUE_CERTIFICATES: "families",
+  SEE_PTM: "families",
+  SETUP_PTM: "families",
   SEE_FEES: "school",
   COLLECT_FEES: "school",
   MANAGE_FEES: "school",
