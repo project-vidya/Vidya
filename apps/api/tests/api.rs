@@ -15109,6 +15109,67 @@ async fn families_mark_the_diary_and_the_check_stays_what_counts() {
         404,
         "not_found",
     );
+
+    // Yesterday's diary spans two pages. Set exact times around midnight in India so this
+    // also exercises the day boundary without relying on the speed of the database.
+    use chrono::TimeDelta;
+    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set, sea_query::Expr};
+    use vidya_api::models::{homework, homework_seen};
+    let day = days_ago(1);
+    let midnight = day.and_hms_opt(18, 30, 0).unwrap().and_utc();
+    let early = midnight - TimeDelta::seconds(2);
+    let late = midnight - TimeDelta::seconds(1);
+    let work = |section, subject, created_at, title| homework::ActiveModel {
+        academic_year_id: Set(year),
+        section_id: Set(section),
+        subject_id: Set(subject),
+        created_by: Set(u1),
+        title: Set(title),
+        due_on: Set(today()),
+        created_at: Set(created_at),
+        ..Default::default()
+    };
+    let db = school_db(school).await;
+    let pages = (1..=50)
+        .map(|n| work(a, maths, early, format!("Exercise {n}")))
+        .collect();
+    db.insert_many(pages).await.unwrap();
+    db.commit().await.unwrap();
+    let mark = async || put("/me/homework/seen", &geeta, seen(one, day)).await.status;
+    assert_eq!(mark().await, 204);
+    let db = school_db(school).await;
+    let q = homework_seen::Entity::update_many()
+        .col_expr(homework_seen::Column::SeenAt, Expr::value(early))
+        .filter(homework_seen::Column::StudentId.eq(one))
+        .filter(homework_seen::Column::SetOn.eq(day));
+    assert_eq!(db.update(q).await.unwrap(), 1);
+    db.insert_many(vec![
+        work(a, music, late, "Optional".into()),
+        work(b, maths, late, "Other section".into()),
+        work(a, maths, midnight, "Tomorrow".into()),
+    ])
+    .await
+    .unwrap();
+    db.commit().await.unwrap();
+    let both_pages = async |expected: Value| {
+        for page in [1, 2] {
+            let path = format!("{}&page={page}", mine(one));
+            let diary = get(&app, &path, &child).await;
+            assert_eq!(diary["seen"], expected, "page {page}");
+        }
+    };
+    both_pages(json!([day])).await;
+
+    // A new assignment on page one also reopens the day on page two. The same parent
+    // can mark it again, and that acknowledgement also counts for the child.
+    let db = school_db(school).await;
+    db.insert(work(a, maths, late, "One more".into()))
+        .await
+        .unwrap();
+    db.commit().await.unwrap();
+    both_pages(json!([])).await;
+    assert_eq!(mark().await, 204);
+    both_pages(json!([day])).await;
 }
 
 #[tokio::test]

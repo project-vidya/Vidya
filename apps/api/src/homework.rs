@@ -34,7 +34,7 @@ use sea_orm::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use student_enrollments::Column as En;
 use students::Column as St;
 use utoipa::{IntoParams, ToSchema};
@@ -1002,6 +1002,13 @@ fn day_begins(day: NaiveDate) -> DateTime<Utc> {
     day.and_time(NaiveTime::MIN).and_utc() - TimeDelta::minutes(330)
 }
 
+fn on_day(day: NaiveDate) -> Condition {
+    let start = day_begins(day);
+    Condition::all()
+        .add(H::CreatedAt.gte(start))
+        .add(H::CreatedAt.lt(start + TimeDelta::days(1)))
+}
+
 /// What a child has this year: the homework of the section it is in now, in the subjects it takes.
 /// Nothing for a child in no section, or who has left.
 async fn of_child(
@@ -1018,6 +1025,45 @@ async fn of_child(
         .filter(H::SectionId.eq(e.section_id))
         .filter(H::SubjectId.is_in(taken.subjects(e.id, e.class_id)));
     Ok(Some((e, all)))
+}
+
+/// A current parent must have seen the last assignment of the day, even if it is on another page.
+async fn seen_days(
+    db: &SchoolDb,
+    student: u64,
+    days: BTreeSet<NaiveDate>,
+    visible: Select<homework::Entity>,
+) -> Res<Vec<NaiveDate>> {
+    use homework_seen::Column as Seen;
+    // The office may have taken a wrong parent away.
+    let parents = parents_of_each(db, &[student]).await?;
+    let parents = parents.get(&student).cloned().unwrap_or_default();
+    let q = homework_seen::Entity::find()
+        .filter(Seen::StudentId.eq(student))
+        .filter(Seen::SetOn.is_in(days))
+        .filter(Seen::UserId.is_in(parents));
+    let mut seen = BTreeMap::new();
+    for row in db.all(q).await? {
+        let at = seen.entry(row.set_on).or_insert(row.seen_at);
+        *at = (*at).max(row.seen_at);
+    }
+    if seen.is_empty() {
+        return Ok(vec![]);
+    }
+    // Look for later work on all these days in one query, with the same section and subjects.
+    let mut later = Condition::any();
+    for (&day, &at) in &seen {
+        later = later.add(on_day(day).add(H::CreatedAt.gt(at)));
+    }
+    #[derive(FromQueryResult)]
+    struct Later {
+        created_at: DateTime<Utc>,
+    }
+    let q = visible.filter(later).select_only().column(H::CreatedAt);
+    for row in db.rows::<_, Later>(q).await? {
+        seen.remove(&given_on(row.created_at));
+    }
+    Ok(seen.into_keys().rev().collect())
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -1078,8 +1124,9 @@ pub async fn my_homework(a: Auth, Query(q): Query<MyHomeworkQuery>) -> Res<Json<
     let mine = students::Entity::find_by_id(q.student).filter(my_students(&a).await?);
     let student = db.one(mine).await?.ok_or(NOT_FOUND)?.id;
     let year = current_year(db).await?.id;
-    let mut rows: Page<MyHomeworkRow> = match of_child(db, year, student).await? {
-        Some((_, all)) => {
+    let visible = of_child(db, year, student).await?.map(|(_, all)| all);
+    let mut rows: Page<MyHomeworkRow> = match visible.clone() {
+        Some(all) => {
             let said: RelationDef = homework::Entity::belongs_to(homework_said_done::Entity)
                 .from((H::SchoolId, H::Id))
                 .to((D::SchoolId, D::HomeworkId))
@@ -1117,20 +1164,9 @@ pub async fn my_homework(a: Auth, Query(q): Query<MyHomeworkQuery>) -> Res<Json<
         r.given_on = given_on(r.created_at);
     }
     let days: BTreeSet<NaiveDate> = rows.rows.iter().map(|r| r.given_on).collect();
-    let seen = match days.is_empty() {
-        true => vec![],
-        false => {
-            use homework_seen::Column as Seen;
-            // Only by those who are parents of the child now: the office may have taken a wrong one away
-            let parents = parents_of_each(db, &[student]).await?;
-            let parents = parents.get(&student).cloned().unwrap_or_default();
-            let q = homework_seen::Entity::find()
-                .filter(Seen::StudentId.eq(student))
-                .filter(Seen::SetOn.is_in(days))
-                .filter(Seen::UserId.is_in(parents));
-            let all = db.all(q).await?.into_iter().map(|s| s.set_on);
-            all.collect::<BTreeSet<_>>().into_iter().rev().collect()
-        }
+    let seen = match visible {
+        Some(all) if !days.is_empty() => seen_days(db, student, days, all).await?,
+        _ => vec![],
     };
     let student_self = a.roles.contains(&Role::Student);
     Ok(Json(MyHomework {
@@ -1160,6 +1196,8 @@ pub struct SeenDay {
 pub async fn mark_seen(a: Auth, Json(b): Json<SeenDay>) -> Res<StatusCode> {
     use homework_seen::Column as Seen;
     let db = &a.db;
+    // Do not count assignments arriving between reading the diary and writing the acknowledgement.
+    let tapped = Utc::now();
     // A student does not say this about themself
     if a.roles.contains(&Role::Student) {
         return Err(NOT_FOUND);
@@ -1175,21 +1213,26 @@ pub async fn mark_seen(a: Auth, Json(b): Json<SeenDay>) -> Res<StatusCode> {
         .lock_exclusive();
     let student = db.one(mine).await?.ok_or(NOT_FOUND)?.id;
     let (_, all) = of_child(db, year.id, student).await?.ok_or(NOT_FOUND)?;
-    let that_day = all
-        .filter(H::CreatedAt.gte(day_begins(b.day)))
-        .filter(H::CreatedAt.lt(day_begins(b.day + TimeDelta::days(1))));
-    if db.count(that_day).await? == 0 {
-        return Err(NOT_FOUND);
-    }
+    let that_day = all.filter(on_day(b.day)).order_by_desc(H::CreatedAt);
+    let latest = db.one(that_day).await?.ok_or(NOT_FOUND)?.created_at;
+    let seen_at = tapped.max(latest);
     let q = homework_seen::Entity::find()
         .filter(Seen::StudentId.eq(student))
         .filter(Seen::SetOn.eq(b.day))
         .filter(Seen::UserId.eq(a.user.id));
-    if db.one(q).await?.is_none() {
+    if let Some(row) = db.one(q).await? {
+        if row.seen_at < latest {
+            let q = homework_seen::Entity::update_many()
+                .col_expr(Seen::SeenAt, Expr::value(seen_at))
+                .filter(Seen::Id.eq(row.id));
+            db.update(q).await?;
+        }
+    } else {
         let row = homework_seen::ActiveModel {
             student_id: Set(student),
             set_on: Set(b.day),
             user_id: Set(a.user.id),
+            seen_at: Set(seen_at),
             ..Default::default()
         };
         db.insert(row).await?;
