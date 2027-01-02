@@ -6,6 +6,9 @@ Use this tracker to pick remaining work and record its status. Feature documents
 
 | Status | Task | Branch or pull request |
 | --- | --- | --- |
+| In progress (Claude) | Earlier school years' class tests on the panel; copying a gradebook's set-up also brings its date sheet days and syllabus (never marks) | Branch `claude-gradebook-copy` |
+| In progress (Claude) | Changing the new year's dates, subject teachers and the timetable before Start, changing a PTM that was sent | Pull request to follow |
+| In progress (Claude) | Admissions extras: website enquiry form, documents before admission, admission form fee recorded by hand (no online pay) | Pull request to follow |
 | Merged | Open as another user | PR #41; full CI passed |
 | Merged | Homework photo attachments, teacher uploads and family viewing | PR #42; full CI passed |
 | Merged | Driver trip start reminder | PR #43; full CI passed |
@@ -23,6 +26,8 @@ Use this tracker to pick remaining work and record its status. Feature documents
 | Merged | Fee records, server and screens | PR #34, PR #37 |
 | Merged | Student and staff photos, report card PDF | PR #35 |
 | Merged | Super panel: add a school and Vidya's monthly bill | PR #38, PR #40 |
+
+The three rows marked “In progress (Claude)” are server and panel work only. None of them touches the phone app (`apps/mobile`), so Codex's phone work on PR #48 and PR #55 stays separate.
 
 ## Application work
 
