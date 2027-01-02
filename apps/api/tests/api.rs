@@ -26653,6 +26653,36 @@ async fn two_parents_who_book_the_same_time_at_once_get_one_each() {
     }
 }
 
+#[tokio::test]
+async fn a_ptm_booking_waits_for_the_new_school_year() {
+    let app = app(147).await;
+    let s = Homes::new(&app, "PTM4").await;
+    let meeting = new_ptm(None, ahead(5), Some(10));
+    let made = ok(&app, "POST", "/ptm", &s.admin, meeting).await;
+    let id = made["id"].as_u64().unwrap();
+    let book = format!("/me/ptm/{id}/bookings");
+    let back = format!("/me/ptm/{id}/take-back");
+    let years = get(&app, "/years", &s.admin).await;
+    let old = years[0]["id"].as_u64().unwrap();
+    let made = ok(&app, "POST", "/years", &s.admin, json!({})).await;
+    let next = made["id"].as_u64().unwrap();
+
+    // After the switch, a parent cannot book or remove a time in the previous year.
+    let b = booking(s.one, "10:00");
+    let call = send(&app, "POST", &book, &s.geeta, Some(b.clone()));
+    let a = during_year_change(s.school, old, next, call).await;
+    assert_eq!(a.status, 404);
+    // The helper restores the old year, so the same booking is now valid.
+    let booked = send(&app, "POST", &book, &s.geeta, Some(b)).await;
+    assert_eq!(booked.status, 204);
+    let take = json!({ "student_id": s.one });
+    let call = send(&app, "PUT", &back, &s.geeta, Some(take));
+    let a = during_year_change(s.school, old, next, call).await;
+    assert_eq!(a.status, 404);
+    let one = get(&app, &format!("/ptm/{id}"), &s.admin).await;
+    assert_eq!(one["bookings"].as_array().unwrap().len(), 1);
+}
+
 // ── Admissions ──────────────────────────────────────────────────────────────
 
 /// An enquiry for class 5 in the current year, or the year given. Its `id`.

@@ -1,6 +1,6 @@
 # PTM (parent-teacher meetings): the plan
 
-Status: **in integration testing** on 02/01/2027, PR #49 (branch `ptm`). The screens on the phone and the panel were not yet seen by you. It is part of
+Status: **in review** on 02/01/2027, PR #49 (branch `ptm`). The screens on the phone and the panel were not yet seen by you. It is part of
 phase 7 "Support" in [PLAN.md](PLAN.md), stream S4 of the wave 3 plan. You said yes on 31/12/2026: "dont wait for my approval after
 plan pick them", for the plan of wave 3 and its defaults, and on 01/01/2027 "Start both now". Module: `PTM`, a part of the group
 Family desk (`SUPPORT`), with `REQUESTS` ([REQUESTS.md](REQUESTS.md)) and `CERTIFICATES` ([CERTIFICATES.md](CERTIFICATES.md)).
@@ -22,7 +22,7 @@ Family desk (`SUPPORT`), with `REQUESTS` ([REQUESTS.md](REQUESTS.md)) and `CERTI
 
 Migration `0030_ptm.sql`: `ptm_settings` (the school's way, no row means the whole school), `ptm_events` (no section means the
 whole school; times in India; no `slot_minutes` means no booking; never deleted, only cancelled) and `ptm_bookings` (unique for a
-section's time, and for a child, in each PTM). A booking holds the PTM's row, so two parents who press the same time at once get
+section's time, and for a child, in each PTM). Bookings and withdrawals hold a shared lock on the current school year before checking the family and section. A booking then locks the PTM row, so two parents who press the same time at once get
 one each: the first has it, the second hears `slot_taken`. The migration also gives "See PTMs" (and for who names class teachers "Set
 up a PTM") to whoever gives new passwords, links parents or changes classes, as 0029 did for requests, because their rights include
 what a login shows.

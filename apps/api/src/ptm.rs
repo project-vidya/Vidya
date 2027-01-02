@@ -9,8 +9,9 @@
 //! children, through `my_children`, and of other families only that a time is taken.
 //!
 //! What is held, in this order: the year (shared), the admins (as whoever changes the calendar), the PTM,
-//! then the logins. A booking holds only the PTM: two parents who want the same time take turns there,
-//! and the unique keys of `ptm_bookings` are the last guard. Neither a message nor the log has the note.
+//! then the logins. Booking and taking back hold the year (shared) before the PTM, so the child's
+//! section and family links cannot change during the write. Parents wanting the same time take turns
+//! on the PTM row. Neither a message nor the log has the note.
 
 use crate::{
     attendance::uuid,
@@ -951,9 +952,9 @@ pub async fn mine(a: Auth) -> Res<Json<Vec<ChildPtms>>> {
 /// My child and the PTM, held, as long as the PTM is for the child's section.
 async fn held_for_child(a: &Auth, id: u64, student: u64) -> Res<(Ptm, u64)> {
     let db = &a.db;
+    let year = shared_year(db).await?;
     let mine = students::Entity::find_by_id(student).filter(my_children(a).await?);
     db.one(mine).await?.ok_or(NOT_FOUND)?;
-    let year = current_year(db).await?;
     let section = sections_of(db, year.id, &[student]).await?;
     let section = section.get(&student).copied().ok_or(NOT_FOUND)?;
     let q = ptm_events::Entity::find_by_id(id).lock_exclusive();

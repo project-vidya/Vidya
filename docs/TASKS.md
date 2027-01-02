@@ -11,7 +11,7 @@ Use this tracker to pick remaining work and record its status. Feature documents
 | Merged | Driver trip start reminder | PR #43; full CI passed |
 | Merged | Per-school monthly billing price | PR #45; full CI passed |
 | Merged | Library catalog, lending, returns and family loans | PR #47; full CI passed |
-| In progress | PTM integration and API tests | Codex on the existing branch `ptm` in PR #49 |
+| In review | PTM booking and cancellation, including a school year change | PR #49 on `ptm`, final checks pending |
 | In review | Push notification delivery | Draft PR #48; Android registration and a durable demo worker, with live Firebase delivery pending |
 | Merged | Subject syllabus and exam chapters | PR #44 |
 | Merged | Family requests, certificates and transfer certificates | PR #39 |
