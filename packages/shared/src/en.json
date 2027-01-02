@@ -2843,6 +2843,7 @@
     "back": "All events",
     "oldYear": "This event was in an earlier school year. Its photos can only be removed.",
     "photoN": "Photo {{n}}",
+    "photoNo": "No. {{id}}",
     "removeAsk": "Remove photo {{n}}?",
     "removeText": "It is gone for everybody at once, also from the phones. This cannot be undone.",
     "remove": "Remove",
@@ -2858,7 +2859,7 @@
     "countOf": "{{n}} of {{of}} photos",
     "askHelp": "Open a photo to ask the school to remove it.",
     "askRemove": "Ask the school to remove this photo",
-    "removeRequest": "Please remove photo {{n}} of “{{title}}” ({{date}}) from the app."
+    "removeRequest": "Please remove photo no. {{id}} of “{{title}}” ({{date}}) from the app."
   },
   "classes": {
     "all": "All classes",

@@ -101,10 +101,32 @@ async fn classes_of(db: &SchoolDb, entries: &[u64]) -> Res<HashMap<u64, BTreeSet
     Ok(of)
 }
 
+/// A family without a child in a class that year sees nothing, also not what is for the whole school:
+/// those are pictures of other people's children.
 fn is_for(seen: &Option<BTreeSet<u64>>, classes: &BTreeSet<u64>) -> bool {
     match seen {
         None => true,
-        Some(own) => classes.is_empty() || !classes.is_disjoint(own),
+        Some(own) => !own.is_empty() && (classes.is_empty() || !classes.is_disjoint(own)),
+    }
+}
+
+/// Events that another part added to the calendar, such as a PTM, and removes again with its own: they
+/// have no album.
+async fn owned_elsewhere(db: &SchoolDb) -> Res<BTreeSet<u64>> {
+    let q = ptm_events::Entity::find().filter(ptm_events::Column::CalendarEntryId.is_not_null());
+    Ok(db
+        .all(q)
+        .await?
+        .into_iter()
+        .filter_map(|p| p.calendar_entry_id)
+        .collect())
+}
+
+/// With the part off, only whoever removes photos looks, to remove what is left.
+fn may_look(a: &Auth) -> Res<()> {
+    match a.looking_back && !a.rights.has(Permission::ChangeEvents) {
+        true => Err(err(StatusCode::FORBIDDEN, "module_off")),
+        false => Ok(()),
     }
 }
 
@@ -115,9 +137,13 @@ async fn seen_event(
     id: u64,
     student: Option<u64>,
 ) -> Res<(calendar_entries::Model, BTreeSet<u64>)> {
+    may_look(a)?;
     let db = &a.db;
     let q = calendar_entries::Entity::find_by_id(id).filter(C::Kind.eq(EntryKind::Event));
     let entry = db.one(q).await?.ok_or(NOT_FOUND)?;
+    if owned_elsewhere(db).await?.contains(&id) {
+        return Err(NOT_FOUND);
+    }
     let year = year_on(db, entry.from_date).await?.ok_or(NOT_FOUND)?;
     let (_, years) = open_years(a).await?;
     if !years.iter().any(|y| y.id == year.id) {
@@ -170,8 +196,6 @@ pub struct Events {
     /// First what is on or comes, the nearest first, then what is over, the latest first
     pub rows: Vec<EventRow>,
     pub total: u64,
-    /// Photos can be added and ordered in this year
-    pub may_change: bool,
 }
 
 fn year_row(y: &academic_years::Model) -> CalendarYear {
@@ -249,6 +273,7 @@ fn changeable(a: &Auth, entry: &calendar_entries::Model, current: &academic_year
 #[utoipa::path(get, path = "/events", tag = "events", params(EventsQuery),
     responses((status = 200, body = Events), (status = 404, body = ApiError), (status = 422, body = ApiError)))]
 pub async fn list_events(a: Auth, Query(q): Query<EventsQuery>) -> Res<Json<Events>> {
+    may_look(&a)?;
     let db = &a.db;
     let (current, years) = open_years(&a).await?;
     let id = q.year.unwrap_or(current.id);
@@ -260,6 +285,8 @@ pub async fn list_events(a: Auth, Query(q): Query<EventsQuery>) -> Res<Json<Even
         .filter(C::Kind.eq(EntryKind::Event))
         .filter(C::FromDate.between(year.starts_on, year.ends_on));
     let mut entries = db.all(all).await?;
+    let elsewhere = owned_elsewhere(db).await?;
+    entries.retain(|e| !elsewhere.contains(&e.id));
     let ids: Vec<u64> = entries.iter().map(|e| e.id).collect();
     let mut classes = classes_of(db, &ids).await?;
     entries.retain(|e| is_for(&seen, classes.get(&e.id).unwrap_or(&BTreeSet::new())));
@@ -277,22 +304,29 @@ pub async fn list_events(a: Auth, Query(q): Query<EventsQuery>) -> Res<Json<Even
     let shown: Vec<_> = entries.into_iter().skip(skip).take(size as usize).collect();
     let ids: Vec<u64> = shown.iter().map(|e| e.id).collect();
     let counts = albums(db, &ids).await?;
-    let mut rows = Vec::new();
-    for e in &shown {
+    let all: BTreeSet<u64> = shown
+        .iter()
+        .flat_map(|e| classes.get(&e.id))
+        .flatten()
+        .copied()
+        .collect();
+    let names = named(db, &all).await?;
+    let rows = shown.iter().map(|e| {
         let of = classes.remove(&e.id).unwrap_or_default();
-        rows.push(row_of(e, named(db, &of).await?, counts.get(&e.id)));
-    }
-    let may_change = !a.looking_back
-        && a.preview.is_none()
-        && a.rights.has(Permission::ChangeEvents)
-        && year.ends_on >= current.starts_on;
+        let these = names.iter().filter(|c| of.contains(&c.id));
+        let these = these.map(|c| EntryClass {
+            id: c.id,
+            name: c.name.clone(),
+        });
+        row_of(e, these.collect(), counts.get(&e.id))
+    });
+    let rows = rows.collect();
     Ok(Json(Events {
         today,
         year: year_row(year),
         years: years.iter().map(year_row).collect(),
         rows,
         total,
-        may_change,
     }))
 }
 
@@ -362,9 +396,8 @@ pub async fn event_album(
             })
             .collect(),
         may_change: changeable(&a, &entry, &current),
-        may_remove: !a.looking_back
-            && a.preview.is_none()
-            && a.rights.has(Permission::ChangeEvents),
+        // Also with the part off: what is left can always go
+        may_remove: a.preview.is_none() && a.rights.has(Permission::ChangeEvents),
         photos_max: PHOTOS_MAX,
     }))
 }
@@ -421,11 +454,15 @@ async fn held(db: &SchoolDb, id: u64) -> Res<(academic_years::Model, calendar_en
     Ok((current, entry))
 }
 
-fn addable(
+async fn addable(
+    db: &SchoolDb,
     entry: &calendar_entries::Model,
     current: &academic_years::Model,
     photos: u64,
 ) -> Res<()> {
+    if owned_elsewhere(db).await?.contains(&entry.id) {
+        return Err(NOT_FOUND);
+    }
     if entry.to_date < current.starts_on {
         return Err(bad("old_year"));
     }
@@ -488,7 +525,7 @@ pub async fn add_event_photo(
         let db = &a.db;
         let q = calendar_entries::Entity::find_by_id(id).filter(C::Kind.eq(EntryKind::Event));
         let entry = db.one(q).await?.ok_or(NOT_FOUND)?;
-        addable(&entry, &current_year(db).await?, count(db, id).await?)?;
+        addable(db, &entry, &current_year(db).await?, count(db, id).await?).await?;
     }
     let upload = file_of(form).await?;
     let school = a.db.school_id();
@@ -533,7 +570,7 @@ async fn save_photo(a: &Auth, id: u64, key: &str, size: u32) -> Res<AddedPhoto> 
     let db = &a.db;
     let (current, entry) = held(db, id).await?;
     let photos = photos_of(db, id).await?;
-    addable(&entry, &current, photos.len() as u64)?;
+    addable(db, &entry, &current, photos.len() as u64).await?;
     let position = photos.iter().map(|p| p.position).max().unwrap_or(0) + 1;
     let file = db
         .insert(files::ActiveModel {

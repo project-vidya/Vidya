@@ -314,6 +314,10 @@ async fn old_data(db: &SchoolDb, module: Module) -> Res<bool> {
                 .limit(1);
             db.one(sent).await?.is_some()
         }
+        Module::Events => {
+            let photo = event_photos::Entity::find().limit(1);
+            db.one(photo).await?.is_some()
+        }
         Module::Buses => {
             let trip = bus_trips::Entity::find().limit(1);
             db.one(trip).await?.is_some()

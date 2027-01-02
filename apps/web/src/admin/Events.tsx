@@ -41,7 +41,6 @@ export function EventsPage() {
   const q = useQuery({
     queryKey: [...key, "list", year, page],
     queryFn: () => get(school.GET("/api/v1/events", { params: { query: { year, page, size: PAGE_SIZE } } })),
-    enabled: on,
     placeholderData: keepPreviousData,
   });
   if (open != null) return <AlbumPage id={open} onBack={() => setOpen(undefined)} />;
@@ -51,25 +50,24 @@ export function EventsPage() {
       <Heading title={t("events.title")} text={t("events.panelText")}>
         {addsEvents && <Link to="/admin/calendar" className={buttonVariants({ className: "h-11" })}>{t("events.addInCalendar")}</Link>}
       </Heading>
-      {!on ? <Empty title={t("error.module_off")} /> : (
-        <Load q={q}>
-          {(d) => (
-            <>
-              {d.years.length > 1 && (
-                <YearChoice
-                  years={d.years.map((y) => ({ id: y.id, name: y.name, current: y.is_current, closed: y.ends_on < d.today }))}
-                  value={d.year.id}
-                  onChange={(y) => { setYear(y); setPage(1); }}
-                />
-              )}
-              {d.rows.length === 0
-                ? <Empty title={t("events.none")} text={addsEvents ? t("events.noneText") : undefined} />
-                : <EventList rows={d.rows} today={d.today} onOpen={setOpen} />}
-              <Pager page={page} total={d.total} onPage={setPage} />
-            </>
-          )}
-        </Load>
-      )}
+      {!on && <p className="text-muted-foreground">{t("moduleOff.look")}</p>}
+      <Load q={q}>
+        {(d) => (
+          <>
+            {d.years.length > 1 && (
+              <YearChoice
+                years={d.years.map((y) => ({ id: y.id, name: y.name, current: y.is_current, closed: y.ends_on < d.today }))}
+                value={d.year.id}
+                onChange={(y) => { setYear(y); setPage(1); }}
+              />
+            )}
+            {d.rows.length === 0
+              ? <Empty title={t("events.none")} text={addsEvents ? t("events.noneText") : undefined} />
+              : <EventList rows={d.rows} today={d.today} onOpen={setOpen} />}
+            <Pager page={page} total={d.total} onPage={setPage} />
+          </>
+        )}
+      </Load>
     </div>
   );
 }
@@ -180,6 +178,7 @@ function AlbumView({ d, reload }: { d: Album; reload: () => Promise<unknown> }) 
           {d.photos.map((p, i) => (
             <li key={p.id} className="grid gap-2">
               <Thumb event={e.id} photo={p.id} n={i + 1} onOpen={() => setBig(p.id)} />
+              <p className="text-sm text-muted-foreground">{t("events.photoNo", { id: p.id })}</p>
               {(d.may_change || d.may_remove) && (
                 <div className="flex justify-between gap-1">
                   {d.may_change && <>

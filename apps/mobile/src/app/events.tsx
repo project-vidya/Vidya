@@ -112,7 +112,7 @@ function AlbumPage({ id, student }: { id: number; student?: number }) {
   const asks = seesOwnRequests(me) && !worksHere(me);
   const askRemoval = () => {
     if (!d) return;
-    const text = t("events.removeRequest", { title: localTitle(d.event), date: dates(d.event), n });
+    const text = t("events.removeRequest", { title: localTitle(d.event), date: dates(d.event), id: opened });
     setOpened(undefined);
     router.push({ pathname: "/requests", params: { form: "new", about: text } });
   };

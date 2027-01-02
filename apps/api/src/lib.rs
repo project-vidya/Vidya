@@ -648,18 +648,21 @@ fn ptm_routes() -> OpenApiRouter<App> {
 #[inline(never)]
 fn events_routes() -> OpenApiRouter<App> {
     let new = OpenApiRouter::new;
+    // With the part off, the office still looks and removes what is left, as when a parent asks
     let seen = new()
         .routes(routes!(events::list_events))
         .routes(routes!(events::event_album))
         .routes(routes!(events::photo_of_event))
         .layer(Extension(Allowed(Need::Anyone)));
-    let change = with(
+    let removed = with(
         &[ChangeEvents],
-        new()
-            .routes(routes!(events::order_event_photos))
-            .routes(routes!(events::remove_event_photo)),
+        new().routes(routes!(events::remove_event_photo)),
     );
-    part_of(Module::Events, seen.merge(change))
+    let ordered = with(
+        &[ChangeEvents],
+        new().routes(routes!(events::order_event_photos)),
+    );
+    past_of(Module::Events, seen.merge(removed)).merge(part_of(Module::Events, ordered))
 }
 
 #[inline(never)]

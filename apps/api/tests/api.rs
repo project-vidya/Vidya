@@ -27762,17 +27762,39 @@ async fn event_photos_are_only_for_the_classes_of_the_event() {
     let list = get(&app, "/events", &six_parent).await;
     assert_eq!(ids_of(&list["rows"], "id"), [of_all]);
 
-    // Switched off, nothing answers
+    // Switched off: families see nothing, the office still removes what is left
+    let kept = upload_event(&app, &admin, of_all, &jpeg).await.body["id"]
+        .as_u64()
+        .unwrap();
     let switch = "/plan/modules/EVENTS";
     ok(&app, "PUT", switch, &admin, json!({"hidden":true})).await;
-    assert_eq!(
-        send(&app, "GET", "/events", &six_parent, None).await.status,
-        403
+    is(
+        send(&app, "GET", "/events", &six_parent, None).await,
+        403,
+        "module_off",
     );
+    let kept_path = format!("/events/{of_all}/photos/{kept}");
+    assert_eq!(fetch(&app, &kept_path, &six_parent, "").await.status, 403);
     is(
         upload_event(&app, &admin, of_all, &jpeg).await,
         403,
         "module_off",
+    );
+    let album = get(&app, &format!("/events/{of_all}"), &admin).await;
+    assert_eq!(
+        (&album["may_change"], &album["may_remove"]),
+        (&json!(false), &json!(true))
+    );
+    let order = format!("/events/{of_all}/photos");
+    let b = json!({ "version": album["version"], "photos": [kept] });
+    is(
+        send(&app, "PUT", &order, &admin, Some(b)).await,
+        403,
+        "module_off",
+    );
+    assert_eq!(
+        send(&app, "DELETE", &kept_path, &admin, None).await.status,
+        204
     );
     ok(&app, "PUT", switch, &admin, json!({"hidden":false})).await;
     // Not a picture

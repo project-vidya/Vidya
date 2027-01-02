@@ -6184,8 +6184,6 @@ export interface components {
             to_date: string;
         };
         Events: {
-            /** @description Photos can be added and ordered in this year */
-            may_change: boolean;
             /** @description First what is on or comes, the nearest first, then what is over, the latest first */
             rows: components["schemas"]["EventRow"][];
             /**

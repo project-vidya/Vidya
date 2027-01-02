@@ -34,7 +34,7 @@ export default function RequestsPage() {
   const family = seesOwnRequests(me);
   const office = seesParentRequests(me);
   const waiting = useQuery({ queryKey: ["requests", "waiting"], queryFn: loadWaiting, enabled: office });
-  if (family && form) return <WriteForm about={about} />;
+  if (family && form) return <WriteForm key={about ?? ""} about={about} />;
   const staff = office && (!family || view === "staff");
   const n = waiting.data?.waiting ?? 0;
   const top = office && family && (
