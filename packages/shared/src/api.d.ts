@@ -4442,8 +4442,9 @@ export interface paths {
         get?: never;
         /**
          * Cancel a bill that is not paid, for instance after an agreed price changed. It stays as a record
-         *     and counts no more; the school no longer sees it. With `new_bill` the month is billed again at once.
-         *     The same a second time changes nothing. 422 `bill_reason_wrong`, `bill_paid`, `month_too_old`,
+         *     and counts no more; the school no longer sees it. With `new_bill` the month is billed again at once,
+         *     also later for a bill that was cancelled without a new one. The same a second time changes nothing.
+         *     Whatever is refused cancels nothing. 422 `bill_reason_wrong`, `bill_paid`, `bill_month_too_old`,
          *     `not_billed`, `no_students_on_first`, `bill_total_wrong`
          */
         put: operations["cancel_bill"];

@@ -25802,6 +25802,13 @@ async fn a_vidya_bill_is_cancelled_billed_again_and_printed() {
     assert_eq!(row["bill"]["state"], "CANCELLED");
     assert_eq!(row["bill"]["cancel_reason"], "Free month");
     assert_eq!(get(&app, "/vidya-bills", &t).await, json!([]));
+    // Asked for later, the month gets its bill
+    let b = json!({ "reason": "Free month", "new_bill": true });
+    let later = ok(&app, "PUT", &cancel_new, &owner, b).await["new_bill"].clone();
+    let row = bill_row(&app, &owner, "BILL3").await;
+    assert_eq!(row["bill"]["id"], later);
+    assert_eq!(row["bill"]["invoice_no"], format!("{no}-3"));
+    assert_eq!(get(&app, "/vidya-bills", &t).await[0]["id"], later);
 
     // A paid bill is not cancelled
     let other = bill_row(&app, &owner, "BILL4").await["bill"]["id"]

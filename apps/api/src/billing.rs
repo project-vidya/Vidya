@@ -690,8 +690,9 @@ async fn live_bill(
 }
 
 /// Cancel a bill that is not paid, for instance after an agreed price changed. It stays as a record
-/// and counts no more; the school no longer sees it. With `new_bill` the month is billed again at once.
-/// The same a second time changes nothing. 422 `bill_reason_wrong`, `bill_paid`, `month_too_old`,
+/// and counts no more; the school no longer sees it. With `new_bill` the month is billed again at once,
+/// also later for a bill that was cancelled without a new one. The same a second time changes nothing.
+/// Whatever is refused cancels nothing. 422 `bill_reason_wrong`, `bill_paid`, `bill_month_too_old`,
 /// `not_billed`, `no_students_on_first`, `bill_total_wrong`
 #[utoipa::path(put, path = "/super/billing/bills/{id}/cancel", tag = "super admin", params(("id" = u64, Path)),
     request_body = CancelBill,
@@ -717,27 +718,38 @@ pub async fn cancel_bill(
     let subscription = a.db.one(q).await?;
     let bill = held_bill(&a.db, id).await?;
     let first = bill.period_start.unwrap_or(bill.due_on);
-    if bill.status == "VOID" {
-        // Twice is no mistake: the answer of the first time
-        let live = live_bill(&a.db, school, first).await?;
-        return Ok(Json(BillCancelled {
-            new_bill: live.map(|i| i.id),
-        }));
+    let today = today_in_india();
+    // Checked first, so that nothing is cancelled when the month cannot be billed again
+    let again = match b.new_bill {
+        true => Some(month_to_bill(first, today).map_err(|_| bad("bill_month_too_old"))?),
+        false => None,
+    };
+    let cancelled_now = match bill.status.as_str() {
+        "PAID" => return Err(bad("bill_paid")),
+        "VOID" => {
+            // Twice is no mistake: the answer of the first time. A month cancelled without a new bill
+            // gets one when it is asked for now
+            let live = live_bill(&a.db, school, first).await?;
+            if live.is_some() || again.is_none() {
+                return Ok(Json(BillCancelled {
+                    new_bill: live.map(|i| i.id),
+                }));
+            }
+            false
+        }
+        _ => true,
+    };
+    if cancelled_now {
+        let q = subscription_invoices::Entity::update_many()
+            .col_expr(I::Status, Expr::value("VOID"))
+            .col_expr(I::CancelledAt, Expr::value(Utc::now()))
+            .col_expr(I::CancelledBy, Expr::value(a.admin.id))
+            .col_expr(I::CancelReason, Expr::value(reason))
+            .filter(I::Id.eq(id));
+        a.db.update(q).await?;
     }
-    if bill.status == "PAID" {
-        return Err(bad("bill_paid"));
-    }
-    let q = subscription_invoices::Entity::update_many()
-        .col_expr(I::Status, Expr::value("VOID"))
-        .col_expr(I::CancelledAt, Expr::value(Utc::now()))
-        .col_expr(I::CancelledBy, Expr::value(a.admin.id))
-        .col_expr(I::CancelReason, Expr::value(reason))
-        .filter(I::Id.eq(id));
-    a.db.update(q).await?;
     let mut made = None;
-    if b.new_bill {
-        let today = today_in_india();
-        let (first, last) = month_to_bill(first, today)?;
+    if let Some((first, last)) = again {
         let billed =
             subscription.filter(|s| BILLED.contains(&s.status.as_str()) && s.period_start <= last);
         let s = billed.ok_or(bad("not_billed"))?;
@@ -765,9 +777,13 @@ pub async fn cancel_bill(
         before: None,
         after: Some(after),
     };
+    let action = match cancelled_now {
+        true => "vidya_bill_cancelled",
+        false => "vidya_bill_made_again",
+    };
     a.db.audit(
         &a.actor,
-        "vidya_bill_cancelled",
+        action,
         "bill",
         Some(id),
         Some(school),
@@ -775,10 +791,9 @@ pub async fn cancel_bill(
     )
     .await?;
     let db = a.db.into_school(SchoolId::trusted(school));
-    db.audit_of_owner("vidya_bill_cancelled", "bill", change)
-        .await?;
+    db.audit_of_owner(action, "bill", change).await?;
     // Admins who were told of the bill hear that it is cancelled, without amount or reason
-    if bill.sent_at.is_some() {
+    if cancelled_now && bill.sent_at.is_some() {
         let admins = roles_now(&db).filter(user_roles::Column::Role.eq(Role::SchoolAdmin));
         let admins = db.all(admins).await?.into_iter().map(|r| r.user_id);
         let to: Vec<u64> = lock_users(&db, admins.collect())

@@ -6,8 +6,9 @@
 use crate::{
     auth::Auth,
     class_subjects::{self, Taken},
+    db::SchoolDb,
     error::*,
-    gradebook::{Year, pupils, subject_names},
+    gradebook::subject_names,
     models::*,
     rights::Permission,
     superadmin::today_in_india,
@@ -21,6 +22,35 @@ use utoipa::ToSchema;
 
 /// Sheets sent back at most: the card names a few, the count is of all
 const SHOWN: usize = 100;
+
+/// A student at school now, in a section of the current year.
+#[derive(FromQueryResult)]
+struct Pupil {
+    section_id: u64,
+    enrolment: u64,
+    class_id: u64,
+}
+
+async fn pupils_in(db: &SchoolDb, year: u64, sections: BTreeSet<u64>) -> Res<Vec<Pupil>> {
+    use {student_enrollments::Column as En, students::Column as St};
+    if sections.is_empty() {
+        return Ok(vec![]);
+    }
+    let student: RelationDef = student_enrollments::Entity::belongs_to(students::Entity)
+        .from((En::SchoolId, En::StudentId))
+        .to((St::SchoolId, St::Id))
+        .into();
+    let q = student_enrollments::Entity::find()
+        .filter(En::AcademicYearId.eq(year))
+        .filter(En::SectionId.is_in(sections))
+        .join(JoinType::InnerJoin, student)
+        .filter(St::Status.eq("ACTIVE"))
+        .select_only()
+        .column(En::SectionId)
+        .column_as(En::Id, "enrolment")
+        .column(En::ClassId);
+    Ok(db.rows(q).await?)
+}
 
 #[derive(Serialize, ToSchema)]
 pub struct WaitingSheet {
@@ -68,10 +98,6 @@ pub async fn missing_marks(a: Auth) -> Res<Json<WaitingMarks>> {
         return Ok(none());
     };
     let y = current.id;
-    let year = Year {
-        model: current,
-        closed: false,
-    };
     let today = today_in_india();
     let q = exams::Entity::find()
         .filter(exams::Column::AcademicYearId.eq(y))
@@ -136,11 +162,11 @@ pub async fn missing_marks(a: Auth) -> Res<Json<WaitingMarks>> {
             }
         }
     }
-    // Who is in each of those sections, and who takes which subject
-    let mut pupils_of = HashMap::new();
+    // Who is in each of those sections, in one query, and who takes which subject
     let asked: BTreeSet<u64> = waiting.iter().map(|(_, _, s, _, _)| s.id).collect();
-    for section in asked {
-        pupils_of.insert(section, pupils(db, &year, section).await?);
+    let mut pupils_of: HashMap<u64, Vec<Pupil>> = HashMap::new();
+    for p in pupils_in(db, y, asked).await? {
+        pupils_of.entry(p.section_id).or_default().push(p);
     }
     let enrolments: Vec<u64> = pupils_of.values().flatten().map(|p| p.enrolment).collect();
     let taken = Taken::of(db, y, &enrolments).await?;

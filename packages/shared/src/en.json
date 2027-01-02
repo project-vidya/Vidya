@@ -1547,6 +1547,7 @@
     "bill_reason_wrong": "Write why, in 3 to 200 letters.",
     "not_billed": "This school is not billed now: it is closed, on trial, or its plan is not running. The bill was not cancelled.",
     "no_students_on_first": "The school had no student on the 1st of that month, so there is nothing to bill. The bill was not cancelled.",
+    "bill_month_too_old": "This bill's month is too old to be billed again. Cancel it without a new bill.",
     "too_many_requests": "You have written many requests today. Please wait until tomorrow, or call the school.",
     "purpose_needed": "Write what the certificate is for, up to 200 letters.",
     "note_needed": "Write why, for the family, up to 300 letters.",
@@ -1846,7 +1847,10 @@
     "newBill": "Make a new bill for the month now, with today's price and the students of the 1st",
     "cancelled": "Bill cancelled",
     "CANCELLED": "Cancelled",
-    "cancelledWhy": "Cancelled on {{day}}: {{reason}}"
+    "cancelledWhy": "Cancelled on {{day}}: {{reason}}",
+    "billAgain": "Make a new bill",
+    "billAgainTitle": "Make a new bill {{month}} for {{name}}?",
+    "billAgainText": "With today's price and the students of the 1st. It needs to be sent again."
   },
   "moduleOff": {
     "look": "Switched off at your school. You can still look at what is there.",

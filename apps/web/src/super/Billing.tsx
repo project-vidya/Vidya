@@ -1,6 +1,6 @@
 import { dayText, monthText, rupees } from "@vidya/shared";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleCheck, CircleX, FilePlus2, Send } from "lucide-react";
+import { CircleCheck, CircleX, FilePlus2, RotateCcw, Send } from "lucide-react";
 import { useCallback, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { get, owner, type Schema } from "@/api";
@@ -101,6 +101,17 @@ export function BillingPage() {
     said: t("billing.cancelled"),
     done: again,
   });
+  // A month whose bill was cancelled without a new one
+  const billAgain = (r: Row, bill: Bill) => setAsk({
+    title: t("billing.billAgainTitle", { month: monthText(bill.month.slice(0, 7)), name: r.name }),
+    text: t("billing.billAgainText"),
+    yes: t("billing.billAgain"),
+    run: () => get(owner.PUT("/api/v1/super/billing/bills/{id}/cancel", {
+      params: { path: { id: bill.id } }, body: { reason: bill.cancel_reason ?? "", new_bill: true },
+    })),
+    said: t("billing.madeDone"),
+    done: again,
+  });
   const pdf = (bill: Bill) => (lang: "en" | "hi") => {
     const call = owner.GET("/api/v1/super/billing/bills/{id}/pdf", { params: { path: { id: bill.id }, query: { lang } }, parseAs: "blob" });
     return get(call as Promise<{ data?: Blob; error?: unknown; response: Response }>);
@@ -178,6 +189,9 @@ export function BillingPage() {
               <Button variant="outline" onClick={() => paid(r, r.bill!)}><CircleCheck aria-hidden /> {t("billing.markPaid")}<span className="sr-only">: {r.name}</span></Button>
               <Button variant="outline" onClick={() => cancel(r, r.bill!)}><CircleX aria-hidden /> {t("billing.cancel")}<span className="sr-only">: {r.name}</span></Button>
             </div>
+          )}
+          {r.bill.state === "CANCELLED" && (
+            <Button variant="outline" onClick={() => billAgain(r, r.bill!)}><RotateCcw aria-hidden /> {t("billing.billAgain")}<span className="sr-only">: {r.name}</span></Button>
           )}
           <BillPdf no={r.bill.invoice_no} load={pdf(r.bill)} />
         </div>
